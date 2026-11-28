@@ -26,6 +26,7 @@ export interface DashboardPurchases {
   from: string;
   to: string;
   branches: DashboardBranchPurchases[];
+  stores: { store: string; branch: PurchaseBranch; net: number; invoices: number; last_day: string | null }[];
   total: Omit<DashboardBranchPurchases, 'branch'>;
   /** Names of the internal codes left out. */
   internalSuppliers: string[];
@@ -45,6 +46,9 @@ export function dashboardPurchases(
     ])
   );
   const lastDay = new Map<string, string>();
+  const stores = new Map<string, { net: number; invoices: number }>(
+    EXPECTED_STORES.map(({ store }) => [store, { net: 0, invoices: 0 }])
+  );
   const internalCodes = new Set<string>();
   for (const line of data.lines) {
     if (!lastDay.has(line.store) || line.day > lastDay.get(line.store)!)
@@ -61,6 +65,11 @@ export function dashboardPurchases(
     } else {
       b[line.payment] += line.net;
       b.invoices += line.invoices;
+      const store = stores.get(line.store);
+      if (store) {
+        store.net += line.net;
+        store.invoices += line.invoices;
+      }
     }
   }
   const list = [...branches.values()].map((b) => ({ ...b, net: b.credit + b.cash }));
@@ -72,6 +81,9 @@ export function dashboardPurchases(
     from: range.from,
     to: range.to,
     branches: list,
+    stores: EXPECTED_STORES.map(({ store, branch }) => ({
+      store, branch, ...stores.get(store)!, last_day: lastDay.get(store) ?? null,
+    })),
     total: {
       gross: sum('gross'),
       internal: sum('internal'),
