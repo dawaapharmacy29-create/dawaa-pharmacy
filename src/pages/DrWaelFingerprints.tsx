@@ -6092,42 +6092,53 @@ function SalariesTab({
   const [staff, setStaff] = useState<DrWaelPayrollStaff[]>([]);
   const request = useRef(0);
 
+  const calculate = useCallback(async (target: DrWaelPayrollStaff[], id: number) => {
+    await mapWithConcurrency(target, 2, async (employee) => {
+      if (id !== request.current) return;
+      const staffId = employee.staff_id;
+      let result: PayrollRow;
+      try {
+        result = { staffId, row: await getEmployeePayrollFinancialComposition(staffId, cycle), error: null };
+      } catch (err) {
+        result = { staffId, row: null, error: err instanceof Error ? err.message : 'تعذر التحميل' };
+      }
+      if (id === request.current) {
+        setRows((previous) => [...(previous ?? []).filter((row) => row.staffId !== staffId), result]);
+      }
+    });
+    if (id === request.current) setLoading(false);
+  }, [cycle]);
+
   const load = useCallback(async () => {
     const id = ++request.current;
     setLoading(true);
     setRows(null);
-    // Managers outside the three branches (د/ علا، د وائل…) join the list; a failed read keeps the rest.
+    setSelected(null);
     const extra = await fetchDrWaelPayrollExtra().catch(() => []);
+    if (id !== request.current) return;
     const active = payrollStaff(employees, extra);
-    if (id === request.current) setStaff(active);
-    const result = await mapWithConcurrency(active, 3, async (e): Promise<PayrollRow> => {
-      try {
-        return {
-          staffId: e.staff_id,
-          row: await getEmployeePayrollFinancialComposition(e.staff_id, cycle),
-          error: null,
-        };
-      } catch (err) {
-        return {
-          staffId: e.staff_id,
-          row: null,
-          error: err instanceof Error ? err.message : 'تعذر التحميل',
-        };
-      }
-    });
-    if (id === request.current) {
-      setRows(result);
-      setLoading(false);
-    }
-  }, [employees, cycle]);
+    setStaff(active);
+    setRows([]);
+    await calculate(active, id);
+  }, [employees, calculate]);
 
   useEffect(() => {
     void load();
+    return () => { request.current += 1; };
   }, [load]);
+
+  function retryFailed() {
+    const failedIds = new Set(allRows?.filter((row) => !row.row).map((row) => row.staffId));
+    const target = staff.filter((employee) => failedIds.has(employee.staff_id));
+    if (!target.length || loading) return;
+    setLoading(true);
+    void calculate(target, ++request.current);
+  }
 
   const byId = new Map(staff.map((e) => [e.staff_id, e]));
   const rows = allRows
-    ? allRows.filter((r) => matchesEmployeeSearch(byId.get(r.staffId)?.name, search))
+    ? [...allRows].sort((a, b) => staff.findIndex((e) => e.staff_id === a.staffId) - staff.findIndex((e) => e.staff_id === b.staffId))
+        .filter((r) => matchesEmployeeSearch(byId.get(r.staffId)?.name, search))
     : null;
   const ok = (rows || []).flatMap((r) => (r.row ? [r.row] : []));
   const sum = (pick: (row: EmployeePayrollFinancialCompositionV2) => number) =>
@@ -6162,7 +6173,15 @@ function SalariesTab({
           <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> إعادة حساب
         </button>
       </div>
-      {loading || !rows ? (
+      {loading && rows ? (
+        <p role="status" className={MUTED}>جارٍ الحساب · ظهرت نتائج {allRows?.length ?? 0} من {staff.length}. الإجماليات مؤقتة.</p>
+      ) : null}
+      {!loading && allRows?.some((row) => !row.row) ? (
+        <button type="button" className={`rounded-lg px-3 py-1.5 text-xs font-bold ${IDLE}`} onClick={retryFailed}>
+          أعد حساب المتعذر فقط
+        </button>
+      ) : null}
+      {!rows ? (
         <Spinner label="جارٍ حساب المرتبات من المحرك…" />
       ) : (
         <>
@@ -6172,7 +6191,7 @@ function SalariesTab({
             <Kpi label="الأوفر تايم" value={sum((r) => r.earnings.approved_overtime)} tone="blue" />
             <Kpi label="إضافات وتسويات" value={sum(additions)} tone="blue" />
             <Kpi label="الخصومات" value={sum((r) => r.adjustments.deductions_total)} tone="red" />
-            <Kpi label="صافي الإجمالي" value={sum((r) => r.display_net_salary)} tone="violet" />
+            <Kpi label={loading || failed ? "صافي النتائج الظاهرة" : "صافي الإجمالي"} value={sum((r) => r.display_net_salary)} tone="violet" />
           </div>
           {failed || blocked ? (
             <div className={`rounded-xl px-3 py-2 text-xs font-bold ${TONES.amber}`}>
@@ -6228,13 +6247,15 @@ function SalariesTab({
                     <td colSpan={7} className="px-3 py-2 text-xs font-bold text-rose-600">
                       {error?.includes('not_authorized')
                         ? 'مفيش صلاحية مرتبات على الموظف ده'
-                        : 'تعذر حساب المرتب'}
+                        : error?.includes('statement timeout')
+                          ? 'الحساب تجاوز المهلة'
+                          : 'تعذر حساب المرتب'}
                     </td>
                   )}
                 </tr>
               ))}
             </DataTable>
-          ) : (
+          ) : loading ? null : (
             <Empty label="مفيش موظفين نشطين" />
           )}
         </>
