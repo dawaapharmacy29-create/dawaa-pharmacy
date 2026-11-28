@@ -103,7 +103,7 @@ type Pending = {
 
 export default function CustomerServiceTasks() {
   const today = cairoToday();
-  const { user } = useAuth();
+  const { user, checkPermission } = useAuth();
   // تقرير أخطاء التسجيل للمدير العام والتنفيذي بس؛ الداتابيز بترفض أي حد تاني كمان.
   const isTopManager = ['general_manager', 'executive_manager'].includes(normalizeRole(user?.role));
   const [settings, setSettings] = useState<TaskSettings | null>(null);
@@ -198,6 +198,11 @@ export default function CustomerServiceTasks() {
             >
               الفريق والمتابعة
             </button>
+          ) : null}
+          {checkPermission('view_reviews') ? (
+            <Link className="btn-secondary" to="/whatsapp-smart-folder-watcher">
+              ربط فولدر محادثات العملاء
+            </Link>
           ) : null}
           <button
             className={tab === 'competition' ? 'btn-primary' : 'btn-secondary'}
