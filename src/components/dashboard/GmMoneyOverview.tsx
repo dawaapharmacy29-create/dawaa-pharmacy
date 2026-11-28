@@ -218,7 +218,7 @@ function Purchases() {
             </p>
             {summary.behind.length ? (
               <p className="mt-0.5 text-[11px] font-bold text-[var(--dawaa-status-warning-text)]">
-                الرقم ناقص: ملفات{' '}
+                تغطية الملفات لسه ما وصلتش لآخر الفترة: {' '}
                 {summary.behind
                   .map(
                     (s) =>
@@ -238,6 +238,13 @@ function Purchases() {
               ))}
             </div>
           </button>
+
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {summary.stores.map((row) => (
+              <BranchChip key={row.store} label={row.store} value={row.net}
+                note={`${row.invoices.toLocaleString('ar-EG')} فاتورة · ${row.last_day ? 'آخر فاتورة ' + shortDate(row.last_day) : 'لا يوجد ملف'}`} />
+            ))}
+          </div>
 
           <button
             type="button"
