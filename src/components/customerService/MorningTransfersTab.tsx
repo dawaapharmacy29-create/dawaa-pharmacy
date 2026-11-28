@@ -327,8 +327,8 @@ export default function MorningTransfersTab({ initialBranch = null, initialDay =
         ) : null}
         {day.purchases.length > 0 && day.sales.length === 0 ? (
           <p className="mt-2 text-sm font-black text-[var(--dawaa-status-danger-text)]">
-            مفيش ولا فاتورة بيع من {day.sale_branch} لسه. غالباً فواتير البيع لسه مترفعتش (بتترفع
-            حوالي الضهر)، فاستني الرفع قبل ما تسجلي «مش متسجلة بيع».
+            مفيش بيع تحويل ظاهر من {day.sale_branch} للعميل «{customerName}» في الفترة المختارة.
+            راجعي كود العميل في فاتورة البيع وتغطية الملف المرفوع قبل تسجيل المشكلة.
           </p>
         ) : null}
       </Panel>
