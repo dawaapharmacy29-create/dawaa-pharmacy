@@ -227,7 +227,7 @@ export default function CustomerServiceTasks() {
       ) : tab === 'team' && settings.can_manage ? (
         <TeamTab today={today} settings={settings} onSaved={reloadSettings} />
       ) : (
-        <SheetTab today={today} settings={settings} />
+        <SheetTab today={today} settings={settings} canReviewConversations={checkPermission('view_reviews')} />
       )}
     </div>
   );
@@ -239,7 +239,11 @@ function otherBranch(branch: string | null | undefined): string | null {
   return null;
 }
 
-function SheetTab({ today, settings }: { today: string; settings: TaskSettings }) {
+function SheetTab({ today, settings, canReviewConversations }: {
+  today: string;
+  settings: TaskSettings;
+  canReviewConversations: boolean;
+}) {
   const members = settings.members.filter((m) => m.staff_account_id);
   const isMember = members.some((m) => m.staff_account_id === settings.me);
   const [who, setWho] = useState<string>(isMember || !settings.can_manage ? settings.me : 'all');
@@ -386,7 +390,25 @@ function SheetTab({ today, settings }: { today: string; settings: TaskSettings }
 
   return (
     <div className="space-y-4">
-      {who === settings.me ? <MorningChecklist tasks={tasks} /> : null}
+      {canReviewConversations ? (
+        <Panel>
+          <SectionTitle
+            title="تصدير وتحليل محادثات العملاء"
+            subtitle="صدّري محادثات العملاء الفردية من واتساب من غير وسائط. اربطي فولدر التصدير من Chrome أو Edge على الكمبيوتر، وبعدها اضغطي «فحص الآن» عشان التحليل يتسجّل في التطبيق."
+          />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link to="/whatsapp-smart-folder-watcher" className="btn-primary">
+              ربط فولدر التصدير وفحص الملفات
+            </Link>
+            <Link to="/reviews" className="btn-secondary">
+              عرض المحادثات والتقييمات
+            </Link>
+          </div>
+        </Panel>
+      ) : null}
+      {who === settings.me ? (
+        <MorningChecklist tasks={tasks} canReviewConversations={canReviewConversations} />
+      ) : null}
       <Panel>
         <SectionTitle
           icon={<FileSpreadsheet size={18} />}
@@ -576,15 +598,6 @@ function SheetTab({ today, settings }: { today: string; settings: TaskSettings }
         )}
       </Panel>
 
-      <Panel>
-        <SectionTitle
-          title="آخر حاجة في اليوم: تصدير المحادثات"
-          subtitle="صدّر محادثات واتساب الفرع وارفعها على العقل المدبر"
-        />
-        <Link to="/reviews" className="btn-secondary mt-2 inline-block">
-          افتح صفحة تقييم المحادثات
-        </Link>
-      </Panel>
     </div>
   );
 }
