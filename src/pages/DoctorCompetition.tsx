@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, LogOut, RefreshCw, Trophy } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -320,25 +320,30 @@ export default function DoctorCompetition() {
   const [requestsVersion, setRequestsVersion] = useState(0);
   const [pack, setPack] = useState<DesignPack | null>(null);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
-  const pointsAvailable = period === 'cycle' && pack !== null;
+  const cyclePeriod = period === 'cycle' || period === 'previousCycle' || period === 'twoCyclesAgo';
+  const { start: rangeStart, end: rangeEnd } = rangeForDoctorCompetition(period);
+  const anchor = period === 'cycle' ? competitionAnchor() : rangeEnd;
+  const pointsAvailable = cyclePeriod && !loading && pack !== null;
+  const loadVersion = useRef(0);
 
   const effectiveBranch = branchFilter === ALL_BRANCHES ? '' : normalizeBranchName(branchFilter);
   const mergeAllBranches = !effectiveBranch;
 
   const load = useCallback(async () => {
+    const version = ++loadVersion.current;
     setLoading(true);
     setError('');
     setWarning('');
 
     try {
-      const competitionRange = rangeForDoctorCompetition(period);
+      const competitionRange = { start: rangeStart, end: rangeEnd };
 
       // The competition's points: the same eight-criterion scorecard as the star-of-the-month pack,
-      // each doctor scored inside their own branch. They are kept per cycle, so other periods show none.
-      const packPromise = period === 'cycle'
+      // each doctor scored inside their own branch.
+      const packPromise = cyclePeriod
         ? loadDesignPack({
             mode: 'cycle',
-            anchor: competitionAnchor(),
+            anchor,
             branches: effectiveBranch ? [effectiveBranch] : BRANCHES,
             branch: effectiveBranch || null,
             userBranch: user?.branch,
@@ -392,7 +397,7 @@ export default function DoctorCompetition() {
           branch: effectiveBranch || ALL_BRANCHES,
           userBranch: user?.branch,
           canSeeAllBranches: true,
-          includeActiveRoster: true,
+          includeActiveRoster: period === 'cycle',
         }),
         // Last 3 months held 1,566 current reviews on 2026-10-27 — above the 1000-row
         // response cap — so the former single `.limit(10000)` read was truncated.
@@ -443,6 +448,7 @@ export default function DoctorCompetition() {
       const rowsWithLiveReviews = applyLiveReviews(mergedRows, reviewRows);
       const finalRows = recalculatePoints(rowsWithLiveReviews);
       const loadedPack = await packPromise;
+      if (version !== loadVersion.current) return;
       setRows(finalRows);
       setPack(loadedPack);
 
@@ -461,6 +467,7 @@ export default function DoctorCompetition() {
             }
           })
         );
+        if (version !== loadVersion.current) return;
         setCompositeScores(Object.fromEntries(scores.filter(([, score]) => score !== null)) as Record<string, number>);
       } else {
         setCompositeScores({});
@@ -470,38 +477,42 @@ export default function DoctorCompetition() {
       if (competition.errors.invoice_item_incentives) warnings.push('تعذر تحميل حوافز الأصناف من الفواتير.');
       if (competition.status === 'partial') warnings.push('تم استكمال قائمة الدكاترة من بيانات المبيعات.');
       if (reviewResponse.error) warnings.push('تعذر تحديث تقييمات المحادثات من المصدر الحي؛ تم استخدام البيانات المجمعة المتاحة.');
-      if (period === 'cycle' && !loadedPack) warnings.push('تعذر تحميل نقط المسابقة دلوقتي؛ الترتيب ظاهر بالمبيعات.');
+      if (cyclePeriod && !loadedPack) warnings.push('تعذر تحميل نقط المسابقة دلوقتي؛ الترتيب ظاهر بالمبيعات.');
       setWarning(warnings.join(' '));
     } catch (loadError) {
+      if (version !== loadVersion.current) return;
       console.error('[DoctorCompetition] load failed', loadError);
       setRows([]);
       setPack(null);
       setError(loadError instanceof Error ? loadError.message : 'تعذر تحميل مسابقة الدكاترة.');
     } finally {
-      setLoading(false);
+      if (version === loadVersion.current) setLoading(false);
     }
-  }, [effectiveBranch, mergeAllBranches, period, user?.branch]);
+  }, [anchor, cyclePeriod, effectiveBranch, mergeAllBranches, period, rangeStart, rangeEnd, user?.branch]);
 
   useEffect(() => { void load(); }, [load]);
 
-  // Requests are ranked by the running cycle whatever period the sales list is showing.
   useEffect(() => {
     let current = true;
-    const cycle = getPharmacyCycleRange(new Date());
-    loadFollowupRequestCounts(cycle.start, cycle.end)
+    setRequestCounts(null);
+    loadFollowupRequestCounts(rangeStart, rangeEnd)
       .then((counts) => { if (current) setRequestCounts(counts); })
       .catch((requestError) => {
         console.error('[DoctorCompetition] follow-up requests failed', requestError);
         if (current) setRequestCounts(null);
       });
     return () => { current = false; };
-  }, [requestsVersion]);
+  }, [rangeStart, rangeEnd, requestsVersion]);
 
   const requestsByStaff = useMemo(() => {
     const totals = new Map<string, number>();
-    (requestCounts || []).forEach((row) => totals.set(row.staffId, (totals.get(row.staffId) || 0) + row.requests));
+    (requestCounts || []).forEach((row) => {
+      if (!effectiveBranch || normalizeBranchName(row.branch) === effectiveBranch) {
+        totals.set(row.staffId, (totals.get(row.staffId) || 0) + row.requests);
+      }
+    });
     return totals;
-  }, [requestCounts]);
+  }, [effectiveBranch, requestCounts]);
   const requestsFor = useCallback((row: DoctorCompetitionScore) => (row.staffId ? requestsByStaff.get(row.staffId) || 0 : 0), [requestsByStaff]);
 
   // A doctor working in more than one branch is placed where they sold the most.
@@ -527,19 +538,17 @@ export default function DoctorCompetition() {
   }, [packEntries, pointsAvailable]);
   const pointsOf = useCallback((row: DoctorCompetitionScore) => entryFor(row)?.doctor.competition_points ?? null, [entryFor]);
 
-  const anchor = competitionAnchor();
   const daysLeft = Math.max(0, daysBetween(anchor, getPharmacyCycleRange(`${anchor}T12:00:00`).end));
   const standingOf = useCallback((entry: PackEntry | null) => (entry ? competitionStanding(entry.doctor, entry.doctors, daysLeft) : null), [daysLeft]);
   const myEntry = pointsAvailable && user?.staffId ? packEntries.byStaff.get(user.staffId) ?? null : null;
   const myStanding = standingOf(myEntry);
 
-  // Points exist for the running cycle only.
   useEffect(() => {
-    if (period !== 'cycle' && mode === 'points') setMode('sales');
-  }, [mode, period]);
+    if (!cyclePeriod && mode === 'points') setMode('sales');
+  }, [cyclePeriod, mode]);
 
   const visibleRows = useMemo(() => {
-    const sorted = [...rows];
+    const sorted = loading ? [] : [...rows];
     if (mode === 'points' && pointsAvailable) {
       return sorted.sort((a, b) => (pointsOf(b) ?? -1) - (pointsOf(a) ?? -1) || b.totalSales - a.totalSales);
     }
@@ -548,18 +557,18 @@ export default function DoctorCompetition() {
     if (mode === 'average') return sorted.sort((a, b) => b.avgInvoice - a.avgInvoice || b.invoices - a.invoices);
     if (mode === 'requests') return sorted.sort((a, b) => requestsFor(b) - requestsFor(a) || b.competitionPoints - a.competitionPoints);
     return sorted.sort((a, b) => b.totalSales - a.totalSales);
-  }, [mode, pointsAvailable, pointsOf, requestsFor, rows]);
+  }, [loading, mode, pointsAvailable, pointsOf, requestsFor, rows]);
 
   // The top three of the ranking shown, with what each of them did.
   const podium = useMemo<PodiumWinner[]>(() => visibleRows.slice(0, 3).map((row) => {
     const entry = entryFor(row);
     const points = pointsOf(row);
     const review = reviewAverage(row);
-    const requests = entry?.doctor.followup_requests ?? (requestCounts === null ? null : requestsFor(row));
+    const requests = requestCounts === null ? null : requestsFor(row);
     const headline = mode === 'points' && points !== null ? { value: points.toFixed(1), label: 'نقطة من ١٠٠' }
       : mode === 'invoices' ? { value: row.invoices.toLocaleString('ar-EG'), label: 'فاتورة' }
       : mode === 'average' ? { value: money(row.avgInvoice), label: 'متوسط الفاتورة' }
-      : mode === 'requests' ? { value: requestsFor(row).toLocaleString('ar-EG'), label: 'طلب متابعة' }
+      : mode === 'requests' ? { value: requests?.toLocaleString('ar-EG') ?? 'غير متاح', label: 'طلب متابعة' }
       : { value: money(row.totalSales), label: 'مبيعات' };
     const stats: PodiumWinner['stats'] = [
       { label: 'المبيعات', value: money(row.totalSales) },
@@ -573,7 +582,7 @@ export default function DoctorCompetition() {
     ];
     return { key: scoreKey(row), name: row.name, branch: entry && mergeAllBranches ? entry.branch : row.branch, headline, stats, mine: currentDoctor(user, row) };
   }), [entryFor, mergeAllBranches, mode, pointsOf, requestCounts, requestsFor, user, visibleRows]);
-  const podiumTitle = mode === 'points' && pointsAvailable ? 'الأوائل بالنقط لحد امبارح'
+  const podiumTitle = mode === 'points' && pointsAvailable ? (period === 'cycle' ? 'الأوائل بالنقط لحد امبارح' : 'الأوائل بنقط الدورة')
     : mode === 'sales' ? 'الأوائل بالمبيعات' : mode === 'invoices' ? 'الأوائل بعدد الفواتير'
     : mode === 'average' ? 'الأوائل بمتوسط الفاتورة' : mode === 'requests' ? 'الأوائل بطلبات المتابعة' : 'الأوائل';
 
@@ -640,9 +649,9 @@ export default function DoctorCompetition() {
       <h1 className="mt-1 text-xl font-black text-white">ترتيب جميع الدكاترة</h1>
       <p className="mt-2 text-xs font-bold text-slate-300">{mergeAllBranches ? 'يتم دمج مبيعات وفواتير نفس الدكتور في جميع الفروع ويظهر مرة واحدة.' : `يتم احتساب أداء كل دكتور داخل ${effectiveBranch} فقط.`}</p>
       <p className="mt-1 text-xs font-bold text-amber-200">
-        {period === 'cycle'
-          ? `النقط من ١٠٠ لحد امبارح، وكل دكتور بيتقارن بزمايله في فرعه${mergeAllBranches ? ' (الدكتور اللي بيشتغل في فرعين بيظهر بنقط الفرع اللي باع فيه أكتر)' : ''}: ${(pack?.scoring || []).map((item) => `${item.label} ${item.weight.toLocaleString('ar-EG')}`).join(' · ')}`
-          : 'نقط المسابقة بتتحسب على الدورة الحالية بس.'}
+        {cyclePeriod
+          ? `النقط من ١٠٠ ${period === 'cycle' ? 'لحد امبارح' : 'للدورة المختارة'}، وكل دكتور بيتقارن بزمايله في فرعه${mergeAllBranches ? ' (الدكتور اللي بيشتغل في فرعين بيظهر بنقط الفرع اللي باع فيه أكتر)' : ''}: ${(pack?.scoring || []).map((item) => `${item.label} ${item.weight.toLocaleString('ar-EG')}`).join(' · ')}`
+          : 'اختار دورة عشان تظهر نقط المسابقة.'}
       </p>
       {period === 'cycle' && (
         <p className="mt-1 text-xs font-bold text-teal-300">
@@ -657,16 +666,17 @@ export default function DoctorCompetition() {
     </section>
 
     <section className="grid gap-2 rounded-3xl border p-3 sm:grid-cols-3" style={surface}>
-      <select className="input-dark" value={period} onChange={(event) => setPeriod(event.target.value as DoctorCompetitionPeriod)}><option value="cycle">الدورة الحالية 26 إلى 25</option><option value="last30">آخر 30 يومًا</option><option value="last90">آخر 3 شهور</option></select>
+      <select aria-label="الفترة" className="input-dark" value={period} onChange={(event) => setPeriod(event.target.value as DoctorCompetitionPeriod)}><option value="cycle">الدورة الحالية 26 إلى 25</option><option value="previousCycle">الدورة السابقة</option><option value="twoCyclesAgo">الدورة قبل السابقة</option><option value="last30">آخر 30 يومًا</option><option value="last90">آخر 3 شهور</option></select>
       {canViewAllBranches(user) ? (
         <select className="input-dark" value={branchFilter} onChange={(event) => setBranchFilter(event.target.value)}><option value={ALL_BRANCHES}>{ALL_BRANCHES}</option>{BRANCHES.map((branch) => <option key={branch} value={branch}>{branch}</option>)}</select>
       ) : (
         <div className="input-dark flex items-center text-slate-200">{branchFilter}</div>
       )}
-      <select className="input-dark" value={mode} onChange={(event) => setMode(event.target.value as RankingMode)}>{period === 'cycle' ? <option value="points">الترتيب حسب نقاط المسابقة</option> : null}<option value="sales">الترتيب حسب المبيعات</option><option value="invoices">الترتيب حسب عدد الفواتير</option><option value="average">الترتيب حسب متوسط الفاتورة</option><option value="requests">الترتيب حسب طلبات المتابعة</option></select>
+      <select className="input-dark" value={mode} onChange={(event) => setMode(event.target.value as RankingMode)}>{cyclePeriod ? <option value="points">الترتيب حسب نقاط المسابقة</option> : null}<option value="sales">الترتيب حسب المبيعات</option><option value="invoices">الترتيب حسب عدد الفواتير</option><option value="average">الترتيب حسب متوسط الفاتورة</option><option value="requests">الترتيب حسب طلبات المتابعة</option></select>
+      <p className="text-xs text-slate-300 sm:col-span-3">الفترة من {rangeStart} إلى {rangeEnd}</p>
     </section>
 
-    {canViewAllBranches(user) && hasPermission(user, 'manage_staff_accounts') ? <FollowupRequestsPanel branches={BRANCHES} doctors={rows.filter((row) => row.staffId).map((row) => ({ staffId: String(row.staffId), name: row.name }))} counts={requestCounts} onImported={() => setRequestsVersion((version) => version + 1)} /> : null}
+    {cyclePeriod && canViewAllBranches(user) && hasPermission(user, 'manage_staff_accounts') ? <FollowupRequestsPanel branches={BRANCHES} doctors={rows.filter((row) => row.staffId).map((row) => ({ staffId: String(row.staffId), name: row.name }))} counts={requestCounts} onImported={() => setRequestsVersion((version) => version + 1)} /> : null}
 
     {canViewAllBranches(user) ? <CompetitionDesignPackPanel branches={BRANCHES} branch={effectiveBranch || null} userBranch={user?.branch} /> : null}
 
@@ -737,7 +747,7 @@ export default function DoctorCompetition() {
                 <span>متوسط: {money(row.avgInvoice)}</span>
                 <span>تقييم: {review === null ? 'غير متاح' : `${review.toFixed(1)}/100`}</span>
                 <span>متابعات: {row.completedFollowups}</span>
-                <span>طلبات متابعة: {entry?.doctor.followup_requests != null ? entry.doctor.followup_requests.toLocaleString('ar-EG') : requestCounts === null ? 'غير متاح' : requestsFor(row).toLocaleString('ar-EG')}</span>
+                <span>طلبات متابعة: {requestCounts === null ? 'غير متاح' : requestsFor(row).toLocaleString('ar-EG')}</span>
                 {entry ? <>
                   <span>متوسط الشيفت: {money(entry.doctor.daily_average)}</span>
                   {entry.doctor.list_value !== null ? <span>حافز اللستة: {money(entry.doctor.list_incentive ?? 0)} ({(entry.doctor.list_units ?? 0).toLocaleString('ar-EG')} وحدة بـ {money(entry.doctor.list_value)})</span> : null}

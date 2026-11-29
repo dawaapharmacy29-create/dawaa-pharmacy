@@ -27,7 +27,7 @@ const PREVIOUS_AGGREGATE_TIMEOUT_MS = 5000;
 // سبب كانت قادرة تستهلك كل الـ20 ثانية بمفردها من غير أي مسار احتياطي.
 const ACCOUNTS_TIMEOUT_MS = 6000;
 
-export type DoctorCompetitionPeriod = 'last30' | 'last90' | 'last_3_months' | 'cycle' | 'custom';
+export type DoctorCompetitionPeriod = 'last30' | 'last90' | 'last_3_months' | 'cycle' | 'previousCycle' | 'twoCyclesAgo' | 'custom';
 
 export type DoctorCompetitionParams = {
   includeActiveRoster?: boolean;
@@ -256,7 +256,12 @@ export function rangeForDoctorCompetition(period: DoctorCompetitionPeriod = 'cyc
     return { start: localDateOnly(start), end: localDateOnly(now) };
   }
   if (period === 'custom') return { start: customStart || localDateOnly(now), end: customEnd || customStart || localDateOnly(now) };
-  return getPharmacyCycleRange(now);
+  const cairoToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(now);
+  const current = getPharmacyCycleRange(cairoToday);
+  if (period !== 'previousCycle' && period !== 'twoCyclesAgo') return current;
+  const start = new Date(`${current.start}T12:00:00`);
+  start.setMonth(start.getMonth() - (period === 'previousCycle' ? 1 : 2));
+  return getPharmacyCycleRange(start);
 }
 
 function previousRange(range: { start: string; end: string }) {

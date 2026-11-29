@@ -49,6 +49,7 @@ import {
 } from '@/lib/customerServiceTasks/followupUnderstanding';
 import RequestItemsPicker from '@/components/customerService/RequestItemsPicker';
 import { loadStockForCodes, type StockByCode } from '@/lib/inventory/stock';
+import { getPharmacyCycleRange } from '@/lib/pharmacy-cycle';
 import GroupFolder from '@/components/customerService/GroupFolder';
 import { markExportsDone, type GroupExport } from '@/lib/customerServiceTasks/groupFolder';
 
@@ -203,6 +204,14 @@ function FollowupsSection({
   const today = cairoToday();
   const [loaded, setLoaded] = useState<Loaded<FollowupCandidate> | null>(null);
   const [days, setDays] = useState(3);
+  const [importCycle, setImportCycle] = useState('recent');
+  const [savedError, setSavedError] = useState('');
+  const [savedPeriod, setSavedPeriod] = useState('recent');
+  const previousCycle = getPharmacyCycleRange(addDays(getPharmacyCycleRange(today).start, -1));
+  const importStart = importCycle === 'previous' ? previousCycle.start : addDays(today, -6);
+  const importEnd = importCycle === 'previous' ? previousCycle.end : today;
+  const savedStart = savedPeriod === 'previous' ? previousCycle.start : addDays(today, -3);
+  const savedEnd = previousCycle.end;
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [invoices, setInvoices] = useState<Record<string, string>>({});
@@ -215,13 +224,19 @@ function FollowupsSection({
 
   const loadSaved = useCallback(async () => {
     if (uploadOnly) return;
+    setSavedError('');
     try {
-      setSaved(await loadGroupFollowups(branchView || null, addDays(today, -3)));
+      const entries = await loadGroupFollowups(branchView || null, savedStart);
+      const cairoDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' });
+      setSaved(savedPeriod === 'previous' ? entries.filter(({ sent_at }) => {
+        const day = cairoDay.format(new Date(sent_at));
+        return day >= savedStart && day <= savedEnd;
+      }) : entries);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
-      setSaved([]);
+      setSavedError(e instanceof Error ? e.message : String(e));
+      setSaved(null);
     }
-  }, [branchView, today, uploadOnly]);
+  }, [branchView, savedStart, savedEnd, savedPeriod, uploadOnly]);
   useEffect(() => {
     void loadSaved();
   }, [loadSaved]);
@@ -236,16 +251,19 @@ function FollowupsSection({
       const content = await readChatFile(file);
       const all = followupCandidates(content, doctors);
       if (!all.length) throw new Error('empty');
-      // التصدير فيه الجروب من أوله: بناخد آخر أسبوع بس (أقصى فترة للمراجعة) ومن غير اللي اتسجل قبل كده.
-      const week = addDays(today, -6);
-      const { rows, already } = await onlyNew(
-        'followups',
-        all.filter((r) => r.sentAtLocal.slice(0, 10) >= week)
-      );
+      const inRange = all.filter((r) => {
+        const day = r.sentAtLocal.slice(0, 10);
+        return day >= importStart && day <= importEnd;
+      });
+      if (!inRange.length) {
+        toast.info(`مفيش رسائل في الفترة ${importStart} إلى ${importEnd}`);
+        return;
+      }
+      const { rows, already } = await onlyNew('followups', inRange);
       if (!rows.length) {
-        if (keys.length) markExportsDone(keys);
+        if (keys.length && importCycle === 'recent') markExportsDone(keys);
         setFolderVersion((v) => v + 1);
-        toast.success('مفيش رسايل جديدة في الملف ده، كله اتسجل قبل كده');
+        toast.success('كل رسائل الفترة المختارة موجودة في سجل المتابعات');
         return;
       }
       const branch = detectGroupBranch(file.name, content) ?? '';
@@ -270,7 +288,9 @@ function FollowupsSection({
   }
 
   const from = addDays(today, -(days - 1));
-  const shown = (loaded?.rows ?? []).filter((r) => r.sentAtLocal.slice(0, 10) >= from);
+  const shown = (loaded?.rows ?? []).filter(
+    (r) => importCycle === 'previous' || r.sentAtLocal.slice(0, 10) >= from
+  );
   const codeOf = (r: FollowupCandidate) => {
     const typed = (codes[r.fingerprint] ?? '')
       .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
@@ -296,7 +316,7 @@ function FollowupsSection({
     if (!saved?.length) return;
     const blob = await exportFollowupsWorkbook(
       saved,
-      `متابعات الجروب ${branchView || 'الفرعين'} — من ${addDays(today, -3)}`
+      `متابعات الجروب ${branchView || 'الفرعين'} — من ${savedStart}`
     );
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -334,7 +354,9 @@ function FollowupsSection({
       toast.success(parts.join(' · '), { duration: 10000 });
       if (r.tasks) onTasksAdded?.();
       onUploaded?.();
-      if (loaded.keys.length) markExportsDone(loaded.keys);
+      if (loaded.keys.length && importCycle === 'recent' && shown.length === loaded.rows.length) {
+        markExportsDone(loaded.keys);
+      }
       setFolderVersion((v) => v + 1);
       setLoaded(null);
       await loadSaved();
@@ -353,6 +375,11 @@ function FollowupsSection({
           subtitle="صدّري الجروب من الواتساب (من غير وسائط) وارفعيه. كل حالة فيها كود أو رقم عميل بتبقى مهمة في شيت النهارده، وبتتحسب للدكتور في المسابقة."
         />
         <div className="mt-3 flex flex-wrap items-center gap-2">
+          <select aria-label="فترة استيراد جروب المتابعات" className="input-field w-auto"
+            value={importCycle} disabled={busy || !!loaded} onChange={(e) => setImportCycle(e.target.value)}>
+            <option value="recent">متابعات آخر أسبوع</option>
+            <option value="previous">الدورة السابقة ({previousCycle.start} إلى {previousCycle.end})</option>
+          </select>
           <FilePick label="ارفعي تصدير جروب المتابعات" busy={busy} onFile={(f) => void open(f)} />
           <GroupFolder
             kind="followups"
@@ -372,7 +399,7 @@ function FollowupsSection({
                   <option key={b}>{b}</option>
                 ))}
               </select>
-              <select
+              {importCycle === 'recent' ? <select
                 className="input-field w-auto"
                 value={days}
                 onChange={(e) => setDays(Number(e.target.value))}
@@ -381,7 +408,7 @@ function FollowupsSection({
                 <option value={2}>امبارح والنهارده</option>
                 <option value={3}>آخر ٣ أيام</option>
                 <option value={7}>آخر أسبوع (اللي أقدم من ٣ أيام بيتحسب للدكتور بس)</option>
-              </select>
+              </select> : null}
             </>
           ) : null}
         </div>
@@ -506,10 +533,15 @@ function FollowupsSection({
       {uploadOnly ? null : (
         <Panel>
           <SectionTitle
-            title="اللي اترفع آخر ٣ أيام"
+            title="سجل جروب المتابعات"
             subtitle="كل حالة: بقت مهمة على مين، ونتيجتها لو اتعملت"
           />
-          <div className="mt-2 flex gap-2">
+          <div className="mt-2 flex flex-wrap gap-2">
+            <select aria-label="فترة سجل المتابعات" className="input-field w-auto"
+              value={savedPeriod} onChange={(e) => setSavedPeriod(e.target.value)}>
+              <option value="recent">آخر ٣ أيام</option>
+              <option value="previous">الدورة السابقة</option>
+            </select>
             <select
               className="input-field w-auto"
               value={branchView}
@@ -534,12 +566,14 @@ function FollowupsSection({
               <Download size={16} /> ملف إكسيل للفريق
             </button>
           </div>
-          {!saved ? (
+          {savedError ? (
+            <p role="alert" className="mt-3 text-sm text-red-400">{savedError}</p>
+          ) : !saved ? (
             <div className="flex justify-center p-6">
               <Loader2 className="animate-spin" />
             </div>
           ) : saved.length === 0 ? (
-            <EmptyState label="مفيش حالات اترفعت آخر ٣ أيام" />
+            <EmptyState label="مفيش حالات محفوظة في سجل المتابعات للفترة المختارة" />
           ) : (
             <div className="mt-2 overflow-x-auto">
               <table className="w-full text-sm">
