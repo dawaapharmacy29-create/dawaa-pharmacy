@@ -8,7 +8,7 @@ import {
   SectionTitle,
 } from '@/components/dashboard/DashboardPrimitives';
 import LiberationTrend from '@/components/inventory/LiberationTrend';
-import { download, exportSheets, type Col } from '@/lib/inventory/stock';
+import { download, exportSheets, loadInventoryOverview, type Col, type InvOver } from '@/lib/inventory/stock';
 import {
   ACTIONS,
   libTotals,
@@ -16,6 +16,9 @@ import {
   liberationTicker,
   loadLiberation,
   type LibAction,
+  type LibDead,
+  type LibExpired,
+  type LibNear,
   type Liberation,
   type PlanRow,
 } from '@/lib/inventory/liberation';
@@ -53,6 +56,32 @@ const TABS = {
 } as const;
 type Tab = keyof typeof TABS;
 
+const EXPORT_FILTERS = {
+  plan: 'الخطة',
+  dead: 'الرواكد',
+  slow: 'البطيء',
+  near: 'قرب الانتهاء',
+  expired: 'المنتهي على الرف',
+  expiryStore: 'مخزن الإكسبير',
+  overstock: 'المخزون الزائد',
+  doctors: 'الدكاترة',
+} as const;
+type ExportFilter = keyof typeof EXPORT_FILTERS;
+
+function stockColumns<T extends { branch: string; code: string; name: string | null; qty: number; value: number }>(): Col<T>[] {
+  return [
+    { header: 'الفرع', width: 12, value: (row) => short(row.branch) },
+    { header: 'الكود', width: 12, value: (row) => row.code },
+    { header: 'الصنف', width: 40, value: (row) => row.name },
+    { header: 'الكمية', width: 12, value: (row) => row.qty },
+    { header: 'القيمة (ج)', width: 15, value: (row) => row.value },
+  ];
+}
+
+function exportSheet<T>(name: string, rows: T[], cols: Col<T>[]) {
+  return { name, rows, cols: cols as Col<never>[] };
+}
+
 function ActionChip({ a }: { a: LibAction }) {
   const x = ACTIONS[a];
   return (
@@ -88,12 +117,17 @@ export default function StockLiberation() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<Tab>('plan');
+  const [exportFilter, setExportFilter] = useState<ExportFilter>('plan');
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const [loadedBranch, setLoadedBranch] = useState<string | null>(null);
   const [actionFilter, setActionFilter] = useState<LibAction | ''>('');
 
   const load = useCallback(async () => {
     setBusy(true);
     try {
       setData(await loadLiberation(branch || null));
+      setLoadedBranch(branch);
       setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -110,57 +144,103 @@ export default function StockLiberation() {
   const ticker = useMemo(() => (data && !data.empty ? liberationTicker(data) : []), [data]);
   const shownPlan = actionFilter ? plan.filter((r) => r.action === actionFilter) : plan;
 
-  async function exportAll() {
-    if (!data) return;
-    const planCols: Col<PlanRow>[] = [
-      { header: 'الفرع', width: 10, value: (r) => short(r.branch) },
-      { header: 'الكود', width: 9, value: (r) => r.code },
-      { header: 'الصنف', width: 34, value: (r) => r.name },
-      { header: 'المطلوب', width: 18, value: (r) => ACTIONS[r.action].label },
-      { header: 'ليه', width: 50, value: (r) => r.why },
-      { header: 'القيمة', width: 11, value: (r) => Math.round(r.value) },
-      { header: 'المورد', width: 18, value: (r) => r.supplier },
-    ];
-    const blob = await exportSheets(
-      [
-        { name: 'الخطة', rows: plan, cols: planCols as Col<never>[] },
-        {
-          name: 'الدكاترة',
-          rows: data.doctors,
-          cols: [
-            {
-              header: 'الفرع',
-              width: 10,
-              value: (r: Liberation['doctors'][number]) => short(r.branch),
-            },
-            { header: 'الدكتور', width: 20, value: (r: Liberation['doctors'][number]) => r.seller },
-            {
-              header: 'صرف تقيل (ج)',
-              width: 13,
-              value: (r: Liberation['doctors'][number]) => r.value,
-            },
-            {
-              header: 'منه قرب الانتهاء',
-              width: 14,
-              value: (r: Liberation['doctors'][number]) => r.near_value,
-            },
-            {
-              header: '% من بيعه',
-              width: 10,
-              value: (r: Liberation['doctors'][number]) => r.share,
-            },
-            {
-              header: 'أكتر أصناف',
-              width: 50,
-              value: (r: Liberation['doctors'][number]) =>
-                r.top.map((x) => x.name ?? x.code).join('، '),
-            },
-          ] as Col<never>[],
-        },
-      ],
-      `تحرير المخزون — ملف ${data.upload.day}`
-    );
-    download(blob, `تحرير-المخزون-${data.upload.day}.xlsx`);
+  async function exportExcel(filter?: ExportFilter) {
+    if (!data || busy || exporting || loadedBranch !== branch) return;
+    setExporting(true);
+    setExportError('');
+    try {
+      const planCols: Col<PlanRow>[] = [
+        { header: 'الفرع', width: 10, value: (r) => short(r.branch) },
+        { header: 'الكود', width: 9, value: (r) => r.code },
+        { header: 'الصنف', width: 34, value: (r) => r.name },
+        { header: 'المطلوب', width: 18, value: (r) => ACTIONS[r.action].label },
+        { header: 'ليه', width: 50, value: (r) => r.why },
+        { header: 'القيمة', width: 11, value: (r) => Math.round(r.value) },
+        { header: 'المورد', width: 18, value: (r) => r.supplier },
+      ];
+      const movementCols: Col<LibDead>[] = [
+        ...stockColumns<LibDead>(),
+        { header: 'آخر بيع', width: 15, value: (r) => r.last_sale },
+        { header: 'آخر شراء', width: 15, value: (r) => r.last_buy },
+        { header: 'المورد', width: 24, value: (r) => r.supplier },
+        { header: 'المطلوب', width: 20, value: (r) => ACTIONS[r.action].label },
+      ];
+      const expiryCols: Col<LibExpired>[] = [
+        ...stockColumns<LibExpired>(),
+        { header: 'المخزن', width: 22, value: (r) => r.store },
+        { header: 'الصلاحية', width: 15, value: (r) => r.expiry },
+        { header: 'المورد', width: 24, value: (r) => r.supplier },
+        { header: 'المطلوب', width: 20, value: (r) => ACTIONS[r.action].label },
+      ];
+      const nearCols: Col<LibNear>[] = [
+        ...expiryCols,
+        { header: 'الأيام الباقية', width: 15, value: (r) => r.days },
+        { header: 'الكمية في خطر', width: 16, value: (r) => r.risk_qty },
+        { header: 'القيمة في خطر (ج)', width: 20, value: (r) => r.risk_value },
+      ];
+      const overstockCols: Col<InvOver>[] = [
+        ...stockColumns<InvOver>(),
+        { header: 'أيام التغطية', width: 16, value: (r) => r.cover_days },
+        { header: 'الكمية الزائدة', width: 16, value: (r) => r.excess_qty },
+        { header: 'قيمة الزيادة (ج)', width: 18, value: (r) => r.excess_value },
+      ];
+      const overstock = !filter || filter === 'overstock'
+        ? await loadInventoryOverview({ branch: branch || null, budget: null, coverDays: 21 })
+        : null;
+      if ((!filter || filter === 'overstock') && overstock?.upload.day !== data.upload.day) {
+        throw new Error('تعذّر مطابقة ملف المخزون الزائد. حدّث الصفحة وجرّب تاني.');
+      }
+      const planName = filter === 'plan' && actionFilter ? ACTIONS[actionFilter].label : EXPORT_FILTERS.plan;
+      const sheets = {
+        plan: exportSheet(planName, filter === 'plan' ? shownPlan : plan, planCols),
+        dead: exportSheet(EXPORT_FILTERS.dead, data.dead.filter((r) => r.status === 'dead'), movementCols),
+        slow: exportSheet(EXPORT_FILTERS.slow, data.dead.filter((r) => r.status === 'slow'), movementCols),
+        near: exportSheet(EXPORT_FILTERS.near, data.near_expiry, nearCols),
+        expired: exportSheet(EXPORT_FILTERS.expired, data.expired.filter((r) => r.kind !== 'expiry'), expiryCols),
+        expiryStore: exportSheet(EXPORT_FILTERS.expiryStore, data.expired.filter((r) => r.kind === 'expiry'), expiryCols),
+        overstock: exportSheet(EXPORT_FILTERS.overstock, overstock?.overstock ?? [], overstockCols),
+        doctors: exportSheet(EXPORT_FILTERS.doctors, data.doctors, [
+              {
+                header: 'الفرع',
+                width: 10,
+                value: (r: Liberation['doctors'][number]) => short(r.branch),
+              },
+              { header: 'الدكتور', width: 20, value: (r: Liberation['doctors'][number]) => r.seller },
+              {
+                header: 'صرف تقيل (ج)',
+                width: 13,
+                value: (r: Liberation['doctors'][number]) => r.value,
+              },
+              {
+                header: 'منه قرب الانتهاء',
+                width: 14,
+                value: (r: Liberation['doctors'][number]) => r.near_value,
+              },
+              {
+                header: '% من بيعه',
+                width: 10,
+                value: (r: Liberation['doctors'][number]) => r.share,
+              },
+              {
+                header: 'أكتر أصناف',
+                width: 50,
+                value: (r: Liberation['doctors'][number]) =>
+                  r.top.map((x) => x.name ?? x.code).join('، '),
+              },
+            ]),
+      };
+      const label = filter ? sheets[filter].name : 'كل التصنيفات';
+      const scope = branch ? short(branch) : 'الفرعين';
+      const blob = await exportSheets(
+        filter ? [sheets[filter]] : Object.values(sheets),
+        `تحرير المخزون — ${label} — ${scope} — ملف ${data.upload.day} — حسب البيانات المتاحة في التقرير`
+      );
+      download(blob, `تحرير-المخزون-${label}-${scope}-${data.upload.day}.xlsx`);
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : 'تعذّر تصدير الإكسيل');
+    } finally {
+      setExporting(false);
+    }
   }
 
   if (error)
@@ -232,12 +312,34 @@ export default function StockLiberation() {
           </button>
           <button
             className="btn-secondary mr-auto inline-flex items-center gap-1 !py-1"
-            onClick={() => void exportAll()}
+            type="button"
+            disabled={busy || exporting || loadedBranch !== branch}
+            onClick={() => void exportExcel()}
           >
-            <Download size={14} /> إكسيل الخطة
+            <Download size={14} /> إكسيل كل التصنيفات
+          </button>
+          <select
+            aria-label="تصنيف ملف الإكسيل"
+            className="btn-secondary !py-1"
+            value={exportFilter}
+            onChange={(event) => setExportFilter(event.target.value as ExportFilter)}
+          >
+            {(Object.entries(EXPORT_FILTERS) as [ExportFilter, string][]).map(([key, label]) => (
+              <option key={key} value={key}>{label}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn-secondary inline-flex items-center gap-1 !py-1"
+            disabled={busy || exporting || loadedBranch !== branch}
+            onClick={() => void exportExcel(exportFilter)}
+          >
+            {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+            إكسيل التصنيف المختار
           </button>
         </div>
 
+        {exportError ? <p role="alert" className="mt-2 text-sm text-[var(--dawaa-status-danger-text)]">{exportError}</p> : null}
         <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
           <MiniBox label="رأس المال في المخزون (بالتكلفة)" value={money(t.capital)} tone="blue" />
           <MiniBox
@@ -356,7 +458,10 @@ export default function StockLiberation() {
               key={k}
               type="button"
               className={tab === k ? 'btn-primary !py-1' : 'btn-secondary !py-1'}
-              onClick={() => setTab(k)}
+              onClick={() => {
+                setTab(k);
+                setExportFilter(k);
+              }}
             >
               {TABS[k]}
             </button>
