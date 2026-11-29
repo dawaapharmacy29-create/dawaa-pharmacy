@@ -51,7 +51,7 @@ import { normalizeRole } from '@/lib/core/permissionSystem';
 // شيت مهام خدمة العملاء اليومي: كل واحد في الفريق بيحمّل مهامه الصبح، يشتغل على الإكسيل، ويرفعه آخر اليوم.
 // اللي يفتح الصفحة لأي حد تاني هو مفتاح customer_service_daily_tasks من صلاحيات الحسابات، والإدارة بمفتاح _manage.
 
-type PageTab = 'mine' | 'files' | 'purchases' | 'transfers' | 'groups' | 'team' | 'competition' | 'errors';
+type PageTab = 'mine' | 'files' | 'purchases' | 'transfers' | 'groups' | 'team' | 'competition' | 'errors' | 'conversations';
 const PAGE_TABS: PageTab[] = [
   'mine',
   'files',
@@ -61,6 +61,7 @@ const PAGE_TABS: PageTab[] = [
   'team',
   'competition',
   'errors',
+  'conversations',
 ];
 
 function cycleStart(today: string): string {
@@ -200,9 +201,12 @@ export default function CustomerServiceTasks() {
             </button>
           ) : null}
           {checkPermission('view_reviews') ? (
-            <Link className="btn-secondary" to="/whatsapp-smart-folder-watcher">
-              ربط فولدر محادثات العملاء
-            </Link>
+            <button
+              className={tab === 'conversations' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setTab('conversations')}
+            >
+              محادثات العملاء
+            </button>
           ) : null}
           <button
             className={tab === 'competition' ? 'btn-primary' : 'btn-secondary'}
@@ -222,6 +226,8 @@ export default function CustomerServiceTasks() {
         <MorningTransfersTab key={`${reviewBranch}:${reviewDay}`} initialBranch={reviewBranch} initialDay={reviewDay} />
       ) : tab === 'groups' ? (
         <GroupsTab />
+      ) : tab === 'conversations' && checkPermission('view_reviews') ? (
+        <CustomerConversationsTab />
       ) : tab === 'errors' && isTopManager ? (
         <DoctorEntryErrorsTab today={today} />
       ) : tab === 'team' && settings.can_manage ? (
@@ -230,6 +236,25 @@ export default function CustomerServiceTasks() {
         <SheetTab today={today} settings={settings} canReviewConversations={checkPermission('view_reviews')} />
       )}
     </div>
+  );
+}
+
+function CustomerConversationsTab() {
+  return (
+    <Panel>
+      <SectionTitle
+        title="تصدير وتحليل محادثات العملاء"
+        subtitle="صدّري محادثات العملاء الفردية من واتساب من غير وسائط. اربطي فولدر التصدير من Chrome أو Edge على الكمبيوتر، وبعدها اضغطي «فحص الآن» عشان التحليل يتسجّل في التطبيق."
+      />
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Link to="/whatsapp-smart-folder-watcher" className="btn-primary">
+          ربط فولدر التصدير وفحص الملفات
+        </Link>
+        <Link to="/reviews" className="btn-secondary">
+          عرض المحادثات والتقييمات
+        </Link>
+      </div>
+    </Panel>
   );
 }
 
@@ -390,22 +415,6 @@ function SheetTab({ today, settings, canReviewConversations }: {
 
   return (
     <div className="space-y-4">
-      {canReviewConversations ? (
-        <Panel>
-          <SectionTitle
-            title="تصدير وتحليل محادثات العملاء"
-            subtitle="صدّري محادثات العملاء الفردية من واتساب من غير وسائط. اربطي فولدر التصدير من Chrome أو Edge على الكمبيوتر، وبعدها اضغطي «فحص الآن» عشان التحليل يتسجّل في التطبيق."
-          />
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Link to="/whatsapp-smart-folder-watcher" className="btn-primary">
-              ربط فولدر التصدير وفحص الملفات
-            </Link>
-            <Link to="/reviews" className="btn-secondary">
-              عرض المحادثات والتقييمات
-            </Link>
-          </div>
-        </Panel>
-      ) : null}
       {who === settings.me ? (
         <MorningChecklist tasks={tasks} canReviewConversations={canReviewConversations} />
       ) : null}
@@ -561,39 +570,46 @@ function SheetTab({ today, settings, canReviewConversations }: {
                   />
                 ))}
             </div>
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-right opacity-70">
-                    <th className="p-2">النوع</th>
-                    <th className="p-2">الفرع</th>
-                    <th className="p-2">العميل</th>
-                    <th className="p-2">السبب</th>
-                    {all ? <th className="p-2">مع</th> : null}
-                    <th className="p-2">النتيجة</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tasks.slice(0, 200).map((t) => (
-                    <tr key={t.id} className="border-t border-[var(--dawaa-theme-border)]">
-                      <td className="p-2 whitespace-nowrap">{sourceLabel(t.source)}</td>
-                      <td className="p-2 whitespace-nowrap">{t.branch.replace('فرع ', '')}</td>
-                      <td className="p-2">
-                        {t.customer_name}
-                        <span className="block text-xs opacity-60">
-                          {t.customer_code} · {t.customer_phone ?? 'من غير رقم'}
-                        </span>
-                      </td>
-                      <td className="p-2 text-xs">{t.reason}</td>
-                      {all ? (
-                        <td className="p-2 whitespace-nowrap text-xs">{t.assigned_name ?? '—'}</td>
-                      ) : null}
-                      <td className="p-2 whitespace-nowrap text-xs">{t.result_label ?? '—'}</td>
+            <details className="group mt-3 rounded-lg border border-[var(--dawaa-theme-border)]">
+              <summary className="cursor-pointer p-3 font-semibold">
+                <span className="group-open:hidden">عرض</span>
+                <span className="hidden group-open:inline">إخفاء</span>{' '}
+                تفاصيل مهام اليوم ({tasks.length})
+              </summary>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-right opacity-70">
+                      <th className="p-2">النوع</th>
+                      <th className="p-2">الفرع</th>
+                      <th className="p-2">العميل</th>
+                      <th className="p-2">السبب</th>
+                      {all ? <th className="p-2">مع</th> : null}
+                      <th className="p-2">النتيجة</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {tasks.slice(0, 200).map((t) => (
+                      <tr key={t.id} className="border-t border-[var(--dawaa-theme-border)]">
+                        <td className="p-2 whitespace-nowrap">{sourceLabel(t.source)}</td>
+                        <td className="p-2 whitespace-nowrap">{t.branch.replace('فرع ', '')}</td>
+                        <td className="p-2">
+                          {t.customer_name}
+                          <span className="block text-xs opacity-60">
+                            {t.customer_code} · {t.customer_phone ?? 'من غير رقم'}
+                          </span>
+                        </td>
+                        <td className="p-2 text-xs">{t.reason}</td>
+                        {all ? (
+                          <td className="p-2 whitespace-nowrap text-xs">{t.assigned_name ?? '—'}</td>
+                        ) : null}
+                        <td className="p-2 whitespace-nowrap text-xs">{t.result_label ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
           </>
         )}
       </Panel>
@@ -811,44 +827,51 @@ function TeamTab({
           </div>
         ) : (
           <div className="mt-3 space-y-4">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-right opacity-70">
-                    <th className="p-2">الاسم</th>
-                    <th className="p-2">مهام</th>
-                    <th className="p-2">اتعملت</th>
-                    <th className="p-2">رد</th>
-                    <th className="p-2">مردش</th>
-                    <th className="p-2">هيشتري / أوردر</th>
-                    <th className="p-2">شكاوى</th>
-                    <th className="p-2">اشترى خلال أسبوع</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {overview.members.map((m) => (
-                    <tr
-                      key={m.staff_account_id ?? m.name}
-                      className="border-t border-[var(--dawaa-theme-border)]"
-                    >
-                      <td className="p-2 font-bold">{m.name}</td>
-                      <td className="p-2">{m.tasks}</td>
-                      <td className="p-2">
-                        {m.done} {m.tasks ? `(${Math.round((m.done / m.tasks) * 100)}%)` : ''}
-                      </td>
-                      <td className="p-2">
-                        {m.reached ?? 0}{' '}
-                        {m.done ? `(${Math.round(((m.reached ?? 0) / m.done) * 100)}%)` : ''}
-                      </td>
-                      <td className="p-2">{m.no_answer}</td>
-                      <td className="p-2">{m.will_buy ?? 0}</td>
-                      <td className="p-2">{m.complaints}</td>
-                      <td className="p-2">{m.bought_after}</td>
+            <details className="group mt-3 rounded-lg border border-[var(--dawaa-theme-border)]">
+              <summary className="cursor-pointer p-3 font-semibold">
+                <span className="group-open:hidden">عرض</span>
+                <span className="hidden group-open:inline">إخفاء</span>{' '}
+                تفاصيل أداء الفريق ({overview.members.length})
+              </summary>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-right opacity-70">
+                      <th className="p-2">الاسم</th>
+                      <th className="p-2">مهام</th>
+                      <th className="p-2">اتعملت</th>
+                      <th className="p-2">رد</th>
+                      <th className="p-2">مردش</th>
+                      <th className="p-2">هيشتري / أوردر</th>
+                      <th className="p-2">شكاوى</th>
+                      <th className="p-2">اشترى خلال أسبوع</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {overview.members.map((m) => (
+                      <tr
+                        key={m.staff_account_id ?? m.name}
+                        className="border-t border-[var(--dawaa-theme-border)]"
+                      >
+                        <td className="p-2 font-bold">{m.name}</td>
+                        <td className="p-2">{m.tasks}</td>
+                        <td className="p-2">
+                          {m.done} {m.tasks ? `(${Math.round((m.done / m.tasks) * 100)}%)` : ''}
+                        </td>
+                        <td className="p-2">
+                          {m.reached ?? 0}{' '}
+                          {m.done ? `(${Math.round(((m.reached ?? 0) / m.done) * 100)}%)` : ''}
+                        </td>
+                        <td className="p-2">{m.no_answer}</td>
+                        <td className="p-2">{m.will_buy ?? 0}</td>
+                        <td className="p-2">{m.complaints}</td>
+                        <td className="p-2">{m.bought_after}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {overview.by_source.map((s) => (
                 <MiniBox
