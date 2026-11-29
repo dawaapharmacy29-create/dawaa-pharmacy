@@ -29,7 +29,7 @@ function Item({
   n: number;
   title: string;
   hint: string;
-  count: Count;
+  count?: Count;
   to?: string;
 }) {
   const done = !!count && count.done >= count.total;
@@ -45,7 +45,9 @@ function Item({
         <div className="text-xs opacity-70">{hint}</div>
       </div>
       <span className="whitespace-nowrap text-sm font-black">
-        {count == null ? (
+        {count === undefined ? (
+          'افتح الاستيراد'
+        ) : count === null ? (
           <Loader2 size={16} className="animate-spin" />
         ) : count.total ? (
           `${count.done} / ${count.total}`
@@ -58,7 +60,10 @@ function Item({
   return to ? <Link to={to}>{body}</Link> : body;
 }
 
-export default function MorningChecklist({ tasks }: { tasks: DailyTask[] | null }) {
+export default function MorningChecklist({ tasks, canReviewConversations }: {
+  tasks: DailyTask[] | null;
+  canReviewConversations?: boolean;
+}) {
   const [purchases, setPurchases] = useState<Count>(null);
   const [transfers, setTransfers] = useState<Count>(null);
   const [files, setFiles] = useState<Count>(null);
@@ -95,8 +100,8 @@ export default function MorningChecklist({ tasks }: { tasks: DailyTask[] | null 
     <Panel>
       <SectionTitle
         icon={<ClipboardCheck size={18} />}
-        title="التشيك ليست أول ما توصلي"
-        subtitle="بالترتيب · كل بند بيتعلّم لوحده لما الشغل يخلص"
+        title="التشيك ليست اليومية"
+        subtitle="تابعي تقدّم مهام اليوم وافتحي خطوة تصدير المحادثات من نفس القائمة"
       />
       <div className="mt-3 grid gap-2 lg:grid-cols-2">
         <Item
@@ -129,9 +134,17 @@ export default function MorningChecklist({ tasks }: { tasks: DailyTask[] | null 
         <Item
           n={4}
           title="كمّلي باقي مهام الشيت"
-          hint="المتابعات والطلبات والمنتظمين واللي قلّلوا — وفي الآخر ارفعي الشيت وصدّري المحادثات"
+          hint="المتابعات والطلبات والمنتظمين واللي قلّلوا. ارفعي شيت النتائج بعد الشغل"
           count={count(others)}
         />
+        {canReviewConversations ? (
+          <Item
+            n={5}
+            title="صدّري محادثات العملاء وراجعي التحليل"
+            hint="صدّري المحادثات من واتساب، اربطي فولدر التصدير وافحصي الملفات. حالة كل ملف تظهر في شاشة الاستيراد."
+            to="/customer-service-tasks?tab=conversations"
+          />
+        ) : null}
       </div>
       {error ? (
         <p className="mt-2 text-xs text-[var(--dawaa-status-danger-text)]">{error}</p>
