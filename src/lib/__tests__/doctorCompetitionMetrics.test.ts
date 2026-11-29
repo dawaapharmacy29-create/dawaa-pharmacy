@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 const fetchSalesInvoicesPagedSafeMock = vi.fn();
+const invoiceIncentivesMock = vi.fn();
 
 vi.mock('@/lib/salesInvoiceQueries', () => ({
   fetchSalesInvoicesPagedSafe: (...args: unknown[]) => fetchSalesInvoicesPagedSafeMock(...args),
@@ -28,6 +29,7 @@ vi.mock('@/lib/supabase', () => ({
       if (fn === 'get_competition_doctor_sales_v1') {
         return { data: null, error: { message: 'aggregate unavailable in invoice fallback tests' } };
       }
+      if (fn === 'get_doctor_competition_invoice_incentives_v1') return invoiceIncentivesMock();
       return { data: [], error: null };
     },
     from: (table: string) => {
@@ -43,7 +45,7 @@ vi.mock('@/lib/supabase', () => ({
   },
 }));
 
-import { getDoctorCompetitionMetrics } from '@/lib/doctorCompetitionMetrics';
+import { getDoctorCompetitionMetrics, rangeForDoctorCompetition } from '@/lib/doctorCompetitionMetrics';
 
 function invoiceRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -64,6 +66,7 @@ function invoiceRow(overrides: Record<string, unknown> = {}) {
 describe('doctorCompetitionMetrics eligibility', () => {
   beforeEach(() => {
     fetchSalesInvoicesPagedSafeMock.mockReset();
+    invoiceIncentivesMock.mockReset().mockResolvedValue({ data: [], error: null });
   });
 
   it('aggregates sales_invoices doctor rows directly and uses invoice fields', async () => {
@@ -242,6 +245,7 @@ describe('doctorCompetitionMetrics eligibility', () => {
   });
 
   it('does not pick stagnant winner when stagnant data is disabled', async () => {
+    invoiceIncentivesMock.mockResolvedValueOnce({ data: null, error: { message: 'source unavailable' } });
     fetchSalesInvoicesPagedSafeMock
       .mockResolvedValueOnce([invoiceRow({ seller_name: 'د/ سارة', net_amount: 12000 })])
       .mockResolvedValueOnce([invoiceRow({ seller_name: 'د/ سارة', net_amount: 10000 })]);
@@ -273,5 +277,20 @@ describe('doctorCompetitionMetrics eligibility', () => {
 
     expect(metrics.eligibleRows.some((row) => row.name === 'غير محدد')).toBe(false);
     expect(metrics.metadata.invoiceRowsWithoutDoctorCount).toBe(1);
+  });
+});
+
+
+describe('doctor competition cycle periods', () => {
+  it('uses Cairo midnight and returns both complete prior cycles across a year boundary', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-25T22:15:00Z'));
+      expect(rangeForDoctorCompetition('cycle')).toEqual({ start: '2026-01-26', end: '2026-02-25' });
+      expect(rangeForDoctorCompetition('previousCycle')).toEqual({ start: '2025-12-26', end: '2026-01-25' });
+      expect(rangeForDoctorCompetition('twoCyclesAgo')).toEqual({ start: '2025-11-26', end: '2025-12-25' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
