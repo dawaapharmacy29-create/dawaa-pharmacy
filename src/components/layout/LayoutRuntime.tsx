@@ -67,6 +67,7 @@ const TEAM_DAWAA_ASSISTANT_ALLOWED_PATHS = new Set([
   '/customer-service-tasks',
   '/customer-requests',
   '/reviews',
+  '/whatsapp-smart-folder-watcher',
   '/customer-coding',
   '/quick-replies',
   '/welcome-messages',
