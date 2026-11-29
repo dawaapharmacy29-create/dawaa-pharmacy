@@ -848,6 +848,88 @@ export default function DrWaelFingerprints() {
 }
 
 // «البصمات اليدوية»: from a name to a saved punch in seconds, with what that employee already has this cycle.
+function parseOneDayShiftMessage(message: string) {
+  const normalized = message.trim().replace(/[٠-٩۰-۹]/g, (digit) =>
+    String(digit.charCodeAt(0) & 15)
+  );
+  const match = normalized.match(/^غيّ?ر\s+شيفت\s+(.+?)\s+(?:يوم\s+)?(\d{4}-\d{2}-\d{2})\s+من\s+([01]\d|2[0-3]):([0-5]\d)\s+ل(?:حد|ـ)?\s*([01]\d|2[0-3]):([0-5]\d)$/u);
+  if (!match) return null;
+  const [, name, day, startHour, startMinute, endHour, endMinute] = match;
+  const date = new Date(day + 'T00:00:00Z');
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== day) return null;
+  const duration = (Number(endHour) * 60 + Number(endMinute) - Number(startHour) * 60 - Number(startMinute) + 1440) % 1440;
+  if (!duration || duration > 18 * 60) return null;
+  return { name, day, start: startHour + ':' + startMinute, end: endHour + ':' + endMinute };
+}
+
+function OneDayShiftFromMessage({ employees, today, onSaved }: {
+  employees: DrWaelEmployee[];
+  today: string;
+  onSaved: () => void;
+}) {
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState('');
+  const draft = parseOneDayShiftMessage(message);
+  const matching = draft ? employees.filter((employee) =>
+    employee.active && matchesEmployeeSearch(employee.name, draft.name)
+  ) : [];
+  const exact = matching.filter((employee) => employee.name.trim() === draft?.name.trim());
+  const employee = exact.length === 1 ? exact[0] : matching.length === 1 ? matching[0] : null;
+  const validDate = draft && draft.day >= addDays(today, -40) && draft.day <= addDays(today, 60);
+  const eligible = employee && !employee.work_mode && !isOutsideEngine(employee);
+  const save = async () => {
+    if (!draft || !eligible || !employee || !validDate || busy) return;
+    setBusy(true);
+    setResult('');
+    try {
+      const saved = await applyDrWaelShiftChange({
+        staffId: employee.staff_id,
+        start: draft.start,
+        end: draft.end,
+        mode: 'day',
+        from: draft.day,
+        to: null,
+        days: null,
+        note: 'طلب تغيير ميعاد ليوم واحد من بصمات د. وائل: ' + message.trim(),
+        origin: 'management',
+      });
+      setResult(saved.days_kept_manager_approved
+        ? 'اتسجل الشيفت، واليوم المعتمد سابقًا لسه محتاج مراجعة منفصلة.'
+        : 'اتسجل الميعاد لليوم المحدد. راجع حالة الحضور بعد إعادة الحساب.');
+      onSaved();
+    } catch {
+      setResult('تعذر حفظ الميعاد. راجع صلاحيتك وحالة اليوم.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <details className="space-y-2 border-t pt-2">
+      <summary className="cursor-pointer text-sm font-bold">غيّر شيفت يوم من رسالة</summary>
+      <label className="block text-xs">
+        غيّر شيفت اسم الموظف يوم 2026-11-25 من 15:30 لحد 23:00
+        <textarea className="input-field mt-1 w-full" value={message} disabled={busy} maxLength={240}
+          onChange={(event) => { setMessage(event.target.value); setResult(''); }} />
+      </label>
+      {message.trim() ? (
+        <p className="text-xs">
+          {!draft ? 'اكتب الاسم واليوم والساعة بنظام ٢٤ ساعة زي المثال.'
+            : !validDate ? 'التاريخ خارج نطاق تعديل الشيفت.'
+            : !employee ? 'اكتب اسم الموظف كاملًا لتمييزه.'
+            : !eligible ? 'الموظف ده بيتحسب من بصماته على جدول مرن.'
+            : employee.name + ' · ' + draft.day + ' · ' + draft.start + '–' + draft.end + ' · بطلب الإدارة · يوم واحد'}
+        </p>
+      ) : null}
+      <button type="button" className="btn-primary" disabled={!eligible || !validDate || busy} onClick={() => void save()}>
+        {busy ? 'جارٍ الحفظ…' : 'احفظ تغيير اليوم'}
+      </button>
+      {result ? <p role="status" className="text-xs">{result}</p> : null}
+    </details>
+  );
+}
+
 function ManualPunchPanel({
   employees,
   days,
@@ -880,6 +962,7 @@ function ManualPunchPanel({
         <h2 className="text-sm font-black text-gray-900 dark:text-slate-100">البصمات اليدوية</h2>
         {punches ? <Pill>{rows.length} في الفترة دي</Pill> : null}
       </div>
+      <OneDayShiftFromMessage employees={employees} today={today} onSaved={onSaved} />
       {failed ? (
         <p role="alert" className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
           تعذر تحميل البصمات اليدوية.
