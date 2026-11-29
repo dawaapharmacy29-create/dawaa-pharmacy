@@ -142,7 +142,7 @@ export default function MorningChecklist({ tasks, canReviewConversations }: {
             n={5}
             title="صدّري محادثات العملاء وراجعي التحليل"
             hint="صدّري المحادثات من واتساب، اربطي فولدر التصدير وافحصي الملفات. حالة كل ملف تظهر في شاشة الاستيراد."
-            to="/whatsapp-smart-folder-watcher"
+            to="/customer-service-tasks?tab=conversations"
           />
         ) : null}
       </div>
