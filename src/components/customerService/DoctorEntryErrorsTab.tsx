@@ -234,6 +234,10 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
   );
 }
 
+const staffSearchText = (value: string) => value.toLowerCase()
+  .normalize('NFKD').replace(/\p{M}/gu, '').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+  .replace(/[^\p{L}\p{N}]+/gu, '');
+
 function ErrorRow({
   row: r,
   staff,
@@ -246,13 +250,23 @@ function ErrorRow({
   const quantityError = r.problems.includes('qty');
   const [outcome, setOutcome] = useState<DeductionOutcome>('mixup_unregistered');
   const [points, setPoints] = useState(DEFAULT_DEDUCTION_POINTS.mixup_unregistered);
-  const [staffId, setStaffId] = useState(r.responsible_staff_id ?? '');
+  const [staffId, setStaffId] = useState('');
+  const [staffSearch, setStaffSearch] = useState('');
+  const selectedStaff = staff.find((person) => person.id === staffId);
+  const registrarName = staffSearchText(r.responsible ?? '');
+  const nameMatches = staff.filter((person) => registrarName &&
+    staffSearchText(person.name) === registrarName && person.branch === r.branch);
+  const suggestion = staff.find((person) => person.id === r.responsible_staff_id) ??
+    (nameMatches.length === 1 ? nameMatches[0] : undefined);
+  const matches = staff.filter((person) =>
+    staffSearchText(`${person.name} ${person.branch ?? ''}`).includes(staffSearchText(staffSearch))
+  );
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
 
   async function decide(what: DeductionOutcome | 'dismissed') {
-    if (what !== 'dismissed' && !staffId) {
-      toast.error('اختار اللي سجّل الفاتورة');
+    if (what !== 'dismissed' && !selectedStaff) {
+      toast.error('اختار الموظف اللي هيتخصم منه');
       return;
     }
     setSaving(true);
@@ -272,7 +286,7 @@ function ErrorRow({
       ? 'border-[var(--dawaa-status-warning-border)]'
       : 'border-[var(--dawaa-theme-border)]'}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-black">{r.responsible ?? 'مش معروف'}</span>
+        <span className="font-black">مسجّل الفاتورة · {r.responsible ?? 'مش معروف'}</span>
         {quantityError ? (
           <span className="dawaa-badge dawaa-badge--warning inline-flex px-2 py-1 text-xs font-bold">
             {r.kind === 'transfer' ? 'فرق صنف أو كمية' : 'خطأ كمية أو رصيد'}
@@ -297,21 +311,32 @@ function ErrorRow({
       {r.decision === 'pending' ? (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
           {quantityError ? <>
-          <select
-            aria-label="الموظف المسؤول عن الفاتورة"
-            className="input-field w-auto"
-            disabled={saving}
-            value={staffId}
-            onChange={(e) => setStaffId(e.target.value)}
-          >
-            <option value="">— اللي سجّل —</option>
-            {staff.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-                {s.branch ? ` · ${s.branch}` : ''}
-              </option>
-            ))}
-          </select>
+          <div className="w-full space-y-2">
+            {suggestion ? (
+              <button type="button" className="btn-secondary" disabled={saving}
+                onClick={() => setStaffId(suggestion.id)}>
+                اقتراح حسب مسجّل الفاتورة · {suggestion.name}{suggestion.branch ? ` · ${suggestion.branch}` : ''}
+              </button>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              <input aria-label="ابحث عن موظف بالاسم أو الفرع" placeholder="ابحث بالاسم أو الفرع"
+                className="input-field w-auto" value={staffSearch} disabled={saving}
+                onChange={(event) => setStaffSearch(event.target.value)} />
+              <select aria-label="الموظف اللي هيتخصم منه" className="input-field w-auto"
+                disabled={saving} value={staffId} onChange={(event) => setStaffId(event.target.value)}>
+                <option value="">اختار الموظف اللي هيتخصم منه</option>
+                {selectedStaff && !matches.includes(selectedStaff) ? (
+                  <option value={selectedStaff.id}>{selectedStaff.name} · {selectedStaff.branch}</option>
+                ) : null}
+                {matches.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.name}{person.branch ? ` · ${person.branch}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {!matches.length ? <p className="text-xs">مفيش موظفين مطابقين للبحث</p> : null}
+          </div>
           <select
             aria-label="نوع الخصم"
             className="input-field w-auto"
@@ -351,8 +376,8 @@ function ErrorRow({
             placeholder="ملاحظة"
           />
           {quantityError ? (
-            <button className="btn-primary" disabled={saving} onClick={() => void decide(outcome)}>
-              {saving ? <Loader2 size={16} className="animate-spin" /> : null} اعتمد خصم {number.format(points)} نقطة
+            <button className="btn-primary" disabled={saving || !selectedStaff} onClick={() => void decide(outcome)}>
+              {saving ? <Loader2 size={16} className="animate-spin" /> : null} اعتمد خصم {number.format(points)} نقطة{selectedStaff ? ` من ${selectedStaff.name}` : ''}
             </button>
           ) : null}
           <button
@@ -363,13 +388,14 @@ function ErrorRow({
             تجاهل
           </button>
         </div>
-      ) : r.decided_by ? (
+      ) : (
         <div className="mt-1 text-xs opacity-70">
-          {r.decided_by}
+          {r.decision === 'deducted' ? `اتخصم من · ${r.deducted_from ?? 'الاسم غير متاح'}` : ''}
+          {r.decided_by ? ` · اعتمد القرار ${r.decided_by}` : ''}
           {r.outcome && r.outcome in DEDUCTION_OUTCOMES ? ` · ${DEDUCTION_OUTCOMES[r.outcome as DeductionOutcome]}` : ''}
           {r.decision_note ? ` · ${r.decision_note}` : ''}
         </div>
-      ) : null}
+      )}
     </div>
   );
 }
