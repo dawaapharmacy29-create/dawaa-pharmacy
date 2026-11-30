@@ -187,30 +187,30 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
       </Panel>
 
       <div ref={invoiceSection} tabIndex={-1} className="scroll-mt-24">
-      <Panel>
-        <SectionTitle title={doctor ? `فواتير ${doctor.name}` : 'الفواتير'} />
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <span className="dawaa-caption text-xs">{number.format(rows.length)} فاتورة</span>
-          {doctor ? (
-            <button type="button" className="btn-secondary" onClick={() => setSelected(null)}>
-              عرض كل الأسماء
-            </button>
-          ) : null}
-          <label className="inline-flex items-center gap-2 text-xs">
-            <input type="checkbox" checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} />
-            المستنية قرار فقط
-          </label>
-        </div>
-        {rows.length === 0 ? (
-          <EmptyState label="مفيش" />
-        ) : (
-          <div className="mt-2 space-y-2">
-            {rows.map((r) => (
-              <ErrorRow key={r.id} row={r} staff={report.staff} onDone={load} />
-            ))}
+        <Panel>
+          <SectionTitle title={doctor ? `فواتير ${doctor.name}` : 'الفواتير'} />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className="dawaa-caption text-xs">{number.format(rows.length)} فاتورة</span>
+            {doctor ? (
+              <button type="button" className="btn-secondary" onClick={() => setSelected(null)}>
+                عرض كل الأسماء
+              </button>
+            ) : null}
+            <label className="inline-flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} />
+              المستنية قرار فقط
+            </label>
           </div>
-        )}
-      </Panel>
+          {rows.length === 0 ? (
+            <EmptyState label="مفيش" />
+          ) : (
+            <div className="mt-2 space-y-2">
+              {rows.map((r) => (
+                <ErrorRow key={r.id} row={r} staff={report.staff} onDone={load} />
+              ))}
+            </div>
+          )}
+        </Panel>
 
       </div>
 
@@ -271,7 +271,7 @@ function ErrorRow({
       </div>
       <ReviewComparison row={r} />
       {r.decision === 'pending' ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
           <select
             aria-label="الموظف المسؤول عن الفاتورة"
             className="input-field w-auto"
@@ -357,8 +357,8 @@ function ReviewComparison({ row }: { row: DoctorError }) {
           ['المورد', before?.supplier, fix?.supplier_name],
           ['كود المورد', before?.supplier_code, fix?.supplier_code],
           ['رقم فاتورة المورد', before?.supplier_invoice_no, fix?.supplier_invoice_no],
-          ['مسلسل الفاتورة', undefined, fix?.serial],
-          ['المخزن', undefined, fix?.store],
+          ['مسلسل الفاتورة', before?.serial, fix?.serial],
+          ['المخزن', before?.store, fix?.store],
           ['إجمالي الفاتورة', amount(before?.net ?? row.net), fix?.net == null ? undefined : amount(fix.net)],
         ]
       : [['فاتورة البيع المرتبطة', previous?.sale_invoice, after?.sale_invoice]];
