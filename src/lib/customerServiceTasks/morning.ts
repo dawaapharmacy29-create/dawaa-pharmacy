@@ -150,6 +150,7 @@ const ERRORS: Record<string, string> = {
   unknown_invoice: 'الفاتورة مش موجودة',
   unknown_sale: 'رقم فاتورة البيع ده مش موجود في الفرع التاني',
   empty_fix: 'اكتبي التعديل الأول',
+  invalid_points: 'اختار قيمة الخصم من نقطة إلى ٤ نقاط',
   no_problem: 'اختاري نوع المشكلة',
   pair_required: 'عشان تقولي «مطابق» لازم يكون فيه شراء وبيع مربوطين',
   sale_already_paired: 'فاتورة البيع دي مربوطة بفاتورة شراء خلاص',
@@ -879,11 +880,25 @@ export function transferProgress(pairing: TransferPairing) {
 // ---- تقرير المدير ----
 
 export const DEDUCTION_OUTCOMES = {
-  mixup_unregistered: 'لغبطة أو عدم تسجيل (−١)',
-  negligence: 'إهمال في الإدخال (−٢)',
-  customer_problem: 'خطأ سبب مشكلة مع عميل (−٤)',
+  mixup_unregistered: 'لغبطة أو عدم تسجيل',
+  negligence: 'إهمال في الإدخال',
+  customer_problem: 'خطأ سبب مشكلة مع عميل',
 } as const;
 export type DeductionOutcome = keyof typeof DEDUCTION_OUTCOMES;
+
+export const DEFAULT_DEDUCTION_POINTS: Record<DeductionOutcome, number> = {
+  mixup_unregistered: 1,
+  negligence: 2,
+  customer_problem: 4,
+};
+
+export type DoctorErrorCheck = {
+  status?: string;
+  problems?: string[];
+  fix?: PurchaseFix;
+  sale_invoice?: string | null;
+  note?: string | null;
+};
 
 export type DoctorError = {
   id: string;
@@ -901,6 +916,11 @@ export type DoctorError = {
   decision: 'pending' | 'deducted' | 'dismissed';
   outcome: string | null;
   points: number | null;
+  review_before?: { store?: string; serial?: string; supplier?: string; supplier_code?: string; supplier_invoice_no?: string | null; net?: number } | null;
+  check_before?: DoctorErrorCheck | null;
+  check_after?: DoctorErrorCheck | null;
+  check_by?: string | null;
+  check_at?: string | null;
   decided_by: string | null;
   decided_at: string | null;
   decision_note: string | null;
@@ -917,7 +937,7 @@ export async function loadDoctorErrors(
   from: string | null,
   to: string | null
 ): Promise<DoctorErrorsReport> {
-  const { data, error } = await supabase.rpc('dawaa_cs_doctor_errors_v1', {
+  const { data, error } = await supabase.rpc('dawaa_cs_doctor_errors_v2', {
     p_from: from,
     p_to: to,
   });
@@ -930,15 +950,21 @@ export async function decideDoctorError(
   id: string,
   outcome: DeductionOutcome | 'dismissed',
   staffId: string | null,
-  note: string
+  note: string,
+  points: number | null = null
 ) {
-  const { error } = await supabase.rpc('dawaa_cs_doctor_error_decide_v1', {
+  const { error } = await supabase.rpc('dawaa_cs_doctor_error_decide_v2', {
     p_id: id,
     p_outcome: outcome,
+    p_points: points,
     p_staff_id: staffId,
     p_note: note || null,
   });
   if (error) fail(error, 'تعذّر الحفظ');
+}
+
+export function doctorErrorGroup(row: DoctorError) {
+  return row.responsible_staff_id ?? JSON.stringify([row.responsible, row.branch]);
 }
 
 /** One line per person who registered: how many invoices had a problem and which problems. */
@@ -946,7 +972,9 @@ export function summarizeByDoctor(rows: DoctorError[]) {
   const map = new Map<
     string,
     {
+      key: string;
       name: string;
+      branch: string | null;
       invoices: number;
       pending: number;
       points: number;
@@ -956,12 +984,16 @@ export function summarizeByDoctor(rows: DoctorError[]) {
   for (const r of rows) {
     if (r.decision === 'dismissed') continue;
     const name = r.responsible || 'مش معروف';
-    const entry = map.get(name) ?? { name, invoices: 0, pending: 0, points: 0, problems: {} };
+    const key = doctorErrorGroup(r);
+    const entry = map.get(key) ?? {
+      key, name, branch: r.branch, invoices: 0, pending: 0, points: 0, problems: {},
+    };
+    if (entry.branch !== r.branch) entry.branch = null;
     entry.invoices += 1;
     if (r.decision === 'pending') entry.pending += 1;
     entry.points += Number(r.points || 0);
     for (const p of r.problems) entry.problems[p] = (entry.problems[p] ?? 0) + 1;
-    map.set(name, entry);
+    map.set(key, entry);
   }
   return [...map.values()].sort((a, b) => b.invoices - a.invoices);
 }

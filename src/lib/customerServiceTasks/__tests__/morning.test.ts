@@ -206,6 +206,8 @@ describe('summarizeByDoctor', () => {
       row('د عمر', 'pending', ['wrong_supplier']),
     ]);
     expect(s[0]).toEqual({
+      key: JSON.stringify(['د اميرة', 'فرع شكري']),
+      branch: 'فرع شكري',
       name: 'د اميرة',
       invoices: 2,
       pending: 1,
@@ -213,6 +215,12 @@ describe('summarizeByDoctor', () => {
       problems: { price: 2, qty: 1 },
     });
     expect(s[1].name).toBe('د عمر');
+  });
+
+  it('keeps staff with the same display name in separate summaries', () => {
+    const first = { ...row('د محمد', 'pending', ['qty']), responsible_staff_id: 'staff-1' };
+    const second = { ...first, id: 'second', responsible_staff_id: 'staff-2' };
+    expect(summarizeByDoctor([first, second]).map((entry) => entry.key)).toEqual(['staff-1', 'staff-2']);
   });
 });
 
