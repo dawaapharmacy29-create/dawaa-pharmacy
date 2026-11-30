@@ -150,6 +150,8 @@ const ERRORS: Record<string, string> = {
   unknown_invoice: 'الفاتورة مش موجودة',
   unknown_sale: 'رقم فاتورة البيع ده مش موجود في الفرع التاني',
   empty_fix: 'اكتبي التعديل الأول',
+  invalid_points: 'اختار قيمة الخصم من نقطة إلى ٤ نقاط',
+  already_decided: 'اتسجل قرار للفاتورة بالفعل. حدّث التقرير',
   no_problem: 'اختاري نوع المشكلة',
   pair_required: 'عشان تقولي «مطابق» لازم يكون فيه شراء وبيع مربوطين',
   sale_already_paired: 'فاتورة البيع دي مربوطة بفاتورة شراء خلاص',
@@ -915,7 +917,7 @@ export type DoctorError = {
   decision: 'pending' | 'deducted' | 'dismissed';
   outcome: string | null;
   points: number | null;
-  review_before?: { supplier?: string; supplier_code?: string; supplier_invoice_no?: string | null; net?: number } | null;
+  review_before?: { store?: string; serial?: string; supplier?: string; supplier_code?: string; supplier_invoice_no?: string | null; net?: number } | null;
   check_before?: DoctorErrorCheck | null;
   check_after?: DoctorErrorCheck | null;
   check_by?: string | null;
