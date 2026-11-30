@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   EmptyState,
@@ -8,7 +8,9 @@ import {
   SectionTitle,
 } from '@/components/dashboard/DashboardPrimitives';
 import {
+  DEFAULT_DEDUCTION_POINTS,
   DEDUCTION_OUTCOMES,
+  doctorErrorGroup,
   decideDoctorError,
   loadDoctorErrors,
   problemLabel,
@@ -21,6 +23,15 @@ import PaperSerialReport from './PaperSerialReport';
 
 // أخطاء تسجيل فواتير المشتريات والتحويلات اللي فريق خدمة العملاء لقاها في مراجعة الصبح. للمدير العام والتنفيذي بس
 // (الداتابيز بترفض أي حد تاني). الخصم بيتعمل لما المدير يختار نوعه، بنقاط «دقة إدخال الفواتير».
+
+const number = new Intl.NumberFormat('ar-EG');
+const amount = (value: number | undefined | null) =>
+  value == null ? '—' : `${number.format(value)} ج`;
+const CHECK_STATUS: Record<string, string> = {
+  ok: 'مطابقة',
+  fixed: 'تم تسجيل تعديل',
+  problem: 'فيها مشكلة',
+};
 
 const DECISION: Record<DoctorError['decision'], string> = {
   pending: 'مستني قرارك',
@@ -37,6 +48,15 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
   const [report, setReport] = useState<DoctorErrorsReport | null>(null);
   const [error, setError] = useState('');
   const [onlyPending, setOnlyPending] = useState(true);
+  const [selected, setSelected] = useState<string | null>(null);
+  const invoiceSection = useRef<HTMLDivElement>(null);
+
+  function openInvoices(key: string) {
+    setSelected(key);
+    setOnlyPending(false);
+    invoiceSection.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    invoiceSection.current?.focus({ preventScroll: true });
+  }
 
   const load = useCallback(async () => {
     try {
@@ -65,7 +85,10 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
       </div>
     );
 
-  const rows = report.rows.filter((r) => !onlyPending || r.decision === 'pending');
+  const doctor = summary.find((entry) => entry.key === selected);
+  const rows = report.rows.filter(
+    (r) => (!doctor || doctorErrorGroup(r) === doctor.key) && (!onlyPending || r.decision === 'pending')
+  );
   const pending = report.rows.filter((r) => r.decision === 'pending').length;
 
   return (
@@ -91,15 +114,7 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
           >
             <RefreshCw size={16} /> تحديث
           </button>
-          <label className="inline-flex items-center gap-1 text-sm">
-            <input
-              type="checkbox"
-              checked={onlyPending}
-              onChange={(e) => setOnlyPending(e.target.checked)}
-            />{' '}
-            اللي مستنية قرارك بس
-          </label>
-        </div>
+         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
           <MiniBox
             label="فواتير فيها أخطاء"
@@ -116,7 +131,7 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
       </Panel>
 
       <Panel>
-        <SectionTitle title="كل واحد سجّل" subtitle="عدد الفواتير اللي فيها أخطاء وأنواعها" />
+        <SectionTitle title="كل واحد سجّل" subtitle="اضغط على سطر أي اسم لعرض فواتيره وقراراتها" />
         {summary.length === 0 ? (
           <EmptyState label="مفيش أخطاء في الفترة دي" />
         ) : (
@@ -133,11 +148,31 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
               </thead>
               <tbody>
                 {summary.map((s) => (
-                  <tr key={s.name} className="border-t border-[var(--dawaa-theme-border)]">
-                    <td className="p-2 font-black">{s.name}</td>
+                  <tr
+                    key={s.key}
+                    onClick={() => openInvoices(s.key)}
+                    className={`cursor-pointer border-t border-[var(--dawaa-theme-border)] hover:bg-[var(--dawaa-status-info-bg)] ${doctor?.key === s.key ? 'bg-[var(--dawaa-status-info-bg)]' : ''}`}
+                  >
+                    <td className="p-2">
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-2 text-right font-black"
+                        aria-pressed={doctor?.key === s.key}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openInvoices(s.key);
+                        }}
+                      >
+                        <ChevronDown size={16} />
+                        <span>
+                          {s.name}
+                          {s.branch ? <small className="block dawaa-caption">{s.branch}</small> : null}
+                        </span>
+                      </button>
+                    </td>
                     <td className="p-2">{s.invoices}</td>
-                    <td className="p-2">{s.pending}</td>
-                    <td className="p-2">{s.points}</td>
+                    <td className="p-2">{number.format(s.pending)}</td>
+                    <td className="p-2">{number.format(Math.abs(s.points))}</td>
                     <td className="p-2 text-xs">
                       {Object.entries(s.problems)
                         .map(([k, n]) => `${problemLabel(k)} ${n}`)
@@ -151,8 +186,21 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
         )}
       </Panel>
 
+      <div ref={invoiceSection} tabIndex={-1} className="scroll-mt-24">
       <Panel>
-        <SectionTitle title="الفواتير" />
+        <SectionTitle title={doctor ? `فواتير ${doctor.name}` : 'الفواتير'} />
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <span className="dawaa-caption text-xs">{number.format(rows.length)} فاتورة</span>
+          {doctor ? (
+            <button type="button" className="btn-secondary" onClick={() => setSelected(null)}>
+              عرض كل الأسماء
+            </button>
+          ) : null}
+          <label className="inline-flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} />
+            المستنية قرار فقط
+          </label>
+        </div>
         {rows.length === 0 ? (
           <EmptyState label="مفيش" />
         ) : (
@@ -163,6 +211,8 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
           </div>
         )}
       </Panel>
+
+      </div>
 
       <PaperSerialReport from={from} to={today} />
     </div>
@@ -179,6 +229,7 @@ function ErrorRow({
   onDone: () => Promise<void>;
 }) {
   const [outcome, setOutcome] = useState<DeductionOutcome>('mixup_unregistered');
+  const [points, setPoints] = useState(DEFAULT_DEDUCTION_POINTS.mixup_unregistered);
   const [staffId, setStaffId] = useState(r.responsible_staff_id ?? '');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
@@ -190,7 +241,7 @@ function ErrorRow({
     }
     setSaving(true);
     try {
-      await decideDoctorError(r.id, what, staffId || null, note);
+      await decideDoctorError(r.id, what, staffId || null, note, what === 'dismissed' ? null : points);
       toast.success(what === 'dismissed' ? 'اتجاهل' : 'اتسجل الخصم');
       await onDone();
     } catch (e) {
@@ -209,7 +260,7 @@ function ErrorRow({
         </span>
         <span className="mr-auto text-xs font-black">
           {DECISION[r.decision]}
-          {r.points ? ` (${r.points})` : ''}
+          {r.points ? ` · خصم ${number.format(Math.abs(r.points))} نقطة` : ''}
         </span>
       </div>
       <div className="mt-1 text-xs">
@@ -218,10 +269,13 @@ function ErrorRow({
         </span>
         {r.note ? ` · ${r.note}` : ''} · لقتها {r.reported_by ?? '—'}
       </div>
+      <ReviewComparison row={r} />
       {r.decision === 'pending' ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <select
+            aria-label="الموظف المسؤول عن الفاتورة"
             className="input-field w-auto"
+            disabled={saving}
             value={staffId}
             onChange={(e) => setStaffId(e.target.value)}
           >
@@ -234,9 +288,15 @@ function ErrorRow({
             ))}
           </select>
           <select
+            aria-label="نوع الخصم"
             className="input-field w-auto"
+            disabled={saving}
             value={outcome}
-            onChange={(e) => setOutcome(e.target.value as DeductionOutcome)}
+            onChange={(e) => {
+              const next = e.target.value as DeductionOutcome;
+              setOutcome(next);
+              setPoints(DEFAULT_DEDUCTION_POINTS[next]);
+            }}
           >
             {(Object.keys(DEDUCTION_OUTCOMES) as DeductionOutcome[]).map((k) => (
               <option key={k} value={k}>
@@ -244,14 +304,28 @@ function ErrorRow({
               </option>
             ))}
           </select>
+          <label className="inline-flex items-center gap-2 text-xs font-bold">
+            قيمة الخصم
+            <select
+              className="input-field w-auto"
+              disabled={saving}
+              value={points}
+              onChange={(event) => setPoints(Number(event.target.value))}
+            >
+              {[1, 2, 3, 4].map((value) => (
+                <option key={value} value={value}>{number.format(value)} نقطة</option>
+              ))}
+            </select>
+          </label>
           <input
+            aria-label="ملاحظة القرار"
             className="input-field w-48"
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="ملاحظة"
           />
           <button className="btn-primary" disabled={saving} onClick={() => void decide(outcome)}>
-            {saving ? <Loader2 size={16} className="animate-spin" /> : null} خصم
+            {saving ? <Loader2 size={16} className="animate-spin" /> : null} اعتمد خصم {number.format(points)} نقطة
           </button>
           <button
             className="btn-secondary"
@@ -264,9 +338,64 @@ function ErrorRow({
       ) : r.decided_by ? (
         <div className="mt-1 text-xs opacity-70">
           {r.decided_by}
+          {r.outcome && r.outcome in DEDUCTION_OUTCOMES ? ` · ${DEDUCTION_OUTCOMES[r.outcome as DeductionOutcome]}` : ''}
           {r.decision_note ? ` · ${r.decision_note}` : ''}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function ReviewComparison({ row }: { row: DoctorError }) {
+  const before = row.review_before;
+  const previous = row.check_before;
+  const after = row.check_after;
+  const fix = after?.fix;
+  const fields: Array<[string, string | undefined | null, string | undefined | null]> =
+    row.kind === 'purchase'
+      ? [
+          ['المورد', before?.supplier, fix?.supplier_name],
+          ['كود المورد', before?.supplier_code, fix?.supplier_code],
+          ['رقم فاتورة المورد', before?.supplier_invoice_no, fix?.supplier_invoice_no],
+          ['مسلسل الفاتورة', undefined, fix?.serial],
+          ['المخزن', undefined, fix?.store],
+          ['إجمالي الفاتورة', amount(before?.net ?? row.net), fix?.net == null ? undefined : amount(fix.net)],
+        ]
+      : [['فاتورة البيع المرتبطة', previous?.sale_invoice, after?.sale_invoice]];
+  const statuses = (status?: string) => status ? CHECK_STATUS[status] ?? status : '—';
+  return (
+    <div className="mt-3 overflow-x-auto rounded-xl border border-[var(--dawaa-theme-border)]">
+      <table className="w-full text-right text-xs">
+        <thead className="bg-[var(--dawaa-status-info-bg)]">
+          <tr>
+            <th scope="col" className="p-2">البند</th>
+            <th scope="col" className="p-2">قبل التعديل</th>
+            <th scope="col" className="p-2">بعد التعديل المسجّل</th>
+          </tr>
+        </thead>
+        <tbody>
+          {fields.filter(([, old, next]) => old != null || next != null).map(([label, old, next]) => (
+            <tr key={label} className="border-t border-[var(--dawaa-theme-border)]">
+              <th scope="row" className="p-2">{label}</th>
+              <td className="p-2">{old ?? '—'}</td>
+              <td className="p-2 font-bold">
+                {next ?? (row.kind === 'transfer' && after?.sale_invoice === null ? 'بدون ربط' : '—')}
+              </td>
+            </tr>
+          ))}
+          <tr className="border-t border-[var(--dawaa-theme-border)]">
+            <th scope="row" className="p-2">حالة المراجعة</th>
+            <td className="p-2">{statuses(previous?.status)}</td>
+            <td className="p-2">{after ? statuses(after.status) : 'مفيش تعديل محفوظ في سجل المراجعة'}</td>
+          </tr>
+          <tr className="border-t border-[var(--dawaa-theme-border)]">
+            <th scope="row" className="p-2">الملاحظات</th>
+            <td className="p-2">{previous?.note ?? row.note ?? '—'}</td>
+            <td className="p-2">{after?.note ?? '—'}</td>
+          </tr>
+        </tbody>
+      </table>
+      {row.check_by ? <p className="p-2 dawaa-caption text-xs">آخر مراجعة بواسطة {row.check_by}{row.check_at ? ` · ${new Date(row.check_at).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' })}` : ''}</p> : null}
     </div>
   );
 }
