@@ -972,6 +972,7 @@ function CheckForm({
   const [store, setStore] = useState(prev.store ?? i.store);
   const [net, setNet] = useState(String(prev.net ?? i.net));
   const [problems, setProblems] = useState<string[]>(i.check?.problems ?? []);
+  const [quantityItems, setQuantityItems] = useState((prev.quantity_items ?? []).join('\n'));
   const [note, setNote] = useState(i.check?.note ?? '');
   const [saving, setSaving] = useState(false);
 
@@ -994,6 +995,12 @@ function CheckForm({
   const allProblems = [...new Set([...auto, ...problems])];
 
   async function save() {
+    const items = quantityItems.split('\n').map((item) => item.trim()).filter(Boolean);
+    if (allProblems.includes('qty') && !items.length) {
+      toast.error('اكتب اسم أو كود الصنف اللي فيه فرق كمية');
+      return;
+    }
+    if (allProblems.includes('qty')) fix.quantity_items = [...new Set(items)];
     if (kind === 'fix' && Object.keys(fix).length === 0) {
       toast.error('مفيش حاجة اتغيرت');
       return;
@@ -1007,7 +1014,7 @@ function CheckForm({
       const saved = {
         status: (kind === 'fix' ? 'fixed' : 'problem') as PurchaseCheck['status'],
         problems: allProblems,
-        fix: kind === 'fix' ? fix : {},
+        fix: kind === 'fix' ? fix : fix.quantity_items ? { quantity_items: fix.quantity_items } : {},
         note,
       };
       await savePurchaseCheck({ store: i.store, serial: i.serial, ...saved });
@@ -1090,6 +1097,18 @@ function CheckForm({
           <ProblemPicker options={PURCHASE_PROBLEMS} value={allProblems} onChange={setProblems} />
         </div>
       </div>
+      {allProblems.includes('qty') ? (
+        <label className="block text-xs font-bold">
+          الأصناف اللي فيها فرق كمية أو رصيد
+          <textarea
+            className="input-field mt-1"
+            rows={2}
+            value={quantityItems}
+            onChange={(event) => setQuantityItems(event.target.value)}
+            placeholder="اسم أو كود كل صنف في سطر، وممكن تضيف الكمية قبل وبعد"
+          />
+        </label>
+      ) : null}
       <label className="block text-xs font-bold">
         ملاحظة (اختياري)
         <input
