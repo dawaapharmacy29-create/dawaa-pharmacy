@@ -1,4 +1,5 @@
 import { DR_WAEL_FINGERPRINTS_PATH } from '@/lib/core/permissionSystem';
+import { loadOverview } from '@/lib/customerServiceTasks/api';
 import { supabase } from '@/lib/supabase';
 import { onDutyLabel, type OnDutyDoctor } from '@/lib/shiftHandoverCoverage';
 
@@ -12,6 +13,8 @@ export type GmReviewKey =
   | 'sales_upload'
   | 'attendance'
   | 'managers'
+  | 'customer_service_tasks'
+  | 'warehouse_stock_upload'
   | 'cleaning'
   | 'inventory'
   | 'purchases_handover'
@@ -68,6 +71,16 @@ export const GM_REVIEW_LABELS: Record<
     question: 'كل مدير قفل لفة الفرع امبارح؟',
     link: '#agenda-compliance',
   },
+  customer_service_tasks: {
+    title: 'متابعة مهام خدمة العملاء',
+    question: 'راجع المهام المسندة والنتائج المسجلة امبارح',
+    link: '/customer-service-tasks?tab=team',
+  },
+  warehouse_stock_upload: {
+    title: 'رفع أرصدة المخازن',
+    question: 'ملف أرصدة المخازن بتاع النهارده اترفع؟',
+    link: '/inventory-stock',
+  },
   cleaning: {
     title: 'النظافة',
     question: 'النظافة اتقيمت امبارح في الفرعين؟',
@@ -82,7 +95,7 @@ export const GM_REVIEW_LABELS: Record<
   purchases_invoices: {
     title: 'فواتير مشتريات امبارح',
     question: 'فريق خدمة العملاء راجع كل فواتير مشتريات امبارح؟ وفيه مشاكل؟',
-    link: '/customer-service-tasks',
+    link: '/customer-service-tasks?tab=purchases',
   },
   purchases_handover: {
     title: 'مراجعة المشتريات',
@@ -288,6 +301,60 @@ export async function loadGmDailyReview() {
   const { data, error } = await supabase.rpc('get_gm_daily_review_v1');
   if (error) throw error;
   return data as GmDailyReview;
+}
+
+/** Replace the old daily cards without carrying over their unrelated completion marks. */
+export async function withOperationalReviewTasks(review: GmDailyReview): Promise<GmDailyReview> {
+  const [stock, service] = await Promise.allSettled([
+    // The stock lookup returns the latest finished snapshot day even with no product codes.
+    supabase.rpc('dawaa_inventory_stock_for_codes_v1', { p_codes: [] }).then(({ data, error }) => {
+      if (error) throw error;
+      return (data as { day?: string | null } | null)?.day ?? null;
+    }),
+    loadOverview(review.yesterday, review.yesterday),
+  ]);
+
+  const stockDay = stock.status === 'fulfilled' ? stock.value : null;
+  const counts = service.status === 'fulfilled'
+    ? service.value.members.filter((member) => member.staff_account_id !== null).reduce(
+        (totals, member) => ({
+          assigned: totals.assigned + member.tasks,
+          completed: totals.completed + member.done,
+        }),
+        { assigned: 0, completed: 0 }
+      )
+    : null;
+
+  const item = (
+    key: GmReviewKey,
+    done: boolean,
+    detail: unknown,
+    data_day: string | null
+  ): GmReviewItem => ({
+    key, kind: 'auto', ok: done, done, detail, data_day,
+    state: null, note: null, marked_by: null, marked_at: null,
+  });
+
+  const warehouse = item('warehouse_stock_upload', stockDay === review.day, {
+    stockDay, unavailable: stock.status === 'rejected',
+  }, stockDay);
+  const customerService = item(
+    'customer_service_tasks',
+    Boolean(counts && counts.assigned > 0 && counts.completed >= counts.assigned),
+    { counts },
+    review.yesterday
+  );
+
+  const items = review.items
+    .filter((entry) => entry.key !== 'purchases_upload')
+    .map((entry) => {
+      if (entry.key === 'purchases_handover') return warehouse;
+      if (entry.key === 'managers') return customerService;
+      return entry;
+    });
+  if (!items.includes(warehouse)) items.push(warehouse);
+  if (!items.includes(customerService)) items.push(customerService);
+  return { ...review, items, total: items.length, done: items.filter((entry) => entry.done).length };
 }
 
 export async function markGmReviewItem(

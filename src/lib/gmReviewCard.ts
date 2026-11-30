@@ -127,6 +127,27 @@ export function gmReviewCard(
         })),
       };
     }
+    case 'warehouse_stock_upload':
+      return {
+        headline: d.unavailable
+          ? 'تعذّر التحقق من آخر رفع'
+          : item.done
+            ? 'ملف أرصدة النهارده اترفع'
+            : 'ملف أرصدة النهارده لسه ما اترفعش',
+        chips: [],
+        lines: d.stockDay ? [`آخر رصيد ليوم ${shortDay(d.stockDay)}`] : undefined,
+      };
+    case 'customer_service_tasks': {
+      const counts = d.counts as { assigned: number; completed: number } | null;
+      if (!counts) return { headline: 'تعذّر تحميل ملخص مهام امبارح', chips: [] };
+      return {
+        headline: counts.assigned ? 'مهام خدمة العملاء امبارح' : 'مفيش مهام مسندة امبارح',
+        chips: [
+          { label: 'مسندة', value: num(counts.assigned) },
+          { label: 'مكتملة مسجّلة', value: num(counts.completed) },
+        ],
+      };
+    }
     case 'managers': {
       const list = rows(item.detail);
       const open = list.filter((r) => n(r.checks_done) < n(r.checks_total)).length;
