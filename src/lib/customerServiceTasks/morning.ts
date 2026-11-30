@@ -34,6 +34,7 @@ export function problemLabel(key: string): string {
 
 /** What she corrected on the invoice; only the fields she changed are kept. */
 export type PurchaseFix = {
+  quantity_items?: string[];
   supplier_code?: string;
   supplier_name?: string;
   serial?: string;
@@ -150,6 +151,7 @@ const ERRORS: Record<string, string> = {
   unknown_invoice: 'الفاتورة مش موجودة',
   unknown_sale: 'رقم فاتورة البيع ده مش موجود في الفرع التاني',
   empty_fix: 'اكتبي التعديل الأول',
+  quantity_deduction_only: 'الخصم متاح لأخطاء الكمية فقط',
   invalid_points: 'اختار قيمة الخصم من نقطة إلى ٤ نقاط',
   no_problem: 'اختاري نوع المشكلة',
   pair_required: 'عشان تقولي «مطابق» لازم يكون فيه شراء وبيع مربوطين',
@@ -916,6 +918,7 @@ export type DoctorError = {
   decision: 'pending' | 'deducted' | 'dismissed';
   outcome: string | null;
   points: number | null;
+  quantity_evidence?: { purchase: TransferLine[]; sale: TransferLine[]; comparable: boolean } | null;
   review_before?: { store?: string; serial?: string; supplier?: string; supplier_code?: string; supplier_invoice_no?: string | null; net?: number } | null;
   check_before?: DoctorErrorCheck | null;
   check_after?: DoctorErrorCheck | null;
@@ -937,7 +940,7 @@ export async function loadDoctorErrors(
   from: string | null,
   to: string | null
 ): Promise<DoctorErrorsReport> {
-  const { data, error } = await supabase.rpc('dawaa_cs_doctor_errors_v2', {
+  const { data, error } = await supabase.rpc('dawaa_cs_doctor_errors_v3', {
     p_from: from,
     p_to: to,
   });
@@ -953,7 +956,7 @@ export async function decideDoctorError(
   note: string,
   points: number | null = null
 ) {
-  const { error } = await supabase.rpc('dawaa_cs_doctor_error_decide_v2', {
+  const { error } = await supabase.rpc('dawaa_cs_doctor_error_decide_v3', {
     p_id: id,
     p_outcome: outcome,
     p_points: points,
