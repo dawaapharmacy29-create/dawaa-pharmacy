@@ -19,6 +19,7 @@ import {
   type DoctorError,
   type DoctorErrorsReport,
 } from '@/lib/customerServiceTasks/morning';
+import { compareTransferLines } from '@/lib/purchaseReview/invoiceLines';
 import PaperSerialReport from './PaperSerialReport';
 
 // أخطاء تسجيل فواتير المشتريات والتحويلات اللي فريق خدمة العملاء لقاها في مراجعة الصبح. للمدير العام والتنفيذي بس
@@ -47,6 +48,7 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
   });
   const [report, setReport] = useState<DoctorErrorsReport | null>(null);
   const [error, setError] = useState('');
+  const [onlyQuantity, setOnlyQuantity] = useState(false);
   const [onlyPending, setOnlyPending] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const invoiceSection = useRef<HTMLDivElement>(null);
@@ -86,8 +88,11 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
     );
 
   const doctor = summary.find((entry) => entry.key === selected);
-  const rows = report.rows.filter(
-    (r) => (!doctor || doctorErrorGroup(r) === doctor.key) && (!onlyPending || r.decision === 'pending')
+  const quantityRows = report.rows.filter((row) => row.problems.includes('qty'));
+  const rows = [...quantityRows, ...report.rows.filter((row) => !row.problems.includes('qty'))].filter(
+    (row) => (!doctor || doctorErrorGroup(row) === doctor.key) &&
+      (!onlyPending || row.decision === 'pending') &&
+      (!onlyQuantity || row.problems.includes('qty'))
   );
   const pending = report.rows.filter((r) => r.decision === 'pending').length;
 
@@ -126,7 +131,7 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
             value={String(pending)}
             tone={pending ? 'amber' : 'green'}
           />
-          <MiniBox label="اللي سجلوا" value={String(summary.length)} tone="blue" />
+          <MiniBox label="أخطاء الكمية أو الصنف" value={number.format(quantityRows.length)} tone="amber" />
         </div>
       </Panel>
 
@@ -174,7 +179,13 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
                     <td className="p-2">{number.format(s.pending)}</td>
                     <td className="p-2">{number.format(Math.abs(s.points))}</td>
                     <td className="p-2 text-xs">
+                      {s.problems.qty ? (
+                        <span className="dawaa-badge dawaa-badge--warning ml-2 inline-flex px-2 py-1 font-bold">
+                          كمية أو صنف · {number.format(s.problems.qty)}
+                        </span>
+                      ) : null}
                       {Object.entries(s.problems)
+                        .filter(([key]) => key !== 'qty')
                         .map(([k, n]) => `${problemLabel(k)} ${n}`)
                         .join(' · ')}
                     </td>
@@ -199,6 +210,10 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
             <label className="inline-flex items-center gap-2 text-xs">
               <input type="checkbox" checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} />
               المستنية قرار فقط
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs font-bold">
+              <input type="checkbox" checked={onlyQuantity} onChange={(e) => setOnlyQuantity(e.target.checked)} />
+              أخطاء الكمية أو الصنف فقط
             </label>
           </div>
           {rows.length === 0 ? (
@@ -228,6 +243,7 @@ function ErrorRow({
   staff: DoctorErrorsReport['staff'];
   onDone: () => Promise<void>;
 }) {
+  const quantityError = r.problems.includes('qty');
   const [outcome, setOutcome] = useState<DeductionOutcome>('mixup_unregistered');
   const [points, setPoints] = useState(DEFAULT_DEDUCTION_POINTS.mixup_unregistered);
   const [staffId, setStaffId] = useState(r.responsible_staff_id ?? '');
@@ -252,9 +268,16 @@ function ErrorRow({
   }
 
   return (
-    <div className="rounded-2xl border border-[var(--dawaa-theme-border)] p-3 text-sm">
+    <div className={`rounded-2xl border p-3 text-sm ${quantityError
+      ? 'border-[var(--dawaa-status-warning-border)]'
+      : 'border-[var(--dawaa-theme-border)]'}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-black">{r.responsible ?? 'مش معروف'}</span>
+        {quantityError ? (
+          <span className="dawaa-badge dawaa-badge--warning inline-flex px-2 py-1 text-xs font-bold">
+            {r.kind === 'transfer' ? 'فرق صنف أو كمية' : 'خطأ كمية أو رصيد'}
+          </span>
+        ) : null}
         <span className="text-xs opacity-70">
           {r.day} · {r.label} · {r.net != null ? `${Number(r.net).toLocaleString('ar-EG')} ج` : ''}
         </span>
@@ -265,13 +288,15 @@ function ErrorRow({
       </div>
       <div className="mt-1 text-xs">
         <span className="font-bold text-[var(--dawaa-status-danger-text)]">
-          {r.problems.map(problemLabel).join('، ')}
+          {r.problems.filter((key) => key !== 'qty').map(problemLabel).join('، ')}
         </span>
         {r.note ? ` · ${r.note}` : ''} · لقتها {r.reported_by ?? '—'}
       </div>
+      {quantityError ? <QuantityEvidence row={r} /> : null}
       <ReviewComparison row={r} />
       {r.decision === 'pending' ? (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
+          {quantityError ? <>
           <select
             aria-label="الموظف المسؤول عن الفاتورة"
             className="input-field w-auto"
@@ -317,6 +342,7 @@ function ErrorRow({
               ))}
             </select>
           </label>
+          </> : null}
           <input
             aria-label="ملاحظة القرار"
             className="input-field w-48"
@@ -324,9 +350,11 @@ function ErrorRow({
             onChange={(e) => setNote(e.target.value)}
             placeholder="ملاحظة"
           />
-          <button className="btn-primary" disabled={saving} onClick={() => void decide(outcome)}>
-            {saving ? <Loader2 size={16} className="animate-spin" /> : null} اعتمد خصم {number.format(points)} نقطة
-          </button>
+          {quantityError ? (
+            <button className="btn-primary" disabled={saving} onClick={() => void decide(outcome)}>
+              {saving ? <Loader2 size={16} className="animate-spin" /> : null} اعتمد خصم {number.format(points)} نقطة
+            </button>
+          ) : null}
           <button
             className="btn-secondary"
             disabled={saving}
@@ -397,5 +425,55 @@ function ReviewComparison({ row }: { row: DoctorError }) {
       </table>
       {row.check_by ? <p className="p-2 dawaa-caption text-xs">آخر مراجعة بواسطة {row.check_by}{row.check_at ? ` · ${new Date(row.check_at).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' })}` : ''}</p> : null}
     </div>
+  );
+}
+
+function QuantityEvidence({ row }: { row: DoctorError }) {
+  const namedItems = row.check_after?.fix?.quantity_items ?? [];
+  const purchase = row.quantity_evidence?.purchase ?? [];
+  const sale = row.quantity_evidence?.sale ?? [];
+  const differences = row.quantity_evidence?.comparable
+    ? compareTransferLines(sale, purchase).filter((item) => item.check !== 'ok')
+    : [];
+  const items = differences.length
+    ? differences.map(({ sale, purchase }) => ({
+        name: sale?.name ?? purchase?.name,
+        code: [sale?.code, purchase?.code].filter(Boolean).filter((value, index, all) => all.indexOf(value) === index).join(' / '),
+        sold: sale?.qty,
+        received: purchase?.qty,
+      }))
+    : [...sale.map((item) => ({ ...item, sold: item.qty, received: undefined })),
+       ...purchase.map((item) => ({ ...item, received: item.qty, sold: undefined }))];
+  return (
+    <section className="mt-3 rounded-xl bg-[var(--dawaa-status-warning-bg)] p-3 text-xs">
+      <h4 className="font-black">الأصناف والكميات</h4>
+      {namedItems.length ? (
+        <ul className="mt-1 list-inside list-disc">
+          {namedItems.map((item) => <li key={item}>{item}</li>)}
+        </ul>
+      ) : items.length ? (
+        <>
+          <p className="mt-1">
+            {differences.length ? 'الفروق بين الشراء والبيع المرتبطين'
+              : 'الأصناف المسجّلة في الفواتير المتاحة. الفرق بين الطرفين غير مؤكد من البيانات.'}
+          </p>
+          <div className="mt-1 overflow-x-auto">
+            <table className="w-full text-right">
+              <thead><tr><th scope="col">الصنف والكود</th><th scope="col">كمية البيع</th><th scope="col">كمية الشراء</th></tr></thead>
+              <tbody>
+                {items.map((item, index) => (
+                  <tr key={`${item.code}-${index}`} className="border-t border-[var(--dawaa-theme-border)]">
+                    <td className="py-1">{item.name ?? '—'} {item.code ? <span dir="ltr">({item.code})</span> : null}</td>
+                    <td>{item.sold == null ? '—' : number.format(Number(item.sold))}</td>
+                    <td>{item.received == null ? '—' : number.format(Number(item.received))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : <p className="mt-1">اسم الصنف غير محفوظ للحالة دي.</p>}
+      {row.note ? <p className="mt-2 font-bold">ملاحظة المراجعة · {row.note}</p> : null}
+    </section>
   );
 }
