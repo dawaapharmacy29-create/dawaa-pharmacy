@@ -6221,6 +6221,9 @@ function SalariesTab({
 }) {
   const [allRows, setRows] = useState<PayrollRow[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exportProgress, setExportProgress] = useState<number | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const exportRunning = useRef(false);
   const [loadError, setLoadError] = useState(false);
   const [completed, setCompleted] = useState<PayrollPreview | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -6322,6 +6325,29 @@ function SalariesTab({
     void calculate(staff, target, previous, controller, Date.now());
   }
 
+  async function exportPayroll(staffId?: string) {
+    if (exportRunning.current) return;
+    exportRunning.current = true;
+    setExportProgress(0);
+    setExportError(null);
+    try {
+      if (staffId) {
+        const { buildEmployeePayrollStatementPdf } = await import('@/lib/payroll/employeePayrollStatementPdf');
+        const { pdf, fileName } = await buildEmployeePayrollStatementPdf(staffId, cycle);
+        pdf.save(fileName);
+      } else {
+        const { downloadPayrollStatementArchive } = await import('@/lib/payroll/payrollStatementArchive');
+        const failures = await downloadPayrollStatementArchive(staff, cycle, setExportProgress);
+        if (failures.length) setExportError(`تعذر تجهيز ملفات: ${failures.join('، ')}. أعد المحاولة لتصدير كشف كامل.`);
+      }
+    } catch {
+      setExportError('تعذر تصدير كشوف الرواتب.');
+    } finally {
+      exportRunning.current = false;
+      setExportProgress(null);
+    }
+  }
+
   const byId = new Map(staff.map((employee) => [employee.staff_id, employee]));
   const resultsById = new Map(allRows?.map((row) => [row.staffId, row]));
   const rows = allRows && staff.flatMap(({ staff_id, name }) => {
@@ -6363,6 +6389,14 @@ function SalariesTab({
         </div>
         <button
           type="button"
+          onClick={() => void exportPayroll()}
+          disabled={loading || !staff.length || exportProgress !== null}
+          className={`rounded-lg px-3 py-1.5 text-xs font-bold ${IDLE}`}
+        >
+          تصدير ملف PDF لكل موظف (ZIP)
+        </button>
+        <button
+          type="button"
           onClick={() => void load()}
           disabled={loading}
           className={`flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold ${IDLE}`}
@@ -6370,6 +6404,8 @@ function SalariesTab({
           <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> إعادة حساب الدورة
         </button>
       </div>
+      {exportProgress !== null ? <p role="status" className={MUTED}>جارٍ تجهيز ملفات PDF · {exportProgress}</p> : null}
+      {exportError ? <p role="alert" className={TONES.red}>{exportError}</p> : null}
       {loading && rows ? (
         <div role="status" className={MUTED}>
           جارٍ الحساب · تمت معالجة {allRows?.length ?? 0} من {staff.length}. الإجماليات مؤقتة.
@@ -6504,6 +6540,15 @@ function SalariesTab({
           {picked && selected ? (
             <div className="space-y-4">
               <Payslip name={byId.get(selected)?.name || ''} cycle={cycle} row={picked} />
+              <button
+                type="button"
+                disabled={exportProgress !== null}
+                onClick={() => void exportPayroll(selected)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold ${IDLE}`}
+              >
+                تنزيل كشف الموظف PDF
+              </button>
+              {exportError ? <p role="alert" className={TONES.red}>{exportError}</p> : null}
               <div>
                 <h3 className="text-sm font-bold text-gray-900 dark:text-slate-100">
                   الكشف الكامل من تطبيق الإدارة

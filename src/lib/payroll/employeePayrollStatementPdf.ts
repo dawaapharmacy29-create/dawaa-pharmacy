@@ -83,7 +83,7 @@ function deliveryPageHtml(statement: Awaited<ReturnType<typeof buildLegacyEmploy
   '</div>';
 }
 
-// Delivery staff get their delivery breakdown inside page 2: the statement is two pages for everyone.
+// Delivery staff get their delivery breakdown alongside the incentive summary.
 export async function buildEmployeePayrollStatementPdf(
   staffId: string,
   monthCycle: string,
