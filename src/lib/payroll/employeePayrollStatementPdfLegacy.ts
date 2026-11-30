@@ -497,7 +497,9 @@ export async function buildEmployeePayrollStatementPdf(
       pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
     }
 
-    const employeeName = data.staff.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').trim();
+    const employeeName = Array.from(data.staff.name, (char) =>
+      char.charCodeAt(0) < 32 ? '-' : char,
+    ).join('').replace(/[<>:"/\\|?*]/g, '-').trim();
     return {
       pdf,
       fileName: (data.financial.frozen ? 'كشف-راتب' : 'معاينة-كشف-راتب') + '-' + employeeName + '-' + data.cycle.month_cycle + '-' + data.staff.id + '.pdf',

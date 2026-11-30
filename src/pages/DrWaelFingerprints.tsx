@@ -820,6 +820,7 @@ export default function DrWaelFingerprints() {
             key={JSON.stringify([current, branch])}
             cycle={current}
             employees={branchEmployees}
+            cycleEmployees={data.employees}
             search={search}
             preview={payrollPreview}
           />
@@ -6211,11 +6212,13 @@ function payrollBlockerLabel(blocker: Record<string, unknown>) {
 function SalariesTab({
   cycle,
   employees,
+  cycleEmployees,
   search,
   preview,
 }: {
   cycle: string;
   employees: DrWaelEmployee[];
+  cycleEmployees: DrWaelEmployee[];
   search: string;
   preview: { current: PayrollPreview | null };
 }) {
@@ -6337,7 +6340,10 @@ function SalariesTab({
         pdf.save(fileName);
       } else {
         const { downloadPayrollStatementArchive } = await import('@/lib/payroll/payrollStatementArchive');
-        const failures = await downloadPayrollStatementArchive(staff, cycle, setExportProgress);
+        const extra = await fetchDrWaelPayrollExtra();
+        const roster = payrollStaff(cycleEmployees, extra);
+        if (!roster.length) throw new Error('payroll_export_empty_roster');
+        const failures = await downloadPayrollStatementArchive(roster, cycle, setExportProgress);
         if (failures.length) setExportError(`تعذر تجهيز ملفات: ${failures.join('، ')}. أعد المحاولة لتصدير كشف كامل.`);
       }
     } catch {
@@ -6390,10 +6396,10 @@ function SalariesTab({
         <button
           type="button"
           onClick={() => void exportPayroll()}
-          disabled={loading || !staff.length || exportProgress !== null}
+          disabled={exportProgress !== null}
           className={`rounded-lg px-3 py-1.5 text-xs font-bold ${IDLE}`}
         >
-          تصدير ملف PDF لكل موظف (ZIP)
+          تنزيل كشوف كل الموظفين (ZIP)
         </button>
         <button
           type="button"
@@ -6548,6 +6554,15 @@ function SalariesTab({
               >
                 تنزيل كشف الموظف PDF
               </button>
+              <button
+                type="button"
+                disabled={exportProgress !== null}
+                onClick={() => void exportPayroll()}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold ${IDLE}`}
+              >
+                تنزيل كشوف كل الموظفين (ZIP)
+              </button>
+              {exportProgress !== null ? <p role="status" className={MUTED}>جارٍ تجهيز ملفات PDF · {exportProgress}</p> : null}
               {exportError ? <p role="alert" className={TONES.red}>{exportError}</p> : null}
               <div>
                 <h3 className="text-sm font-bold text-gray-900 dark:text-slate-100">
