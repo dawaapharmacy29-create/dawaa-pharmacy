@@ -316,10 +316,10 @@ export async function withOperationalReviewTasks(review: GmDailyReview): Promise
 
   const stockDay = stock.status === 'fulfilled' ? stock.value : null;
   const counts = service.status === 'fulfilled'
-    ? service.value.by_source.reduce(
-        (totals, source) => ({
-          assigned: totals.assigned + source.tasks,
-          completed: totals.completed + source.done,
+    ? service.value.members.filter((member) => member.staff_account_id !== null).reduce(
+        (totals, member) => ({
+          assigned: totals.assigned + member.tasks,
+          completed: totals.completed + member.done,
         }),
         { assigned: 0, completed: 0 }
       )
