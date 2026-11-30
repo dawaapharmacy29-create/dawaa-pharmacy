@@ -272,7 +272,9 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
   let top = '';
   let calc = '';
 
-  if (approval) {
+  if (data.delivery_mode) {
+    top = extra;
+  } else if (approval) {
     const score = num(approval.score);
     const star = approval.star as { points?: number; rank?: number | null; gap?: number | null } | null;
     const scoreColor = score >= 85 ? C.teal : score >= 60 ? C.amber : C.red;
@@ -318,16 +320,18 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
       row('إجمالي حوافزك', money(total), { strong: true, color: C.tealDark }));
     advice.push(...((approval.recommendations || []) as Array<{ kind: string; text: string }>));
   } else {
-    const perf = kpi.staff_performance;
-    const sales = kpi.employee_sales_kpi;
+    const perf = kpi?.staff_performance;
+    const sales = kpi?.employee_sales_kpi;
     top =
-      '<div style="border-radius:12px;background:' + C.amberSoft + ';color:' + C.amber + ';padding:9px 12px;font-size:10px;font-weight:700;margin-bottom:12px">مفيش تقييم شهري معتمد للدورة دي، فالحافز محسوب بالنقاط والبنود الآلية.</div>' +
-      '<div style="display:flex;border:1px solid ' + C.line + ';border-radius:14px;padding:10px 4px;margin-bottom:14px">' +
+      '<div style="border-radius:12px;background:' + C.amberSoft + ';color:' + C.amber + ';padding:9px 12px;font-size:10px;font-weight:700;margin-bottom:12px">مفيش تقييم شهري معتمد للدورة دي. البنود المالية المعروضة من كشف المرتب الحالي.</div>';
+    if (perf && sales && kpi.branch_target) {
+      top += '<div style="display:flex;border:1px solid ' + C.line + ';border-radius:14px;padding:10px 4px;margin-bottom:14px">' +
         stat('صافي النقاط', ar(perf.final_points), 'مكافآت ' + ar(perf.reward_points) + ' · خصم ' + ar(perf.deduction_points)) +
         stat('مبيعاتك', money(sales.sales_total)) +
         stat('فواتيرك', ar(sales.invoices_count), 'متوسط ' + money(sales.avg_invoice)) +
         stat('تارجت الفرع', ar(kpi.branch_target.achievement_percent) + '٪', money(kpi.branch_target.sales_total)) +
       '</div>';
+    }
     const followups = num(e.followup_bonus_included_in_automated_total) + num(e.customer_request_bonus_included_in_automated_total);
     calc = box(h2('إزاي اتحسب حافزك', esc(money(num(e.automated_incentives_total) + num(e.list_incentive)))) +
       row('حافز الأداء (النقاط)', money(e.performance_incentive_included_in_automated_total)) +
@@ -381,7 +385,7 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
   const signed = approval ? '<div style="font-size:8px;color:' + C.faint + ';margin-top:8px">اعتمد التقييم: ' + esc(approval.approved_by_name || '-') + ' · ' + esc(cairoDateTime(approval.approved_at)) + '</div>' : '';
   const body = top +
     '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-bottom:14px">' + calc + listBox + '</div>' +
-    (extra ? '<div style="margin-bottom:14px">' + extra + '</div>' : '') +
+    (!data.delivery_mode && extra ? '<div style="margin-bottom:14px">' + extra + '</div>' : '') +
     txBox + adviceBox + signed;
   return pageShell(data, 'كشف المرتب · التقييم والحوافز', body, preview, 'صفحة ٢ من ' + ar(totalPages), status);
 }
