@@ -152,7 +152,7 @@ const ERRORS: Record<string, string> = {
   unknown_sale: 'رقم فاتورة البيع ده مش موجود في الفرع التاني',
   empty_fix: 'اكتبي التعديل الأول',
   quantity_deduction_only: 'الخصم متاح لأخطاء الكمية فقط',
-  invalid_points: 'اختار قيمة الخصم من نقطة إلى ٤ نقاط',
+  invalid_amount: 'اختار ٢٥ أو ٥٠ أو ١٠٠ جنيه',
   no_problem: 'اختاري نوع المشكلة',
   pair_required: 'عشان تقولي «مطابق» لازم يكون فيه شراء وبيع مربوطين',
   sale_already_paired: 'فاتورة البيع دي مربوطة بفاتورة شراء خلاص',
@@ -888,11 +888,6 @@ export const DEDUCTION_OUTCOMES = {
 } as const;
 export type DeductionOutcome = keyof typeof DEDUCTION_OUTCOMES;
 
-export const DEFAULT_DEDUCTION_POINTS: Record<DeductionOutcome, number> = {
-  mixup_unregistered: 1,
-  negligence: 2,
-  customer_problem: 4,
-};
 
 export type DoctorErrorCheck = {
   status?: string;
@@ -910,6 +905,7 @@ export type DoctorError = {
   label: string | null;
   net: number | null;
   responsible: string | null;
+  deduction_amount?: number | null;
   deducted_from?: string | null;
   responsible_staff_id: string | null;
   problems: string[];
@@ -941,7 +937,7 @@ export async function loadDoctorErrors(
   from: string | null,
   to: string | null
 ): Promise<DoctorErrorsReport> {
-  const { data, error } = await supabase.rpc('dawaa_cs_doctor_errors_v4', {
+  const { data, error } = await supabase.rpc('dawaa_cs_doctor_errors_v5', {
     p_from: from,
     p_to: to,
   });
@@ -955,12 +951,12 @@ export async function decideDoctorError(
   outcome: DeductionOutcome | 'dismissed',
   staffId: string | null,
   note: string,
-  points: number | null = null
+  amount: number | null = null
 ) {
-  const { error } = await supabase.rpc('dawaa_cs_doctor_error_decide_v4', {
+  const { error } = await supabase.rpc('dawaa_cs_doctor_error_decide_v5', {
     p_id: id,
     p_outcome: outcome,
-    p_points: points,
+    p_amount: amount,
     p_staff_id: staffId,
     p_note: note || null,
   });

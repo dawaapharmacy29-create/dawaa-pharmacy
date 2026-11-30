@@ -8,7 +8,6 @@ import {
   SectionTitle,
 } from '@/components/dashboard/DashboardPrimitives';
 import {
-  DEFAULT_DEDUCTION_POINTS,
   DEDUCTION_OUTCOMES,
   doctorErrorGroup,
   decideDoctorError,
@@ -147,7 +146,7 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
                   <th className="p-2">الاسم</th>
                   <th className="p-2">فواتير فيها أخطاء</th>
                   <th className="p-2">مستنية قرار</th>
-                  <th className="p-2">النقاط المخصومة</th>
+                  <th className="p-2">الخصومات بالجنيه</th>
                   <th className="p-2">الأخطاء</th>
                 </tr>
               </thead>
@@ -177,7 +176,7 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
                     </td>
                     <td className="p-2">{s.invoices}</td>
                     <td className="p-2">{number.format(s.pending)}</td>
-                    <td className="p-2">{number.format(Math.abs(s.points))}</td>
+                    <td className="p-2">{amount(report.rows.filter((row) => doctorErrorGroup(row) === s.key).reduce((sum, row) => sum + Number(row.deduction_amount ?? 0), 0))}</td>
                     <td className="p-2 text-xs">
                       {s.problems.qty ? (
                         <span className="dawaa-badge dawaa-badge--warning ml-2 inline-flex px-2 py-1 font-bold">
@@ -249,7 +248,7 @@ function ErrorRow({
 }) {
   const quantityError = r.problems.includes('qty');
   const [outcome, setOutcome] = useState<DeductionOutcome>('mixup_unregistered');
-  const [points, setPoints] = useState(DEFAULT_DEDUCTION_POINTS.mixup_unregistered);
+  const [deductionAmount, setDeductionAmount] = useState<number | null>(null);
   const [staffId, setStaffId] = useState('');
   const [staffSearch, setStaffSearch] = useState('');
   const selectedStaff = staff.find((person) => person.id === staffId);
@@ -271,7 +270,7 @@ function ErrorRow({
     }
     setSaving(true);
     try {
-      await decideDoctorError(r.id, what, staffId || null, note, what === 'dismissed' ? null : points);
+      await decideDoctorError(r.id, what, staffId || null, note, what === 'dismissed' ? null : deductionAmount);
       toast.success(what === 'dismissed' ? 'اتجاهل' : 'اتسجل الخصم');
       await onDone();
     } catch (e) {
@@ -297,7 +296,7 @@ function ErrorRow({
         </span>
         <span className="mr-auto text-xs font-black">
           {DECISION[r.decision]}
-          {r.points ? ` · خصم ${number.format(Math.abs(r.points))} نقطة` : ''}
+          {r.deduction_amount ? ` · خصم ${amount(r.deduction_amount)}` : r.points ? ' · خصم بالنظام السابق' : ''}
         </span>
       </div>
       <div className="mt-1 text-xs">
@@ -345,7 +344,6 @@ function ErrorRow({
             onChange={(e) => {
               const next = e.target.value as DeductionOutcome;
               setOutcome(next);
-              setPoints(DEFAULT_DEDUCTION_POINTS[next]);
             }}
           >
             {(Object.keys(DEDUCTION_OUTCOMES) as DeductionOutcome[]).map((k) => (
@@ -359,11 +357,12 @@ function ErrorRow({
             <select
               className="input-field w-auto"
               disabled={saving}
-              value={points}
-              onChange={(event) => setPoints(Number(event.target.value))}
+              value={deductionAmount ?? ''}
+              onChange={(event) => setDeductionAmount(Number(event.target.value) || null)}
             >
-              {[1, 2, 3, 4].map((value) => (
-                <option key={value} value={value}>{number.format(value)} نقطة</option>
+              <option value="">اختار المبلغ</option>
+              {[25, 50, 100].map((value) => (
+                <option key={value} value={value}>{amount(value)}</option>
               ))}
             </select>
           </label>
@@ -376,8 +375,8 @@ function ErrorRow({
             placeholder="ملاحظة"
           />
           {quantityError ? (
-            <button className="btn-primary" disabled={saving || !selectedStaff} onClick={() => void decide(outcome)}>
-              {saving ? <Loader2 size={16} className="animate-spin" /> : null} اعتمد خصم {number.format(points)} نقطة{selectedStaff ? ` من ${selectedStaff.name}` : ''}
+            <button className="btn-primary" disabled={saving || !selectedStaff || deductionAmount == null} onClick={() => void decide(outcome)}>
+              {saving ? <Loader2 size={16} className="animate-spin" /> : null} اعتمد الخصم {deductionAmount != null ? amount(deductionAmount) : ''}{selectedStaff ? ` من ${selectedStaff.name}` : ''}
             </button>
           ) : null}
           <button
