@@ -425,6 +425,7 @@ export default function DrWaelFingerprints() {
   const [openPunches, setOpenPunches] = useState<DrWaelOpenPunches | null>(null);
   const [manualPunches, setManualPunches] = useState<DrWaelManualPunches | null>(null);
   const [manualFailed, setManualFailed] = useState(false);
+  const payrollPreview = useRef<PayrollPreview | null>(null);
   const [staffCredit, setStaffCredit] = useState<DrWaelStaffCredit | null>(null);
   const request = useRef(0);
 
@@ -815,7 +816,14 @@ export default function DrWaelFingerprints() {
         ) : null}
         {tab === 'leaves' ? <LeavesTab data={scoped} employees={employees} /> : null}
         {tab === 'salaries' ? (
-          <SalariesTab cycle={current} employees={branchEmployees} search={search} />
+          <SalariesTab
+            key={JSON.stringify([current, branch])}
+            cycle={current}
+            employees={branchEmployees}
+            cycleEmployees={data.employees}
+            search={search}
+            preview={payrollPreview}
+          />
         ) : null}
         {tab === 'reports' ? <ReportsTab data={scoped} employees={employees} /> : null}
         <Sheet open={Boolean(smart)} onOpenChange={(next) => !next && setSmart(null)}>
@@ -6160,69 +6168,207 @@ type PayrollRow = {
   error: string | null;
 };
 
+type PayrollPreview = {
+  cycle: string;
+  employees: DrWaelEmployee[];
+  staff: DrWaelPayrollStaff[];
+  rows: PayrollRow[];
+  completedAt: number;
+  durationMs: number;
+};
+
+const PAYROLL_PREVIEW_MAX_AGE_MS = 60_000;
+const PAYROLL_CONCURRENCY = 4;
+const PAYROLL_PAGE_SIZE = 12;
+const PAYROLL_FILTERS = [
+  ['all', 'الكل'],
+  ['calculated', 'تم الحساب'],
+  ['blocked', 'موانع الإقفال'],
+  ['failed', 'تعذر الحساب'],
+] as const;
+
+function payrollErrorLabel(error: string | null) {
+  if (error?.includes('not_authorized') || error?.includes('permission denied')) {
+    return 'مفيش صلاحية مرتبات على الموظف ده';
+  }
+  if (error && /timeout|timed out|deadline/i.test(error)) return 'الحساب تجاوز المهلة';
+  return 'تعذر تحميل النتيجة من محرك المرتبات';
+}
+
+function payrollBlockerLabel(blocker: Record<string, unknown>) {
+  if (typeof blocker.label === 'string' && blocker.label.trim()) return blocker.label;
+  const labels: Record<string, string> = {
+    cycle_not_closed: 'الدورة لسه مفتوحة',
+    delivery_attendance_pending: 'فيه أيام حضور دليفري بانتظار الاعتماد',
+    delivery_overtime_pending: 'فيه أوفر تايم دليفري بانتظار الاعتماد',
+    delivery_overtime_multiplier_missing: 'معامل حساب الأوفر تايم ناقص',
+    delivery_activity_without_attendance_evidence: 'فيه أوردرات أو مشاوير بدون إثبات حضور',
+  };
+  return typeof blocker.code === 'string'
+    ? labels[blocker.code] ?? blocker.code
+    : 'مانع إقفال يحتاج مراجعة';
+}
+
 function SalariesTab({
   cycle,
   employees,
+  cycleEmployees,
   search,
+  preview,
 }: {
   cycle: string;
   employees: DrWaelEmployee[];
+  cycleEmployees: DrWaelEmployee[];
   search: string;
+  preview: { current: PayrollPreview | null };
 }) {
   const [allRows, setRows] = useState<PayrollRow[] | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [exportProgress, setExportProgress] = useState<number | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const exportRunning = useRef(false);
+  const [loadError, setLoadError] = useState(false);
+  const [completed, setCompleted] = useState<PayrollPreview | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [staff, setStaff] = useState<DrWaelPayrollStaff[]>([]);
-  const request = useRef(0);
+  const [filter, setFilter] = useState<(typeof PAYROLL_FILTERS)[number][0]>('all');
+  const [page, setPage] = useState(0);
+  const activeRequest = useRef<AbortController | null>(null);
 
-  const calculate = useCallback(async (target: DrWaelPayrollStaff[], id: number) => {
-    await mapWithConcurrency(target, 2, async (employee) => {
-      if (id !== request.current) return;
-      const staffId = employee.staff_id;
+  const calculate = useCallback(async (
+    roster: DrWaelPayrollStaff[],
+    target: DrWaelPayrollStaff[],
+    previous: PayrollRow[],
+    controller: AbortController,
+    startedAt: number,
+  ) => {
+    const { signal } = controller;
+    const results = new Map(previous.map((row) => [row.staffId, row]));
+    await mapWithConcurrency(target, PAYROLL_CONCURRENCY, async ({ staff_id: staffId }) => {
+      if (signal.aborted) return;
       let result: PayrollRow;
       try {
-        result = { staffId, row: await getEmployeePayrollFinancialComposition(staffId, cycle), error: null };
+        const row = await getEmployeePayrollFinancialComposition(staffId, cycle, signal);
+        result = { staffId, row, error: null };
       } catch (err) {
-        result = { staffId, row: null, error: err instanceof Error ? err.message : 'تعذر التحميل' };
+        result = { staffId, row: null, error: err instanceof Error ? err.message : null };
       }
-      if (id === request.current) {
-        setRows((previous) => [...(previous ?? []).filter((row) => row.staffId !== staffId), result]);
+      if (!signal.aborted) {
+        results.set(staffId, result);
+        setRows([...results.values()]);
       }
     });
-    if (id === request.current) setLoading(false);
-  }, [cycle]);
+    if (signal.aborted) return;
+    const completedAt = Date.now();
+    const snapshot = {
+      cycle, employees, staff: roster, rows: [...results.values()], completedAt,
+      durationMs: completedAt - startedAt,
+    };
+    preview.current = target === roster && snapshot.rows.every(({ row }) => row !== null)
+      ? snapshot
+      : null;
+    setCompleted(snapshot);
+    setLoading(false);
+  }, [cycle, employees, preview]);
 
   const load = useCallback(async () => {
-    const id = ++request.current;
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    const startedAt = Date.now();
+    preview.current = null;
     setLoading(true);
+    setCompleted(null);
+    setLoadError(false);
+    setStaff([]);
     setRows(null);
     setSelected(null);
-    const extra = await fetchDrWaelPayrollExtra().catch(() => []);
-    if (id !== request.current) return;
-    const active = payrollStaff(employees, extra);
-    setStaff(active);
-    setRows([]);
-    await calculate(active, id);
-  }, [employees, calculate]);
+    setPage(0);
+    try {
+      const extra = await fetchDrWaelPayrollExtra(controller.signal);
+      if (controller.signal.aborted) return;
+      const roster = payrollStaff(employees, extra);
+      setStaff(roster);
+      setRows([]);
+      await calculate(roster, roster, [], controller, startedAt);
+    } catch {
+      if (controller.signal.aborted) return;
+      setLoadError(true);
+      setLoading(false);
+    }
+  }, [employees, calculate, preview]);
 
   useEffect(() => {
-    void load();
-    return () => { request.current += 1; };
-  }, [load]);
+    const cached = preview.current;
+    if (cached && cached.cycle === cycle && cached.employees === employees
+      && Date.now() - cached.completedAt < PAYROLL_PREVIEW_MAX_AGE_MS) {
+      setStaff(cached.staff);
+      setRows(cached.rows);
+      setCompleted(cached);
+      setLoadError(false);
+      setLoading(false);
+    } else {
+      void load();
+    }
+    return () => activeRequest.current?.abort();
+  }, [cycle, employees, load, preview]);
+
+  useEffect(() => setPage(0), [search]);
 
   function retryFailed() {
-    const failedIds = new Set(allRows?.filter((row) => !row.row).map((row) => row.staffId));
+    if (loading || !allRows) return;
+    const failedIds = new Set(allRows.filter((row) => !row.row).map((row) => row.staffId));
     const target = staff.filter((employee) => failedIds.has(employee.staff_id));
-    if (!target.length || loading) return;
+    if (!target.length) return;
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    const previous = allRows.filter((row) => !failedIds.has(row.staffId));
+    setRows(previous);
     setLoading(true);
-    void calculate(target, ++request.current);
+    void calculate(staff, target, previous, controller, Date.now());
   }
 
-  const byId = new Map(staff.map((e) => [e.staff_id, e]));
-  const rows = allRows
-    ? [...allRows].sort((a, b) => staff.findIndex((e) => e.staff_id === a.staffId) - staff.findIndex((e) => e.staff_id === b.staffId))
-        .filter((r) => matchesEmployeeSearch(byId.get(r.staffId)?.name, search))
-    : null;
+  async function exportPayroll(staffId?: string) {
+    if (exportRunning.current) return;
+    exportRunning.current = true;
+    setExportProgress(0);
+    setExportError(null);
+    try {
+      if (staffId) {
+        const { buildEmployeePayrollStatementPdf } = await import('@/lib/payroll/employeePayrollStatementPdf');
+        const { pdf, fileName } = await buildEmployeePayrollStatementPdf(staffId, cycle);
+        pdf.save(fileName);
+      } else {
+        const { downloadPayrollStatementArchive } = await import('@/lib/payroll/payrollStatementArchive');
+        const extra = await fetchDrWaelPayrollExtra();
+        const roster = payrollStaff(cycleEmployees, extra);
+        if (!roster.length) throw new Error('payroll_export_empty_roster');
+        const failures = await downloadPayrollStatementArchive(roster, cycle, setExportProgress);
+        if (failures.length) setExportError(`تعذر تجهيز ملفات: ${failures.join('، ')}. أعد المحاولة لتصدير كشف كامل.`);
+      }
+    } catch {
+      setExportError('تعذر تصدير كشوف الرواتب.');
+    } finally {
+      exportRunning.current = false;
+      setExportProgress(null);
+    }
+  }
+
+  const byId = new Map(staff.map((employee) => [employee.staff_id, employee]));
+  const resultsById = new Map(allRows?.map((row) => [row.staffId, row]));
+  const rows = allRows && staff.flatMap(({ staff_id, name }) => {
+    const result = resultsById.get(staff_id);
+    return result && matchesEmployeeSearch(name, search) ? [result] : [];
+  });
+  const filtered = (rows ?? []).filter(({ row }) => {
+    if (filter === 'failed') return !row;
+    if (filter === 'blocked') return row && !row.frozen && row.blockers.length > 0;
+    if (filter === 'calculated') return row && (row.frozen || row.blockers.length === 0);
+    return true;
+  });
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAYROLL_PAGE_SIZE));
+  const shownPage = Math.min(page, pageCount - 1);
+  const visibleRows = filtered.slice(shownPage * PAYROLL_PAGE_SIZE, (shownPage + 1) * PAYROLL_PAGE_SIZE);
   const ok = (rows || []).flatMap((r) => (r.row ? [r.row] : []));
   const sum = (pick: (row: EmployeePayrollFinancialCompositionV2) => number) =>
     money(ok.reduce((total, row) => total + Number(pick(row) || 0), 0));
@@ -6231,7 +6377,7 @@ function SalariesTab({
   const additions = (row: EmployeePayrollFinancialCompositionV2) =>
     row.earnings.manual_other_incentives + row.adjustments.manual_adjustment;
   const failed = (rows || []).filter((r) => !r.row).length;
-  const blocked = ok.filter((row) => row.blockers?.length).length;
+  const blocked = ok.filter((row) => !row.frozen && row.blockers.length).length;
   const picked = rows?.find((r) => r.staffId === selected)?.row || null;
   return (
     <div className="space-y-3">
@@ -6249,23 +6395,44 @@ function SalariesTab({
         </div>
         <button
           type="button"
+          onClick={() => void exportPayroll()}
+          disabled={exportProgress !== null}
+          className={`rounded-lg px-3 py-1.5 text-xs font-bold ${IDLE}`}
+        >
+          تنزيل كشوف كل الموظفين (ZIP)
+        </button>
+        <button
+          type="button"
           onClick={() => void load()}
           disabled={loading}
           className={`flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold ${IDLE}`}
         >
-          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> إعادة حساب
+          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> إعادة حساب الدورة
         </button>
       </div>
+      {exportProgress !== null ? <p role="status" className={MUTED}>جارٍ تجهيز ملفات PDF · {exportProgress}</p> : null}
+      {exportError ? <p role="alert" className={TONES.red}>{exportError}</p> : null}
       {loading && rows ? (
-        <p role="status" className={MUTED}>جارٍ الحساب · ظهرت نتائج {allRows?.length ?? 0} من {staff.length}. الإجماليات مؤقتة.</p>
+        <div role="status" className={MUTED}>
+          جارٍ الحساب · تمت معالجة {allRows?.length ?? 0} من {staff.length}. الإجماليات مؤقتة.
+          <progress className="block w-full" value={allRows?.length ?? 0} max={staff.length || 1} />
+        </div>
+      ) : completed ? (
+        <p role="status" className={MUTED}>
+          آخر محاولة حساب {new Date(completed.completedAt).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo' })}
+          {' · '}{Math.ceil(completed.durationMs / 1000)} ث
+          {' · تم حساب '}{completed.rows.filter(({ row }) => row).length} من {completed.staff.length}
+        </p>
       ) : null}
       {!loading && allRows?.some((row) => !row.row) ? (
         <button type="button" className={`rounded-lg px-3 py-1.5 text-xs font-bold ${IDLE}`} onClick={retryFailed}>
           أعد حساب المتعذر فقط
         </button>
       ) : null}
-      {!rows ? (
-        <Spinner label="جارٍ حساب المرتبات من المحرك…" />
+      {loadError ? (
+        <p role="alert" className={TONES.red}>تعذر تحميل قائمة موظفي المرتبات. أعد حساب الدورة للمحاولة مرة تانية.</p>
+      ) : !rows ? (
+        <Spinner label="جارٍ تحميل قائمة موظفي المرتبات…" />
       ) : (
         <>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
@@ -6279,10 +6446,23 @@ function SalariesTab({
           {failed || blocked ? (
             <div className={`rounded-xl px-3 py-2 text-xs font-bold ${TONES.amber}`}>
               {blocked ? `${blocked} موظف لسه عنده حاجات بتمنع قفل المرتب. ` : ''}
-              {failed ? `${failed} موظف ماتحسبش مرتبه.` : ''}
+              {failed ? `${failed} موظف تعذر حساب مرتبه. الإجماليات بتشمل الموظفين اللي اتحسبوا فقط.` : ''}
             </div>
           ) : null}
-          {rows.length ? (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="حالة حساب المرتبات">
+            {PAYROLL_FILTERS.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={filter === key}
+                onClick={() => { setFilter(key); setPage(0); }}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold ${filter === key ? TONES.violet : IDLE}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {visibleRows.length ? (
             <DataTable
               head={[
                 'الموظف',
@@ -6296,14 +6476,18 @@ function SalariesTab({
                 'ملاحظات',
               ]}
             >
-              {rows.map(({ staffId, row, error }) => (
+              {visibleRows.map(({ staffId, row, error }) => (
                 <tr
                   key={staffId}
                   className="cursor-pointer hover:bg-gray-50 dark:hover:bg-slate-800/60"
                   onClick={() => row && setSelected(staffId)}
                 >
                   <Td className="font-bold text-indigo-600 dark:text-indigo-400">
-                    {byId.get(staffId)?.name}
+                    {row ? (
+                      <button type="button" className="text-right hover:underline" onClick={() => setSelected(staffId)}>
+                        {byId.get(staffId)?.name}
+                      </button>
+                    ) : byId.get(staffId)?.name}
                   </Td>
                   <Td className={MUTED}>{byId.get(staffId)?.branch}</Td>
                   {row ? (
@@ -6324,23 +6508,33 @@ function SalariesTab({
                               ? `${row.blockers.length} ناقص`
                               : 'معاينة'}
                         </Pill>
+                        {!row.frozen && row.blockers.length ? (
+                          <ul className="mt-1 max-w-64 list-inside list-disc text-xs">
+                            {row.blockers.map((blocker, index) => (
+                              <li key={index}>{payrollBlockerLabel(blocker)}</li>
+                            ))}
+                          </ul>
+                        ) : null}
                       </Td>
                     </>
                   ) : (
                     <td colSpan={7} className="px-3 py-2 text-xs font-bold text-rose-600">
-                      {error?.includes('not_authorized')
-                        ? 'مفيش صلاحية مرتبات على الموظف ده'
-                        : error?.includes('statement timeout')
-                          ? 'الحساب تجاوز المهلة'
-                          : 'تعذر حساب المرتب'}
+                      {payrollErrorLabel(error)}
                     </td>
                   )}
                 </tr>
               ))}
             </DataTable>
           ) : loading ? null : (
-            <Empty label="مفيش موظفين نشطين" />
+            <Empty label={staff.length ? 'مفيش موظفين مطابقين للبحث أو الحالة' : 'مفيش موظفين نشطين'} />
           )}
+          {pageCount > 1 ? (
+            <div className="flex items-center justify-center gap-3 text-xs">
+              <button type="button" onClick={() => setPage(shownPage - 1)} disabled={shownPage === 0}>السابق</button>
+              <span>صفحة {shownPage + 1} من {pageCount}</span>
+              <button type="button" onClick={() => setPage(shownPage + 1)} disabled={shownPage === pageCount - 1}>التالي</button>
+            </div>
+          ) : null}
         </>
       )}
       <Sheet open={Boolean(picked)} onOpenChange={(next) => !next && setSelected(null)}>
@@ -6352,6 +6546,24 @@ function SalariesTab({
           {picked && selected ? (
             <div className="space-y-4">
               <Payslip name={byId.get(selected)?.name || ''} cycle={cycle} row={picked} />
+              <button
+                type="button"
+                disabled={exportProgress !== null}
+                onClick={() => void exportPayroll(selected)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold ${IDLE}`}
+              >
+                تنزيل كشف الموظف PDF
+              </button>
+              <button
+                type="button"
+                disabled={exportProgress !== null}
+                onClick={() => void exportPayroll()}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold ${IDLE}`}
+              >
+                تنزيل كشوف كل الموظفين (ZIP)
+              </button>
+              {exportProgress !== null ? <p role="status" className={MUTED}>جارٍ تجهيز ملفات PDF · {exportProgress}</p> : null}
+              {exportError ? <p role="alert" className={TONES.red}>{exportError}</p> : null}
               <div>
                 <h3 className="text-sm font-bold text-gray-900 dark:text-slate-100">
                   الكشف الكامل من تطبيق الإدارة

@@ -73,12 +73,14 @@ export type EmployeePayrollFinancialCompositionV2 = {
 
 export async function getEmployeePayrollFinancialComposition(
   staffId: string,
-  monthCycle: string
+  monthCycle: string,
+  signal?: AbortSignal
 ): Promise<EmployeePayrollFinancialCompositionV2> {
-  const { data, error } = await supabase.rpc('employee_payroll_financial_composition_current_v1', {
+  const query = supabase.rpc('employee_payroll_financial_composition_current_v1', {
     p_staff_id: staffId,
     p_month_cycle: monthCycle,
   });
+  const { data, error } = await (signal ? query.abortSignal(signal) : query);
 
   if (error) throw new Error(error.message);
   if (!data || typeof data !== 'object' || Array.isArray(data)) {

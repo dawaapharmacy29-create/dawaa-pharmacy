@@ -141,7 +141,7 @@ function pageShell(data: EmployeePayrollStatementV1, title: string, body: string
 }
 
 // ---------- page 1: salary and the month day by day ----------
-function salaryPage(data: EmployeePayrollStatementV1, preview: boolean, status: string) {
+function salaryPage(data: EmployeePayrollStatementV1, preview: boolean, status: string, totalPages: number) {
   const f = data.financial;
   const e = f.earnings;
   const a = f.adjustments;
@@ -256,11 +256,11 @@ function salaryPage(data: EmployeePayrollStatementV1, preview: boolean, status: 
         '<div style="font-size:8px;color:' + C.faint + ';margin-top:4px">المعلق مش داخل الصافي لحد ما يتعتمد.</div>') +
     '</div>';
 
-  return pageShell(data, 'كشف المرتب · المرتب والحضور', hero + details + stats + calendar + bottom, preview, 'صفحة ١ من ٢', status);
+  return pageShell(data, 'كشف المرتب · المرتب والحضور', hero + details + stats + calendar + bottom, preview, 'صفحة ١ من ' + ar(totalPages), status);
 }
 
 // ---------- page 2: evaluation, rank, incentive, advice ----------
-function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval, extra: string, preview: boolean, status: string) {
+function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval, extra: string, preview: boolean, status: string, totalPages: number) {
   const f = data.financial;
   const e = f.earnings;
   const approval = evaluation?.approved ? evaluation.approval : null;
@@ -383,13 +383,67 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
     '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-bottom:14px">' + calc + listBox + '</div>' +
     (extra ? '<div style="margin-bottom:14px">' + extra + '</div>' : '') +
     txBox + adviceBox + signed;
-  return pageShell(data, 'كشف المرتب · التقييم والحوافز', body, preview, 'صفحة ٢ من ٢', status);
+  return pageShell(data, 'كشف المرتب · التقييم والحوافز', body, preview, 'صفحة ٢ من ' + ar(totalPages), status);
 }
 
 function buildPages(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval, page2Extra = '') {
   const preview = !data.financial.frozen;
   const status = data.financial.frozen ? 'نهائي ومعتمد' : data.finalization.ready ? 'جاهز للاعتماد' : 'معاينة';
-  return [salaryPage(data, preview, status), incentivePage(data, evaluation, page2Extra, preview, status)];
+  const sections = [
+    {
+      title: 'باقي أصناف اللستة',
+      headers: ['الصنف', 'الكمية', 'الحافز'],
+      widths: ['60%', '15%', '25%'],
+      rows: (evaluation?.list_items ?? []).slice(9).map((item) => [
+        esc(item.product_name), esc(ar(item.quantity, 1)), esc(money(item.incentive_total)),
+      ]),
+    },
+    {
+      title: 'باقي الحركات المالية والنقاط',
+      headers: ['التاريخ', 'البند', 'الحالة', 'المبلغ', 'النقاط'],
+      widths: ['17%', '38%', '15%', '17%', '13%'],
+      rows: data.transactions.items
+        .filter((item) => item.employee_visible !== false && (num(item.amount) || num(item.points)))
+        .slice(7)
+        .map((item) => [
+          esc(item.date ? longDate(String(item.date).slice(0, 10)) : '-'),
+          esc(item.title || label(item.type || item.source) || 'حركة'),
+          esc(label(item.status)), esc(money(item.amount)), esc(ar(item.points)),
+        ]),
+    },
+    {
+      title: 'باقي التسويات اليدوية',
+      headers: ['البند', 'المبلغ'],
+      widths: ['75%', '25%'],
+      rows: (data.financial.manual_ledger?.entries ?? []).slice(4).map((item) => [
+        esc(item.reason || item.category || '-'), esc(money(item.signed_amount)),
+      ]),
+    },
+    {
+      title: 'موانع الإقفال المسجّلة',
+      headers: ['السبب'],
+      widths: ['100%'],
+      rows: (data.finalization.blockers ?? []).map((item) => [
+        '<span style="white-space:normal">' + esc(item.label || item.code || 'مراجعة مطلوبة') + '</span>',
+      ]),
+    },
+  ];
+  const details: Array<{ title: string; body: string }> = [];
+  for (const section of sections) {
+    for (let offset = 0; offset < section.rows.length; offset += 20) {
+      details.push({
+        title: section.title,
+        body: box(h2(section.title) + table(section.rows.slice(offset, offset + 20), section.headers, section.widths)),
+      });
+    }
+  }
+  const totalPages = details.length + 2;
+  return [
+    salaryPage(data, preview, status, totalPages),
+    incentivePage(data, evaluation, page2Extra, preview, status, totalPages),
+    ...details.map(({ title, body }, index) =>
+      pageShell(data, title, body, preview, 'صفحة ' + ar(index + 3) + ' من ' + ar(totalPages), status)),
+  ];
 }
 
 export async function buildEmployeePayrollStatementPdf(
@@ -419,7 +473,7 @@ export async function buildEmployeePayrollStatementPdf(
     }
     await Promise.all(Array.from(host.querySelectorAll('img')).map((img) => (img.decode ? img.decode().catch(() => undefined) : Promise.resolve())));
 
-    // Two pages, always: a long month shrinks its page instead of spilling onto a third one.
+    // Fit the summary to its layout. Additional statement details have their own pages.
     host.querySelectorAll('.statement-page').forEach((page) => {
       const fit = page.querySelector('.statement-fit') as HTMLElement | null;
       if (!fit) return;
@@ -443,9 +497,12 @@ export async function buildEmployeePayrollStatementPdf(
       pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
     }
 
+    const employeeName = Array.from(data.staff.name, (char) =>
+      char.charCodeAt(0) < 32 ? '-' : char,
+    ).join('').replace(/[<>:"/\\|?*]/g, '-').trim();
     return {
       pdf,
-      fileName: (data.financial.frozen ? 'كشف-راتب' : 'معاينة-كشف-راتب') + '-' + data.cycle.month_cycle + '-' + data.staff.id + '.pdf',
+      fileName: (data.financial.frozen ? 'كشف-راتب' : 'معاينة-كشف-راتب') + '-' + employeeName + '-' + data.cycle.month_cycle + '-' + data.staff.id + '.pdf',
       statement: data,
     };
   } finally {

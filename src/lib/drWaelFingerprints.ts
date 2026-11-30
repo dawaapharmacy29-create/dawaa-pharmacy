@@ -587,8 +587,9 @@ export type DrWaelPayrollStaff = Pick<
   'staff_id' | 'name' | 'branch' | 'role' | 'active'
 >;
 
-export async function fetchDrWaelPayrollExtra(): Promise<DrWaelPayrollStaff[]> {
-  const { data, error } = await supabase.rpc('get_dr_wael_payroll_extra_v1');
+export async function fetchDrWaelPayrollExtra(signal?: AbortSignal): Promise<DrWaelPayrollStaff[]> {
+  const query = supabase.rpc('get_dr_wael_payroll_extra_v1');
+  const { data, error } = await (signal ? query.abortSignal(signal) : query);
   if (error) throw new Error(error.message);
   if (!Array.isArray(data)) throw new Error('dr_wael_payroll_extra_unavailable');
   return data as DrWaelPayrollStaff[];
