@@ -400,6 +400,29 @@ export default function PayrollManagementV2() {
             <div className="text-sm font-black text-teal-200">ملخص جاهزية الدورة</div>
             <div className="mt-1 text-[11px]" style={mutedText}>حساب جماعي ثقيل نسبيًا؛ لا يعمل تلقائيًا أثناء فتح ملفات الموظفين.</div>
           </div>
+          <label className="text-xs font-bold" style={mutedText}>دورة الراتب لكل الموظفين
+            <input type="month" aria-label="دورة الراتب لكل الموظفين" className="input ms-2 !py-1 text-xs"
+              value={monthCycle} max={currentMonth.slice(0, 7)}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value) || value > currentMonth.slice(0, 7)) return;
+                setShowFinalizationTools(false);
+                setWorkspaceTab('overview');
+                setMonth(`${value}-01`);
+              }} />
+          </label>
+          <button type="button" className="btn-secondary" onClick={() => {
+            const [year, monthNumber] = monthCycle.split('-').map(Number);
+            const previous = new Date(Date.UTC(year, monthNumber - 2, 1)).toISOString().slice(0, 7);
+            setShowFinalizationTools(false);
+            setWorkspaceTab('overview');
+            setMonth(`${previous}-01`);
+          }}>الدورة السابقة</button>
+          <button type="button" className="btn-secondary" onClick={() => {
+            setShowFinalizationTools(false);
+            setWorkspaceTab('overview');
+            setMonth(currentMonth);
+          }}>الدورة الحالية</button>
           <button type="button" className="btn-secondary" onClick={() => setShowCycleOverview((value) => !value)}>
             {showCycleOverview ? 'إخفاء الملخص' : 'تحميل ملخص الدورة'}
           </button>
@@ -457,18 +480,7 @@ export default function PayrollManagementV2() {
                   <div className="text-sm font-black text-white">{selected.name}</div>
                   <div className="text-[10px]" style={mutedText}>{selected.branch} · {selected.role || 'موظف'}</div>
                 </div>
-                <label className="text-[10px] font-bold" style={mutedText}>دورة الراتب
-                  <input
-                    type="month"
-                    className="input ms-2 !py-1 text-xs"
-                    value={monthCycle}
-                    onChange={(event) => {
-                      setMonth(`${event.target.value}-01`);
-                      setWorkspaceTab('overview');
-                      setShowFinalizationTools(false);
-                    }}
-                  />
-                </label>
+                <span className="text-xs font-bold" style={mutedText}>دورة الراتب: {monthCycle}</span>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 {([
