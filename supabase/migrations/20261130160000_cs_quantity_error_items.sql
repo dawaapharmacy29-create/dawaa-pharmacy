@@ -45,10 +45,10 @@ begin
       and s.invoice_date < ((e.invoice_day + 2)::timestamp at time zone 'Africa/Cairo')
   )
   select coalesce(jsonb_agg(jsonb_build_object('code', it.product_code, 'name', it.product_name,
-                          'qty', it.quantity) order by c.invoice_number, it.line_no), '[]')
+                          'qty', it.quantity) order by candidate.invoice_number, it.line_no), '[]')
     into v_sale
-  from candidates c join public.sales_invoice_items_v21 it on it.invoice_id = c.id
-  where c.matches = 1;
+  from candidates candidate join public.sales_invoice_items_v21 it on it.invoice_id = candidate.id
+  where candidate.matches = 1;
 
   return jsonb_build_object('purchase', v_purchase, 'sale', v_sale,
     'comparable', coalesce(v_comparable, false) and jsonb_array_length(v_purchase) > 0
