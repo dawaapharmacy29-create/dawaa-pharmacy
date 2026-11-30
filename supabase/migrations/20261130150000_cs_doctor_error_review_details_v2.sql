@@ -15,7 +15,10 @@ begin
                'id', e.id, 'kind', e.kind, 'branch', e.branch, 'day', e.invoice_day, 'label', e.invoice_label, 'net', e.net,
                'responsible', coalesce(st.name, e.responsible_name), 'responsible_staff_id', e.responsible_staff_id,
                'problems', to_jsonb(e.problems), 'note', e.note, 'reported_by', e.reported_by_name, 'reported_at', e.reported_at,
-               'review_before', original.after->'invoice', 'check_before', latest.before,
+               'review_before', case when e.kind = 'purchase' then
+                 jsonb_build_object('store', split_part(e.ref, '|', 1), 'serial', split_part(e.ref, '|', 2))
+                 || coalesce(original.after->'invoice', '{}'::jsonb)
+               end, 'check_before', latest.before,
                'check_after', latest.after, 'check_by', latest.by_name, 'check_at', latest.at,
                'decision', e.decision, 'outcome', e.outcome, 'points', e.points, 'decided_by', e.decided_by_name,
                'decided_at', e.decided_at, 'decision_note', e.decision_note)
@@ -24,12 +27,12 @@ begin
       left join public.staff st on st.id = e.responsible_staff_id
       left join lateral (
         select l.after from public.cs_purchase_check_log l
-        where l.kind = e.kind and l.ref = e.ref and l.at <= e.reported_at
+        where l.kind = e.kind and l.ref = e.ref and l.at <= e.reported_at and l.after ? 'invoice'
         order by l.at desc, l.id desc limit 1
       ) original on e.kind = 'purchase'
       left join lateral (
         select l.before, l.after, l.by_name, l.at from public.cs_purchase_check_log l
-        where l.kind = e.kind and l.ref = e.ref
+        where l.kind = e.kind and l.ref = e.ref and l.after ? 'status'
         order by l.at desc, l.id desc limit 1
       ) latest on true
       where e.invoice_day between v_from and v_to),
