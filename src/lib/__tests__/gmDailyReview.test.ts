@@ -213,9 +213,9 @@ describe('gm daily review', () => {
     expect(GM_REVIEW_LABELS.delivery.app?.url).toBe(
       'https://dawaa-pharmacy-delivery.vercel.app/admin/trips'
     );
-    expect(GM_REVIEW_LABELS.purchases_handover.app?.url).toBe(
-      'https://dawaawael.base44.app/pending-invoices'
-    );
+    expect(GM_REVIEW_LABELS.warehouse_stock_upload.link).toBe('/inventory-stock');
+    expect(GM_REVIEW_LABELS.customer_service_tasks.link).toBe('/customer-service-tasks?tab=team');
+    expect(GM_REVIEW_LABELS.purchases_invoices.link).toBe('/customer-service-tasks?tab=purchases');
     expect(GM_REVIEW_LABELS.shifts.app?.url).toBe('https://dawaawael.base44.app/shift-delivery');
     expect(GM_REVIEW_LABELS.collection_transfers.link).toBe('/shift-handovers');
   });
