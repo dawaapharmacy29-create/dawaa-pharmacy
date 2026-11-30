@@ -910,6 +910,7 @@ export type DoctorError = {
   label: string | null;
   net: number | null;
   responsible: string | null;
+  deducted_from?: string | null;
   responsible_staff_id: string | null;
   problems: string[];
   note: string | null;
@@ -940,7 +941,7 @@ export async function loadDoctorErrors(
   from: string | null,
   to: string | null
 ): Promise<DoctorErrorsReport> {
-  const { data, error } = await supabase.rpc('dawaa_cs_doctor_errors_v3', {
+  const { data, error } = await supabase.rpc('dawaa_cs_doctor_errors_v4', {
     p_from: from,
     p_to: to,
   });
@@ -956,7 +957,7 @@ export async function decideDoctorError(
   note: string,
   points: number | null = null
 ) {
-  const { error } = await supabase.rpc('dawaa_cs_doctor_error_decide_v3', {
+  const { error } = await supabase.rpc('dawaa_cs_doctor_error_decide_v4', {
     p_id: id,
     p_outcome: outcome,
     p_points: points,
