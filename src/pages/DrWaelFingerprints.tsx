@@ -173,6 +173,18 @@ import {
   type CachedPayrollRow,
 } from '@/lib/payroll/drWaelPayrollPreviewCache';
 import PayrollTransparencyPanel from '@/components/payroll/PayrollTransparencyPanel';
+import {
+  createPayrollManualEntry,
+  reversePayrollManualEntry,
+} from '@/lib/payroll/payrollManualLedgerService';
+import {
+  STAFF_DEBT_CATEGORIES,
+  STAFF_DEBT_LABELS,
+  isStaffDebtCategory,
+  staffDebtSum,
+  staffDebtTotals,
+  type StaffDebtCategory,
+} from '@/lib/payroll/staffDebts';
 import { getWildcardSearchHint } from '@/lib/appSearch';
 import { useAuth } from '@/hooks/useAuth';
 import { hasPermission } from '@/lib/core/permissionSystem';
@@ -583,6 +595,11 @@ export default function DrWaelFingerprints() {
     () => (data?.employees || []).filter((e) => matches(branch, e.branch)),
     [data, branch]
   );
+  // Someone with an advance, installment or debt on the cycle is owed a sheet line even with no punch in it.
+  const owedStaff = useMemo(
+    () => new Set((data?.manual_entries || []).map((entry) => entry.staff_id)),
+    [data]
+  );
   const credit = useMemo(
     () => new Map((ledger?.rows || []).map((row) => [row.staff_id, row])),
     [ledger]
@@ -864,6 +881,7 @@ export default function DrWaelFingerprints() {
             employees={branchEmployees}
             cycleEmployees={data.employees}
             attendanceDays={data.days}
+            owedStaff={owedStaff}
             today={data.today}
             search={search}
             preview={payrollPreview}
@@ -6235,6 +6253,11 @@ const PAYROLL_FILTERS = [
   ['failed', 'تعذر الحساب'],
 ] as const;
 
+const rowDebts = (row: EmployeePayrollFinancialCompositionV2) => staffDebtTotals(row.manual_ledger?.entries);
+/** The deductions that are not an advance, installment, savings circle or debt (those have their own columns). */
+const otherDeductions = (row: EmployeePayrollFinancialCompositionV2) =>
+  Math.round((Number(row.adjustments.deductions_total || 0) - staffDebtSum(rowDebts(row))) * 100) / 100;
+
 function payrollErrorLabel(error: string | null) {
   if (error?.includes('not_authorized') || error?.includes('permission denied')) {
     return 'مفيش صلاحية مرتبات على الموظف ده';
@@ -6261,6 +6284,7 @@ function SalariesTab({
   cycle,
   employees,
   cycleEmployees,
+  owedStaff,
   attendanceDays,
   today,
   search,
@@ -6271,6 +6295,7 @@ function SalariesTab({
   employees: DrWaelEmployee[];
   cycleEmployees: DrWaelEmployee[];
   attendanceDays: DrWaelDay[];
+  owedStaff: ReadonlySet<string>;
   today: string;
   search: string;
   preview: { current: PayrollPreview | null };
@@ -6296,7 +6321,10 @@ function SalariesTab({
   const activeRequest = useRef<AbortController | null>(null);
   // False once the stored-results RPC turns out to be missing: then every employee goes to the engine directly.
   const cacheReady = useRef(true);
-  const worked = useMemo(() => staffWithPunches(attendanceDays), [attendanceDays]);
+  const worked = useMemo(
+    () => new Set([...staffWithPunches(attendanceDays), ...owedStaff]),
+    [attendanceDays, owedStaff]
+  );
 
   // Stored results show at once; only the missing or changed employees go to the engine again, a few at a time.
   const calculate = useCallback(async (
@@ -6426,6 +6454,22 @@ function SalariesTab({
     setRows(previous);
     setLoading(true);
     void calculate(staff, target, previous, controller, Date.now());
+  }
+
+  /** After a deduction is added or cancelled: compute that one employee again, keep everyone else as shown. */
+  function refreshEmployee(staffId: string) {
+    if (!allRows) return;
+    const target = staff.filter((employee) => employee.staff_id === staffId);
+    if (!target.length) return;
+    if (loading) {
+      // A full run is going: it may already be past this employee, so mark it and let the next visit pick it up.
+      preview.current = null;
+      return;
+    }
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    setLoading(true);
+    void calculate(staff, target, allRows, controller, Date.now());
   }
 
   async function exportPayroll(staffId?: string) {
@@ -6642,7 +6686,8 @@ function SalariesTab({
                 'الحوافز',
                 'أوفر تايم',
                 'إضافات',
-                'الخصومات',
+                ...STAFF_DEBT_CATEGORIES.map((key) => STAFF_DEBT_LABELS[key]),
+                'خصومات تانية',
                 'الصافي',
                 'ملاحظات',
               ]}
@@ -6675,8 +6720,16 @@ function SalariesTab({
                       <Td className="text-emerald-600">{money(incentives(row))}</Td>
                       <Td>{money(row.earnings.approved_overtime)}</Td>
                       <Td>{money(additions(row))}</Td>
+                      {STAFF_DEBT_CATEGORIES.map((key) => {
+                        const value = rowDebts(row)[key];
+                        return (
+                          <Td key={key} className="text-rose-600">
+                            {value ? `-${money(value)}` : '—'}
+                          </Td>
+                        );
+                      })}
                       <Td className="text-rose-600">
-                        {row.adjustments.deductions_total ? `-${money(row.adjustments.deductions_total)}` : '—'}
+                        {otherDeductions(row) ? `-${money(otherDeductions(row))}` : '—'}
                       </Td>
                       <Td className="font-bold text-violet-600 dark:text-violet-400">
                         {money(row.display_net_salary)}
@@ -6734,7 +6787,7 @@ function SalariesTab({
                       </Td>
                     </>
                   ) : (
-                    <td colSpan={7} className="px-3 py-2 text-xs font-bold text-rose-600">
+                    <td colSpan={11} className="px-3 py-2 text-xs font-bold text-rose-600">
                       {payrollErrorLabel(error)}
                     </td>
                   )}
@@ -6762,6 +6815,15 @@ function SalariesTab({
           {picked && selected ? (
             <div className="space-y-4">
               <Payslip name={byId.get(selected)?.name || ''} cycle={cycle} row={picked} />
+              {picked.frozen ? null : (
+                <StaffDebtForm
+                  key={selected}
+                  staffId={selected}
+                  cycle={cycle}
+                  row={picked}
+                  onChanged={() => refreshEmployee(selected)}
+                />
+              )}
               <button
                 type="button"
                 disabled={exportProgress !== null}
@@ -6803,6 +6865,140 @@ function SalariesTab({
   );
 }
 
+/** Take an advance, an installment, the savings circle or a debt off this cycle's salary, or cancel one. */
+function StaffDebtForm({
+  staffId,
+  cycle,
+  row,
+  onChanged,
+}: {
+  staffId: string;
+  cycle: string;
+  row: EmployeePayrollFinancialCompositionV2;
+  onChanged: () => void;
+}) {
+  const [category, setCategory] = useState<StaffDebtCategory>('cash_advance');
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
+  const entries = (row.manual_ledger?.entries ?? []) as Array<Record<string, unknown>>;
+  const reversed = new Set(entries.map((entry) => entry.reversal_of).filter(Boolean) as string[]);
+  const taken = entries.filter(
+    (entry) =>
+      entry.entry_kind === 'deduction' &&
+      isStaffDebtCategory(entry.category) &&
+      !reversed.has(String(entry.id))
+  );
+  const input = `rounded-lg px-2 py-1 text-xs ${IDLE}`;
+
+  const save = async () => {
+    const value = Number(amount);
+    if (!Number.isFinite(value) || value <= 0) {
+      setMessage({ tone: 'red', text: 'اكتب المبلغ الأول' });
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    try {
+      await createPayrollManualEntry({
+        staffId,
+        monthCycle: cycle,
+        kind: 'deduction',
+        category,
+        amount: value,
+        reason: note.trim().length >= 3 ? `${STAFF_DEBT_LABELS[category]}: ${note.trim()}` : STAFF_DEBT_LABELS[category],
+      });
+      setAmount('');
+      setNote('');
+      setMessage({ tone: 'green', text: `اتخصم ${money(value)} ${STAFF_DEBT_LABELS[category]} · المرتب بيتحسب تاني` });
+      onChanged();
+    } catch (error) {
+      setMessage({ tone: 'red', text: error instanceof Error ? error.message : 'الخصم ماتسجلش' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancel = async (id: string) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await reversePayrollManualEntry(id, 'اتلغى من كشف الرواتب');
+      setMessage({ tone: 'green', text: 'الخصم اتلغى · المرتب بيتحسب تاني' });
+      onChanged();
+    } catch (error) {
+      setMessage({ tone: 'red', text: error instanceof Error ? error.message : 'الإلغاء ماتسجلش' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={`${SOFT} space-y-2 p-3`}>
+      <h3 className="text-sm font-bold text-gray-900 dark:text-slate-100">سلف وأقساط وجمعية وديون</h3>
+      <Chips<StaffDebtCategory>
+        label="النوع"
+        value={category}
+        onChange={setCategory}
+        options={STAFF_DEBT_CATEGORIES.map((key) => [key, STAFF_DEBT_LABELS[key]] as [StaffDebtCategory, string])}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="number"
+          min={0}
+          inputMode="decimal"
+          value={amount}
+          onChange={(event) => setAmount(event.target.value)}
+          placeholder="المبلغ"
+          aria-label="مبلغ الخصم"
+          className={`w-28 ${input}`}
+        />
+        <input
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          placeholder="ملاحظة (اختياري) · مثلًا: فاضل 3000"
+          aria-label="ملاحظة الخصم"
+          className={`min-w-0 flex-1 ${input}`}
+        />
+        <button
+          type="button"
+          disabled={busy || !amount}
+          onClick={() => void save()}
+          className={`rounded-lg px-4 py-1.5 text-xs font-bold disabled:opacity-50 ${ACTIVE}`}
+        >
+          {busy ? 'جارٍ الحفظ…' : 'اخصم من المرتب'}
+        </button>
+      </div>
+      {message ? (
+        <p role={message.tone === 'red' ? 'alert' : 'status'} className={`rounded-lg px-2 py-1 text-xs font-bold ${TONES[message.tone]}`}>
+          {message.text}
+        </p>
+      ) : null}
+      {taken.length ? (
+        <ul className="space-y-1 text-xs">
+          {taken.map((entry) => (
+            <li key={String(entry.id)} className="flex items-center justify-between gap-2">
+              <span>
+                <b>{STAFF_DEBT_LABELS[entry.category as StaffDebtCategory]}</b> · {money(Math.abs(Number(entry.signed_amount) || 0))}
+                {entry.reason ? <span className={`ms-1 ${MUTED}`}>({String(entry.reason)})</span> : null}
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void cancel(String(entry.id))}
+                className={`text-[11px] underline ${MUTED}`}
+              >
+                إلغاء
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 function Payslip({
   name,
   cycle,
@@ -6812,6 +7008,7 @@ function Payslip({
   cycle: string;
   row: EmployeePayrollFinancialCompositionV2;
 }) {
+  const debts = rowDebts(row);
   const lines: Array<[string, number]> = [
     ['الراتب الأساسي', row.earnings.base_salary],
     ['حافز الأداء', row.earnings.performance_incentive_included_in_automated_total],
@@ -6829,7 +7026,8 @@ function Payslip({
     ['خصم عجز / صلاحية', -row.adjustments.expiry_shortage_deduction],
     ['خصم عام على الفرع', -row.adjustments.branch_general_deduction],
     ['خصم فردي', -row.adjustments.individual_deduction],
-    ['خصومات أخرى / سلف', -row.adjustments.other_deduction],
+    ...STAFF_DEBT_CATEGORIES.map((key) => [STAFF_DEBT_LABELS[key], -debts[key]] as [string, number]),
+    ['خصومات أخرى', -Math.round((Number(row.adjustments.other_deduction || 0) - staffDebtSum(debts)) * 100) / 100],
   ];
   return (
     <div className="space-y-3 text-sm">

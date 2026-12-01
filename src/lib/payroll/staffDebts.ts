@@ -1,0 +1,44 @@
+// Money the employee owes the pharmacy, taken from the salary (migration 20261201210000). They are ordinary
+// deductions on the manual payroll ledger, so the engine already nets them inside other_deduction; these helpers
+// only split them out for their own columns.
+
+export const STAFF_DEBT_CATEGORIES = ['cash_advance', 'advance_installment', 'jamiya', 'debt'] as const;
+export type StaffDebtCategory = (typeof STAFF_DEBT_CATEGORIES)[number];
+
+export const STAFF_DEBT_LABELS: Record<StaffDebtCategory, string> = {
+  cash_advance: 'سلف كاش',
+  advance_installment: 'أقساط سلف',
+  jamiya: 'جمعية',
+  debt: 'ديون',
+};
+
+export type StaffDebtTotals = Record<StaffDebtCategory, number>;
+
+const num = (value: unknown) => {
+  const n = Number(value ?? 0);
+  return Number.isFinite(n) ? n : 0;
+};
+
+export function isStaffDebtCategory(value: unknown): value is StaffDebtCategory {
+  return typeof value === 'string' && (STAFF_DEBT_CATEGORIES as readonly string[]).includes(value);
+}
+
+/**
+ * What each kind took off the salary. Only deduction rows count, like the engine's other_deduction: cancelling one
+ * is a reversal row (an adjustment) and shows with the adjustments, so the columns always add up to the net.
+ */
+export function staffDebtTotals(entries: ReadonlyArray<unknown> | null | undefined): StaffDebtTotals {
+  const totals: StaffDebtTotals = { cash_advance: 0, advance_installment: 0, jamiya: 0, debt: 0 };
+  for (const raw of entries ?? []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const row = raw as Record<string, unknown>;
+    const kind = row.entry_kind ?? row.kind;
+    if (kind !== 'deduction' || !isStaffDebtCategory(row.category)) continue;
+    totals[row.category] = Math.round((totals[row.category] + Math.abs(num(row.signed_amount))) * 100) / 100;
+  }
+  return totals;
+}
+
+export function staffDebtSum(totals: StaffDebtTotals): number {
+  return Math.round(STAFF_DEBT_CATEGORIES.reduce((sum, key) => sum + totals[key], 0) * 100) / 100;
+}
