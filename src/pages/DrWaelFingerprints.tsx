@@ -539,6 +539,10 @@ export default function DrWaelFingerprints() {
     () => (scoped?.employees || []).filter((e) => matches(branch, e.branch)),
     [scoped, branch]
   );
+  const reviewStaffIds = useMemo(
+    () => branch === 'الكل' ? found : new Set(employees.map((employee) => employee.staff_id)),
+    [branch, found, employees]
+  );
   // Salaries are heavy to compute, so that tab keeps its list and only hides rows while searching.
   const branchEmployees = useMemo(
     () => (data?.employees || []).filter((e) => matches(branch, e.branch)),
@@ -710,8 +714,19 @@ export default function DrWaelFingerprints() {
           </div>
         )}
         {tab === 'quick' ? (
+          <AttendanceDecisionOverview
+            data={scoped}
+            branch={branch}
+            onNavigate={setTab}
+            onDecisionSaved={() => {
+              payrollPreview.current = null;
+              void load(cycle);
+            }}
+          />
+        ) : null}
+        {tab === 'quick' ? (
           <QuickDecisions
-            days={found ? data.days.filter((d) => found.has(d.staff_id)) : data.days}
+            days={scoped.days.filter((day) => matches(branch, day.branch))}
             focus={found && found.size === 1 ? names.get([...found][0]) || null : null}
             cycleStart={data.cycle_start}
             cycleEnd={data.cycle_end}
@@ -733,7 +748,7 @@ export default function DrWaelFingerprints() {
         ) : null}
         {tab === 'quick' ? (
           <OvertimeQuick
-            only={found}
+            only={reviewStaffIds}
             days={data.days}
             cycleStart={data.cycle_start}
             cycleEnd={data.cycle_end}
@@ -4008,6 +4023,10 @@ function dayStory(day: DrWaelDay): string {
       return 'يوم أوف / إجازة ومستني اعتماد';
     case 'worked_on_off':
       return 'بصم في يوم أوف — محتاج تقرر يتحسب ولا لأ';
+    case 'schedule_conflict':
+      return 'فيه أكتر من جدول لليوم، اختار الجدول الصحيح';
+    case 'very_late':
+      return `تأخير ${day.late_minutes} دقيقة · دخول ${cairoTime(day.first_in)} · خروج ${cairoTime(day.last_out)}`;
     case 'needs_event_review':
       return 'بصمات متلخبطة — محتاج تراجعها';
     default:
@@ -4386,6 +4405,73 @@ function ReviewQueue({
   );
 }
 
+function AttendanceDecisionOverview({
+  data,
+  branch,
+  onNavigate,
+  onDecisionSaved,
+}: {
+  data: Data;
+  branch: string;
+  onNavigate: (tab: Tab) => void;
+  onDecisionSaved: () => void;
+}) {
+  const canReviewDay = useDayReviewAccess();
+  const [review, setReview] = useState<DayReview | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const names = new Map(data.employees.map((employee) => [employee.staff_id, employee.name]));
+  const pending = data.days
+    .filter((day) => day.date < data.today && matches(branch, day.branch)
+      && (day.status === 'pending_review' || day.review))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const visible = expanded ? pending : pending.slice(0, 4);
+  return (
+    <section className={`${CARD} mx-auto max-w-2xl space-y-3 p-4`}>
+      <h2 className="font-black">مراجعة الحضور والمرتبات</h2>
+      <div className="flex flex-wrap gap-2">
+        <Pill tone={pending.length ? 'amber' : 'green'}>{pending.length} يوم حضور للمراجعة</Pill>
+        <button type="button" className={`rounded-lg px-2 py-1 text-xs font-bold ${IDLE}`} onClick={() => onNavigate('salaries')}>
+          موانع المرتبات
+        </button>
+        <button type="button" className={`rounded-lg px-2 py-1 text-xs font-bold ${IDLE}`} onClick={() => onNavigate('adjustments')}>
+          تفاصيل الحوافز والخصومات
+        </button>
+      </div>
+      {visible.length ? (
+        <ul className="space-y-2">
+          {visible.map((day) => {
+            const name = names.get(day.staff_id) || 'موظف';
+            return (
+              <li key={`${day.staff_id}:${day.date}`} className={`${SOFT} flex flex-wrap items-center justify-between gap-2 p-2 text-xs`}>
+                <div>
+                  <div><b>{name}</b> · {branchLabel(day.branch)} · <bdi>{day.date}</bdi></div>
+                  <div className={MUTED}>{dayStory(day)}</div>
+                </div>
+                {canReviewDay ? (
+                  <button type="button" className="font-bold underline"
+                    aria-label={`راجع ${name} يوم ${day.date}`}
+                    onClick={() => setReview({ staffId: day.staff_id, name, date: day.date })}
+                  >
+                    افتح اليوم
+                  </button>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      {pending.length > 4 ? (
+        <button type="button" aria-expanded={expanded} className="text-xs font-bold underline"
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? 'اعرض أول ٤ حالات' : `عرض باقي الأيام (${pending.length - 4})`}
+        </button>
+      ) : null}
+      <DayReviewSheet review={review} onClose={() => setReview(null)} onDecisionSaved={onDecisionSaved} />
+    </section>
+  );
+}
+
 function DayReviewSheet({
   review,
   onClose,
@@ -4509,7 +4595,6 @@ function OvertimeEvidencePanel({
   );
 }
 
-const OVERTIME_CHECK_AT_ONCE = 4;
 const OVERTIME_ROWS_STEP = 5;
 
 // The pending overtime of this pay cycle. Only what the evidence backs goes with the group; the rest one by one with why.
@@ -4534,7 +4619,604 @@ function OvertimeQuick({
   const [evidence, setEvidence] = useState<Record<string, OvertimeDecisionEvidenceV3>>({});
   const [evidenceFailed, setEvidenceFailed] = useState<Record<string, true>>({});
   const [open, setOpen] = useState<Record<string, true>>({});
-  const [reviewing, setReviewing] = useState<{ at: number; total: number } | null>(null);
+  const [handled, setHandled] = useState(0);
+  const [shown, setShown] = useState(OVERTIME_ROWS_STEP);
+  // The days the manager asked someone to stay; null until loaded, nothing runs before.
+  const [requests, setRequests] = useState<DrWaelOvertimeRequest[] | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [askForm, setAskForm] = useState({ staffId: '', from: '', to: '', note: '' });
+  const [askError, setAskError] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    listPendingOvertime(null)
+      .then((next) => {
+        if (alive) setRows(next);
+      })
+      .catch(() => {
+        if (alive) setFailedToLoad(true);
+      });
+    fetchOvertimeRequests(addDays(cycleStart, -62), addDays(cycleEnd, 62))
+      .then((next) => {
+        if (alive) setRequests(next);
+      })
+      .catch(() => {
+        // Without the list nothing is decided on its own: a requested day must never be rejected.
+        if (alive) setFailedToLoad(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [cycleStart, cycleEnd]);
+  const plan = useMemo(
+    () =>
+      overtimePlan(
+        (rows || []).filter((row) => !only || only.has(row.staff_id)),
+        days,
+        cycleStart,
+        cycleEnd
+      ).filter((i) => !gone[i.row.id]),
+    [rows, only, days, cycleStart, cycleEnd, gone]
+  );
+  const dayByKey = useMemo(
+    () => new Map(days.map((day) => [`${day.staff_id}-${day.date}`, day])),
+    [days]
+  );
+  const decide = useCallback(
+    async (
+      row: PendingOvertimeRow,
+      decision: 'approved' | 'rejected',
+      note?: string,
+      minutes?: number
+    ) => {
+      setErrors((current) => {
+        const next = { ...current };
+        delete next[row.id];
+        return next;
+      });
+      try {
+        const text =
+          note || (decision === 'rejected' ? 'قرار سريع: مش بطلب مننا' : 'قرار سريع من البصمات');
+        if (decision === 'approved' && minutes) await decideOvertimeApprovalCapped(row.id, minutes, text);
+        else await decideOvertimeApproval(row.id, decision, text);
+        setGone((current) => ({ ...current, [row.id]: true }));
+        setHandled((n) => n + 1);
+        return true;
+      } catch (e) {
+        setErrors((current) => ({ ...current, [row.id]: overtimeDecisionErrorText(e) }));
+        return false;
+      }
+    },
+    []
+  );
+  if (failedToLoad)
+    return (
+      <p
+        role="alert"
+        className="mx-auto max-w-2xl text-xs font-bold text-rose-700 dark:text-rose-300"
+      >
+        تعذر تحميل الأوفر تايم.
+      </p>
+    );
+  if (!rows || (!plan.length && !handled)) return null;
+  const openOf = (id: string) => overtimeOpenColleagues(days, evidence[id], employees);
+  const dayFacts = (row: PendingOvertimeRow) =>
+    overtimeDayFacts(dayByKey.get(`${row.staff_id}-${String(row.attendance_date).slice(0, 10)}`));
+  const choiceOf = (row: PendingOvertimeRow) =>
+    evidence[row.id] && requests
+      ? overtimeAutoDecision(
+          row,
+          evidence[row.id],
+          openOf(row.id),
+          overtimeRequested(requests, row.staff_id, row.attendance_date)
+        )
+      : null;
+  const askedFor = async (row: PendingOvertimeRow) => {
+    const date = String(row.attendance_date).slice(0, 10);
+    try {
+      await setOvertimeRequest({ staffId: row.staff_id, from: date, to: date, note: null });
+      await decide(row, 'approved', 'انت اللي طلبت منه يقعد');
+    } catch (e) {
+      setErrors((current) => ({ ...current, [row.id]: overtimeDecisionErrorText(e) }));
+    }
+  };
+  const saveAsk = async () => {
+    setAskError(null);
+    const from = askForm.from || today;
+    const to = askForm.to || from;
+    if (!askForm.staffId) return setAskError('اختار الموظف');
+    try {
+      const id = await setOvertimeRequest({ staffId: askForm.staffId, from, to, note: askForm.note });
+      setRequests((current) => [
+        { id, staff_id: askForm.staffId, from_date: from, to_date: to, note: askForm.note || null },
+        ...(current || []),
+      ]);
+      setAskForm({ staffId: '', from: '', to: '', note: '' });
+      setAsking(false);
+    } catch (e) {
+      setAskError(e instanceof Error ? e.message : 'ما اتحفظش');
+    }
+  };
+  const dropAsk = async (id: string) => {
+    try {
+      await cancelOvertimeRequest(id);
+      setRequests((current) => (current || []).filter((r) => r.id !== id));
+    } catch (e) {
+      setAskError(e instanceof Error ? e.message : 'ما اتلغاش');
+    }
+  };
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+  const activeAsks = (requests || []).filter((r) => r.to_date >= today);
+  const ask = plan
+    .filter((item) => item.bucket !== 'day_first')
+    .map((item) => ({ ...item, choice: choiceOf(item.row) }))
+    .sort((a, b) => {
+      const rank = (c: OvertimeAutoDecision | null) =>
+        !c ? 3 : c.action === 'reject' ? 0 : c.action === 'approve' ? 1 : 2;
+      return rank(a.choice) - rank(b.choice);
+    });
+  const waiting = plan.filter((item) => item.bucket === 'day_first');
+  const older = rows.filter((row) => String(row.attendance_date).slice(0, 10) < cycleStart).length;
+  const when = (date: string) =>
+    `${weekday(date.slice(0, 10))} ${date.slice(8, 10)}/${date.slice(5, 7)}`;
+  const factsLine = (row: PendingOvertimeRow) => {
+    const facts = dayFacts(row);
+    return [
+      facts.shift ? `شيفته ${facts.shift}` : 'من غير شيفت محدد',
+      facts.cameAt ? `دخل ${facts.cameAt}` : 'دخول ناقص',
+      facts.leftAt ? `خرج ${facts.leftAt}` : null,
+      facts.afterMinutes != null ? `قعد بعده ${minutesLabel(facts.afterMinutes)}` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  };
+  const loadEvidence = async (id: string) => {
+    if (evidence[id]) return;
+    setEvidenceFailed((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+    try {
+      const result = await getOvertimeDecisionEvidenceV3(id);
+      setEvidence((current) => ({ ...current, [id]: result }));
+    } catch {
+      setEvidenceFailed((current) => ({ ...current, [id]: true }));
+    }
+  };
+  const toggleDetails = (id: string) => {
+    if (open[id]) {
+      setOpen((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+      return;
+    }
+    setOpen((current) => ({ ...current, [id]: true }));
+    void loadEvidence(id);
+  };
+  return (
+    <section className={`${CARD} mx-auto max-w-2xl space-y-3 border-r-4 border-r-amber-400 p-4`}>
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="text-base font-black text-gray-900 dark:text-slate-100">
+          أوفر تايم مستني · {ask.length + waiting.length}
+        </h2>
+        {handled ? (
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+            <Check size={14} /> خلّصت {handled}
+          </span>
+        ) : null}
+      </div>
+      <div className={`${SOFT} space-y-2 p-3 text-xs`}>
+        <div className="flex items-center justify-between gap-2">
+          <b>طالب من حد يقعد بعد شيفته؟</b>
+          <button
+            type="button"
+            onClick={() => setAsking((v) => !v)}
+            className="font-bold text-emerald-700 underline underline-offset-2 dark:text-emerald-300"
+          >
+            {asking ? 'اقفل' : 'سجّل'}
+          </button>
+        </div>
+        <p className={MUTED}>
+          افتح دليل الحالة لمراجعة البصمات والتوصية. القرار بيتحفظ لما تختار الاعتماد أو الرفض.
+        </p>
+        {asking ? (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <select
+              aria-label="الموظف"
+              value={askForm.staffId}
+              onChange={(e) => setAskForm((f) => ({ ...f, staffId: e.target.value }))}
+              className="min-h-[40px] rounded-lg border border-gray-200 bg-white px-2 dark:border-slate-700 dark:bg-slate-900 sm:col-span-2"
+            >
+              <option value="">اختار الموظف</option>
+              {[...employees.values()]
+                .filter((e) => e.active)
+                .sort((a, b) => a.name.localeCompare(b.name, 'ar'))
+                .map((e) => (
+                  <option key={e.staff_id} value={e.staff_id}>
+                    {e.name}
+                  </option>
+                ))}
+            </select>
+            <label className="flex items-center gap-1">
+              من
+              <input
+                type="date"
+                value={askForm.from || today}
+                onChange={(e) => setAskForm((f) => ({ ...f, from: e.target.value }))}
+                className="min-h-[40px] flex-1 rounded-lg border border-gray-200 bg-white px-2 dark:border-slate-700 dark:bg-slate-900"
+              />
+            </label>
+            <label className="flex items-center gap-1">
+              لحد
+              <input
+                type="date"
+                value={askForm.to || askForm.from || today}
+                onChange={(e) => setAskForm((f) => ({ ...f, to: e.target.value }))}
+                className="min-h-[40px] flex-1 rounded-lg border border-gray-200 bg-white px-2 dark:border-slate-700 dark:bg-slate-900"
+              />
+            </label>
+            <input
+              type="text"
+              placeholder="ليه؟ (اختياري) — جرد، زحمة، غياب حد…"
+              value={askForm.note}
+              onChange={(e) => setAskForm((f) => ({ ...f, note: e.target.value }))}
+              className="min-h-[40px] rounded-lg border border-gray-200 bg-white px-2 dark:border-slate-700 dark:bg-slate-900 sm:col-span-2"
+            />
+            <button
+              type="button"
+              onClick={() => void saveAsk()}
+              className={`min-h-[40px] rounded-xl px-3 text-sm font-bold sm:col-span-2 ${BUTTON_TONE.primary}`}
+            >
+              سجّل إني طالب منه
+            </button>
+          </div>
+        ) : null}
+        {activeAsks.length ? (
+          <ul className="space-y-1">
+            {activeAsks.map((r) => (
+              <li key={r.id} className="flex items-center justify-between gap-2">
+                <span>
+                  <b>{employees.get(r.staff_id)?.name || 'موظف'}</b> ·{' '}
+                  {r.from_date === r.to_date ? when(r.from_date) : `${when(r.from_date)} → ${when(r.to_date)}`}
+                  {r.note ? ` · ${r.note}` : ''}
+                </span>
+                <button
+                  type="button"
+                  aria-label="الغي الطلب"
+                  onClick={() => void dropAsk(r.id)}
+                  className="rounded p-1 text-gray-500 hover:text-rose-600"
+                >
+                  <X size={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {askError ? (
+          <p role="alert" className="font-bold text-rose-700 dark:text-rose-300">
+            {askError}
+          </p>
+        ) : null}
+      </div>
+      {ask.slice(0, shown).map(({ row, why, choice }) => {
+        const suggestReject = choice?.action === 'reject';
+        const isOpen = Boolean(open[row.id]);
+        const reason = choice?.why || why;
+        return (
+          <div key={row.id} className={`${SOFT} space-y-1.5 p-2 text-xs`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <b>{row.staff_name}</b> · {when(row.attendance_date)} ·{' '}
+                {overtimeHours(row.overtime_hours)}
+                {row.overtime_amount != null ? ` · ${row.overtime_amount} ج` : ''}
+              </span>
+              <span className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void decide(
+                    row,
+                    'approved',
+                    choice?.action === 'approve' ? choice.why : undefined,
+                    choice?.action === 'approve' ? choice.minutes : undefined
+                  )}
+                  className={`rounded-lg px-3 py-1 font-bold ${suggestReject ? BUTTON_TONE.neutral : BUTTON_TONE.primary}`}
+                >
+                  {choice?.action === 'approve' && choice.minutes
+                    ? `اعتمد ${minutesLabel(choice.minutes)}`
+                    : 'اعتمد'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void decide(row, 'rejected')}
+                  className={`rounded-lg px-3 py-1 font-bold ${suggestReject ? BUTTON_TONE.primary : BUTTON_TONE.neutral}`}
+                >
+                  ارفض
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void askedFor(row)}
+                  className={`rounded-lg px-3 py-1 font-bold ${BUTTON_TONE.neutral}`}
+                >
+                  أنا اللي طلبت منه
+                </button>
+              </span>
+            </div>
+            <div className={MUTED}>{factsLine(row)}</div>
+            {reason ? (
+              <div
+                className={`font-bold ${suggestReject ? 'text-rose-700 dark:text-rose-300' : 'text-amber-700 dark:text-amber-300'}`}
+              >
+                {reason}
+              </div>
+            ) : null}
+            {errors[row.id] ? (
+              <div role="alert" className="font-bold text-rose-700 dark:text-rose-300">
+                {errors[row.id]}
+              </div>
+            ) : null}
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              onClick={() => toggleDetails(row.id)}
+              className="font-bold text-emerald-700 underline underline-offset-2 dark:text-emerald-300"
+            >
+              {isOpen ? 'اخفي التفاصيل' : 'راجع الدليل والتوصية'}
+            </button>
+            {isOpen ? (
+              evidence[row.id] ? (
+                <OvertimeEvidencePanel
+                  evidence={evidence[row.id]}
+                  openNames={openOf(row.id).map(
+                    (day) => employees.get(day.staff_id)?.name || 'موظف'
+                  )}
+                />
+              ) : evidenceFailed[row.id] ? (
+                <button
+                  type="button"
+                  onClick={() => void loadEvidence(row.id)}
+                  className="font-bold text-rose-700 underline dark:text-rose-300"
+                >
+                  تعذر التحميل، جرّب تاني
+                </button>
+              ) : (
+                <p className={MUTED}>بيحمل…</p>
+              )
+            ) : null}
+          </div>
+        );
+      })}
+      {ask.length > shown ? (
+        <button
+          type="button"
+          onClick={() => setShown((n) => n + OVERTIME_ROWS_STEP)}
+          className={`min-h-[36px] w-full rounded-xl px-3 text-xs font-bold ${BUTTON_TONE.neutral}`}
+        >
+          هات اللي بعدهم ({ask.length - shown})
+        </button>
+      ) : null}
+      {waiting.length || older ? (
+        <p className={`text-xs ${MUTED}`}>
+          {waiting.length ? `${waiting.length} مستنيين اعتماد اليوم نفسه الأول. ` : ''}
+          {older ? `${older} من فترات قديمة، بيظهروا لما تفتح الفترة بتاعتهم.` : ''}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+// Change his shift from the decision card: the hours the punches show are filled in, any hours can be typed, and
+// it lands on the day, a period, or from now on (ShiftScopePicker asks who asked for it, like every shift change).
+// The employee picked from the dashboard or the search: what is left of his permissions and leave, so a decision
+// about a missing hour or a day off is taken knowing it.
+function FocusHeader({
+  employee,
+  today,
+  cycleStart,
+  cycleEnd,
+  onClear,
+}: {
+  employee: DrWaelEmployee;
+  today: string;
+  cycleStart: string;
+  cycleEnd: string;
+  onClear: () => void;
+}) {
+  const [allowances, setAllowances] = useState<StaffAllowances | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setAllowances(null);
+    fetchStaffAllowances(employee.staff_id, today, cycleStart, cycleEnd)
+      .then((next) => {
+        if (alive) setAllowances(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [employee.staff_id, today, cycleStart, cycleEnd]);
+  const permissions = allowances?.permissions;
+  const leave = allowances?.leave;
+  return (
+    <section className={`${CARD} space-y-2 border-r-4 border-r-indigo-400 p-4`}>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="text-lg font-black text-gray-900 dark:text-slate-100">
+            {employee.name}
+          </div>
+          <div className={`text-xs ${MUTED}`}>
+            {employee.branch} · {roleTag(employee).label} · كل قراراته المعلقة تحت واحد واحد
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClear}
+          className={`shrink-0 rounded-lg px-3 py-1 text-[11px] font-bold ${IDLE}`}
+        >
+          كل الموظفين
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2 text-xs">
+        <span className={`${SOFT} px-2 py-1`}>
+          الأذونات:{' '}
+          {permissions
+            ? `${permissions.used} من ${permissions.allowance} · ${minutesLabel(permissions.minutes)} من ${minutesLabel(permissions.minutesLimit)}`
+            : '…'}
+        </span>
+        <span className={`${SOFT} px-2 py-1`}>
+          الإجازة السنوية:{' '}
+          {leave
+            ? `فاضل ${leave.balance ?? '—'}${leave.entitlement ? ` من ${leave.entitlement}` : ''} يوم · الشهر ده ${leave.monthUsed} من ${leave.monthCap}`
+            : '…'}
+        </span>
+      </div>
+    </section>
+  );
+}
+
+function QuickShiftChange({
+  staffId,
+  date,
+  drift,
+  scheduled,
+  onApplied,
+}: {
+  staffId: string;
+  date: string;
+  drift: ShiftDrift | null;
+  scheduled: { start: string; end: string } | null;
+  onApplied: (text: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [start, setStart] = useState(drift?.start || scheduled?.start || '');
+  const [end, setEnd] = useState(drift?.end || scheduled?.end || '');
+  const input = `rounded-lg px-2 py-1 text-xs ${IDLE}`;
+  if (!open)
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={`flex min-h-[40px] w-full items-center justify-center gap-1 rounded-xl px-3 text-xs font-bold ${IDLE}`}
+      >
+        <Clock size={13} /> غيّر شيفته
+        {drift ? (
+          <span className="font-normal" dir="ltr">
+            · البصمة بتقول {drift.start}–{drift.end}
+          </span>
+        ) : null}
+      </button>
+    );
+  return (
+    <div className={`${SOFT} space-y-2 p-3 text-xs`}>
+      {drift ? (
+        <p>
+          آخر 4 أسابيع: <b>{drift.days} يوم من {drift.of}</b> ماشي على{' '}
+          <b dir="ltr">
+            {drift.start}–{drift.end}
+          </b>{' '}
+          والجدول {drift.scheduledStart}–{drift.scheduledEnd}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {drift || scheduled ? (
+          <>
+            {[drift ? { start: drift.start, end: drift.end } : null, scheduled]
+              .filter((shift): shift is { start: string; end: string } => Boolean(shift))
+              .map((shift) => (
+                <button
+                  key={`${shift.start}-${shift.end}`}
+                  type="button"
+                  dir="ltr"
+                  aria-pressed={start === shift.start && end === shift.end}
+                  onClick={() => {
+                    setStart(shift.start);
+                    setEnd(shift.end);
+                  }}
+                  className={`rounded-lg px-2 py-1 text-[11px] font-bold ${start === shift.start && end === shift.end ? ACTIVE : IDLE}`}
+                >
+                  {shift.start}–{shift.end}
+                </button>
+              ))}
+          </>
+        ) : null}
+        <label className="flex items-center gap-1">
+          من
+          <input
+            type="time"
+            value={start}
+            onChange={(e) => setStart(e.target.value)}
+            className={input}
+          />
+        </label>
+        <label className="flex items-center gap-1">
+          لحد
+          <input type="time" value={end} onChange={(e) => setEnd(e.target.value)} className={input} />
+        </label>
+      </div>
+      {start && end ? (
+        <ShiftScopePicker
+          staffId={staffId}
+          start={start}
+          end={end}
+          date={date}
+          firstDate={drift && drift.start === start && drift.end === end ? drift.from : undefined}
+          label={`كمّل بـ ${start}–${end}`}
+          note="تغيير سريع للشيفت من صندوق القرارات"
+          onApplied={(text) => {
+            setOpen(false);
+            onApplied(text);
+          }}
+        />
+      ) : null}
+      <button type="button" onClick={() => setOpen(false)} className={`text-[11px] underline ${MUTED}`}>
+        قفل
+      </button>
+    </div>
+  );
+}
+
+function QuickDecisions({
+  days,
+  focus,
+  cycleStart,
+  cycleEnd,
+  onClearFocus,
+  today,
+  readings,
+  profiles,
+  names,
+  credit,
+  missingLimit,
+  olderCount,
+  onOlder,
+  onReload,
+}: {
+  days: DrWaelDay[];
+  /** One employee picked: all his open days, the clear ones too, come one by one. */
+  focus: DrWaelEmployee | null;
+  cycleStart: string;
+  cycleEnd: string;
+  onClearFocus: () => void;
+  today: string;
+  readings: Map<string, PunchReading>;
+  profiles: Map<string, ShiftProfile>;
+  names: Map<string, DrWaelEmployee>;
+  credit: Map<string, DrWaelCreditRow>;
+  missingLimit: number;
+  olderCount: number;
+  onOlder: (() => void) | null;
+  onReload: () => void;
+}) {
+  const [done, setDone] = useState<Record<string, true>>({});
+  const [failed, setFailed] = useState<Record<string, string>>({});
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [confirming, setConfirming] = useState(false);
+  const [bulk, setBulk] = useState<{ at: number; total: number } | null>(null);
+  const [handled, setHandled] = useState(0);
+  const [review, setReview] = useState<DayReview | null>(null);
+  const [origins, setOrigins] = useState<Record<string, ShiftOrigin>>({});
+  const [shiftChanged, setShiftChanged] = useState<string | null>(null);
   const inFlight = useRef(new Set<string>());
   const refreshTimer = useRef<number | null>(null);
   const key = (day: DrWaelDay) => `${day.staff_id}-${day.date}`;
