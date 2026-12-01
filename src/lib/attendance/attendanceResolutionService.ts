@@ -1,18 +1,52 @@
 import { readStoredStaffSessionToken, supabase } from '@/lib/supabase';
 
+const ATTENDANCE_COMMAND_MESSAGES: Record<string, string> = {
+  invalid_or_expired_staff_session: 'جلسة الدخول انتهت. سجّل الدخول وافتح اليوم مرة تانية.',
+  not_authorized_for_attendance_inline_staff: 'حسابك لا يقدر يراجع حضور الموظف ده.',
+  not_authorized_for_attendance_approval: 'اعتماد اليوم محتاج صلاحية اعتماد المرتبات.',
+  not_authorized_for_attendance_inline_change: 'التعديل ده محتاج صلاحية إدارة حضور الموظف.',
+  approved_attendance_cannot_be_rewritten: 'اليوم معتمد بالفعل. افتحه للتصحيح قبل تعديل البصمة أو الشيفت.',
+  attendance_inline_route_not_supported: 'الحالة دي تحتاج مراجعة الحضور الكاملة حسب نظام الموظف.',
+  attendance_inline_invalid_shift_times: 'راجع وقت بداية الشيفت ونهايته.',
+  attendance_inline_existing_permission_range_conflict: 'فيه إذن مسجل في نفس الوقت. راجعه قبل إضافة إذن جديد.',
+  attendance_inline_evidence_not_finalizable: 'حساب اليوم لسه غير جاهز للاعتماد. راجع اكتمال الشيفت والمزامنة.',
+  attendance_inline_complete_evidence_required: 'فيه دليل حضور ناقص. راجع الدخول والخروج والجدول قبل الاعتماد.',
+  payroll_finalized: 'مرتب الدورة مقفول. راجع مسار التسوية قبل تعديل اليوم.',
+  attendance_transport_not_configured: 'خدمة اعتماد الحضور غير مفعّلة في النسخة دي.',
+};
+
+const ATTENDANCE_RESULT_UNCONFIRMED =
+  'نتيجة الحفظ غير مؤكدة. حدّث اليوم وتأكد من حالته قبل إعادة إرسال نفس القرار.';
+
 async function runAttendanceInlineCommand<T>(action: 'shift' | 'permission' | 'approve' | 'punch', staffId: string, date: string, payload: Record<string, unknown>): Promise<T> {
   const token = readStoredStaffSessionToken();
   if (!token) throw new Error('جلسة الدخول غير متاحة. أعد تسجيل الدخول.');
   try {
-    const response = await fetch('/api/attendance-inline-command', {
-      method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ action, staffId, date, payload }),
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result?.error || 'تعذر حفظ قرار الحضور');
-    if (!result?.data) throw new Error('لم تؤكد قاعدة البيانات حفظ القرار');
+    let response: Response;
+    try {
+      response = await fetch('/api/attendance-inline-command', {
+        method: 'POST', credentials: 'omit',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action, staffId, date, payload }),
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch {
+      throw new Error(ATTENDANCE_RESULT_UNCONFIRMED);
+    }
+
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      const code = typeof result?.error === 'string' ? result.error : '';
+      const message = ATTENDANCE_COMMAND_MESSAGES[code];
+      if (message) throw new Error(message);
+      if (response.status >= 500) throw new Error(ATTENDANCE_RESULT_UNCONFIRMED);
+      throw new Error(code || 'تعذر حفظ قرار الحضور. راجع بيانات اليوم وحاول مرة تانية.');
+    }
+    if (!result?.data) throw new Error(ATTENDANCE_RESULT_UNCONFIRMED);
     return result.data as T;
-  } finally { markAttendanceTruthChanged(); }
+  } finally {
+    markAttendanceTruthChanged();
+  }
 }
 
 export type AttendanceResolutionRow = {
