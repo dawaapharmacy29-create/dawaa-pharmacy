@@ -600,6 +600,8 @@ export default function DrWaelFingerprints() {
     () => new Set((data?.manual_entries || []).map((entry) => entry.staff_id)),
     [data]
   );
+  // Whoever the owner keeps off this cycle's payroll (the general manager, leavers not paid for it).
+  const payrollExcluded = useMemo(() => new Set(data?.payroll_excluded || []), [data]);
   const credit = useMemo(
     () => new Map((ledger?.rows || []).map((row) => [row.staff_id, row])),
     [ledger]
@@ -882,6 +884,7 @@ export default function DrWaelFingerprints() {
             cycleEmployees={data.employees}
             attendanceDays={data.days}
             owedStaff={owedStaff}
+            payrollExcluded={payrollExcluded}
             today={data.today}
             search={search}
             preview={payrollPreview}
@@ -6285,6 +6288,7 @@ function SalariesTab({
   employees,
   cycleEmployees,
   owedStaff,
+  payrollExcluded,
   attendanceDays,
   today,
   search,
@@ -6296,6 +6300,7 @@ function SalariesTab({
   cycleEmployees: DrWaelEmployee[];
   attendanceDays: DrWaelDay[];
   owedStaff: ReadonlySet<string>;
+  payrollExcluded: ReadonlySet<string>;
   today: string;
   search: string;
   preview: { current: PayrollPreview | null };
@@ -6400,7 +6405,7 @@ function SalariesTab({
           : Promise.resolve([] as CachedPayrollRow[]),
       ]);
       if (controller.signal.aborted) return;
-      const roster = payrollStaff(employees, extra, worked);
+      const roster = payrollStaff(employees, extra, worked, payrollExcluded);
       const known = new Map(stored.map((row) => [row.staff_id, row]));
       const shown: PayrollRow[] = roster.flatMap(({ staff_id }) => {
         const hit = known.get(staff_id);
@@ -6424,7 +6429,7 @@ function SalariesTab({
       setLoadError(true);
       setLoading(false);
     }
-  }, [cycle, employees, worked, calculate, preview]);
+  }, [cycle, employees, worked, payrollExcluded, calculate, preview]);
 
   useEffect(() => {
     const cached = preview.current;
@@ -6485,7 +6490,7 @@ function SalariesTab({
       } else {
         const { downloadPayrollStatementArchive } = await import('@/lib/payroll/payrollStatementArchive');
         const extra = await fetchDrWaelPayrollExtra();
-        const roster = payrollStaff(cycleEmployees, extra, worked);
+        const roster = payrollStaff(cycleEmployees, extra, worked, payrollExcluded);
         if (!roster.length) throw new Error('payroll_export_empty_roster');
         const failures = await downloadPayrollStatementArchive(roster, cycle, setExportProgress);
         if (failures.length) setExportError(`تعذر تجهيز ملفات: ${failures.join('، ')}. أعد المحاولة لتصدير كشف كامل.`);

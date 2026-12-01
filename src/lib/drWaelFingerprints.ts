@@ -114,6 +114,8 @@ export interface DrWaelFingerprints {
   incentives: DrWaelIncentive[];
   movements: DrWaelMovement[];
   manual_entries: DrWaelManualEntry[];
+  /** Staff the owner keeps off this cycle's payroll sheet (migration 20261201240000). */
+  payroll_excluded?: string[];
 }
 
 export interface DrWaelPunch {
@@ -598,17 +600,19 @@ export async function fetchDrWaelPayrollExtra(signal?: AbortSignal): Promise<DrW
 /**
  * The page's active employees, then the extra payroll staff that are not already listed. An employee who left
  * during the cycle still has a salary for the days worked in it, so «workedInCycle» keeps them on the sheet.
+ * Whoever the owner took off the cycle's payroll («excluded») is left out either way.
  */
 export function payrollStaff(
   employees: DrWaelPayrollStaff[],
   extra: DrWaelPayrollStaff[],
-  workedInCycle: ReadonlySet<string> = new Set()
+  workedInCycle: ReadonlySet<string> = new Set(),
+  excluded: ReadonlySet<string> = new Set()
 ): DrWaelPayrollStaff[] {
   const listed = new Set(employees.map((e) => e.staff_id));
   return [
     ...employees.filter((e) => e.active || workedInCycle.has(e.staff_id)),
     ...extra.filter((e) => e.active && !listed.has(e.staff_id)),
-  ];
+  ].filter((e) => !excluded.has(e.staff_id));
 }
 
 /** Who has a punch on any day of the cycle: the people a payroll sheet of that cycle owes something. */
