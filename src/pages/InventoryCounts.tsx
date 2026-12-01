@@ -53,17 +53,18 @@ export default function InventoryCounts() {
   // Planning and review: inventory managers, the branch manager and top management (enforced again by the RPCs).
   const canManage = checkPermission('manage_inventory') || isBranchManagerRole(user?.role) || allBranches;
   const [openId, setOpenId] = useState<string | null>(null);
+  const [showLegacy, setShowLegacy] = useState(false);
 
   const sessions = useQuery({
     queryKey: ['weekly-inventory-sessions', branch],
     queryFn: () => listWeeklyCountSessions(branch),
-    enabled: Boolean(branch),
+    enabled: Boolean(branch) && showLegacy,
   });
 
-  if (!branch) {
+  if (!canManage || !branch) {
     return (
-      <div className="p-6">
-        <EmptyState label="حسابك مش مربوط بفرع، كلم الإدارة." />
+      <div dir="rtl" className="space-y-4 p-4 md:p-6">
+        <DailyAssignedTasks />
       </div>
     );
   }
@@ -73,8 +74,8 @@ export default function InventoryCounts() {
       <Panel className="p-5">
         <SectionTitle
           icon={<ClipboardList className="h-5 w-5" />}
-          title="الجرد الأسبوعي للفرع"
-          subtitle="أصناف الأسبوع ورصيدها من برنامج الصيدلية · المساعدين يجردوا · مدير الفرع يراجع الفروقات ويعتمد"
+          title="جرد اليوم"
+          subtitle="اختار الموظفين المتاحين ووزّع قوائم الجرد. التنفيذ على B-Connect."
         />
         {allBranches ? (
           <select
@@ -85,7 +86,7 @@ export default function InventoryCounts() {
               setOpenId(null);
             }}
           >
-            {BRANCHES.map((b) => (
+            {BRANCHES.filter(b => ['فرع شكري','فرع الشامي'].some(x => normalizeBranchName(x) === normalizeBranchName(b))).map((b) => (
               <option key={b} value={b}>
                 {b}
               </option>
@@ -96,7 +97,11 @@ export default function InventoryCounts() {
         )}
       </Panel>
 
-      {canManage ? <DailyInventoryProposal key={branch} branch={branch} /> : null}
+      <DailyInventoryProposal key={branch} branch={branch} />
+      <DailyAssignedTasks key={branch} branch={branch} />
+      <button className={buttonClass} type="button" onClick={() => setShowLegacy(v=>!v)}>{showLegacy ? 'إخفاء الجرد الأسبوعي السابق' : 'الجرد الأسبوعي السابق'}</button>
+      {showLegacy ? <>
+
 
       {canManage ? <PlanWeek branch={branch} onCreated={(id) => setOpenId(id)} /> : null}
 
@@ -125,6 +130,7 @@ export default function InventoryCounts() {
           ))}
         </div>
       </Panel>
+      </> : null}
     </div>
   );
 }
@@ -156,6 +162,7 @@ type DailyProposal = { plan_day: string; snapshot_day: string | null; branch?: s
 
 /** Read-only proposal: no stock adjustments or employee completion until B-Connect evidence is imported. */
 function DailyInventoryProposal({ branch }: { branch: string }) {
+  const queryClient = useQueryClient();
   const [counterCount, setCounterCount] = useState(3);
   const maxCounters = normalizeBranchName(branch) === normalizeBranchName('فرع شكري') ? 5 : 3;
   const [selected, setSelected] = useState<Record<number, string>>({});
@@ -174,6 +181,16 @@ function DailyInventoryProposal({ branch }: { branch: string }) {
     onError: error => toast.error(weeklyCountErrorMessage(error)),
   });
   const slots = [...new Set((plan?.rows || []).map(r => r.slot))];
+  const saved = useQuery({ queryKey: ['daily-inventory-tasks',branch], queryFn: ()=>fetchDailyTasks(branch), staleTime: 0 });
+  const publish = useMutation({
+    mutationFn: async () => {
+      if (!plan || slots.some(s=>!selected[s])) throw new Error('اختار مسؤول لكل مجموعة');
+      const { error } = await supabase.rpc('dawaa_save_daily_inventory_plan_v1', { p_branch:branch,p_assignees:slots.map(s=>selected[s]),p_preview_codes:plan.rows.map(r=>r.code) });
+      if (error) throw error;
+    },
+    onSuccess:()=>{ setPlan(null); setSelected({}); toast.success('تم توزيع جرد اليوم'); void queryClient.invalidateQueries({queryKey:['daily-inventory-tasks']}); },
+    onError:(e)=>toast.error(weeklyCountErrorMessage(e)),
+  });
   const exportSlot = async (slot: number) => {
     if (!plan || !selected[slot]) return;
     const staff = eligible.find(c => c.staff_account_id === selected[slot]);
@@ -192,6 +209,9 @@ function DailyInventoryProposal({ branch }: { branch: string }) {
     } catch { toast.error('تعذر تصدير قائمة الجرد'); }
   };
   if (!['فرع شكري','فرع الشامي'].some(b => normalizeBranchName(b) === normalizeBranchName(branch))) return null;
+  if (saved.isLoading) return <Panel className="p-3"><Loader2 className="h-5 w-5 animate-spin" /></Panel>;
+  if (saved.isError) return <Panel className="p-3"><EmptyState label="تعذر التحقق من خطة اليوم" error onRetry={()=>saved.refetch()} /></Panel>;
+  if (saved.data?.length) return null;
   return (
     <Panel className="p-5">
       <SectionTitle title="جرد اليوم الذكي · B-Connect" subtitle="قائمة مقترحة من آخر ملف رصيد للمخزن الرئيسي فقط، مقسمة إلى مجموعات متجاورة قدر الإمكان. الجرد الفعلي على برنامج الصيدلية." />
@@ -211,7 +231,7 @@ function DailyInventoryProposal({ branch }: { branch: string }) {
         {plan.carried ? <p className="text-sm font-bold">تنبيه: الرصيد من يوم سابق؛ القائمة للتخطيط فقط وليست إثباتًا للكمية الحالية.</p> : null}
         {plan.unmapped_count ? <p className="text-xs font-bold">{plan.unmapped_count.toLocaleString('ar-EG')} صنف غير مصنف ولا مكان مسجل له: مستبعد مؤقتًا من اقتراح المسار لحين تحديد القسم.</p> : null}
         {!plan.rows.length ? <EmptyState label="لا يوجد رصيد جاهز للتخطيط لهذا الفرع" /> : null}
-        <p className="dawaa-caption text-xs">المكان المسجل له الأولوية. عند غيابه، التقسيم حسب الشكل الدوائي المستنتج والاسم، ويجب تأكيد مكانه الفعلي. الاقتراح والتصدير لا يسجلان تكليفًا أو إنجازًا.</p>
+        <p className="dawaa-caption text-xs">المكان المسجل له الأولوية. عند غيابه، التقسيم حسب الشكل الدوائي المستنتج والاسم، ويجب تأكيد مكانه الفعلي. بعد اختيار الأسماء اضغط توزيع جرد اليوم. لا يحتسب إنجاز إلا بدليل الجرد.</p>
         {slots.map(slot => {
           const rows = plan.rows.filter(r => r.slot === slot);
           return <div key={slot} className="space-y-2 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
@@ -230,9 +250,54 @@ function DailyInventoryProposal({ branch }: { branch: string }) {
             {expanded===slot ? <div className="max-h-72 overflow-auto"><table className="w-full text-right text-xs"><thead><tr><th>الكود</th><th>الصنف</th><th>سبب الاختيار</th></tr></thead><tbody>{rows.map(r => <tr key={r.code}><td className="p-1">{r.code}</td><td className="p-1">{r.name}</td><td className="p-1">{r.reasons.join('، ')}</td></tr>)}</tbody></table></div> : null}
           </div>;
         })}
+        {slots.length ? <button type="button" className={buttonClass} disabled={publish.isPending || slots.some(s=>!selected[s])} onClick={()=>publish.mutate()}>توزيع جرد اليوم</button> : null}
       </div> : null}
     </Panel>
   );
+}
+
+type DailyTask = { plan_id:string; branch:string; plan_day:string; snapshot_day:string; staff_account_id:string; staff_name:string; slot:number; position:number; code:string; name:string; zone:string; location:string|null };
+async function fetchDailyTasks(branch?:string): Promise<DailyTask[]> {
+  const {data,error}=await supabase.rpc('dawaa_daily_inventory_tasks_v1',{p_branch:branch||null});
+  if(error) throw error;
+  return (data||[]) as DailyTask[];
+}
+function DailyAssignedTasks({branch}:{branch?:string}) {
+  const tasks=useQuery({queryKey:['daily-inventory-tasks',branch||'mine'],queryFn:()=>fetchDailyTasks(branch),staleTime:0,refetchOnMount:'always'});
+  const [opened,setOpened]=useState<string|null>(null);
+  const grouped=useMemo(()=>{
+    const groups=new Map<string,DailyTask[]>();
+    for(const r of tasks.data||[]) {
+      const key=r.plan_id+':'+r.slot+':'+Math.ceil(r.position/10);
+      if(!groups.has(key)) groups.set(key,[]);
+      groups.get(key)!.push(r);
+    }
+    return [...groups.entries()];
+  },[tasks.data]);
+  const exportPart=async(rows:DailyTask[])=>{
+    if(!rows.length)return;
+    try {
+      const XLSX=await import('xlsx');
+      const wb=XLSX.utils.book_new();
+      const sheet=XLSX.utils.aoa_to_sheet([['كود الصنف','اسم الصنف','القسم','المكان المسجل','الموظف','الفرع','التاريخ','رقم الجزء'],...rows.map(r=>[r.code,r.name,r.zone,r.location||'',r.staff_name,r.branch,r.plan_day,Math.ceil(r.position/10)])]);
+      sheet['!cols']=[{wch:16},{wch:42},{wch:25},{wch:24},{wch:25},{wch:20},{wch:16},{wch:12}];
+      XLSX.utils.book_append_sheet(wb,sheet,'الأصناف المطلوبة');
+      XLSX.writeFile(wb,'جرد-'+rows[0].plan_day+'-'+rows[0].staff_name+'-جزء-'+Math.ceil(rows[0].position/10)+'.xlsx');
+    } catch {toast.error('تعذر تحميل القائمة');}
+  };
+  return <Panel className="p-5 space-y-3">
+    <SectionTitle title={branch?'قوائم جرد اليوم':'جردي اليوم'} subtitle="جرد الأصناف على B-Connect. كل جزء حتى 10 أصناف متجاورة قدر الإمكان. القائمة تكليف فقط وليست إثبات إنجاز." />
+    {tasks.isLoading?<Loader2 className="h-5 w-5 animate-spin"/>:tasks.isError?<EmptyState label="تعذر تحميل مهام الجرد" error onRetry={()=>tasks.refetch()}/>:!tasks.data?.length?<EmptyState label="لا توجد قائمة جرد مسندة اليوم"/>:<>
+      <p className="text-sm font-bold">{tasks.data.length} صنف مطلوب · {grouped.length} جزء</p>
+      {grouped.map(([key,rows])=><div key={key} className="space-y-2 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><strong>{branch?rows[0].staff_name+' · ':''}الجزء {Math.ceil(rows[0].position/10)} · {rows.length} صنف</strong><p className="dawaa-caption text-xs">{rows[0].branch} · {rows[0].location||rows[0].zone}</p></div>
+          <div className="flex gap-2"><button type="button" className={buttonClass} onClick={()=>setOpened(opened===key?null:key)}>{opened===key?'إخفاء':'عرض الأصناف'}</button><button type="button" className={buttonClass} onClick={()=>void exportPart(rows)}>تحميل Excel</button></div>
+        </div>
+        {opened===key?<div className="space-y-1">{rows.map(r=><div key={r.code} className="flex justify-between gap-2 text-sm"><span>{r.name}</span><span dir="ltr">{r.code}</span></div>)}</div>:null}
+      </div>)}
+    </>}
+  </Panel>;
 }
 
 function PlanWeek({ branch, onCreated }: { branch: string; onCreated: (id: string) => void }) {
