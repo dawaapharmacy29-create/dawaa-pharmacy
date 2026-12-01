@@ -6244,13 +6244,7 @@ const PAYROLL_FILTERS = [
   ['failed', 'تعذر الحساب'],
 ] as const;
 
-// The payroll engine reads incentives only for an open staff account, so it has no salary for someone who left.
-const STAFF_LEFT = 'staff_left';
-
 function payrollErrorLabel(error: string | null) {
-  if (error === STAFF_LEFT) {
-    return 'ساب الشغل · محرك المرتبات مش بيحسب مرتب حساب مقفول، مرتبه الأخير بيتسوّى برا الكشف ده';
-  }
   if (error?.includes('not_authorized') || error?.includes('permission denied')) {
     return 'مفيش صلاحية مرتبات على الموظف ده';
   }
@@ -6389,8 +6383,7 @@ function SalariesTab({
       if (controller.signal.aborted) return;
       const roster = payrollStaff(employees, extra, worked);
       const known = new Map(stored.map((row) => [row.staff_id, row]));
-      const shown: PayrollRow[] = roster.flatMap(({ staff_id, active }) => {
-        if (!active) return [{ staffId: staff_id, row: null, error: STAFF_LEFT }];
+      const shown: PayrollRow[] = roster.flatMap(({ staff_id }) => {
         const hit = known.get(staff_id);
         return hit
           ? [{ staffId: staff_id, row: hit.payload, error: null, computedAt: hit.computed_at, stale: force || hit.stale }]
@@ -6402,7 +6395,7 @@ function SalariesTab({
       const fresh = new Set(shown.filter((row) => !row.stale).map((row) => row.staffId));
       await calculate(
         roster,
-        roster.filter((employee) => employee.active && !fresh.has(employee.staff_id)),
+        roster.filter((employee) => !fresh.has(employee.staff_id)),
         shown,
         controller,
         startedAt
@@ -6433,9 +6426,7 @@ function SalariesTab({
 
   function retryFailed() {
     if (loading || !allRows) return;
-    const failedIds = new Set(
-      allRows.filter((row) => !row.row && row.error !== STAFF_LEFT).map((row) => row.staffId)
-    );
+    const failedIds = new Set(allRows.filter((row) => !row.row).map((row) => row.staffId));
     const target = staff.filter((employee) => failedIds.has(employee.staff_id));
     if (!target.length) return;
     const controller = new AbortController();
@@ -6459,7 +6450,7 @@ function SalariesTab({
       } else {
         const { downloadPayrollStatementArchive } = await import('@/lib/payroll/payrollStatementArchive');
         const extra = await fetchDrWaelPayrollExtra();
-        const roster = payrollStaff(cycleEmployees, extra);
+        const roster = payrollStaff(cycleEmployees, extra, worked);
         if (!roster.length) throw new Error('payroll_export_empty_roster');
         const failures = await downloadPayrollStatementArchive(roster, cycle, setExportProgress);
         if (failures.length) setExportError(`تعذر تجهيز ملفات: ${failures.join('، ')}. أعد المحاولة لتصدير كشف كامل.`);
@@ -6511,7 +6502,7 @@ function SalariesTab({
     row.earnings.automated_incentives_total + row.earnings.list_incentive;
   const additions = (row: EmployeePayrollFinancialCompositionV2) =>
     row.earnings.manual_other_incentives + row.adjustments.manual_adjustment;
-  const failed = (rows || []).filter((r) => !r.row && r.error !== STAFF_LEFT).length;
+  const failed = (rows || []).filter((r) => !r.row).length;
   const blocked = ok.filter((row) => !row.frozen && row.blockers.length).length;
   const picked = rows?.find((r) => r.staffId === selected)?.row || null;
   const oldest = (rows || []).reduce<string | null>(
