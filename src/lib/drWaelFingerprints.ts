@@ -980,8 +980,46 @@ export interface QuickDayOption {
   tone: 'primary' | 'danger' | 'neutral';
 }
 
+// What the punches alone allow, for a day no specific rule covers (on time but held, needs a look, flexible
+// hours…). Mirrors dr_wael_quick_day_decision_v1 (migration 20261201170000). A schedule conflict has none: the
+// shift is picked first with «غيّر شيفته».
+function punchOptions(day: DrWaelDay): QuickDayOption[] {
+  if (day.resolution === 'schedule_conflict') return [];
+  if (day.first_in && day.last_out) {
+    return [
+      {
+        decision: 'as_is',
+        label: `اعتمد اللي اشتغله (${minutesLabel(Number(day.hours || 0) * 60)})`,
+        tone: 'primary',
+      },
+    ];
+  }
+  if (day.first_in && day.scheduled_end) {
+    return [
+      { decision: 'to_shift_end', label: `انصرف على الميعاد (${cairoTime(day.scheduled_end)})`, tone: 'primary' },
+    ];
+  }
+  if (day.last_out && day.scheduled_start) {
+    return [
+      { decision: 'from_shift_start', label: `حضر على الميعاد (${cairoTime(day.scheduled_start)})`, tone: 'primary' },
+    ];
+  }
+  if (!day.first_in && !day.last_out) {
+    return [
+      { decision: 'absent', label: 'غياب', tone: 'danger' },
+      { decision: 'off', label: 'أوف / بإذن', tone: 'neutral' },
+    ];
+  }
+  return [];
+}
+
 export function quickDayOptions(day: DrWaelDay): QuickDayOption[] {
   if (!day.review || day.status === 'approved') return [];
+  const specific = specificDayOptions(day);
+  return specific.length ? specific : punchOptions(day);
+}
+
+function specificDayOptions(day: DrWaelDay): QuickDayOption[] {
   const noPunch = !day.first_in && !day.last_out;
   switch (day.resolution) {
     case 'missing_checkout':
@@ -1896,8 +1934,7 @@ export const QUICK_SHIFT_MINUTES = 30;
 
 export type QuickAction =
   | { type: 'decide'; decision: QuickDayDecision; label: string; tone: QuickDayOption['tone'] }
-  | { type: 'shift'; start: string; end: string; label: string }
-  | { type: 'details'; label: string };
+  | { type: 'shift'; start: string; end: string; label: string };
 
 export type QuickGroup = 'forgot' | 'shift' | 'small' | 'absence' | 'minutes' | 'other' | 'stopped';
 
@@ -1908,7 +1945,8 @@ export interface QuickItem {
   clear: boolean;
   /** What the system understood, when it adds to what happened. */
   why: string | null;
-  primary: QuickAction;
+  /** Null only when the shift has to be picked first (the card's «غيّر شيفته»). */
+  primary: QuickAction | null;
   secondary: QuickAction | null;
 }
 
@@ -1916,8 +1954,6 @@ export interface QuickPlan {
   clear: QuickItem[];
   ask: QuickItem[];
 }
-
-const DETAILS: QuickAction = { type: 'details', label: 'راجع التفاصيل' };
 
 const shiftAction = (reading: PunchReading): QuickAction => ({
   type: 'shift',
@@ -1972,10 +2008,10 @@ export function quickPlan(
         group: 'other',
         clear: false,
         why: day.resolution === 'schedule_conflict'
-          ? 'فيه جدولين أو أكتر لنفس اليوم. راجع الجدول والبصمات قبل الحساب.'
-          : 'فيه بصمات محتاجة تفسير. راجع أحداث اليوم قبل الاعتماد.',
-        primary: DETAILS,
-        secondary: null,
+          ? 'فيه جدولين أو أكتر لنفس اليوم. اختار الشيفت الصح من «غيّر شيفته» وبعدها يتحسب لوحده.'
+          : 'فيه بصمات محتاجة تفسير. اعتمد اللي اشتغله لو البصمات صح، أو غيّر شيفته.',
+        primary: first,
+        secondary: second,
       });
       continue;
     }
@@ -1985,8 +2021,8 @@ export function quickPlan(
         group: 'other',
         clear: false,
         why: null,
-        primary: DETAILS,
-        secondary: null,
+        primary: first,
+        secondary: second,
       });
       continue;
     }
@@ -2015,7 +2051,7 @@ export function quickPlan(
           reading.source !== 'punches',
         why: readingWhy(reading),
         primary: shiftAction(reading),
-        secondary: first || DETAILS,
+        secondary: first,
       });
       continue;
     }
@@ -2029,8 +2065,8 @@ export function quickPlan(
         day,
         group: 'stopped',
         clear: false,
-        why: 'الموظف مش شغال دلوقتي، فنسيان البصمة مايتسجلش — راجع اليوم',
-        primary: DETAILS,
+        why: 'الموظف مش شغال دلوقتي، فنسيان البصمة مايتسجلش لوحده. سجّل البصمة الناقصة من تاب الحضور',
+        primary: null,
         secondary: null,
       });
       continue;
@@ -2047,7 +2083,7 @@ export function quickPlan(
         clear: true,
         why: remaining > 0 ? null : 'خلّص سماح نسيان البصمة، فالقرار ده ممكن يبقى عليه خصم',
         primary: first,
-        secondary: DETAILS,
+        secondary: null,
       });
       continue;
     }
@@ -2072,7 +2108,7 @@ export function quickPlan(
         clear: true,
         why: null,
         primary: first,
-        secondary: DETAILS,
+        secondary: null,
       });
       continue;
     }
@@ -2085,8 +2121,8 @@ export function quickPlan(
         first?.type === 'decide' &&
         first.tone === 'neutral',
       why: null,
-      primary: first || DETAILS,
-      secondary: first ? DETAILS : null,
+      primary: first,
+      secondary: second,
     });
   }
   const newestFirst = (a: QuickItem, b: QuickItem) => b.day.date.localeCompare(a.day.date);

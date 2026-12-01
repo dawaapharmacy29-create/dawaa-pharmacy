@@ -521,9 +521,10 @@ describe('one-click decisions next to a day under review', () => {
     ).toEqual(['as_is']);
   });
 
-  it('offers nothing for what needs the detailed review', () => {
-    expect(pick({ resolution: 'worked_on_off', first_in: '2026-11-04T07:00:00Z' })).toEqual([]);
-    expect(pick({ resolution: 'absence_review', first_in: '2026-11-04T07:00:00Z' })).toEqual([]);
+  it('falls back to what the punches allow, and offers nothing without a way to tell', () => {
+    expect(pick({ resolution: 'worked_on_off', first_in: '2026-11-04T07:00:00Z' })).toEqual(['to_shift_end']);
+    expect(pick({ resolution: 'absence_review', first_in: '2026-11-04T07:00:00Z' })).toEqual(['to_shift_end']);
+    expect(pick({ resolution: 'schedule_conflict' })).toEqual([]);
     expect(
       pick({
         resolution: 'missing_checkout',
@@ -1109,12 +1110,19 @@ describe('quickPlan', () => {
     ]);
     expect(result.clear).toEqual([]);
     expect(result.ask.map((i) => i.day.staff_id)).toEqual(['flex']);
-    expect(result.ask[0].primary.type).toBe('details');
+    expect(result.ask[0].primary).toMatchObject({ type: 'decide', decision: 'as_is' });
   });
 
-  it('sends what has no quick decision to the details', () => {
-    const result = plan([day({ resolution: 'worked_on_off', first_in: null })]);
-    expect(result.ask[0].primary.type).toBe('details');
+  it('decides from the punches what no specific rule covers', () => {
+    const onTime = plan([day({ resolution: 'on_time' })]);
+    expect(onTime.ask[0].primary).toMatchObject({ type: 'decide', decision: 'as_is' });
+    const outOnly = plan([day({ resolution: 'worked_on_off', first_in: null })]);
+    expect(outOnly.ask[0].primary).toMatchObject({ decision: 'from_shift_start' });
+  });
+
+  it('asks for the shift first on a schedule conflict', () => {
+    const result = plan([day({ resolution: 'schedule_conflict' })]);
+    expect(result.ask[0].primary).toBeNull();
     expect(result.ask[0].secondary).toBeNull();
   });
 });
