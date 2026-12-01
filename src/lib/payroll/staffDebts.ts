@@ -1,8 +1,8 @@
-// Money the employee owes the pharmacy, taken from the salary (migration 20261201210000). They are ordinary
+// Money the employee owes the pharmacy, taken from the salary (migrations 20261201210000, 20261201250000). They are ordinary
 // deductions on the manual payroll ledger, so the engine already nets them inside other_deduction; these helpers
 // only split them out for their own columns.
 
-export const STAFF_DEBT_CATEGORIES = ['cash_advance', 'advance_installment', 'jamiya', 'debt'] as const;
+export const STAFF_DEBT_CATEGORIES = ['cash_advance', 'advance_installment', 'jamiya', 'debt', 'medicine_withdrawal'] as const;
 export type StaffDebtCategory = (typeof STAFF_DEBT_CATEGORIES)[number];
 
 export const STAFF_DEBT_LABELS: Record<StaffDebtCategory, string> = {
@@ -10,6 +10,7 @@ export const STAFF_DEBT_LABELS: Record<StaffDebtCategory, string> = {
   advance_installment: 'أقساط سلف',
   jamiya: 'جمعية',
   debt: 'ديون',
+  medicine_withdrawal: 'مسحوبات أدوية',
 };
 
 export type StaffDebtTotals = Record<StaffDebtCategory, number>;
@@ -28,7 +29,7 @@ export function isStaffDebtCategory(value: unknown): value is StaffDebtCategory 
  * is a reversal row (an adjustment) and shows with the adjustments, so the columns always add up to the net.
  */
 export function staffDebtTotals(entries: ReadonlyArray<unknown> | null | undefined): StaffDebtTotals {
-  const totals: StaffDebtTotals = { cash_advance: 0, advance_installment: 0, jamiya: 0, debt: 0 };
+  const totals: StaffDebtTotals = { cash_advance: 0, advance_installment: 0, jamiya: 0, debt: 0, medicine_withdrawal: 0 };
   for (const raw of entries ?? []) {
     if (!raw || typeof raw !== 'object') continue;
     const row = raw as Record<string, unknown>;
