@@ -157,6 +157,7 @@ type DailyProposal = { plan_day: string; snapshot_day: string | null; branch?: s
 /** Read-only proposal: no stock adjustments or employee completion until B-Connect evidence is imported. */
 function DailyInventoryProposal({ branch }: { branch: string }) {
   const [counterCount, setCounterCount] = useState(3);
+  const maxCounters = normalizeBranchName(branch) === normalizeBranchName('فرع شكري') ? 5 : 3;
   const [selected, setSelected] = useState<Record<number, string>>({});
   const [plan, setPlan] = useState<DailyProposal | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
@@ -198,7 +199,7 @@ function DailyInventoryProposal({ branch }: { branch: string }) {
         <label className="space-y-1 text-xs font-bold">
           <span className="block">عدد المساعدين المتاحين</span>
           <select className={inputClass} value={counterCount} onChange={e => { setCounterCount(Number(e.target.value)); setPlan(null); setSelected({}); }} disabled={generate.isPending}>
-            {[1,2,3].map(n => <option key={n} value={n}>{n} · حتى {n*50} صنف</option>)}
+            {Array.from({length:maxCounters}, (_,i)=>i+1).map(n => <option key={n} value={n}>{n} · حتى {n*50} صنف</option>)}
           </select>
         </label>
         <button type="button" className={buttonClass} onClick={() => generate.mutate()} disabled={generate.isPending}>
