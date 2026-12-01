@@ -430,6 +430,24 @@ describe('بصمات د وائل', () => {
     ).toEqual(['a', 'left']);
   });
 
+  it('leaves whoever the owner took off the payroll out of the sheet', () => {
+    const e = (staff_id: string, active = true) => ({
+      staff_id,
+      name: staff_id,
+      branch: 'كل الفروع',
+      role: null,
+      active,
+    });
+    expect(
+      payrollStaff(
+        [e('a'), e('gm'), e('left', false)],
+        [e('ola'), e('gm')],
+        new Set(['left']),
+        new Set(['gm', 'left'])
+      ).map((x) => x.staff_id)
+    ).toEqual(['a', 'ola']);
+  });
+
   it('opens «تقارير شكري» for the two accounts and closes the full report to Dr. Wael only', () => {
     const gm = '748fad73-5aab-4e61-bfd6-8be299af8aa9';
     const wael = 'E1454077-98EB-4F54-8FA8-2E4094991435';
