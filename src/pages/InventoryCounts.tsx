@@ -152,7 +152,7 @@ function CountersList() {
 }
 
 type DailyProposalRow = { slot: number; code: string; name: string; zone: string; location: string | null; route_verified: boolean; reasons: string[] };
-type DailyProposal = { plan_day: string; snapshot_day: string | null; branch?: string; carried?: boolean; rows: DailyProposalRow[] };
+type DailyProposal = { plan_day: string; snapshot_day: string | null; branch?: string; carried?: boolean; unmapped_count?: number; rows: DailyProposalRow[] };
 
 /** Read-only proposal: no stock adjustments or employee completion until B-Connect evidence is imported. */
 function DailyInventoryProposal({ branch }: { branch: string }) {
@@ -208,6 +208,7 @@ function DailyInventoryProposal({ branch }: { branch: string }) {
       {plan ? <div className="mt-4 space-y-3">
         <p className="dawaa-caption text-sm">مصدر الرصيد: {plan.snapshot_day || 'غير متاح'} · يوم الخطة: {plan.plan_day} · {plan.rows.length} صنف</p>
         {plan.carried ? <p className="text-sm font-bold">تنبيه: الرصيد من يوم سابق؛ القائمة للتخطيط فقط وليست إثباتًا للكمية الحالية.</p> : null}
+        {plan.unmapped_count ? <p className="text-xs font-bold">{plan.unmapped_count.toLocaleString('ar-EG')} صنف غير مصنف ولا مكان مسجل له: مستبعد مؤقتًا من اقتراح المسار لحين تحديد القسم.</p> : null}
         {!plan.rows.length ? <EmptyState label="لا يوجد رصيد جاهز للتخطيط لهذا الفرع" /> : null}
         <p className="dawaa-caption text-xs">المكان المسجل له الأولوية. عند غيابه، التقسيم حسب الشكل الدوائي المستنتج والاسم، ويجب تأكيد مكانه الفعلي. الاقتراح والتصدير لا يسجلان تكليفًا أو إنجازًا.</p>
         {slots.map(slot => {
