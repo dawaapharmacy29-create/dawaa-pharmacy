@@ -1879,8 +1879,7 @@ export function datesInPeriod(from: string, to: string, weekDays: string[] | nul
 
 // ---------------------------------------------------------------------------------------------------------
 // Quick decisions: every open day becomes one sentence and one recommended action. The clear ones follow fixed
-// rules and run on their own when the page opens (a shift change waits for who asked for it); only the rest ask
-// for an opinion, one at a time.
+// rules for bulk review; the rest ask for an opinion one at a time.
 export const QUICK_SMALL_MINUTES = 15;
 /** An absence closes on its own as «غياب» once this many days passed, time enough to record a leave first. */
 export const QUICK_ABSENCE_GRACE_DAYS = 2;
@@ -1958,6 +1957,19 @@ export function quickPlan(
     const first = options[0] ? fromOption(options[0]) : null;
     const second = options[1] ? fromOption(options[1]) : null;
     const minutes = day.late_minutes + day.early_leave_minutes;
+    if (day.resolution === 'schedule_conflict' || day.resolution === 'needs_event_review') {
+      items.push({
+        day,
+        group: 'other',
+        clear: false,
+        why: day.resolution === 'schedule_conflict'
+          ? 'فيه جدولين أو أكتر لنفس اليوم. راجع الجدول والبصمات قبل الحساب.'
+          : 'فيه بصمات محتاجة تفسير. راجع أحداث اليوم قبل الاعتماد.',
+        primary: DETAILS,
+        secondary: null,
+      });
+      continue;
+    }
     if (flexible.has(day.staff_id)) {
       items.push({
         day,
