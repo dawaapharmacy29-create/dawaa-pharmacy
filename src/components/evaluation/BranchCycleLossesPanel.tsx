@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PackageX } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
 import {
   LOSS_BRANCHES,
   listBranchCycleLosses,
@@ -23,6 +24,7 @@ const inputClass =
   'mt-1 w-full rounded-xl border border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-input)] px-2 py-1.5 text-sm';
 
 type Draft = { shortage: string; expired: string; note: string };
+type ShortagePreview = { branch_key: LossBranchKey; confirmed_value: number; confirmed_cases: number; pending_cases: number; existing_manual_value: number | null };
 
 /** «عجز الأرصدة والإكسبير»: the cycle's total per branch, entered by hand by top management. */
 export function BranchCycleLossesPanel() {
@@ -30,6 +32,18 @@ export function BranchCycleLossesPanel() {
   const oldest = cycles[cycles.length - 1];
   const [cycle, setCycle] = useState(cycles[0]);
   const [rows, setRows] = useState<BranchCycleLoss[]>([]);
+  const [preview, setPreview] = useState<ShortagePreview[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setPreview(null);
+    void (async () => {
+      try {
+        const {data,error}=await supabase.rpc('preview_inventory_cycle_shortages_v1',{p_cycle_start:cycle});
+        if(!cancelled && !error) setPreview((data||[]) as ShortagePreview[]);
+      } catch { /* Existing manual loss workflow remains available. */ }
+    })();
+    return ()=>{cancelled=true;};
+  },[cycle]);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [saving, setSaving] = useState<LossBranchKey | null>(null);
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
@@ -113,9 +127,15 @@ export function BranchCycleLossesPanel() {
         {LOSS_BRANCHES.map(({ key, label }) => {
           const draft = draftOf(key);
           const row = saved(key);
+          const imported = preview?.find(p=>p.branch_key===key);
           return (
             <div key={key} className="rounded-2xl border border-[var(--dawaa-theme-border)] p-3">
               <p className="text-sm font-black">{label}</p>
+              <div className="mt-2 rounded-xl border border-[var(--dawaa-theme-border)] p-2 text-xs">
+                <p className="font-bold">عجز الجرد الحقيقي · معاينة فقط</p>
+                {imported ? <><p>المعتمد في سجل الجرد: {money(Number(imported.confirmed_value))} · {imported.confirmed_cases} حالة</p><p>بانتظار مراجعة العجز: {imported.pending_cases} حالة</p></> : <p>سجل الجرد غير متاح حتى الآن</p>}
+                <p className="dawaa-caption">لا يشمل اختلاف الصلاحيات، ولا يضاف تلقائيًا للمبلغ اليدوي أو المرتبات.</p>
+              </div>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <label className="text-xs font-bold">
                   عجز الأرصدة (ج)
