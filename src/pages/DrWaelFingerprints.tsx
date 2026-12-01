@@ -821,8 +821,14 @@ export default function DrWaelFingerprints() {
             cycle={current}
             employees={branchEmployees}
             cycleEmployees={data.employees}
+            attendanceDays={data.days}
+            today={data.today}
             search={search}
             preview={payrollPreview}
+            onAttendanceSaved={() => {
+              payrollPreview.current = null;
+              void load(cycle);
+            }}
           />
         ) : null}
         {tab === 'reports' ? <ReportsTab data={scoped} employees={employees} /> : null}
@@ -5461,15 +5467,23 @@ function SalariesTab({
   cycle,
   employees,
   cycleEmployees,
+  attendanceDays,
+  today,
   search,
   preview,
+  onAttendanceSaved,
 }: {
   cycle: string;
   employees: DrWaelEmployee[];
   cycleEmployees: DrWaelEmployee[];
+  attendanceDays: DrWaelDay[];
+  today: string;
   search: string;
   preview: { current: PayrollPreview | null };
+  onAttendanceSaved: () => void;
 }) {
+  const canReviewDay = useDayReviewAccess();
+  const [review, setReview] = useState<DayReview | null>(null);
   const [allRows, setRows] = useState<PayrollRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [exportProgress, setExportProgress] = useState<number | null>(null);
@@ -5602,6 +5616,18 @@ function SalariesTab({
     }
   }
 
+  const pendingDaysByStaff = useMemo(() => {
+    const result = new Map<string, DrWaelDay[]>();
+    for (const day of attendanceDays) {
+      // Match the pending-day predicate and Cairo cutoff in delivery payroll.
+      if (day.date > today || (day.status !== 'pending_review' && !day.review)) continue;
+      const days = result.get(day.staff_id) ?? [];
+      days.push(day);
+      result.set(day.staff_id, days);
+    }
+    for (const days of result.values()) days.sort((a, b) => a.date.localeCompare(b.date));
+    return result;
+  }, [attendanceDays, today]);
   const byId = new Map(staff.map((employee) => [employee.staff_id, employee]));
   const resultsById = new Map(allRows?.map((row) => [row.staffId, row]));
   const rows = allRows && staff.flatMap(({ staff_id, name }) => {
@@ -5692,9 +5718,20 @@ function SalariesTab({
             <Kpi label={loading || failed ? "صافي النتائج الظاهرة" : "صافي الإجمالي"} value={sum((r) => r.display_net_salary)} tone="violet" />
           </div>
           {failed || blocked ? (
-            <div className={`rounded-xl px-3 py-2 text-xs font-bold ${TONES.amber}`}>
-              {blocked ? `${blocked} موظف لسه عنده حاجات بتمنع قفل المرتب. ` : ''}
-              {failed ? `${failed} موظف تعذر حساب مرتبه. الإجماليات بتشمل الموظفين اللي اتحسبوا فقط.` : ''}
+            <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-bold ${TONES.amber}`}>
+              <span>
+                {blocked ? `${blocked} موظف لسه عنده حاجات بتمنع قفل المرتب. ` : ''}
+                {failed ? `${failed} موظف تعذر حساب مرتبه. الإجماليات بتشمل الموظفين اللي اتحسبوا فقط.` : ''}
+              </span>
+              {blocked && filter !== 'blocked' ? (
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => { setFilter('blocked'); setPage(0); }}
+                >
+                  عرض موانع الإقفال
+                </button>
+              ) : null}
             </div>
           ) : null}
           <div className="flex flex-wrap gap-2" role="group" aria-label="حالة حساب المرتبات">
@@ -5758,9 +5795,44 @@ function SalariesTab({
                         </Pill>
                         {!row.frozen && row.blockers.length ? (
                           <ul className="mt-1 max-w-64 list-inside list-disc text-xs">
-                            {row.blockers.map((blocker, index) => (
-                              <li key={index}>{payrollBlockerLabel(blocker)}</li>
-                            ))}
+                            {row.blockers.map((blocker, index) => {
+                              if (blocker.code !== 'delivery_attendance_pending') {
+                                return <li key={index}>{payrollBlockerLabel(blocker)}</li>;
+                              }
+                              const days = pendingDaysByStaff.get(staffId) ?? [];
+                              const expected = Number(blocker.count);
+                              const name = byId.get(staffId)?.name || 'الموظف';
+                              return (
+                                <li key={index}>
+                                  {payrollBlockerLabel(blocker)}
+                                  <ul className="mt-1 space-y-1">
+                                    {days.map((day) => (
+                                      <li key={day.date}>
+                                        {canReviewDay ? (
+                                          <button
+                                            type="button"
+                                            className="font-bold text-indigo-600 underline dark:text-indigo-300"
+                                            aria-label={`راجع حضور ${name} يوم ${day.date}`}
+                                            onClick={(event) => {
+                                              event.stopPropagation();
+                                              setReview({ staffId, name, date: day.date });
+                                            }}
+                                          >
+                                            راجع <bdi>{day.date}</bdi>
+                                          </button>
+                                        ) : <bdi>{day.date}</bdi>}
+                                        <span className={`block ${MUTED}`}>{dayStory(day)}</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                  {Number.isFinite(expected) && expected !== days.length ? (
+                                    <span className={`block ${MUTED}`}>
+                                      محرك المرتبات سجّل {expected} يوم، والمتاح في سجل البصمات {days.length}.
+                                    </span>
+                                  ) : null}
+                                </li>
+                              );
+                            })}
                           </ul>
                         ) : null}
                       </Td>
@@ -5826,6 +5898,11 @@ function SalariesTab({
           ) : null}
         </SheetContent>
       </Sheet>
+      <DayReviewSheet
+        review={review}
+        onClose={() => setReview(null)}
+        onDecisionSaved={onAttendanceSaved}
+      />
     </div>
   );
 }
