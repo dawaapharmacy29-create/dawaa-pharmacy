@@ -35,6 +35,7 @@ const CATEGORY_LABELS: Record<PayrollManualEntryCategory, string> = {
   advance_installment: 'أقساط سلف',
   jamiya: 'جمعية',
   debt: 'ديون',
+  medicine_withdrawal: 'مسحوبات أدوية',
 };
 
 export default function PayrollManualEntriesPanel({ staffId, monthCycle }: { staffId: string; monthCycle: string }) {

@@ -4,7 +4,7 @@ import { supabase } from '@/lib/supabase';
 export type PayrollManualEntryKind = 'earning' | 'deduction' | 'adjustment';
 export type PayrollManualEntryCategory =
   | 'attendance' | 'incentive' | 'expiry_shortage' | 'branch_general' | 'individual' | 'deduction' | 'salary' | 'other'
-  | 'cash_advance' | 'advance_installment' | 'jamiya' | 'debt';
+  | 'cash_advance' | 'advance_installment' | 'jamiya' | 'debt' | 'medicine_withdrawal';
 
 export type PayrollManualEntry = {
   id: string;

@@ -6792,7 +6792,7 @@ function SalariesTab({
                       </Td>
                     </>
                   ) : (
-                    <td colSpan={11} className="px-3 py-2 text-xs font-bold text-rose-600">
+                    <td colSpan={12} className="px-3 py-2 text-xs font-bold text-rose-600">
                       {payrollErrorLabel(error)}
                     </td>
                   )}
