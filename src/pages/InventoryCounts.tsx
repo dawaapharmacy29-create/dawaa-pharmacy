@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClipboardList, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { supabase } from '@/lib/supabase';
 import { EmptyState, Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
 import { isBranchManagerRole, useAuth } from '@/hooks/useAuth';
 import { normalizeBranchName } from '@/lib/branch';
@@ -95,6 +96,8 @@ export default function InventoryCounts() {
         )}
       </Panel>
 
+      {canManage ? <DailyInventoryProposal key={branch} branch={branch} /> : null}
+
       {canManage ? <PlanWeek branch={branch} onCreated={(id) => setOpenId(id)} /> : null}
 
       {canManage ? <CountersList /> : null}
@@ -144,6 +147,88 @@ function CountersList() {
           </span>
         ))}
       </div>
+    </Panel>
+  );
+}
+
+type DailyProposalRow = { slot: number; code: string; name: string; zone: string; location: string | null; route_verified: boolean; reasons: string[] };
+type DailyProposal = { plan_day: string; snapshot_day: string | null; branch?: string; carried?: boolean; rows: DailyProposalRow[] };
+
+/** Read-only proposal: no stock adjustments or employee completion until B-Connect evidence is imported. */
+function DailyInventoryProposal({ branch }: { branch: string }) {
+  const [counterCount, setCounterCount] = useState(3);
+  const [selected, setSelected] = useState<Record<number, string>>({});
+  const [plan, setPlan] = useState<DailyProposal | null>(null);
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const counters = useQuery({ queryKey: ['inventory-counters'], queryFn: listInventoryCounters });
+  const eligible = (counters.data || []).filter(c => c.active && c.can_login &&
+    c.branch_scope !== 'ALL' && normalizeBranchName(COUNTER_SCOPE_LABELS[c.branch_scope]) === normalizeBranchName(branch));
+  const generate = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await supabase.rpc('dawaa_daily_inventory_proposal_v1', { p_branch: branch, p_counters: counterCount });
+      if (error) throw error;
+      return data as DailyProposal;
+    },
+    onSuccess: data => { setPlan(data); setSelected({}); setExpanded(null); },
+    onError: error => toast.error(weeklyCountErrorMessage(error)),
+  });
+  const slots = [...new Set((plan?.rows || []).map(r => r.slot))];
+  const exportSlot = async (slot: number) => {
+    if (!plan || !selected[slot]) return;
+    const staff = eligible.find(c => c.staff_account_id === selected[slot]);
+    if (!staff) return;
+    const rows = plan.rows.filter(r => r.slot === slot);
+    try {
+      const XLSX = await import('xlsx');
+      const sheet = XLSX.utils.aoa_to_sheet([
+        ['كود الصنف', 'اسم الصنف', 'القسم المقترح', 'المكان المسجل', 'سبب الاختيار', 'المساعد', 'الفرع', 'يوم الخطة', 'تاريخ مصدر الرصيد'],
+        ...rows.map(r => [r.code, r.name, r.zone, r.location || 'غير مسجل - تحقق', r.reasons.join('، '), staff.name || '', branch, plan.plan_day, plan.snapshot_day || '']),
+      ]);
+      sheet['!cols'] = [{wch:14},{wch:42},{wch:28},{wch:28},{wch:48},{wch:24},{wch:20},{wch:15},{wch:18}];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, sheet, 'قائمة الجرد');
+      XLSX.writeFile(wb, 'جرد-' + plan.plan_day + '-' + branch + '-' + slot + '.xlsx');
+    } catch { toast.error('تعذر تصدير قائمة الجرد'); }
+  };
+  if (!['فرع شكري','فرع الشامي'].some(b => normalizeBranchName(b) === normalizeBranchName(branch))) return null;
+  return (
+    <Panel className="p-5">
+      <SectionTitle title="جرد اليوم الذكي · B-Connect" subtitle="قائمة مقترحة من آخر ملف رصيد للمخزن الرئيسي فقط، مقسمة إلى مجموعات متجاورة قدر الإمكان. الجرد الفعلي على برنامج الصيدلية." />
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="space-y-1 text-xs font-bold">
+          <span className="block">عدد المساعدين المتاحين</span>
+          <select className={inputClass} value={counterCount} onChange={e => { setCounterCount(Number(e.target.value)); setPlan(null); setSelected({}); }} disabled={generate.isPending}>
+            {[1,2,3].map(n => <option key={n} value={n}>{n} · حتى {n*50} صنف</option>)}
+          </select>
+        </label>
+        <button type="button" className={buttonClass} onClick={() => generate.mutate()} disabled={generate.isPending}>
+          {generate.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null} اقتراح قوائم اليوم
+        </button>
+      </div>
+      {plan ? <div className="mt-4 space-y-3">
+        <p className="dawaa-caption text-sm">مصدر الرصيد: {plan.snapshot_day || 'غير متاح'} · يوم الخطة: {plan.plan_day} · {plan.rows.length} صنف</p>
+        {plan.carried ? <p className="text-sm font-bold">تنبيه: الرصيد من يوم سابق؛ القائمة للتخطيط فقط وليست إثباتًا للكمية الحالية.</p> : null}
+        {!plan.rows.length ? <EmptyState label="لا يوجد رصيد جاهز للتخطيط لهذا الفرع" /> : null}
+        <p className="dawaa-caption text-xs">المكان المسجل له الأولوية. عند غيابه، التقسيم حسب الشكل الدوائي المستنتج والاسم، ويجب تأكيد مكانه الفعلي. الاقتراح والتصدير لا يسجلان تكليفًا أو إنجازًا.</p>
+        {slots.map(slot => {
+          const rows = plan.rows.filter(r => r.slot === slot);
+          return <div key={slot} className="space-y-2 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <strong>مجموعة {slot} · {rows.length} صنف</strong>
+              <span className="dawaa-caption">{rows[0]?.location || rows[0]?.zone} · {rows[0]?.name} — {rows[rows.length-1]?.name}</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <select aria-label={'المساعد للمجموعة '+slot} className={inputClass} value={selected[slot] || ''} onChange={e => setSelected(prev => ({...prev,[slot]:e.target.value}))}>
+                <option value="">اختر المساعد المتاح</option>
+                {eligible.map(c => <option key={c.staff_account_id} value={c.staff_account_id} disabled={Object.entries(selected).some(([s,id]) => Number(s)!==slot && id===c.staff_account_id)}>{c.name}</option>)}
+              </select>
+              <button type="button" className={buttonClass} disabled={!selected[slot]} onClick={() => void exportSlot(slot)}>تحميل قائمة المساعد</button>
+              <button type="button" className={buttonClass} onClick={() => setExpanded(expanded===slot?null:slot)}>{expanded===slot?'إخفاء الأصناف':'عرض الأصناف'}</button>
+            </div>
+            {expanded===slot ? <div className="max-h-72 overflow-auto"><table className="w-full text-right text-xs"><thead><tr><th>الكود</th><th>الصنف</th><th>سبب الاختيار</th></tr></thead><tbody>{rows.map(r => <tr key={r.code}><td className="p-1">{r.code}</td><td className="p-1">{r.name}</td><td className="p-1">{r.reasons.join('، ')}</td></tr>)}</tbody></table></div> : null}
+          </div>;
+        })}
+      </div> : null}
     </Panel>
   );
 }
