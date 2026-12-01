@@ -5331,7 +5331,6 @@ function QuickDecisions({
   const [confirming, setConfirming] = useState(false);
   const [bulk, setBulk] = useState<{ at: number; total: number } | null>(null);
   const [handled, setHandled] = useState(0);
-  const [review, setReview] = useState<DayReview | null>(null);
   const [origins, setOrigins] = useState<Record<string, ShiftOrigin>>({});
   const [shiftChanged, setShiftChanged] = useState<string | null>(null);
   const inFlight = useRef(new Set<string>());
@@ -5399,14 +5398,6 @@ function QuickDecisions({
 
   const run = async (item: QuickItem, action: QuickAction) => {
     const k = key(item.day);
-    if (action.type === 'details') {
-      setReview({
-        staffId: item.day.staff_id,
-        name: names.get(item.day.staff_id)?.name || 'موظف',
-        date: item.day.date,
-      });
-      return false;
-    }
     if (inFlight.current.has(k)) return false;
     inFlight.current.add(k);
     setDone((d) => ({ ...d, [k]: true }));
@@ -5452,7 +5443,7 @@ function QuickDecisions({
     setBulk({ at: 0, total: items.length });
     let at = 0;
     for (const item of items) {
-      await run(item, item.primary);
+      if (item.primary) await run(item, item.primary);
       at += 1;
       setBulk({ at, total: items.length });
     }
@@ -5464,14 +5455,14 @@ function QuickDecisions({
     .filter((row) => row.count);
   const failures = planClear.filter((item) => failed[key(item.day)]);
   // A shift decision never runs in bulk without the answer: it decides له or عليه.
-  const clearShifts = clear.filter((item) => item.primary.type === 'shift');
+  const clearShifts = clear.filter((item) => item.primary?.type === 'shift');
   const unanswered = clearShifts.filter((item) => !origins[key(item.day)]).length;
   const answerAll = (origin: ShiftOrigin) =>
     setOrigins((current) => ({
       ...current,
       ...Object.fromEntries(clearShifts.map((item) => [key(item.day), origin])),
     }));
-  const actionText = (action: QuickAction) => action.label;
+  const actionText = (action: QuickAction | null) => action?.label || '';
   const when = (date: string) => `${weekday(date)} ${date.slice(8, 10)}/${date.slice(5, 7)}`;
 
   return (
@@ -5538,7 +5529,7 @@ function QuickDecisions({
                     {actionText(item.primary)}
                   </div>
                   <p className={MUTED}>{dayStory(item.day)}</p>
-                  {item.primary.type === 'shift' ? (
+                  {item.primary?.type === 'shift' ? (
                     <OriginChips
                       value={origins[key(item.day)] || null}
                       onChange={(origin) =>
@@ -5634,17 +5625,18 @@ function QuickDecisions({
               ما اتحفظش: {failed[key(current.day)]}
             </p>
           ) : null}
-          {current.primary.type === 'shift' ? (
+          {current.primary?.type === 'shift' ? (
             <OriginChips
               value={origins[key(current.day)] || null}
               onChange={(origin) => setOrigins((all) => ({ ...all, [key(current.day)]: origin }))}
             />
           ) : null}
+          {current.primary ? (
           <div className="grid gap-2 sm:grid-cols-2">
             <button
               type="button"
               disabled={current.primary.type === 'shift' && !origins[key(current.day)]}
-              onClick={() => void run(current, current.primary)}
+              onClick={() => current.primary && void run(current, current.primary)}
               className={`min-h-[48px] rounded-xl px-4 text-sm font-bold disabled:opacity-50 ${current.secondary ? '' : 'sm:col-span-2'} ${BUTTON_TONE[current.primary.type === 'decide' ? current.primary.tone : 'primary']}`}
             >
               {actionText(current.primary)}
@@ -5659,6 +5651,7 @@ function QuickDecisions({
               </button>
             ) : null}
           </div>
+          ) : null}
           <QuickShiftChange
             key={key(current.day)}
             staffId={current.day.staff_id}
@@ -5711,8 +5704,6 @@ function QuickDecisions({
           فيه {olderCount} قرار من الفترة اللي فاتت، افتحهم
         </button>
       ) : null}
-
-      <DayReviewSheet review={review} onClose={() => setReview(null)} onDecisionSaved={onReload} />
     </div>
   );
 }
