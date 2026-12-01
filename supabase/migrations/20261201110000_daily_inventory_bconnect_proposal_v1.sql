@@ -44,14 +44,14 @@ begin
       select s.*,public.dawaa_inventory_norm_name_v1(s.name) norm,
         public.dawaa_inventory_pack_base_v1(s.name) pack_base,
         case
-          when s.name ~* '(\\m(drops?|gtt)\\M|قطر)' then 'القطرات'
-          when s.name ~* '(\\m(cream|ointments?|oint|gel)\\M|كريم|مرهم|جل)' then 'الكريمات والمراهم'
-          when s.name ~* '(\\m(amps?|ampoules?|vials?|inj|injection)\\M|أمبول|امبول|حقن)' then 'الحقن'
+          when s.name ~* '(\m(drops?|gtt)\M|قطر)' then 'القطرات'
+          when s.name ~* '(\m(cream|ointments?|oint|gel)\M|كريم|مرهم|جل)' then 'الكريمات والمراهم'
+          when s.name ~* '(\m(amps?|ampoules?|vials?|inj|injection)\M|أمبول|امبول|حقن)' then 'الحقن'
           when s.name ~* '(mouthwash|gargle|مضمض)' then 'المضمضة'
           when s.name ~* '(spray|inhal|بخاخ)' then 'البخاخات'
           when s.name ~* '(efferv|فوار)' then 'الفوارات'
           when s.name ~* '(syrup|susp|شراب)' then 'أدوية الشرب'
-          when s.name ~* '(\\m(tabs?|tablets?|caps?|capsules?)\\M|قرص|اقراص|أقراص|كبسول)' then 'الأقراص والكبسولات'
+          when s.name ~* '(\m(tabs?|tablets?|caps?|capsules?)\M|قرص|اقراص|أقراص|كبسول)' then 'الأقراص والكبسولات'
           else 'غير مصنف - تحقق من مكانه' end zone,
         coalesce(m.qty30,0) sold30,h.last_count,coalesce(h.differences,0) differences
       from stock s left join movement m on m.code=s.code left join history h on h.code=s.code
