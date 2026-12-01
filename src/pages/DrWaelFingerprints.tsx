@@ -1,3 +1,4 @@
+import { supabase } from '@/lib/supabase';
 import ManualPunchFromMessage from '@/components/attendance/ManualPunchFromMessage';
 import {
   decideOvertimeApproval,
@@ -4405,6 +4406,80 @@ function ReviewQueue({
   );
 }
 
+type WeeklyAttendanceDecisions = {
+  start: string;
+  end: string;
+  system: number;
+  manager: number;
+  recent: Array<{
+    staff_id: string;
+    name: string;
+    attendance_date: string;
+    decided_by: 'system' | 'manager';
+    status: string;
+  }>;
+};
+
+function WeeklyAttendanceReview({ onSaved }: { onSaved: () => void }) {
+  const [report, setReport] = useState<WeeklyAttendanceDecisions | null>(null);
+  const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const [review, setReview] = useState<DayReview | null>(null);
+
+  async function loadReport() {
+    setState('loading');
+    try {
+      const { data, error } = await supabase.rpc('get_dr_wael_weekly_decisions_v1');
+      if (error || !data || !Array.isArray(data.recent)) throw new Error('weekly_decisions_unavailable');
+      setReport(data as WeeklyAttendanceDecisions);
+      setState('idle');
+    } catch {
+      setState('error');
+    }
+  }
+
+  return (
+    <section className={`${SOFT} space-y-2 p-3 text-xs`}>
+      <button type="button" className="font-bold underline" disabled={state === 'loading'}
+        onClick={() => void loadReport()}
+      >
+        {state === 'loading' ? 'جارٍ تحميل ملخص الأسبوع…' : report ? 'حدّث ملخص الأسبوع' : 'افتح ملخص الأسبوع'}
+      </button>
+      {state === 'error' ? <p role="alert">تعذر تحميل الملخص. جرّب تاني.</p> : null}
+      {report ? (
+        <>
+          <p><bdi>{report.start}</bdi> إلى <bdi>{report.end}</bdi> · آخر اعتماد لكل موظف ويوم</p>
+          <div className="flex flex-wrap gap-2">
+            <Pill tone="green">النظام اعتمد {report.system}</Pill>
+            <Pill tone="blue">المدير اعتمد {report.manager}</Pill>
+          </div>
+          {report.recent.length ? (
+            <details>
+              <summary className="cursor-pointer font-bold">راجع آخر {report.recent.length} قرار</summary>
+              <ul className="mt-2 space-y-2">
+                {report.recent.map((item) => (
+                  <li key={`${item.staff_id}:${item.attendance_date}`}>
+                    <button type="button" className="font-bold underline"
+                      onClick={() => setReview({ staffId: item.staff_id, date: item.attendance_date, name: item.name })}
+                    >
+                      {item.name} · <bdi>{item.attendance_date}</bdi>
+                    </button>
+                    {' · '}{item.decided_by === 'system' ? 'النظام' : 'المدير'}
+                    {item.status !== 'approved' ? ' · اليوم مفتوح للمراجعة حاليًا' : ''}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </>
+      ) : null}
+      <DayReviewSheet review={review} onClose={() => setReview(null)} onDecisionSaved={() => {
+        onSaved();
+        void loadReport();
+      }} />
+    </section>
+  );
+}
+
 function AttendanceDecisionOverview({
   data,
   branch,
@@ -4467,6 +4542,7 @@ function AttendanceDecisionOverview({
           {expanded ? 'اعرض أول ٤ حالات' : `عرض باقي الأيام (${pending.length - 4})`}
         </button>
       ) : null}
+      {canReviewDay ? <WeeklyAttendanceReview onSaved={onDecisionSaved} /> : null}
       <DayReviewSheet review={review} onClose={() => setReview(null)} onDecisionSaved={onDecisionSaved} />
     </section>
   );
