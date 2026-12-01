@@ -2,6 +2,12 @@
 -- custody or responsibility. No financial decisions, employee penalties or stock adjustments.
 -- Legacy counted_at/count_by identify the saved record; actual B-Connect counter/time must
 -- be populated by the future evidence importer, never inferred from the uploader.
+-- The future B-Connect importer must distinguish the physical counter from the upload actor.
+alter table public.inventory_count_items
+  add column if not exists physical_counted_at timestamptz,
+  add column if not exists physical_counter_staff_id uuid references public.staff(id),
+  add column if not exists physical_count_evidence_ref text;
+
 create or replace function public.list_inventory_shortage_trace_cases_v1(p_cycle_start date,p_branch text)
 returns jsonb language plpgsql stable security definer set search_path=public,pg_catalog as $$
 declare v_branch text:=public.dawaa_customer_request_branch_key(p_branch);
@@ -34,19 +40,22 @@ begin
   if not coalesce(public.inventory_count_actor_allows_branch_v1('manage',v_branch),false) then raise exception 'not_authorized' using errcode='42501'; end if;
   v_until:=c.counted_at;
   select jsonb_build_object('item_id',i.id,'session_id',s.id,'recorded_at',i.counted_at,
-    'recorded_by',coalesce(a.staff_name,a.name),'reviewed_by',coalesce(r.staff_name,r.name,s.reviewer_staff_name),
+    'recorded_by',coalesce(a.staff_name,a.name),'physical_counted_at',case when nullif(btrim(i.physical_count_evidence_ref),'') is not null then i.physical_counted_at end,
+    'physical_counter',case when nullif(btrim(i.physical_count_evidence_ref),'') is not null then p.name end,'reviewed_by',coalesce(r.staff_name,r.name,s.reviewer_staff_name),
     'reviewed_at',i.reviewed_at,'actual_qty',coalesce(i.reviewed_qty,i.actual_qty),'expected_qty',i.expected_qty,
-    'identity_kind','recorded_by_not_verified_physical_counter','time_kind','recorded_at_not_verified_physical_time')
+    'identity_kind',case when p.id is not null and nullif(btrim(i.physical_count_evidence_ref),'') is not null then 'physical_counter_evidence' else 'recorded_by_not_verified_physical_counter' end,
+    'time_kind',case when i.physical_counted_at is not null and nullif(btrim(i.physical_count_evidence_ref),'') is not null then 'physical_count_evidence' else 'recorded_at_not_verified_physical_time' end)
     into v_previous
     from public.inventory_count_items i join public.inventory_count_sessions s on s.id=i.session_id
+    left join public.staff p on p.id=i.physical_counter_staff_id
     left join public.staff_accounts a on a.id=i.counted_by_staff_id
     left join public.staff_accounts r on r.id=i.reviewed_by_staff_id
     where i.product_code=c.product_code and public.dawaa_customer_request_branch_key(s.branch)=c.branch_key
-      and i.counted_at<v_until and i.actual_qty is not null and s.status='closed'
+      and coalesce(case when nullif(btrim(i.physical_count_evidence_ref),'') is not null then i.physical_counted_at end,i.counted_at)<v_until and i.actual_qty is not null and s.status='closed'
       and i.review_result in ('confirmed','corrected')
-    order by i.counted_at desc,i.id desc limit 1;
+    order by coalesce(case when nullif(btrim(i.physical_count_evidence_ref),'') is not null then i.physical_counted_at end,i.counted_at) desc,i.id desc limit 1;
   v_fallback:=v_previous is null;
-  v_from:=coalesce((v_previous->>'recorded_at')::timestamptz,v_until-interval '30 days');
+  v_from:=coalesce((v_previous->>'physical_counted_at')::timestamptz,(v_previous->>'recorded_at')::timestamptz,v_until-interval '30 days');
   return (
     with lines as materialized (
       select i.id,i.invoice_id,i.invoice_number,i.quantity,i.customer_code,
