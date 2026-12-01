@@ -44,14 +44,14 @@ begin
       select s.*,public.dawaa_inventory_norm_name_v1(s.name) norm,
         public.dawaa_inventory_pack_base_v1(s.name) pack_base,
         case
-          when s.name ~* '(drops?|قطر)' then 'القطرات'
-          when s.name ~* '(cream|oint|gel|كريم|مرهم|جل)' then 'الكريمات والمراهم'
-          when s.name ~* '(amp|vial|inj|syringe|أمبول|امبول|حقن)' then 'الحقن'
+          when s.name ~* '(\\m(drops?|gtt)\\M|قطر)' then 'القطرات'
+          when s.name ~* '(\\m(cream|ointments?|oint|gel)\\M|كريم|مرهم|جل)' then 'الكريمات والمراهم'
+          when s.name ~* '(\\m(amps?|ampoules?|vials?|inj|injection)\\M|أمبول|امبول|حقن)' then 'الحقن'
           when s.name ~* '(mouthwash|gargle|مضمض)' then 'المضمضة'
           when s.name ~* '(spray|inhal|بخاخ)' then 'البخاخات'
           when s.name ~* '(efferv|فوار)' then 'الفوارات'
           when s.name ~* '(syrup|susp|شراب)' then 'أدوية الشرب'
-          when s.name ~* '(tab|cap|قرص|اقراص|أقراص|كبسول)' then 'الأقراص والكبسولات'
+          when s.name ~* '(\\m(tabs?|tablets?|caps?|capsules?)\\M|قرص|اقراص|أقراص|كبسول)' then 'الأقراص والكبسولات'
           else 'غير مصنف - تحقق من مكانه' end zone,
         coalesce(m.qty30,0) sold30,h.last_count,coalesce(h.differences,0) differences
       from stock s left join movement m on m.code=s.code left join history h on h.code=s.code
@@ -64,6 +64,7 @@ begin
         row_number() over(partition by coalesce('location:'||location,'zone:'||zone)
           order by norm,code) rn
       from signals s
+      where location is not null or zone <> 'غير مصنف - تحقق من مكانه'
     ), grouped as (
       select o.*, ((rn-1)/50)::integer block,
         coalesce('location:'||location,'zone:'||zone) route,
@@ -80,6 +81,7 @@ begin
     )
     select jsonb_build_object('plan_day',v_day,'snapshot_day',v_snapshot,'branch',v_branch,
       'carried',v_snapshot<>v_day,
+      'unmapped_count',(select count(*) from signals where location is null and zone='غير مصنف - تحقق من مكانه'),
       'rows',coalesce(jsonb_agg(jsonb_build_object('slot',b.slot,'code',g.code,'name',g.name,
       'zone',g.zone,'location',g.location,'route_verified',g.location is not null,
       'reasons',array_remove(array['جرد دوري',case when g.speed>=0.9 and g.sold30>0 then 'سريع الحركة' end,
