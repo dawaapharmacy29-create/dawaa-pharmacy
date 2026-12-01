@@ -609,7 +609,7 @@ export default function DrWaelFingerprints() {
       <EmptyState label={error || 'تعذر تحميل البصمات'} error onRetry={() => void load(cycle)} />
     );
 
-  const section = ATTENDANCE_SECTIONS.find(({ views }) => views.some(([key]) => key === tab)) ?? ATTENDANCE_SECTIONS[0];
+  const section = ATTENDANCE_SECTIONS.find(({ views }) => views.some((view) => view[0] === tab)) ?? ATTENDANCE_SECTIONS[0];
   const current = data.month_cycle;
   const isCurrent = data.today >= data.cycle_start && data.today <= data.cycle_end;
   return (
