@@ -48,6 +48,7 @@ import {
   mapWithConcurrency,
   openShifts,
   payrollStaff,
+  staffWithPunches,
   recentExceptions,
   shiftCycle,
   summarizeEmployee,
@@ -410,6 +411,23 @@ describe('بصمات د وائل', () => {
         [e('amira'), e('ola'), e('gone', false)]
       ).map((x) => x.staff_id)
     ).toEqual(['a', 'amira', 'ola']);
+  });
+
+  it('keeps an employee who left during the cycle on its payroll sheet', () => {
+    const e = (staff_id: string, active = true) => ({
+      staff_id,
+      name: staff_id,
+      branch: 'فرع شكري',
+      role: 'صيدلي',
+      active,
+    });
+    const worked = staffWithPunches([
+      { staff_id: 'left', first_in: '2026-10-28T18:18:55Z', last_out: null },
+      { staff_id: 'never', first_in: null, last_out: null },
+    ]);
+    expect(
+      payrollStaff([e('a'), e('left', false), e('never', false)], [], worked).map((x) => x.staff_id)
+    ).toEqual(['a', 'left']);
   });
 
   it('opens «تقارير شكري» for the two accounts and closes the full report to Dr. Wael only', () => {
