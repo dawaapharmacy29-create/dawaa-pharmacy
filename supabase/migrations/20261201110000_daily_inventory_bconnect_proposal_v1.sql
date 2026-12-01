@@ -15,7 +15,7 @@ begin
      or not coalesce(public.inventory_count_actor_allows_branch_v1('manage',v_branch),false) then
     raise exception 'not_authorized' using errcode='42501';
   end if;
-  if p_counters is null or p_counters not between 1 and 3 then raise exception 'invalid_counter_count'; end if;
+  if p_counters is null or p_counters < 1 or p_counters > (case when v_branch='فرع شكري' then 5 else 3 end) then raise exception 'invalid_counter_count'; end if;
   select u.id,u.snapshot_day into v_up,v_snapshot from public.inventory_stock_uploads u
   where u.status='ready' and u.snapshot_day<=v_day
     and exists(select 1 from public.inventory_stock_batches b where b.upload_id=u.id and b.branch=v_branch and b.store_kind='main')
