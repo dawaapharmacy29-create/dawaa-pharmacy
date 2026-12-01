@@ -56,7 +56,7 @@ begin
         coalesce(m.qty30,0) sold30,h.last_count,coalesce(h.differences,0) differences
       from stock s left join movement m on m.code=s.code left join history h on h.code=s.code
     ), signals as (
-      select c.*,count(*) over(partition by pack_base) similar,
+      select c.*,count(*) over(partition by pack_base) similar_count,
         percent_rank() over(order by sold30) speed
       from categorized c
     ), ordered as (
@@ -70,7 +70,7 @@ begin
         (case when last_count is null then 40 else least(40,greatest(0,v_day-last_count)) end
          + case when speed>=0.9 and sold30>0 then 15 else 0 end
          + case when differences>0 then 25 else 0 end
-         + case when similar>1 then 12 else 0 end
+         + case when similar_count>1 then 12 else 0 end
          + case when expiry<=v_day+90 or missing_expiry then 8 else 0 end) priority
       from ordered o
     ), blocks as (
@@ -84,7 +84,7 @@ begin
       'zone',g.zone,'location',g.location,'route_verified',g.location is not null,
       'reasons',array_remove(array['جرد دوري',case when g.speed>=0.9 and g.sold30>0 then 'سريع الحركة' end,
         case when g.differences>0 then 'فروق مؤكدة سابقة' end,
-        case when g.similar>1 then 'تشابه اسم أو عبوة - تحقق' end,
+        case when g.similar_count>1 then 'تشابه اسم أو عبوة - تحقق' end,
         case when g.expiry<=v_day+90 or g.missing_expiry then 'مراجعة الصلاحية' end],null))
       order by b.slot,g.rn),'[]'::jsonb))
     from grouped g join blocks b on b.route=g.route and b.block=g.block where b.slot<=p_counters
