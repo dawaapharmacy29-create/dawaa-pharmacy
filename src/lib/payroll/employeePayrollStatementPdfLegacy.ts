@@ -1,6 +1,7 @@
 import { getEmployeePayrollStatementV1, type EmployeePayrollStatementV1 } from './payrollStatementService';
 import { getEvaluationApproval } from '@/lib/evaluationLab/cycleApproval';
 import { EARNED_POOL } from '@/lib/evaluationLab/earnedIncentive';
+import { STAFF_DEBT_CATEGORIES, STAFF_DEBT_LABELS, staffDebtSum, staffDebtTotals } from './staffDebts';
 
 // Employee payroll statement PDF — two A4 pages (owner decision 2026-11-24):
 //   1) the salary and the month day by day (attendance calendar);
@@ -184,10 +185,14 @@ function salaryPage(data: EmployeePayrollStatementV1, preview: boolean, status: 
       '</div>' +
     '</div>';
 
+  // Advances, installments, the savings circle and debts sit inside other_deduction; each gets its own line.
+  const debts = staffDebtTotals(f.manual_ledger?.entries);
   const deductionRows = [
     ['عجز / إكسبير', a.expiry_shortage_deduction], ['خصم عام على الفرع', a.branch_general_deduction],
-    ['خصم فردي', a.individual_deduction], ['خصومات أخرى', a.other_deduction],
-  ].filter(([, v]) => num(v) !== 0);
+    ['خصم فردي', a.individual_deduction],
+    ...STAFF_DEBT_CATEGORIES.map((key) => [STAFF_DEBT_LABELS[key], debts[key]] as const),
+    ['خصومات أخرى', num(a.other_deduction) - staffDebtSum(debts)],
+  ].filter(([, v]) => Math.abs(num(v)) >= 0.005);
   const ledger = (f.manual_ledger?.entries || []).map((raw) => raw as Record<string, unknown>);
   const details =
     '<div style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:12px;margin-bottom:14px">' +

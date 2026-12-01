@@ -31,6 +31,10 @@ const CATEGORY_LABELS: Record<PayrollManualEntryCategory, string> = {
   deduction: 'جزاء/خصم آخر',
   salary: 'الراتب',
   other: 'أخرى',
+  cash_advance: 'سلف كاش',
+  advance_installment: 'أقساط سلف',
+  jamiya: 'جمعية',
+  debt: 'ديون',
 };
 
 export default function PayrollManualEntriesPanel({ staffId, monthCycle }: { staffId: string; monthCycle: string }) {
