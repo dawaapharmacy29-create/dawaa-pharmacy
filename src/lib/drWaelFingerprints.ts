@@ -595,16 +595,25 @@ export async function fetchDrWaelPayrollExtra(signal?: AbortSignal): Promise<DrW
   return data as DrWaelPayrollStaff[];
 }
 
-/** The page's active employees, then the extra payroll staff that are not already listed. */
+/**
+ * The page's active employees, then the extra payroll staff that are not already listed. An employee who left
+ * during the cycle still has a salary for the days worked in it, so «workedInCycle» keeps them on the sheet.
+ */
 export function payrollStaff(
   employees: DrWaelPayrollStaff[],
-  extra: DrWaelPayrollStaff[]
+  extra: DrWaelPayrollStaff[],
+  workedInCycle: ReadonlySet<string> = new Set()
 ): DrWaelPayrollStaff[] {
   const listed = new Set(employees.map((e) => e.staff_id));
   return [
-    ...employees.filter((e) => e.active),
+    ...employees.filter((e) => e.active || workedInCycle.has(e.staff_id)),
     ...extra.filter((e) => e.active && !listed.has(e.staff_id)),
   ];
+}
+
+/** Who has a punch on any day of the cycle: the people a payroll sheet of that cycle owes something. */
+export function staffWithPunches(days: Pick<DrWaelDay, 'staff_id' | 'first_in' | 'last_out'>[]): Set<string> {
+  return new Set(days.filter((d) => d.first_in || d.last_out).map((d) => d.staff_id));
 }
 
 // Leave for a period / ending a leave on the return day (migration 20261104170000).

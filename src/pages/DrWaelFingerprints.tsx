@@ -139,6 +139,7 @@ import {
   fetchDrWaelFingerprints,
   fetchDrWaelPayrollExtra,
   payrollStaff,
+  staffWithPunches,
   type DrWaelPayrollStaff,
   fetchDrWaelSmartInsights,
   mapWithConcurrency,
@@ -165,6 +166,12 @@ import {
   getEmployeePayrollFinancialComposition,
   type EmployeePayrollFinancialCompositionV2,
 } from '@/lib/payroll/payrollFinancialCompositionService';
+import {
+  fetchDrWaelPayrollCache,
+  payrollBlockerGroups,
+  refreshDrWaelPayrollRow,
+  type CachedPayrollRow,
+} from '@/lib/payroll/drWaelPayrollPreviewCache';
 import PayrollTransparencyPanel from '@/components/payroll/PayrollTransparencyPanel';
 import { getWildcardSearchHint } from '@/lib/appSearch';
 import { useAuth } from '@/hooks/useAuth';
@@ -6212,6 +6219,10 @@ type PayrollRow = {
   staffId: string;
   row: EmployeePayrollFinancialCompositionV2 | null;
   error: string | null;
+  /** When the numbers shown were computed (the stored result, or this visit). */
+  computedAt?: string | null;
+  /** Shown from the stored result while a newer one is computed, or kept after a refresh failed. */
+  stale?: boolean;
 };
 
 type PayrollPreview = {
@@ -6224,7 +6235,7 @@ type PayrollPreview = {
 };
 
 const PAYROLL_PREVIEW_MAX_AGE_MS = 60_000;
-const PAYROLL_CONCURRENCY = 4;
+const PAYROLL_CONCURRENCY = 3;
 const PAYROLL_PAGE_SIZE = 12;
 const PAYROLL_FILTERS = [
   ['all', 'الكل'],
@@ -6287,8 +6298,14 @@ function SalariesTab({
   const [staff, setStaff] = useState<DrWaelPayrollStaff[]>([]);
   const [filter, setFilter] = useState<(typeof PAYROLL_FILTERS)[number][0]>('all');
   const [page, setPage] = useState(0);
+  const [pending, setPending] = useState(0);
+  const [blockerFilter, setBlockerFilter] = useState<string | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
+  // False once the stored-results RPC turns out to be missing: then every employee goes to the engine directly.
+  const cacheReady = useRef(true);
+  const worked = useMemo(() => staffWithPunches(attendanceDays), [attendanceDays]);
 
+  // Stored results show at once; only the missing or changed employees go to the engine again, a few at a time.
   const calculate = useCallback(async (
     roster: DrWaelPayrollStaff[],
     target: DrWaelPayrollStaff[],
@@ -6298,18 +6315,35 @@ function SalariesTab({
   ) => {
     const { signal } = controller;
     const results = new Map(previous.map((row) => [row.staffId, row]));
+    setPending(target.length);
     await mapWithConcurrency(target, PAYROLL_CONCURRENCY, async ({ staff_id: staffId }) => {
       if (signal.aborted) return;
       let result: PayrollRow;
       try {
-        const row = await getEmployeePayrollFinancialComposition(staffId, cycle, signal);
-        result = { staffId, row, error: null };
+        let row: EmployeePayrollFinancialCompositionV2;
+        if (cacheReady.current) {
+          try {
+            row = await refreshDrWaelPayrollRow(staffId, cycle, signal);
+          } catch (err) {
+            const missing = err instanceof Error
+              && /PGRST202|Could not find the function|dr_wael_payroll_preview_refresh_v1/i.test(err.message);
+            if (!missing) throw err;
+            cacheReady.current = false;
+            row = await getEmployeePayrollFinancialComposition(staffId, cycle, signal);
+          }
+        } else {
+          row = await getEmployeePayrollFinancialComposition(staffId, cycle, signal);
+        }
+        result = { staffId, row, error: null, computedAt: new Date().toISOString(), stale: false };
       } catch (err) {
-        result = { staffId, row: null, error: err instanceof Error ? err.message : null };
+        const error = err instanceof Error ? err.message : null;
+        const kept = results.get(staffId);
+        result = kept?.row ? { ...kept, stale: true, error } : { staffId, row: null, error };
       }
       if (!signal.aborted) {
         results.set(staffId, result);
         setRows([...results.values()]);
+        setPending((left) => Math.max(0, left - 1));
       }
     });
     if (signal.aborted) return;
@@ -6318,14 +6352,13 @@ function SalariesTab({
       cycle, employees, staff: roster, rows: [...results.values()], completedAt,
       durationMs: completedAt - startedAt,
     };
-    preview.current = target === roster && snapshot.rows.every(({ row }) => row !== null)
-      ? snapshot
-      : null;
+    preview.current = snapshot.rows.every(({ row }) => row !== null) ? snapshot : null;
     setCompleted(snapshot);
+    setPending(0);
     setLoading(false);
   }, [cycle, employees, preview]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     activeRequest.current?.abort();
     const controller = new AbortController();
     activeRequest.current = controller;
@@ -6339,18 +6372,37 @@ function SalariesTab({
     setSelected(null);
     setPage(0);
     try {
-      const extra = await fetchDrWaelPayrollExtra(controller.signal);
+      const [extra, stored] = await Promise.all([
+        fetchDrWaelPayrollExtra(controller.signal),
+        cacheReady.current
+          ? fetchDrWaelPayrollCache(cycle, controller.signal).catch(() => [] as CachedPayrollRow[])
+          : Promise.resolve([] as CachedPayrollRow[]),
+      ]);
       if (controller.signal.aborted) return;
-      const roster = payrollStaff(employees, extra);
+      const roster = payrollStaff(employees, extra, worked);
+      const known = new Map(stored.map((row) => [row.staff_id, row]));
+      const shown: PayrollRow[] = roster.flatMap(({ staff_id }) => {
+        const hit = known.get(staff_id);
+        return hit
+          ? [{ staffId: staff_id, row: hit.payload, error: null, computedAt: hit.computed_at, stale: force || hit.stale }]
+          : [];
+      });
       setStaff(roster);
-      setRows([]);
-      await calculate(roster, roster, [], controller, startedAt);
+      setRows(shown);
+      const fresh = new Set(shown.filter((row) => !row.stale).map((row) => row.staffId));
+      await calculate(
+        roster,
+        roster.filter((employee) => !fresh.has(employee.staff_id)),
+        shown,
+        controller,
+        startedAt
+      );
     } catch {
       if (controller.signal.aborted) return;
       setLoadError(true);
       setLoading(false);
     }
-  }, [employees, calculate, preview]);
+  }, [cycle, employees, worked, calculate, preview]);
 
   useEffect(() => {
     const cached = preview.current;
@@ -6395,7 +6447,7 @@ function SalariesTab({
       } else {
         const { downloadPayrollStatementArchive } = await import('@/lib/payroll/payrollStatementArchive');
         const extra = await fetchDrWaelPayrollExtra();
-        const roster = payrollStaff(cycleEmployees, extra);
+        const roster = payrollStaff(cycleEmployees, extra, worked);
         if (!roster.length) throw new Error('payroll_export_empty_roster');
         const failures = await downloadPayrollStatementArchive(roster, cycle, setExportProgress);
         if (failures.length) setExportError(`تعذر تجهيز ملفات: ${failures.join('، ')}. أعد المحاولة لتصدير كشف كامل.`);
@@ -6426,7 +6478,12 @@ function SalariesTab({
     const result = resultsById.get(staff_id);
     return result && matchesEmployeeSearch(name, search) ? [result] : [];
   });
-  const filtered = (rows ?? []).filter(({ row }) => {
+  const blockerGroups = payrollBlockerGroups(rows ?? [], payrollBlockerLabel);
+  const blockerStaff = blockerFilter
+    ? new Set(blockerGroups.find((group) => group.label === blockerFilter)?.staffIds ?? [])
+    : null;
+  const filtered = (rows ?? []).filter(({ staffId, row }) => {
+    if (blockerStaff) return blockerStaff.has(staffId);
     if (filter === 'failed') return !row;
     if (filter === 'blocked') return row && !row.frozen && row.blockers.length > 0;
     if (filter === 'calculated') return row && (row.frozen || row.blockers.length === 0);
@@ -6445,6 +6502,14 @@ function SalariesTab({
   const failed = (rows || []).filter((r) => !r.row).length;
   const blocked = ok.filter((row) => !row.frozen && row.blockers.length).length;
   const picked = rows?.find((r) => r.staffId === selected)?.row || null;
+  const staleShown = (rows || []).filter((r) => r.row && r.stale).length;
+  const oldest = (rows || []).reduce<string | null>(
+    (min, r) => (r.row && r.computedAt && (!min || r.computedAt < min) ? r.computedAt : min),
+    null
+  );
+  const cairoClock = (value: string | number) =>
+    new Date(value).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' });
+  const done = Math.max(0, staff.length - pending);
   return (
     <div className="space-y-3">
       <div className={`${CARD} flex flex-wrap items-center justify-between gap-2 p-3`}>
@@ -6469,25 +6534,38 @@ function SalariesTab({
         </button>
         <button
           type="button"
-          onClick={() => void load()}
+          onClick={() => void load(true)}
           disabled={loading}
+          title="يحسب كل الموظفين من جديد حتى اللي ماتغيرش حاجة عندهم"
           className={`flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold ${IDLE}`}
         >
-          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> إعادة حساب الدورة
+          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> إعادة حساب الكل
         </button>
       </div>
       {exportProgress !== null ? <p role="status" className={MUTED}>جارٍ تجهيز ملفات PDF · {exportProgress}</p> : null}
       {exportError ? <p role="alert" className={TONES.red}>{exportError}</p> : null}
-      {loading && rows ? (
-        <div role="status" className={MUTED}>
-          جارٍ الحساب · تمت معالجة {allRows?.length ?? 0} من {staff.length}. الإجماليات مؤقتة.
-          <progress className="block w-full" value={allRows?.length ?? 0} max={staff.length || 1} />
+      {loading && rows && pending > 0 ? (
+        <div role="status" className={`${SOFT} space-y-1.5 px-3 py-2 text-xs ${MUTED}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {staleShown || done
+                ? `بيحدّث ${pending} موظف اتغيرت بياناتهم · الباقي من آخر حساب`
+                : `بيحسب ${pending} موظف لأول مرة في الدورة دي`}
+            </span>
+            <span className="font-bold tabular-nums">{done} / {staff.length}</span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-gray-200 dark:bg-slate-700" aria-hidden>
+            <div
+              className="h-full rounded-full bg-gradient-to-l from-indigo-500 to-violet-500 transition-[width] duration-300"
+              style={{ width: `${staff.length ? Math.round((done / staff.length) * 100) : 0}%` }}
+            />
+          </div>
         </div>
       ) : completed ? (
-        <p role="status" className={MUTED}>
-          آخر محاولة حساب {new Date(completed.completedAt).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo' })}
-          {' · '}{Math.ceil(completed.durationMs / 1000)} ث
-          {' · تم حساب '}{completed.rows.filter(({ row }) => row).length} من {completed.staff.length}
+        <p role="status" className={`text-xs ${MUTED}`}>
+          الأرقام محدثة · آخر حساب {cairoClock(oldest ?? completed.completedAt)}
+          {completed.durationMs > 1500 ? ` · التحديث خد ${Math.ceil(completed.durationMs / 1000)} ث` : ''}
+          {' · '}{completed.rows.filter(({ row }) => row).length} من {completed.staff.length} موظف
         </p>
       ) : null}
       {!loading && allRows?.some((row) => !row.row) ? (
@@ -6526,14 +6604,37 @@ function SalariesTab({
               ) : null}
             </div>
           ) : null}
+          {blockerGroups.length ? (
+            <section className={`${SOFT} space-y-2 p-3`} aria-label="ايه اللي مانع قفل المرتبات">
+              <p className="text-xs font-bold text-gray-900 dark:text-slate-100">
+                ايه اللي مانع القفل؟ اضغط على أي سبب يظهرلك الموظفين بتوعه
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {blockerGroups.map((group) => (
+                  <button
+                    key={group.label}
+                    type="button"
+                    aria-pressed={blockerFilter === group.label}
+                    onClick={() => {
+                      setBlockerFilter((current) => (current === group.label ? null : group.label));
+                      setPage(0);
+                    }}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-bold ${blockerFilter === group.label ? TONES.violet : IDLE}`}
+                  >
+                    {group.label} · {group.staffIds.length}
+                  </button>
+                ))}
+              </div>
+            </section>
+          ) : null}
           <div className="flex flex-wrap gap-2" role="group" aria-label="حالة حساب المرتبات">
             {PAYROLL_FILTERS.map(([key, label]) => (
               <button
                 key={key}
                 type="button"
-                aria-pressed={filter === key}
-                onClick={() => { setFilter(key); setPage(0); }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold ${filter === key ? TONES.violet : IDLE}`}
+                aria-pressed={filter === key && !blockerFilter}
+                onClick={() => { setFilter(key); setBlockerFilter(null); setPage(0); }}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold ${filter === key && !blockerFilter ? TONES.violet : IDLE}`}
               >
                 {label}
               </button>
@@ -6553,7 +6654,7 @@ function SalariesTab({
                 'ملاحظات',
               ]}
             >
-              {visibleRows.map(({ staffId, row, error }) => (
+              {visibleRows.map(({ staffId, row, error, stale }) => (
                 <tr
                   key={staffId}
                   className="cursor-pointer hover:bg-gray-50 dark:hover:bg-slate-800/60"
@@ -6565,6 +6666,14 @@ function SalariesTab({
                         {byId.get(staffId)?.name}
                       </button>
                     ) : byId.get(staffId)?.name}
+                    {byId.get(staffId)?.active === false ? (
+                      <span className="ms-1 align-middle"><Pill tone="gray">ساب الشغل</Pill></span>
+                    ) : null}
+                    {row && stale ? (
+                      <span className={`block text-[10px] font-normal ${MUTED}`}>
+                        {error ? 'آخر رقم محفوظ · التحديث اتعذر' : 'بيتحدّث…'}
+                      </span>
+                    ) : null}
                   </Td>
                   <Td className={MUTED}>{byId.get(staffId)?.branch}</Td>
                   {row ? (
@@ -6573,7 +6682,9 @@ function SalariesTab({
                       <Td className="text-emerald-600">{money(incentives(row))}</Td>
                       <Td>{money(row.earnings.approved_overtime)}</Td>
                       <Td>{money(additions(row))}</Td>
-                      <Td className="text-rose-600">-{money(row.adjustments.deductions_total)}</Td>
+                      <Td className="text-rose-600">
+                        {row.adjustments.deductions_total ? `-${money(row.adjustments.deductions_total)}` : '—'}
+                      </Td>
                       <Td className="font-bold text-violet-600 dark:text-violet-400">
                         {money(row.display_net_salary)}
                       </Td>
