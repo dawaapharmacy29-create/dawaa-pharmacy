@@ -616,7 +616,9 @@ export function payrollStaff(
 }
 
 /** Who has a punch on any day of the cycle: the people a payroll sheet of that cycle owes something. */
-export function staffWithPunches(days: Pick<DrWaelDay, 'staff_id' | 'first_in' | 'last_out'>[]): Set<string> {
+export function staffWithPunches(
+  days: Pick<DrWaelDay, 'staff_id' | 'first_in' | 'last_out'>[]
+): Set<string> {
   return new Set(days.filter((d) => d.first_in || d.last_out).map((d) => d.staff_id));
 }
 
@@ -661,7 +663,10 @@ export async function endDrWaelLeave(
 
 // Overtime the manager asked for (migration 20261119100000): approved on its own, the rest with a colleague around
 // is rejected.
-export async function fetchOvertimeRequests(from: string, to: string): Promise<DrWaelOvertimeRequest[]> {
+export async function fetchOvertimeRequests(
+  from: string,
+  to: string
+): Promise<DrWaelOvertimeRequest[]> {
   const { data, error } = await supabase.rpc('get_dr_wael_overtime_requests_v1', {
     p_from: from,
     p_to: to,
@@ -1000,12 +1005,20 @@ function punchOptions(day: DrWaelDay): QuickDayOption[] {
   }
   if (day.first_in && day.scheduled_end) {
     return [
-      { decision: 'to_shift_end', label: `انصرف على الميعاد (${cairoTime(day.scheduled_end)})`, tone: 'primary' },
+      {
+        decision: 'to_shift_end',
+        label: `انصرف على الميعاد (${cairoTime(day.scheduled_end)})`,
+        tone: 'primary',
+      },
     ];
   }
   if (day.last_out && day.scheduled_start) {
     return [
-      { decision: 'from_shift_start', label: `حضر على الميعاد (${cairoTime(day.scheduled_start)})`, tone: 'primary' },
+      {
+        decision: 'from_shift_start',
+        label: `حضر على الميعاد (${cairoTime(day.scheduled_start)})`,
+        tone: 'primary',
+      },
     ];
   }
   if (!day.first_in && !day.last_out) {
@@ -1059,7 +1072,9 @@ function specificDayOptions(day: DrWaelDay): QuickDayOption[] {
       return noPunch ? [{ decision: 'as_is', label: 'أوف — اعتمد', tone: 'neutral' }] : [];
     case 'worked_on_off':
       // No shift and no punch: nothing happened that day, it closes with 0 hours.
-      return noPunch ? [{ decision: 'as_is', label: 'مفيش شيفت ولا بصمة — أوف', tone: 'neutral' }] : [];
+      return noPunch
+        ? [{ decision: 'as_is', label: 'مفيش شيفت ولا بصمة — أوف', tone: 'neutral' }]
+        : [];
     case 'late':
     case 'early_leave_review':
       return day.first_in && day.last_out
@@ -1103,7 +1118,8 @@ export async function decideQuickDay(staffId: string, date: string, decision: Qu
   }
   const result = (data || {}) as { approved?: boolean; already?: boolean; reread?: boolean };
   // The punch was already there: the day was read again, so it comes back with what really happened.
-  if (result.reread) throw new Error('البصمة كانت موجودة — اليوم اتقرا من جديد، حدّث الصفحة وراجعه');
+  if (result.reread)
+    throw new Error('البصمة كانت موجودة — اليوم اتقرا من جديد، حدّث الصفحة وراجعه');
   return result;
 }
 
@@ -1811,8 +1827,7 @@ export function readOpenDay(
     const whole = first != null && last != null;
     if (!whole && !(onePunchAllowed && (first != null || last != null))) continue;
     if (!whole && candidate.source === 'drift') continue;
-    const moved =
-      candidate.source === 'drift' ? closerThanSchedule(start, end) : movedFromSchedule;
+    const moved = candidate.source === 'drift' ? closerThanSchedule(start, end) : movedFromSchedule;
     if (whole && (last - first < MIN_PAIR_MINUTES || !moved(first, last))) continue;
     const score =
       (whole ? 1000 : 0) +
@@ -2011,9 +2026,10 @@ export function quickPlan(
         day,
         group: 'other',
         clear: false,
-        why: day.resolution === 'schedule_conflict'
-          ? 'فيه جدولين أو أكتر لنفس اليوم. اختار الشيفت الصح من «غيّر شيفته» وبعدها يتحسب لوحده.'
-          : 'فيه بصمات محتاجة تفسير. اعتمد اللي اشتغله لو البصمات صح، أو غيّر شيفته.',
+        why:
+          day.resolution === 'schedule_conflict'
+            ? 'فيه جدولين أو أكتر لنفس اليوم. اختار الشيفت الصح من «غيّر شيفته» وبعدها يتحسب لوحده.'
+            : 'فيه بصمات محتاجة تفسير. اعتمد اللي اشتغله لو البصمات صح، أو غيّر شيفته.',
         primary: first,
         secondary: second,
       });
@@ -2215,7 +2231,10 @@ const MANUAL_PUNCH_ERRORS: ReadonlyArray<readonly [string, string]> = [
   ['manual_punch_staff_not_active', 'الموظف مش نشط'],
   ['manual_punch_cycle_locked', 'مرتب الفترة دي اتقفل، مينفعش تسجل فيها'],
   ['manual_punch_day_approved', 'اليوم ده اتعتمد بقرار مدير، افتحه الأول من مراجعة اليوم'],
-  ['manual_punch_already_counted_as_forgot', 'البصمة دي سبق تسجيلها على الرصيد. راجع القرار المسجل قبل إعادة التصحيح'],
+  [
+    'manual_punch_already_counted_as_forgot',
+    'البصمة دي سبق تسجيلها على الرصيد. راجع القرار المسجل قبل إعادة التصحيح',
+  ],
   ['manual_punch_already_exists', 'فيه بصمة من النوع ده في اليوم ده بالفعل'],
 ];
 
@@ -2676,7 +2695,13 @@ export const OVERTIME_COUNTED_AFTER_MINUTES = 20;
 export const AUTO_OVERTIME_MAX_MINUTES = 180;
 /** Came later than this and stayed after: the shift probably moved, so it is asked. */
 export const AUTO_OVERTIME_LATE_MINUTES = 20;
-const OVERTIME_DAY_RESOLUTIONS = ['on_time', 'late', 'very_late', 'on_time_with_permission', 'worked_on_off'];
+const OVERTIME_DAY_RESOLUTIONS = [
+  'on_time',
+  'late',
+  'very_late',
+  'on_time_with_permission',
+  'worked_on_off',
+];
 
 /** A day the manager asked the employee to stay: its overtime is approved without the other checks. */
 export interface DrWaelOvertimeRequest {
@@ -2749,15 +2774,21 @@ export function overtimeFairTime(
     Number(evidence.staffing?.same_role_others_cover_full_window || 0)
   );
   if (!people.length)
-    for (let i = 0; i < counted; i += 1) people.push({ name: 'زميل', from: start - 86400000, to: end });
+    for (let i = 0; i < counted; i += 1)
+      people.push({ name: 'زميل', from: start - 86400000, to: end });
   if (typeof open === 'number')
-    for (let i = 0; i < open; i += 1) people.push({ name: 'زميل', from: start - 86400000, to: end });
+    for (let i = 0; i < open; i += 1)
+      people.push({ name: 'زميل', from: start - 86400000, to: end });
   else
     for (const day of open)
       if (day.first_in && day.last_out)
         people.push({ name: 'زميل', from: Date.parse(day.first_in), to: Date.parse(day.last_out) });
-  const valid = people.filter((p) => !Number.isNaN(p.from) && !Number.isNaN(p.to) && p.to > start && p.from < end);
-  const incoming = valid.filter((p) => p.from >= start - handoverMs).sort((a, b) => a.from - b.from);
+  const valid = people.filter(
+    (p) => !Number.isNaN(p.from) && !Number.isNaN(p.to) && p.to > start && p.from < end
+  );
+  const incoming = valid
+    .filter((p) => p.from >= start - handoverMs)
+    .sort((a, b) => a.from - b.from);
   const relief = incoming[0] || null;
   const handoverEnd = relief ? Math.max(relief.from, start) + handoverMs : start;
   const cover = valid.map((p) => ({
@@ -2779,7 +2810,9 @@ export function overtimeFairTime(
     after,
     handover,
     alone,
-    relief: relief ? { name: relief.name, at: cairoTime(new Date(relief.from).toISOString()) } : null,
+    relief: relief
+      ? { name: relief.name, at: cairoTime(new Date(relief.from).toISOString()) }
+      : null,
     others: [...withMinutes].map(([name, minutes]) => ({ name, minutes })),
   };
 }
@@ -2850,9 +2883,14 @@ export function overtimeAutoDecision(
       if (paid <= OVERTIME_COUNTED_AFTER_MINUTES)
         return {
           action: 'ask',
-          why: [...parts, `فضل في المخزن ${minutesLabel(fair.alone)} لوحده، ومفيش مبيعات نحكم بيها`].join(' · '),
+          why: [
+            ...parts,
+            `فضل في المخزن ${minutesLabel(fair.alone)} لوحده، ومفيش مبيعات نحكم بيها`,
+          ].join(' · '),
         };
-      parts.push(`${minutesLabel(fair.alone)} لوحده في المخزن بعد التسليم مش متحسبين (اسأل لو كان شغل)`);
+      parts.push(
+        `${minutesLabel(fair.alone)} لوحده في المخزن بعد التسليم مش متحسبين (اسأل لو كان شغل)`
+      );
     } else {
       const branch = evidence.sales?.branch_overtime?.invoice_count;
       const own = evidence.sales?.employee_attribution_available
@@ -2894,4 +2932,44 @@ export function overtimeDecisionErrorText(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error ?? '');
   const known = OVERTIME_DECISION_ERRORS.find(([code]) => message.includes(code));
   return known ? known[1] : message || 'ما اتحفظش';
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// What the automatic decider left for the manager (migration 20261202120000): a day it could not close, or a
+// forgotten check-out it would not close on the shift end because he usually leaves well before it.
+export interface DrWaelAutoHold {
+  staff_id: string;
+  date: string;
+  kind: 'day' | 'overtime';
+  reason_code: string;
+  reason: string;
+  attempts: number;
+  last_tried_at: string;
+}
+
+export async function fetchDrWaelAutoHolds(): Promise<DrWaelAutoHold[]> {
+  const { data, error } = await supabase.rpc('get_dr_wael_auto_holds_v1');
+  if (error) throw new Error(error.message);
+  return (Array.isArray(data) ? data : []) as DrWaelAutoHold[];
+}
+
+/** Days the decider held move from the one-click list to the questions, with its reason as the card's note. */
+export function applyAutoHolds(
+  plan: QuickPlan,
+  holds: ReadonlyMap<string, DrWaelAutoHold>
+): QuickPlan {
+  if (!holds.size) return plan;
+  const withHold = (item: QuickItem): QuickItem => {
+    const hold = holds.get(`${item.day.staff_id}-${item.day.date}`);
+    return hold
+      ? { ...item, clear: false, why: item.why ? `${hold.reason} · ${item.why}` : hold.reason }
+      : item;
+  };
+  const held = (item: QuickItem) => holds.has(`${item.day.staff_id}-${item.day.date}`);
+  return {
+    clear: plan.clear.filter((item) => !held(item)),
+    ask: [...plan.clear.filter(held), ...plan.ask]
+      .map(withHold)
+      .sort((a, b) => a.day.date.localeCompare(b.day.date)),
+  };
 }
