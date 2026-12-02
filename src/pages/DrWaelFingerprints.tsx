@@ -28,6 +28,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  FileSpreadsheet,
   Gauge,
   Loader2,
   RefreshCw,
@@ -6503,6 +6504,27 @@ function SalariesTab({
     }
   }
 
+  /** One Excel sheet for the accountant: every branch with its employees, from the numbers shown here. */
+  async function exportAccountantSheet() {
+    if (exportRunning.current || !allRows) return;
+    const computed = new Map(allRows.flatMap((r) => (r.row ? [[r.staffId, r.row] as const] : [])));
+    const missing = staff.filter((employee) => !computed.has(employee.staff_id));
+    if (missing.length) {
+      setExportError(`لسه مفيش أرقام لـ: ${missing.map((e) => e.name).join('، ')}. استنى الحساب يخلص أو أعد المحاولة.`);
+      return;
+    }
+    exportRunning.current = true;
+    setExportError(null);
+    try {
+      const { accountantSheetSections, downloadAccountantSheet } = await import('@/lib/payroll/payrollAccountantSheet');
+      await downloadAccountantSheet(accountantSheetSections(staff, computed), cycle);
+    } catch {
+      setExportError('تعذر تجهيز ملف الإكسيل.');
+    } finally {
+      exportRunning.current = false;
+    }
+  }
+
   const pendingDaysByStaff = useMemo(() => {
     const result = new Map<string, DrWaelDay[]>();
     for (const day of attendanceDays) {
@@ -6566,6 +6588,15 @@ function SalariesTab({
             </p>
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() => void exportAccountantSheet()}
+          disabled={loading || !allRows?.length || exportProgress !== null}
+          title="ملف إكسيل واحد فيه كل فرع وموظفينه، تبعته للمحاسب يصرف منه"
+          className={`flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold ${TONES.green}`}
+        >
+          <FileSpreadsheet size={13} /> كشف المحاسب (Excel)
+        </button>
         <button
           type="button"
           onClick={() => void exportPayroll()}
