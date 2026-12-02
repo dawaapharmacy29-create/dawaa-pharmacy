@@ -47,6 +47,12 @@ begin
       from public.inventory_daily_plan_items i join public.inventory_daily_plans p on p.id=i.plan_id
       where p.branch=v_branch and p.plan_day<v_day
       group by i.product_code
+    ), losses as (
+      select product_code code,count(*) filter(where status in ('approved','reconciled') and counted_at>=v_day-90) confirmed_losses,
+        bool_or(status='pending' or status='approved') open_loss
+      from public.inventory_stock_shortage_cases
+      where branch_key=public.dawaa_customer_request_branch_key(v_branch)
+      group by product_code
     ), categorized as (
       select s.*,public.dawaa_inventory_norm_name_v1(s.name) norm,
         public.dawaa_inventory_pack_base_v1(s.name) pack_base,
@@ -60,8 +66,8 @@ begin
           when s.name ~* '(syrup|susp|شراب)' then 'أدوية الشرب'
           when s.name ~* '(\m(tabs?|tablets?|caps?|capsules?)\M|قرص|اقراص|أقراص|كبسول)' then 'الأقراص والكبسولات'
           else 'غير مصنف - تحقق من مكانه' end zone,
-        coalesce(m.qty30,0) sold30,h.last_count,coalesce(h.differences,0) differences,a.last_assigned
-      from stock s left join movement m on m.code=s.code left join history h on h.code=s.code left join assigned a on a.code=s.code
+        coalesce(m.qty30,0) sold30,h.last_count,coalesce(h.differences,0) differences,a.last_assigned,coalesce(l.confirmed_losses,0) confirmed_losses,coalesce(l.open_loss,false) open_loss
+      from stock s left join movement m on m.code=s.code left join history h on h.code=s.code left join assigned a on a.code=s.code left join losses l on l.code=s.code
     ), signals as (
       select c.*,case when nullif(btrim(pack_base),'') is null then 1 else count(*) over(partition by pack_base) end similar_count,
         percent_rank() over(order by sold30) speed
@@ -81,13 +87,34 @@ begin
          + case when similar_count>1 then 12 else 0 end
          + case when expiry<=v_day+90 or missing_expiry then 8 else 0 end) priority
       from ordered o
-    ), blocks as (
+    ), block_stats as (
       select route,block,count(*) n,avg(priority) priority,
-        row_number() over(order by
-          (count(*) filter(where last_assigned is null or last_assigned < v_day-7))::numeric/count(*) desc,
-          (count(*) filter(where last_count is null or last_count < v_day-60))::numeric/count(*) desc,
-          (count(*)=p_items_per_counter) desc,avg(priority) desc,min(last_assigned) nulls first,md5(route||':'||block||':'||v_day)) slot
+        count(*) filter(where last_assigned is null)::numeric/count(*) never_share,
+        count(*) filter(where last_count is null or last_count<v_day-60)::numeric/count(*) overdue_share,
+        min(last_assigned) first_assigned,
+        max(case when open_loss then 100 else 0 end
+          + least(confirmed_losses,3)*20 + case when differences>0 then 15 else 0 end
+          + case when speed>=0.9 and sold30>0 then 12 else 0 end
+          + case when similar_count>1 then 10 else 0 end
+          + case when expiry<=v_day+90 or missing_expiry then 8 else 0 end) risk,
+        max(last_assigned) last_assigned
       from grouped group by route,block
+    ), coverage_rank as (
+      select *,row_number() over(order by never_share desc,overdue_share desc,first_assigned nulls first,(n=p_items_per_counter) desc,priority desc,route,block) rn
+      from block_stats
+    ), coverage_chosen as (
+      select route,block,rn slot,'coverage' lane from coverage_rank
+      where rn<=greatest(1,floor(p_counters*0.7)::integer)
+    ), risk_rank as (
+      select b.*,row_number() over(order by
+        (risk>=100) desc,(last_assigned is null or last_assigned<v_day-7) desc nulls last,
+        risk desc,never_share desc,first_assigned nulls first,route,block) rn
+      from block_stats b where not exists(select 1 from coverage_chosen c where c.route=b.route and c.block=b.block)
+    ), blocks as (
+      select route,block,slot,lane from coverage_chosen
+      union all
+      select route,block,rn+greatest(1,floor(p_counters*0.7)::integer),'risk' from risk_rank
+      where rn<=p_counters-greatest(1,floor(p_counters*0.7)::integer)
     )
     select jsonb_build_object('plan_day',v_day,'snapshot_day',v_snapshot,'branch',v_branch,
       'carried',v_snapshot<>v_day,'items_per_counter',p_items_per_counter,
@@ -97,8 +124,8 @@ begin
       'recently_assigned',(select count(*) from signals where last_assigned>=v_day-7),
       'unmapped_count',(select count(*) from signals where location is null and zone='غير مصنف - تحقق من مكانه'),
       'rows',coalesce(jsonb_agg(jsonb_build_object('slot',b.slot,'code',g.code,'name',g.name,
-      'zone',g.zone,'location',g.location,'route_verified',g.location is not null,
-      'reasons',array_remove(array['جرد دوري',case when g.speed>=0.9 and g.sold30>0 then 'سريع الحركة' end,
+      'zone',g.zone,'location',g.location,'lane',b.lane,'route_verified',g.location is not null,
+      'reasons',array_remove(array[case when b.lane='risk' then 'مسار تدقيق المخاطر' else 'تغطية دورية' end,case when g.open_loss then 'حالة عجز مفتوحة - إعادة مراجعة' end,case when g.confirmed_losses>=2 then 'عجز متكرر مؤكد' end,case when g.speed>=0.9 and g.sold30>0 then 'سريع الحركة' end,
         case when g.differences>0 then 'فروق مؤكدة سابقة' end,
         case when g.similar_count>1 then 'تشابه اسم أو عبوة - تحقق' end,
         case when g.expiry<=v_day+90 or g.missing_expiry then 'مراجعة الصلاحية' end],null))
