@@ -332,33 +332,15 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     '</div>' +
     '<div style="font-size:8.5px;color:' + C.muted + ';margin-top:8px">' + legend + '</div>', 'margin-bottom:9px');
 
-  // The hours week by week (Saturday to Friday), so the month reads at a glance.
-  const weeks: Array<{ from: string; to: string; days: number; hours: number }> = [];
-  days.forEach((d) => {
-    const col = (new Date(d.date + 'T12:00:00Z').getUTCDay() + 1) % 7;
-    if (!weeks.length || col === 0) weeks.push({ from: d.date, to: d.date, days: 0, hours: 0 });
-    const w = weeks[weeks.length - 1];
-    w.to = d.date;
-    if (d.first_in || d.last_out) { w.days += 1; w.hours += dayHoursOf(d); }
-  });
-  const maxWeek = Math.max(1, ...weeks.map((w) => w.hours));
-  const weekly = weeks.map((w) =>
-    '<div style="display:grid;grid-template-columns:92px minmax(0,1fr) 92px;gap:8px;align-items:center;margin-bottom:3px;font-size:9px">' +
-      '<span style="color:' + C.muted + '">' + esc(shortDate(w.from)) + ' – ' + esc(shortDate(w.to)) + '</span>' +
-      bar((w.hours / maxWeek) * 100) +
-      '<b style="text-align:left">' + esc(hm(w.hours)) + ' <span style="color:' + C.faint + ';font-weight:400">· ' + ar(w.days) + ' يوم</span></b>' +
-    '</div>').join('');
-
   const timeOff = data.time_off.requests.map((r) =>
     esc(r.label || r.kind) + ' ' + esc(shortDate(r.start_date)) + (r.end_date && r.end_date !== r.start_date ? ' – ' + esc(shortDate(r.end_date)) : '') +
     ' <span style="color:' + C.muted + '">(' + esc(r.duration_minutes ? ar(r.duration_minutes) + ' د' : 'يوم كامل') + ')</span>');
   const pendingTx = num(data.transactions.summary.pending_rows) > 0 ? ar(data.transactions.summary.pending_rows) + ' حركة معلقة مش داخلة الصافي لحد ما تتعتمد' : '';
+  // No week-by-week hours box (owner decision 2026-12-02): the calendar above already shows every day.
   const bottom =
-    '<div style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:10px">' +
-      box(h2('ساعاتك أسبوع بأسبوع', hm(hours.actual) + ' في الشهر') + weekly) +
-      box(h2('الإجازات والأذونات خلال الدورة') + '<div style="font-size:9.5px;line-height:1.8">' + (timeOff.length ? timeOff.slice(0, 5).join('<br/>') + (timeOff.length > 5 ? '<br/><span style="color:' + C.muted + '">و' + ar(timeOff.length - 5) + ' طلب تاني</span>' : '') : '<span style="color:' + C.muted + '">مفيش طلبات إجازة أو إذن.</span>') + '</div>' +
-        (pendingTx ? '<div style="font-size:9px;margin-top:6px;color:' + C.amber + '">• ' + esc(pendingTx) + '</div>' : '')) +
-    '</div>';
+    box(h2('الإجازات والأذونات خلال الدورة') + '<div style="display:grid;grid-template-columns:1fr 1fr;column-gap:16px;font-size:9.5px;line-height:1.8">' +
+      (timeOff.length ? timeOff.slice(0, 8).map((t) => '<div>' + t + '</div>').join('') + (timeOff.length > 8 ? '<div style="color:' + C.muted + '">و' + ar(timeOff.length - 8) + ' طلب تاني</div>' : '') : '<span style="color:' + C.muted + '">مفيش طلبات إجازة أو إذن.</span>') + '</div>' +
+      (pendingTx ? '<div style="font-size:9px;margin-top:6px;color:' + C.amber + '">• ' + esc(pendingTx) + '</div>' : ''));
 
   return pageShell(data, 'كشف المرتب · المرتب والحضور', hero + details + stats + calendar + bottom, pageNo, status);
 }
@@ -497,17 +479,8 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
         ? listTable(listItems)
         : '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px">' + listTable(listItems.slice(0, half)) + listTable(listItems.slice(half)) + '</div>'), 'margin-bottom:9px');
 
-  const tx = data.transactions.items.filter((t) => t.employee_visible !== false && (num(t.amount) || num(t.points)));
-  const txBox = box(h2('الحوافز والخصومات والنقاط', tx.length ? ar(tx.length) + ' حركة' : '') +
-    (tx.length
-      ? table(tx.slice(0, 3).map((t) => [
-          esc(t.date ? shortDate(String(t.date).slice(0, 10)) : '-'),
-          esc(t.title || label(t.type || t.source) || 'حركة'),
-          esc(label(t.status)),
-          num(t.amount) ? '<b style="color:' + (num(t.amount) < 0 ? C.red : C.ink) + '">' + esc(money(t.amount)) + '</b>' : '<span style="color:' + C.faint + '">—</span>',
-          num(t.points) ? '<b>' + esc(ar(t.points)) + '</b>' : '<span style="color:' + C.faint + '">—</span>',
-        ]), ['التاريخ', 'البند', 'الحالة', 'المبلغ', 'النقاط'], ['15%', '42%', '15%', '16%', '12%']) + more(tx.length - 3, 'حركة')
-      : '<div style="font-size:10px;color:' + C.muted + ';padding:4px 0">مفيش حركات على الشهر ده.</div>'), 'margin-bottom:9px');
+  // No points box («الحوافز والخصومات والنقاط»): the attendance-streak points confused the team and are not
+  // salary; every amount that is paid is already in the incentives above (owner decision 2026-12-02).
 
   const missing = looks.filter((l) => l.tone === 'amber').length;
   const absent = looks.filter((l) => l.tone === 'red').length;
@@ -537,8 +510,8 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
   const middle = data.delivery_mode ? '' : '<div style="margin-bottom:9px">' + calc + '</div>' + listBox;
   // A doctor's recommendations go on the ranking page, so this page never has to shrink to fit.
   const moveAdvice = Boolean(me);
-  if (moveAdvice) out.advice = txBox + adviceBox;
-  const body = top + middle + (!data.delivery_mode && extra ? '<div style="margin-bottom:9px">' + extra + '</div>' : '') + (moveAdvice ? '' : txBox + adviceBox) + blockerNote + signed;
+  if (moveAdvice) out.advice = adviceBox;
+  const body = top + middle + (!data.delivery_mode && extra ? '<div style="margin-bottom:9px">' + extra + '</div>' : '') + (moveAdvice ? '' : adviceBox) + blockerNote + signed;
   return pageShell(data, data.delivery_mode ? 'كشف المرتب · حساب الدليفري' : 'كشف المرتب · الأداء والحوافز', body, pageNo, status);
 }
 
