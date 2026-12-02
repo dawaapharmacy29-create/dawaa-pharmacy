@@ -4,6 +4,7 @@ import { ClipboardList, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { readCountUpload } from '@/lib/inventory/dailyCountUpload';
+import { readNativeCount } from '@/lib/inventory/nativeBConnectCount';
 import { EmptyState, Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
 import { isBranchManagerRole, useAuth } from '@/hooks/useAuth';
 import { normalizeBranchName } from '@/lib/branch';
@@ -99,6 +100,7 @@ export default function InventoryCounts() {
       </Panel>
 
       <DailyInventoryProposal key={branch} branch={branch} />
+      <NativeCountDocumentPreview key={'native-'+branch} branch={branch} />
       <DailyAssignedTasks key={branch} branch={branch} />
       <button className={buttonClass} type="button" onClick={() => setShowLegacy(v=>!v)}>{showLegacy ? 'إخفاء الجرد الأسبوعي السابق' : 'الجرد الأسبوعي السابق'}</button>
       {showLegacy ? <>
@@ -282,6 +284,26 @@ function DailyCountPartUpload({rows}:{rows:DailyTask[]}) {
       {!preview.errors.length&&!preview.missing.length?<><p>الملف مطابق للتكليف. الحفظ للمراجعة فقط، وليس اعتماد العجز أو تعديل الرصيد.</p><button type="button" className={buttonClass} disabled={upload.isPending} onClick={()=>upload.mutate()}>حفظ نتيجة الجزء</button></>:null}</div>:null}
   </div>;
 }
+function NativeCountDocumentPreview({branch}:{branch:string}) {
+  const [preview,setPreview]=useState<Awaited<ReturnType<typeof readNativeCount>>|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  return <Panel className="p-5 space-y-3">
+    <SectionTitle title="مستند الجرد الأصلي من B-Connect" subtitle="ارفع المستند كما هو، دون تعديل الأعمدة. يعرض الفرق بعد تجميع الكميات لكل كود داخل كل مستند."/>
+    <p className="text-sm font-bold">الفرع المختار: {branch} · المستند لا يحتوي على الفرع؛ تأكد منه قبل المراجعة.</p>
+    <input type="file" accept=".xlsx,.xls" className={inputClass} disabled={busy} onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;setBusy(true);setError('');setPreview(null);try{setPreview(await readNativeCount(file));}catch(err){setError(err instanceof Error?err.message:'تعذر قراءة المستند');}finally{setBusy(false);}}}/>
+    {busy?<p>جاري فحص المستند…</p>:null}{error?<p role="alert">{error}</p>:null}
+    {preview?<div className="space-y-2 text-sm">
+      <p className="font-bold">{preview.fileName} · {preview.rows.length} سطر · {preview.summary.length} نتيجة صنف/مستند</p>
+      <p>{new Set(preview.rows.map(r=>r.document)).size} مستند · المستخدم: {[...new Set(preview.rows.map(r=>r.user_name))].join('، ')}</p>
+      <p>عجز كمية: {preview.summary.filter(r=>r.status==='shortage').length} · زيادة: {preview.summary.filter(r=>r.status==='surplus').length} · اختلاف صلاحية فقط: {preview.summary.filter(r=>r.status==='expiry_only').length}</p>
+      {preview.errors.length?<p role="alert">المستند غير جاهز للمراجعة: {preview.errors.slice(0,8).join('؛ ')}</p>:null}
+      <div className="max-h-80 overflow-auto"><table className="w-full text-right text-xs"><thead><tr><th>المستند</th><th>الصنف</th><th>قبل</th><th>بعد</th><th>العجز</th><th>النتيجة</th></tr></thead><tbody>{preview.summary.map(r=><tr key={r.document+':'+r.code} className="border-b border-[var(--dawaa-theme-border)]"><td className="p-1">{r.document}</td><td className="p-1">{r.name} · {r.code}</td><td>{r.before}</td><td>{r.after}</td><td>{r.shortage??'—'}</td><td>{({shortage:'عجز كمية',surplus:'زيادة',expiry_only:'اختلاف صلاحية',matched:'مطابق',needs_review:'تحتاج مراجعة'})[r.status]}</td></tr>)}</tbody></table></div>
+      <p className="dawaa-caption">معاينة محلية فقط، وليست حفظًا أو اعتمادًا. لا يترتب عليها خصم أو تعديل مخزون.</p>
+    </div>:null}
+  </Panel>;
+}
+
 function DailyAssignedTasks({branch}:{branch?:string}) {
   const tasks=useQuery({queryKey:['daily-inventory-tasks',branch||'mine'],queryFn:()=>fetchDailyTasks(branch),staleTime:0,refetchOnMount:'always'});
   const [opened,setOpened]=useState<string|null>(null);
