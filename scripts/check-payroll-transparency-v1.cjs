@@ -118,7 +118,7 @@ assertContains(statementMigration, 'deterministic_without_generated_at_v1', 'det
 assertContains(statementMigration, 'dawaa_jsonb_strip_generated_at_v1', 'volatile timestamp stripping');
 assertContains(statementMigration, "'employee_statement',v_statement", 'employee statement frozen into snapshot');
 assertContains(statementMigration, "'statement_mode','finalized_snapshot_v2'", 'finalized statement replay');
-assertContains(legacyStatementPdf, 'معاينة - غير نهائي', 'preview watermark');
+assertContains(legacyStatementPdf, "'نهائي ومعتمد' : data.finalization.ready ? 'جاهز للاعتماد' : 'معاينة'", 'statement status label (no watermark by owner decision)');
 assertContains(legacyStatementPdf, '/dawaa-logo-full.jpeg', 'Dawaa logo in statement header');
 assertContains(legacyStatementPdf, 'الدخول / الخروج', 'attendance punch transparency');
 assertContains(legacyStatementPdf, 'الإجازات والأذونات خلال الدورة', 'time off detail table');
