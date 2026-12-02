@@ -385,16 +385,28 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
     const target = num(me.branch_target);
     const pct = target ? (num(me.branch_sales_total) / target) * 100 : 0;
     const cell = (name: string, value: string, hint: string, extraHtml = '') =>
-      '<div style="padding:0 12px;border-left:1px solid ' + C.line + '"><div style="font-size:8.5px;color:' + C.muted + '">' + esc(name) + '</div>' +
-      '<div style="font-size:15px;font-weight:900;line-height:1.4">' + value + '</div>' + extraHtml +
+      '<div style="padding:0 8px;border-left:1px solid ' + C.line + '"><div style="font-size:8.5px;color:' + C.muted + '">' + esc(name) + '</div>' +
+      '<div style="font-size:12.5px;font-weight:900;line-height:1.5">' + value + '</div>' + extraHtml +
       '<div style="font-size:8px;color:' + C.faint + ';margin-top:2px">' + esc(hint) + '</div></div>';
-    top += box(h2('فرعك الشهر ده', esc(me.branch || '')) +
-      '<div style="display:grid;grid-template-columns:1.6fr 1fr 1fr">' +
+    // Your part of the branch, «200 من 500»: sales of the target, follow-ups, requests, and the average invoice against
+    // the branch doctors' average (owner decision 2026-12-02).
+    const share = (mine: number, all: number) => (all > 0 ? (mine / all) * 100 : 0);
+    const peerInvoices = peers.reduce((sum, p) => sum + num(p.invoices), 0);
+    const branchAvg = peerInvoices ? peers.reduce((sum, p) => sum + num(p.sales_total), 0) / peerInvoices : 0;
+    const ofBranch = (mine: string, all: string) => mine + ' <span style="font-size:10px;color:' + C.muted + ';font-weight:700">من ' + all + '</span>';
+    const partBar = (pct: number) => '<div style="margin-top:3px">' + bar(pct, C.teal, 6) + '</div>';
+    const followPct = share(num(me.followups), num(me.branch_followups));
+    const reqPct = share(num(me.customer_requests), num(me.branch_requests));
+    const avgPct = branchAvg ? (num(me.avg_invoice) / branchAvg) * 100 : 0;
+    top += box(h2('فرعك الشهر ده ونصيبك منه', esc(me.branch || '')) +
+      '<div style="display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr 1fr">' +
         cell('مبيعات الفرع من التارجت', esc(money(me.branch_sales_total)) + (target ? ' <span style="font-size:10px;color:' + C.muted + '">من ' + esc(money(target)) + '</span>' : ''),
-          target ? 'اتحقق ' + ar(pct, 1) + '٪ من التارجت · مساهمتك ' + money(me.sales_total) : 'مفيش تارجت متسجل للفرع',
+          target ? 'اتحقق ' + ar(pct, 1) + '٪ من التارجت' : 'مفيش تارجت متسجل للفرع',
           target ? '<div style="margin-top:3px">' + bar(pct, pct >= 100 ? C.teal : pct >= 85 ? C.amber : C.red, 8) + '</div>' : '') +
-        cell('متابعات الفرع', ar(me.branch_followups), 'منهم ' + ar(me.followups) + ' متابعة ليك') +
-        cell('طلبات العملاء المسجلة', ar(me.branch_requests), 'منهم ' + ar(me.customer_requests) + ' طلب سجلته') +
+        cell('مبيعاتك من الفرع', ofBranch(esc(money(me.sales_total)), esc(money(me.branch_sales_total))), ar(num(me.sales_share_pct), 1) + '٪ من مبيعات الفرع', partBar(num(me.sales_share_pct))) +
+        cell('متابعاتك من الفرع', ofBranch(ar(me.followups), ar(me.branch_followups)), ar(followPct, 1) + '٪ من متابعات الفرع', partBar(followPct)) +
+        cell('طلباتك من الفرع', ofBranch(ar(me.customer_requests), ar(me.branch_requests)), ar(reqPct, 1) + '٪ من طلبات الفرع', partBar(reqPct)) +
+        cell('متوسط فاتورتك', ofBranch(esc(money(me.avg_invoice)), esc(money(branchAvg))), branchAvg ? (avgPct >= 100 ? 'أعلى' : 'أقل') + ' من متوسط دكاترة الفرع' : '', partBar(Math.min(100, avgPct))) +
       '</div>', 'margin-bottom:9px');
 
     const rankChip = (rank: number) => {
@@ -518,8 +530,8 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
 // ---------- page 3 (doctors): every doctor's rank, score and sales ----------
 function rankingPage(data: EmployeePayrollStatementV1, scorecard: Scorecard, status: string, pageNo: string, advice = '') {
   const mine = scorecard.rows.find((r) => r.id === data.staff.id);
-  const branches = Array.from(new Set(scorecard.rows.map((r) => r.branch || '')));
-  branches.sort((x, y) => (x === mine?.branch ? -1 : y === mine?.branch ? 1 : x.localeCompare(y, 'ar')));
+  // Only the doctor's own branch (owner decision 2026-12-02).
+  const branches = [mine?.branch || ''];
   const medal = (rank: number) => {
     const color = rank === 1 ? '#c9971c' : rank === 2 ? '#8d9aa0' : rank === 3 ? '#b0703a' : C.faint;
     return '<span style="display:inline-block;min-width:20px;height:20px;line-height:20px;border-radius:99px;text-align:center;font-weight:900;color:#fff;background:' + color + '">' + ar(rank) + '</span>';
