@@ -459,6 +459,8 @@ export default function DrWaelFingerprints() {
   const payrollPreview = useRef<PayrollPreview | null>(null);
   const [staffCredit, setStaffCredit] = useState<DrWaelStaffCredit | null>(null);
   const request = useRef(0);
+  // Set once the cycle-independent extras have been read, so a period switch reads only that period's data.
+  const loadedOnce = useRef(false);
 
   const loadInsights = useCallback(async () => {
     try {
@@ -470,72 +472,77 @@ export default function DrWaelFingerprints() {
   }, []);
 
   const load = useCallback(
-    async (target: string | null) => {
+    async (target: string | null, scope: 'all' | 'cycle' = 'all') => {
       const id = ++request.current;
+      const current = () => id === request.current;
       setLoading(true);
       setError(null);
-      void loadInsights();
-      // Both are extras on top of the page: if one fails the page still works without it.
-      fetchDrWaelManualPunches(target)
-        .then((next) => {
-          if (id === request.current) {
-            setManualPunches(next);
-            setManualFailed(false);
-          }
-        })
-        .catch(() => {
-          if (id === request.current) {
-            setManualPunches(null);
-            setManualFailed(true);
-          }
-        });
-      fetchDrWaelCreditLedger(target)
-        .then((next) => {
-          if (id === request.current) setLedger(next);
-        })
-        .catch(() => {
-          if (id === request.current) setLedger(null);
-        });
-      fetchDrWaelStaffCredit(target)
-        .then((next) => {
-          if (id === request.current) setStaffCredit(next);
-        })
-        .catch(() => {
-          if (id === request.current) setStaffCredit(null);
-        });
-      fetchDrWaelShiftPatterns()
-        .then((next) => {
-          if (id === request.current) setSamples(next);
-        })
-        .catch(() => {
-          if (id === request.current) setSamples([]);
-        });
-      fetchDrWaelOpenPunches()
-        .then((next) => {
-          if (id === request.current) setOpenPunches(next);
-        })
-        .catch(() => {
-          if (id === request.current) setOpenPunches(null);
-        });
+      // The fingerprints come first and alone: firing the seven page reads together made each one wait on the
+      // others (up to 18 s on a busy database). The extras follow two at a time once the page is on screen; if
+      // one fails the page still works without it. Smart insights, shift patterns and open punches do not
+      // depend on the cycle, so switching period does not read them again.
       try {
         const next = await fetchDrWaelFingerprints(target);
-        if (id === request.current) setData(next);
+        if (current()) setData(next);
       } catch (e) {
-        if (id === request.current)
+        if (current())
           setError(
             e instanceof Error && e.message.includes('not_authorized')
               ? 'الصفحة دي للمدير العام ود. وائل بس.'
               : 'تعذر تحميل البصمات؛ حاول تاني.'
           );
       } finally {
-        if (id === request.current) setLoading(false);
+        if (current()) setLoading(false);
       }
+      if (!current()) return;
+      const extras: Array<() => Promise<unknown>> = [
+        () =>
+          fetchDrWaelManualPunches(target)
+            .then((next) => {
+              if (current()) {
+                setManualPunches(next);
+                setManualFailed(false);
+              }
+            })
+            .catch(() => {
+              if (current()) {
+                setManualPunches(null);
+                setManualFailed(true);
+              }
+            }),
+        () =>
+          fetchDrWaelCreditLedger(target)
+            .then((next) => current() && setLedger(next))
+            .catch(() => current() && setLedger(null)),
+        () =>
+          fetchDrWaelStaffCredit(target)
+            .then((next) => current() && setStaffCredit(next))
+            .catch(() => current() && setStaffCredit(null)),
+      ];
+      if (scope === 'all') {
+        extras.push(
+          () => loadInsights(),
+          () =>
+            fetchDrWaelOpenPunches()
+              .then((next) => current() && setOpenPunches(next))
+              .catch(() => current() && setOpenPunches(null)),
+          () =>
+            fetchDrWaelShiftPatterns()
+              .then((next) => current() && setSamples(next))
+              .catch(() => current() && setSamples([]))
+        );
+      }
+      const worker = async () => {
+        while (extras.length && current()) await extras.shift()!();
+      };
+      await Promise.all([worker(), worker()]);
+      if (scope === 'all' && current()) loadedOnce.current = true;
     },
     [loadInsights]
   );
 
   useEffect(() => {
-    void load(cycle);
+    void load(cycle, loadedOnce.current ? 'cycle' : 'all');
   }, [cycle, load]);
 
   const names = useMemo(() => new Map((data?.employees || []).map((e) => [e.staff_id, e])), [data]);
