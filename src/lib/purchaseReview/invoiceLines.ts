@@ -50,7 +50,16 @@ export async function loadInvoiceLines(store: string, serial: string): Promise<I
 }
 
 /** One item on one side of a transfer. */
-export type SideLine = { code: string; name: string; qty: number; price?: number };
+export type SideLine = {
+  code: string;
+  name: string;
+  qty: number;
+  price?: number;
+  /** The line's value as written on the invoice. */
+  total?: number;
+  /** The selling price of one whole box (on a purchase line). */
+  sellPrice?: number;
+};
 
 export type LineCheck =
   /** Same code and quantity on both sides. */
@@ -79,6 +88,21 @@ export const LINE_CHECKS: Record<LineCheck, string> = {
 };
 
 const sameQty = (a: number, b: number) => Math.abs(a - b) < 0.001;
+const whole = (v: number) => Math.abs(v - Math.round(v)) < 0.001;
+
+/**
+ * Same quantity, or the same amount in another unit: a strip sold as «1» for 33 ج is 0.34 of the
+ * box that sells for 99 ج on the purchase. Only when one side is a fraction of a box, so two boxes
+ * against one stays a different quantity.
+ */
+function sameAmount(sale: SideLine, purchase: SideLine): boolean {
+  if (sameQty(sale.qty, purchase.qty)) return true;
+  if (whole(sale.qty) && whole(purchase.qty)) return false;
+  const box = purchase.sellPrice || sale.sellPrice || 0;
+  const saleValue = sale.total || sale.qty * (sale.price ?? 0);
+  if (!box || !saleValue) return false;
+  return Math.abs(saleValue / box - purchase.qty) <= 0.015;
+}
 
 const AR_DIGITS = /[٠-٩]/g;
 /** Lower case, Arabic digits to Latin, numbers split from letters («500mg» → «500 mg»), no punctuation. */
@@ -126,8 +150,10 @@ function bySum(lines: SideLine[]): Map<string, SideLine> {
   for (const l of lines) {
     const code = String(l.code ?? '').trim();
     const e = m.get(code);
-    if (e) e.qty += l.qty;
-    else m.set(code, { ...l, code });
+    if (e) {
+      e.qty += l.qty;
+      if (e.total != null || l.total != null) e.total = (e.total ?? 0) + (l.total ?? 0);
+    } else m.set(code, { ...l, code });
   }
   return m;
 }
@@ -140,7 +166,7 @@ export function compareTransferLines(sale: SideLine[], purchase: SideLine[]): Li
   for (const [code, sl] of s) {
     const pl = p.get(code);
     if (!pl) continue;
-    out.push({ check: sameQty(sl.qty, pl.qty) ? 'ok' : 'qty', sale: sl, purchase: pl });
+    out.push({ check: sameAmount(sl, pl) ? 'ok' : 'qty', sale: sl, purchase: pl });
     s.delete(code);
     p.delete(code);
   }
@@ -161,7 +187,7 @@ export function compareTransferLines(sale: SideLine[], purchase: SideLine[]): Li
       check: 'code',
       sale: c.sl,
       purchase: c.pl,
-      qtyDiffers: !sameQty(c.sl.qty, c.pl.qty),
+      qtyDiffers: !sameAmount(c.sl, c.pl),
     });
     s.delete(c.sl.code);
     p.delete(c.pl.code);
