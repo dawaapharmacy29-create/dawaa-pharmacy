@@ -1,6 +1,7 @@
 import { getEmployeePayrollStatementV1, type EmployeePayrollStatementV1 } from './payrollStatementService';
 import { getEvaluationApproval } from '@/lib/evaluationLab/cycleApproval';
 import { EARNED_POOL } from '@/lib/evaluationLab/earnedIncentive';
+import { withPayrollRetry } from './payrollRetry';
 import { STAFF_DEBT_CATEGORIES, STAFF_DEBT_LABELS, staffDebtSum, staffDebtTotals } from './staffDebts';
 
 // Employee payroll statement PDF — two A4 pages (owner decision 2026-11-24):
@@ -119,12 +120,8 @@ function table(rows: string[][], headers: string[], widths: string[]) {
     '<tbody>' + rows.map((cells) => '<tr>' + cells.map((cell) => '<td style="padding:5px 6px;border-bottom:1px solid ' + C.soft + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + cell + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
 }
 
-function pageShell(data: EmployeePayrollStatementV1, title: string, body: string, preview: boolean, pageNo: string, status: string) {
-  const watermark = preview
-    ? '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:.035;font-size:70px;font-weight:900;transform:rotate(-28deg);color:' + C.ink + '">معاينة - غير نهائي</div>'
-    : '';
+function pageShell(data: EmployeePayrollStatementV1, title: string, body: string, _preview: boolean, pageNo: string, status: string) {
   return '<section class="statement-page" style="position:relative;width:794px;height:1123px;box-sizing:border-box;padding:0 0 40px;background:#fff;color:' + C.ink + ';font-family:' + FONT + ';direction:rtl;overflow:hidden">' +
-    watermark +
     '<header style="background:linear-gradient(135deg,' + C.tealDark + ',' + C.teal + ');color:#fff;padding:20px 32px 18px;display:flex;align-items:center;justify-content:space-between;gap:16px">' +
       '<div>' +
         '<div style="font-size:10px;opacity:.85;font-weight:600">' + esc(title) + '</div>' +
@@ -198,7 +195,7 @@ function salaryPage(data: EmployeePayrollStatementV1, preview: boolean, status: 
     '<div style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:12px;margin-bottom:14px">' +
       box(h2('المستحقات', esc(money(earnings))) +
         row('الأساسي', money(e.base_salary), { hint: hm(engine.base_payable_hours) + ' × ' + money(engine.true_hourly_rate) + ' للساعة' }) +
-        row('حافز الأداء والتقييم', money(e.automated_incentives_total), { hint: 'تفصيله في الصفحة التانية' }) +
+        row(data.delivery_mode ? 'الأوردرات والمشاوير والحوافز' : 'حافز الأداء والتقييم', money(e.automated_incentives_total), { hint: 'تفصيله في الصفحة التانية' }) +
         row('حافز اللستة', money(e.list_incentive)) +
         row('أوفر تايم معتمد', money(e.approved_overtime), { hint: num(overtime.approved_hours) ? hm(overtime.approved_hours) : '' }) +
         (num(e.manual_other_incentives) ? row('حوافز يدوية', money(e.manual_other_incentives)) : '')) +
@@ -455,57 +452,125 @@ function buildPages(data: EmployeePayrollStatementV1, evaluation: EvaluationAppr
   ];
 }
 
-export async function buildEmployeePayrollStatementPdf(
-  staffId: string,
-  monthCycle: string,
-  options: { requireFinalized?: boolean; page2Extra?: (statement: EmployeePayrollStatementV1) => string } = {}
-) {
+type StatementData = { data: EmployeePayrollStatementV1; evaluation: EvaluationApproval };
+
+/** The statement and the approved evaluation of one employee, read from the server (retried when it times out). */
+export async function fetchEmployeePayrollStatementData(staffId: string, monthCycle: string): Promise<StatementData> {
   const [data, evaluation] = await Promise.all([
-    getEmployeePayrollStatementV1(staffId, monthCycle),
+    withPayrollRetry(() => getEmployeePayrollStatementV1(staffId, monthCycle)),
     // The statement still prints without the evaluation (none approved yet, or not allowed to read it).
     getEvaluationApproval(staffId, monthCycle).catch(() => null),
   ]);
+  return { data, evaluation };
+}
+
+const STATEMENT_FONTS =
+  'https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Tajawal:wght@400;500;700;800&display=swap';
+
+export type StatementRenderer = {
+  render: (pagesHtml: string[]) => Promise<import('jspdf').jsPDF>;
+  dispose: () => void;
+};
+
+/**
+ * Draws statement pages inside a small frame of their own. html2canvas copies the whole document of the element it
+ * draws; drawn from the app page that was the entire app (its stylesheets and module preloads fetched again) for
+ * every page of every employee, which made «all statements» slow and could bring the tab down. The frame holds only
+ * the statement and the Cairo font, and one frame serves a whole export.
+ */
+export async function createStatementRenderer(): Promise<StatementRenderer> {
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.tabIndex = -1;
+  frame.style.cssText = 'position:fixed;left:-12000px;top:0;width:794px;height:1123px;border:0';
+  document.body.appendChild(frame);
+  const doc = frame.contentDocument;
+  if (!doc) {
+    frame.remove();
+    throw new Error('statement_renderer_unavailable');
+  }
+  doc.open();
+  doc.write(
+    '<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><base href="' + esc(window.location.origin) + '/">' +
+      '<link id="statement-fonts" rel="stylesheet" href="' + STATEMENT_FONTS + '">' +
+      '<style>html,body{margin:0;padding:0;background:#fff}</style></head><body></body></html>',
+  );
+  doc.close();
+  const link = doc.getElementById('statement-fonts') as HTMLLinkElement | null;
+  if (link && !link.sheet) {
+    await new Promise<void>((resolve) => {
+      const done = () => resolve();
+      link.addEventListener('load', done, { once: true });
+      link.addEventListener('error', done, { once: true });
+      setTimeout(done, 5000);
+    });
+  }
+  // The Cairo font must be loaded before the pages are drawn, or html2canvas falls back to a system font.
+  if (doc.fonts?.load) {
+    await Promise.all(['400', '600', '700', '800', '900'].map((w) => doc.fonts.load(w + ' 12px Cairo').catch(() => undefined)));
+    await doc.fonts.ready;
+  }
+
+  return {
+    async render(pagesHtml) {
+      doc.body.innerHTML = '<div dir="rtl" style="width:794px;background:#fff">' + pagesHtml.join('') + '</div>';
+      const host = doc.body.firstElementChild as HTMLElement;
+      await Promise.all(
+        Array.from(host.querySelectorAll('img')).map((img) => (img.decode ? img.decode().catch(() => undefined) : Promise.resolve())),
+      );
+      // Fit the summary to its layout. Additional statement details have their own pages.
+      host.querySelectorAll('.statement-page').forEach((page) => {
+        const fit = page.querySelector('.statement-fit') as HTMLElement | null;
+        if (!fit) return;
+        const room = 1123 - 40 - fit.offsetTop;
+        const needed = fit.scrollHeight;
+        if (needed > room) {
+          const k = Math.max(0.7, room / needed);
+          fit.style.transform = 'scale(' + k + ')';
+          fit.style.transformOrigin = 'top right';
+          fit.style.width = 100 / k + '%';
+        }
+      });
+      // JPEG + compression: PNG pages at 2x were ~10 MB each (an 8-page statement came out at 85 MB).
+      const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4', compress: true });
+      const elements = Array.from(host.querySelectorAll('.statement-page')) as HTMLElement[];
+      for (let index = 0; index < elements.length; index += 1) {
+        const canvas = await html2canvas(elements[index], { scale: 2, backgroundColor: '#fff', logging: false, useCORS: true });
+        if (index > 0) pdf.addPage();
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+        // Let the browser drop the page bitmap now rather than after the whole archive.
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      doc.body.innerHTML = '';
+      return pdf;
+    },
+    dispose() {
+      frame.remove();
+    },
+  };
+}
+
+export async function buildEmployeePayrollStatementPdf(
+  staffId: string,
+  monthCycle: string,
+  options: {
+    requireFinalized?: boolean;
+    page2Extra?: (statement: EmployeePayrollStatementV1) => string;
+    /** Already read (the archive reads the next employee while it draws this one). */
+    prefetched?: StatementData;
+    /** Shared by a whole archive; created and removed here when not given. */
+    renderer?: StatementRenderer;
+  } = {}
+) {
+  const { data, evaluation } = options.prefetched ?? (await fetchEmployeePayrollStatementData(staffId, monthCycle));
   if (options.requireFinalized && (data.statement_mode !== 'finalized_snapshot_v2' || data.financial.frozen !== true)) {
     throw new Error('finalized_payroll_statement_not_frozen');
   }
-  const host = document.createElement('div');
-  host.style.cssText = 'position:fixed;left:-12000px;top:0;width:794px;background:#fff';
-  host.dir = 'rtl';
-  host.innerHTML = buildPages(data, evaluation, options.page2Extra ? options.page2Extra(data) : '').join('');
-  document.body.appendChild(host);
-
+  const renderer = options.renderer ?? (await createStatementRenderer());
   try {
-    // The app's Cairo font must be loaded before the pages are drawn, or html2canvas falls back to a system font.
-    if (document.fonts?.load) {
-      await Promise.all(['400', '600', '700', '800', '900'].map((w) => document.fonts.load(w + ' 12px Cairo').catch(() => undefined)));
-      await document.fonts.ready;
-    }
-    await Promise.all(Array.from(host.querySelectorAll('img')).map((img) => (img.decode ? img.decode().catch(() => undefined) : Promise.resolve())));
-
-    // Fit the summary to its layout. Additional statement details have their own pages.
-    host.querySelectorAll('.statement-page').forEach((page) => {
-      const fit = page.querySelector('.statement-fit') as HTMLElement | null;
-      if (!fit) return;
-      const room = 1123 - 40 - fit.offsetTop;
-      const needed = fit.scrollHeight;
-      if (needed > room) {
-        const k = Math.max(0.7, room / needed);
-        fit.style.transform = 'scale(' + k + ')';
-        fit.style.transformOrigin = 'top right';
-        fit.style.width = (100 / k) + '%';
-      }
-    });
-
-    const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
-    // JPEG + compression: PNG pages at 2x were ~10 MB each (an 8-page statement came out at 85 MB).
-    const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4', compress: true });
-    const elements = Array.from(host.querySelectorAll('.statement-page')) as HTMLElement[];
-    for (let index = 0; index < elements.length; index += 1) {
-      const canvas = await html2canvas(elements[index], { scale: 2, backgroundColor: '#fff', logging: false, useCORS: true });
-      if (index > 0) pdf.addPage();
-      pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
-    }
-
+    const pdf = await renderer.render(buildPages(data, evaluation, options.page2Extra ? options.page2Extra(data) : ''));
     const employeeName = Array.from(data.staff.name, (char) =>
       char.charCodeAt(0) < 32 ? '-' : char,
     ).join('').replace(/[<>:"/\\|?*]/g, '-').trim();
@@ -515,6 +580,6 @@ export async function buildEmployeePayrollStatementPdf(
       statement: data,
     };
   } finally {
-    host.remove();
+    if (!options.renderer) renderer.dispose();
   }
 }

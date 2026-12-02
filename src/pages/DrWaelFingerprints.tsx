@@ -28,6 +28,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  FileSpreadsheet,
   Gauge,
   Loader2,
   RefreshCw,
@@ -185,6 +186,7 @@ import {
   staffDebtTotals,
   type StaffDebtCategory,
 } from '@/lib/payroll/staffDebts';
+import { withPayrollRetry } from '@/lib/payroll/payrollRetry';
 import { getWildcardSearchHint } from '@/lib/appSearch';
 import { useAuth } from '@/hooks/useAuth';
 import { hasPermission } from '@/lib/core/permissionSystem';
@@ -457,6 +459,8 @@ export default function DrWaelFingerprints() {
   const payrollPreview = useRef<PayrollPreview | null>(null);
   const [staffCredit, setStaffCredit] = useState<DrWaelStaffCredit | null>(null);
   const request = useRef(0);
+  // Set once the cycle-independent extras have been read, so a period switch reads only that period's data.
+  const loadedOnce = useRef(false);
 
   const loadInsights = useCallback(async () => {
     try {
@@ -468,72 +472,77 @@ export default function DrWaelFingerprints() {
   }, []);
 
   const load = useCallback(
-    async (target: string | null) => {
+    async (target: string | null, scope: 'all' | 'cycle' = 'all') => {
       const id = ++request.current;
+      const current = () => id === request.current;
       setLoading(true);
       setError(null);
-      void loadInsights();
-      // Both are extras on top of the page: if one fails the page still works without it.
-      fetchDrWaelManualPunches(target)
-        .then((next) => {
-          if (id === request.current) {
-            setManualPunches(next);
-            setManualFailed(false);
-          }
-        })
-        .catch(() => {
-          if (id === request.current) {
-            setManualPunches(null);
-            setManualFailed(true);
-          }
-        });
-      fetchDrWaelCreditLedger(target)
-        .then((next) => {
-          if (id === request.current) setLedger(next);
-        })
-        .catch(() => {
-          if (id === request.current) setLedger(null);
-        });
-      fetchDrWaelStaffCredit(target)
-        .then((next) => {
-          if (id === request.current) setStaffCredit(next);
-        })
-        .catch(() => {
-          if (id === request.current) setStaffCredit(null);
-        });
-      fetchDrWaelShiftPatterns()
-        .then((next) => {
-          if (id === request.current) setSamples(next);
-        })
-        .catch(() => {
-          if (id === request.current) setSamples([]);
-        });
-      fetchDrWaelOpenPunches()
-        .then((next) => {
-          if (id === request.current) setOpenPunches(next);
-        })
-        .catch(() => {
-          if (id === request.current) setOpenPunches(null);
-        });
+      // The fingerprints come first and alone: firing the seven page reads together made each one wait on the
+      // others (up to 18 s on a busy database). The extras follow two at a time once the page is on screen; if
+      // one fails the page still works without it. Smart insights, shift patterns and open punches do not
+      // depend on the cycle, so switching period does not read them again.
       try {
         const next = await fetchDrWaelFingerprints(target);
-        if (id === request.current) setData(next);
+        if (current()) setData(next);
       } catch (e) {
-        if (id === request.current)
+        if (current())
           setError(
             e instanceof Error && e.message.includes('not_authorized')
               ? 'الصفحة دي للمدير العام ود. وائل بس.'
               : 'تعذر تحميل البصمات؛ حاول تاني.'
           );
       } finally {
-        if (id === request.current) setLoading(false);
+        if (current()) setLoading(false);
       }
+      if (!current()) return;
+      const extras: Array<() => Promise<unknown>> = [
+        () =>
+          fetchDrWaelManualPunches(target)
+            .then((next) => {
+              if (current()) {
+                setManualPunches(next);
+                setManualFailed(false);
+              }
+            })
+            .catch(() => {
+              if (current()) {
+                setManualPunches(null);
+                setManualFailed(true);
+              }
+            }),
+        () =>
+          fetchDrWaelCreditLedger(target)
+            .then((next) => current() && setLedger(next))
+            .catch(() => current() && setLedger(null)),
+        () =>
+          fetchDrWaelStaffCredit(target)
+            .then((next) => current() && setStaffCredit(next))
+            .catch(() => current() && setStaffCredit(null)),
+      ];
+      if (scope === 'all') {
+        extras.push(
+          () => loadInsights(),
+          () =>
+            fetchDrWaelOpenPunches()
+              .then((next) => current() && setOpenPunches(next))
+              .catch(() => current() && setOpenPunches(null)),
+          () =>
+            fetchDrWaelShiftPatterns()
+              .then((next) => current() && setSamples(next))
+              .catch(() => current() && setSamples([]))
+        );
+      }
+      const worker = async () => {
+        while (extras.length && current()) await extras.shift()!();
+      };
+      await Promise.all([worker(), worker()]);
+      if (scope === 'all' && current()) loadedOnce.current = true;
     },
     [loadInsights]
   );
 
   useEffect(() => {
-    void load(cycle);
+    void load(cycle, loadedOnce.current ? 'cycle' : 'all');
   }, [cycle, load]);
 
   const names = useMemo(() => new Map((data?.employees || []).map((e) => [e.staff_id, e])), [data]);
@@ -6311,6 +6320,7 @@ function SalariesTab({
   const [allRows, setRows] = useState<PayrollRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [exportProgress, setExportProgress] = useState<number | null>(null);
+  const [exportTotal, setExportTotal] = useState(0);
   const [exportError, setExportError] = useState<string | null>(null);
   const exportRunning = useRef(false);
   const [loadError, setLoadError] = useState(false);
@@ -6349,7 +6359,7 @@ function SalariesTab({
         let row: EmployeePayrollFinancialCompositionV2;
         if (cacheReady.current) {
           try {
-            row = await refreshDrWaelPayrollRow(staffId, cycle, signal);
+            row = await withPayrollRetry(() => refreshDrWaelPayrollRow(staffId, cycle, signal), { signal });
           } catch (err) {
             const missing = err instanceof Error
               && /PGRST202|Could not find the function|dr_wael_payroll_preview_refresh_v1/i.test(err.message);
@@ -6358,7 +6368,7 @@ function SalariesTab({
             row = await getEmployeePayrollFinancialComposition(staffId, cycle, signal);
           }
         } else {
-          row = await getEmployeePayrollFinancialComposition(staffId, cycle, signal);
+          row = await withPayrollRetry(() => getEmployeePayrollFinancialComposition(staffId, cycle, signal), { signal });
         }
         result = { staffId, row, error: null, computedAt: new Date().toISOString(), stale: false };
       } catch (err) {
@@ -6492,14 +6502,40 @@ function SalariesTab({
         const extra = await fetchDrWaelPayrollExtra();
         const roster = payrollStaff(cycleEmployees, extra, worked, payrollExcluded);
         if (!roster.length) throw new Error('payroll_export_empty_roster');
+        setExportTotal(roster.length);
         const failures = await downloadPayrollStatementArchive(roster, cycle, setExportProgress);
-        if (failures.length) setExportError(`تعذر تجهيز ملفات: ${failures.join('، ')}. أعد المحاولة لتصدير كشف كامل.`);
+        if (failures.length === roster.length) {
+          setExportError('السيرفر مشغول ومقدرناش نجهز الكشوف دلوقتي. جرّب تاني بعد شوية.');
+        } else if (failures.length) {
+          setExportError(`نزل الملف من غير كشوف: ${failures.join('، ')} (السيرفر كان مشغول). اضغط تاني عشان تنزّلهم.`);
+        }
       }
     } catch {
       setExportError('تعذر تصدير كشوف الرواتب.');
     } finally {
       exportRunning.current = false;
       setExportProgress(null);
+    }
+  }
+
+  /** One Excel sheet for the accountant: every branch with its employees, from the numbers shown here. */
+  async function exportAccountantSheet() {
+    if (exportRunning.current || !allRows) return;
+    const computed = new Map(allRows.flatMap((r) => (r.row ? [[r.staffId, r.row] as const] : [])));
+    const missing = staff.filter((employee) => !computed.has(employee.staff_id));
+    if (missing.length) {
+      setExportError(`لسه مفيش أرقام لـ: ${missing.map((e) => e.name).join('، ')}. استنى الحساب يخلص أو أعد المحاولة.`);
+      return;
+    }
+    exportRunning.current = true;
+    setExportError(null);
+    try {
+      const { accountantSheetSections, downloadAccountantSheet } = await import('@/lib/payroll/payrollAccountantSheet');
+      await downloadAccountantSheet(accountantSheetSections(staff, computed), cycle);
+    } catch {
+      setExportError('تعذر تجهيز ملف الإكسيل.');
+    } finally {
+      exportRunning.current = false;
     }
   }
 
@@ -6568,6 +6604,15 @@ function SalariesTab({
         </div>
         <button
           type="button"
+          onClick={() => void exportAccountantSheet()}
+          disabled={loading || !allRows?.length || exportProgress !== null}
+          title="ملف إكسيل واحد فيه كل فرع وموظفينه، تبعته للمحاسب يصرف منه"
+          className={`flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold ${TONES.green}`}
+        >
+          <FileSpreadsheet size={13} /> كشف المحاسب (Excel)
+        </button>
+        <button
+          type="button"
           onClick={() => void exportPayroll()}
           disabled={exportProgress !== null}
           className={`rounded-lg px-3 py-1.5 text-xs font-bold ${IDLE}`}
@@ -6584,7 +6629,11 @@ function SalariesTab({
           <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> إعادة حساب الكل
         </button>
       </div>
-      {exportProgress !== null ? <p role="status" className={MUTED}>جارٍ تجهيز ملفات PDF · {exportProgress}</p> : null}
+      {exportProgress !== null ? (
+        <p role="status" className={MUTED}>
+          جارٍ تجهيز كشوف PDF · {exportProgress}{exportTotal ? ` من ${exportTotal}` : ''}
+        </p>
+      ) : null}
       {exportError ? <p role="alert" className={TONES.red}>{exportError}</p> : null}
       {loading && rows && pending > 0 ? (
         <div role="status" className={`${SOFT} space-y-1.5 px-3 py-2 text-xs ${MUTED}`}>
@@ -6845,7 +6894,11 @@ function SalariesTab({
               >
                 تنزيل كشوف كل الموظفين (ZIP)
               </button>
-              {exportProgress !== null ? <p role="status" className={MUTED}>جارٍ تجهيز ملفات PDF · {exportProgress}</p> : null}
+              {exportProgress !== null ? (
+        <p role="status" className={MUTED}>
+          جارٍ تجهيز كشوف PDF · {exportProgress}{exportTotal ? ` من ${exportTotal}` : ''}
+        </p>
+      ) : null}
               {exportError ? <p role="alert" className={TONES.red}>{exportError}</p> : null}
               <div>
                 <h3 className="text-sm font-bold text-gray-900 dark:text-slate-100">
