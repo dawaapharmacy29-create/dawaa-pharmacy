@@ -161,12 +161,13 @@ function CountersList() {
 }
 
 type DailyProposalRow = { slot: number; code: string; name: string; zone: string; location: string | null; route_verified: boolean; reasons: string[] };
-type DailyProposal = { plan_day: string; snapshot_day: string | null; branch?: string; carried?: boolean; unmapped_count?: number; rows: DailyProposalRow[] };
+type DailyProposal = { total_codes?:number; never_counted?:number; counted_60d?:number; recently_assigned?:number; plan_day: string; snapshot_day: string | null; branch?: string; carried?: boolean; unmapped_count?: number; rows: DailyProposalRow[] };
 
 /** Read-only proposal: no stock adjustments or employee completion until B-Connect evidence is imported. */
 function DailyInventoryProposal({ branch }: { branch: string }) {
   const queryClient = useQueryClient();
-  const [counterCount, setCounterCount] = useState(3);
+  const [counterCount, setCounterCount] = useState(normalizeBranchName(branch) === normalizeBranchName('فرع شكري') ? 5 : 3);
+  const [itemsPerCounter,setItemsPerCounter]=useState(normalizeBranchName(branch) === normalizeBranchName('فرع شكري') ? 30 : 50);
   const maxCounters = normalizeBranchName(branch) === normalizeBranchName('فرع شكري') ? 5 : 3;
   const [selected, setSelected] = useState<Record<number, string>>({});
   const [plan, setPlan] = useState<DailyProposal | null>(null);
@@ -176,7 +177,7 @@ function DailyInventoryProposal({ branch }: { branch: string }) {
     c.branch_scope !== 'ALL' && normalizeBranchName(COUNTER_SCOPE_LABELS[c.branch_scope]) === normalizeBranchName(branch));
   const generate = useMutation({
     mutationFn: async () => {
-      const { data, error } = await supabase.rpc('dawaa_daily_inventory_proposal_v1', { p_branch: branch, p_counters: counterCount });
+      const { data, error } = await supabase.rpc('dawaa_daily_inventory_proposal_v2', { p_branch: branch, p_counters: counterCount,p_items_per_counter:itemsPerCounter });
       if (error) throw error;
       return data as DailyProposal;
     },
@@ -188,7 +189,7 @@ function DailyInventoryProposal({ branch }: { branch: string }) {
   const publish = useMutation({
     mutationFn: async () => {
       if (!plan || slots.some(s=>!selected[s])) throw new Error('اختار مسؤول لكل مجموعة');
-      const { error } = await supabase.rpc('dawaa_save_daily_inventory_plan_v1', { p_branch:branch,p_assignees:slots.map(s=>selected[s]),p_preview_codes:plan.rows.map(r=>r.code) });
+      const { error } = await supabase.rpc('dawaa_save_daily_inventory_plan_v2', { p_branch:branch,p_assignees:slots.map(s=>selected[s]),p_preview_codes:plan.rows.map(r=>r.code),p_items_per_counter:itemsPerCounter });
       if (error) throw error;
     },
     onSuccess:()=>{ setPlan(null); setSelected({}); toast.success('تم توزيع جرد اليوم'); void queryClient.invalidateQueries({queryKey:['daily-inventory-tasks']}); },
@@ -202,10 +203,10 @@ function DailyInventoryProposal({ branch }: { branch: string }) {
     try {
       const XLSX = await import('xlsx');
       const sheet = XLSX.utils.aoa_to_sheet([
-        ['كود الصنف', 'اسم الصنف', 'القسم المقترح', 'المكان المسجل', 'سبب الاختيار', 'المساعد', 'الفرع', 'يوم الخطة', 'تاريخ مصدر الرصيد'],
-        ...rows.map(r => [r.code, r.name, r.zone, r.location || 'غير مسجل - تحقق', r.reasons.join('، '), staff.name || '', branch, plan.plan_day, plan.snapshot_day || '']),
+        ['كود الصنف', 'اسم الصنف', 'القسم المقترح', 'المكان المسجل', 'سبب الاختيار', 'المساعد', 'الفرع', 'يوم الخطة', 'تاريخ مصدر الرصيد','الجزء'],
+        ...rows.map((r,i) => [r.code, r.name, r.zone, r.location || 'غير مسجل - تحقق', r.reasons.join('، '), staff.name || '', branch, plan.plan_day, plan.snapshot_day || '',Math.floor(i/10)+1]),
       ]);
-      sheet['!cols'] = [{wch:14},{wch:42},{wch:28},{wch:28},{wch:48},{wch:24},{wch:20},{wch:15},{wch:18}];
+      sheet['!cols'] = [{wch:14},{wch:42},{wch:28},{wch:28},{wch:48},{wch:24},{wch:20},{wch:15},{wch:18},{wch:8}];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, sheet, 'قائمة الجرد');
       XLSX.writeFile(wb, 'جرد-' + plan.plan_day + '-' + branch + '-' + slot + '.xlsx');
@@ -222,15 +223,17 @@ function DailyInventoryProposal({ branch }: { branch: string }) {
         <label className="space-y-1 text-xs font-bold">
           <span className="block">عدد المساعدين المتاحين</span>
           <select className={inputClass} value={counterCount} onChange={e => { setCounterCount(Number(e.target.value)); setPlan(null); setSelected({}); }} disabled={generate.isPending}>
-            {Array.from({length:maxCounters}, (_,i)=>i+1).map(n => <option key={n} value={n}>{n} · حتى {n*50} صنف</option>)}
+            {Array.from({length:maxCounters}, (_,i)=>i+1).map(n => <option key={n} value={n}>{n} · حتى {n*itemsPerCounter} صنف</option>)}
           </select>
         </label>
+        <label className="space-y-1 text-xs font-bold"><span className="block">عدد الأصناف لكل مساعد</span><select className={inputClass} value={itemsPerCounter} disabled={generate.isPending||publish.isPending} onChange={e=>{setItemsPerCounter(Number(e.target.value));setPlan(null);setSelected({});}}><option value={30}>30 صنفًا</option><option value={50}>50 صنفًا</option></select></label>
         <button type="button" className={buttonClass} onClick={() => generate.mutate()} disabled={generate.isPending}>
           {generate.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null} اقتراح قوائم اليوم
         </button>
       </div>
       {plan ? <div className="mt-4 space-y-3">
         <p className="dawaa-caption text-sm">مصدر الرصيد: {plan.snapshot_day || 'غير متاح'} · يوم الخطة: {plan.plan_day} · {plan.rows.length} صنف</p>
+        {plan.total_codes!==undefined?<div className="grid grid-cols-2 gap-2 text-sm"><p>إجمالي أصناف الرصيد: {plan.total_codes}</p><p>لا يوجد لها جرد معتمد سابق: {plan.never_counted}</p><p>جرد معتمد في آخر 60 يومًا: {plan.counted_60d}</p><p>تكليف آخر 7 أيام (ليس إنجازًا): {plan.recently_assigned}</p></div>:null}
         {plan.carried ? <p className="text-sm font-bold">تنبيه: الرصيد من يوم سابق؛ القائمة للتخطيط فقط وليست إثباتًا للكمية الحالية.</p> : null}
         {plan.unmapped_count ? <p className="text-xs font-bold">{plan.unmapped_count.toLocaleString('ar-EG')} صنف غير مصنف ولا مكان مسجل له: مستبعد مؤقتًا من اقتراح المسار لحين تحديد القسم.</p> : null}
         {!plan.rows.length ? <EmptyState label="لا يوجد رصيد جاهز للتخطيط لهذا الفرع" /> : null}
