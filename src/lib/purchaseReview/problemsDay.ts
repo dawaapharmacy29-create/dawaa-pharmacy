@@ -39,6 +39,8 @@ export type ProblemsSummary = {
   transfers: number;
   transfers_matched: number;
   transfers_approved: number;
+  /** Of the approved, the ones the system approved by itself. */
+  transfers_auto_approved: number;
   transfers_no_details: number;
   transfers_with_problems: number;
   sales_without_purchase: number;
@@ -128,6 +130,7 @@ export function normalizeProblemsDay(raw: Partial<ProblemsDay> | null): Problems
         'transfers',
         'transfers_matched',
         'transfers_approved',
+        'transfers_auto_approved',
         'transfers_no_details',
         'transfers_with_problems',
         'sales_without_purchase',
@@ -197,6 +200,9 @@ export function problemsByPerson(items: ProblemItem[]): Array<{ name: string; co
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ar'));
 }
 
+/** Transfers the system matched: approved by itself, or matched and not yet approved. */
+export const autoMatched = (s: ProblemsSummary) => s.transfers_auto_approved + s.transfers_matched;
+
 const fmt = (v: number) => v.toLocaleString('ar-EG', { maximumFractionDigits: 0 });
 const pct = (part: number, all: number) => (all ? Math.round((part / all) * 100) : 0);
 
@@ -207,9 +213,11 @@ export function problemsReportText(d: ProblemsDay): string {
   lines.push(`تقرير مشاكل المشتريات والتحويلات — ${d.day}`);
   lines.push(`الفترة: من ${d.from.slice(0, 16).replace('T', ' ')} لـ ${d.to.slice(0, 16).replace('T', ' ')}`);
   lines.push('');
+  const auto = autoMatched(s);
   lines.push(
-    `التحويلات: ${fmt(s.transfers)} · مطابقة تلقائي ${fmt(s.transfers_matched)} (${pct(s.transfers_matched, s.transfers)}٪)` +
-      ` · معتمدة من الفريق ${fmt(s.transfers_approved)} · فيها مشاكل ${fmt(s.transfers_with_problems)}` +
+    `التحويلات: ${fmt(s.transfers)} · مطابقة تلقائي ${fmt(auto)} (${pct(auto, s.transfers)}٪)` +
+      ` · معتمدة من الفريق ${fmt(s.transfers_approved - s.transfers_auto_approved)}` +
+      ` · فيها مشاكل ${fmt(s.transfers_with_problems)}` +
       (s.transfers_no_details ? ` · من غير تفاصيل أصناف ${fmt(s.transfers_no_details)}` : '')
   );
   if (s.sales_without_purchase || s.duplicate_sales)
