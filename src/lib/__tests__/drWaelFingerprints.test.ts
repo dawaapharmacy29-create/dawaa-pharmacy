@@ -55,6 +55,7 @@ import {
   todayByBranch,
   workDayRows,
   workingWeekDays,
+  applyAutoHolds,
   type DrWaelDay,
   type DrWaelEmployee,
 } from '../drWaelFingerprints';
@@ -540,8 +541,12 @@ describe('one-click decisions next to a day under review', () => {
   });
 
   it('falls back to what the punches allow, and offers nothing without a way to tell', () => {
-    expect(pick({ resolution: 'worked_on_off', first_in: '2026-11-04T07:00:00Z' })).toEqual(['to_shift_end']);
-    expect(pick({ resolution: 'absence_review', first_in: '2026-11-04T07:00:00Z' })).toEqual(['to_shift_end']);
+    expect(pick({ resolution: 'worked_on_off', first_in: '2026-11-04T07:00:00Z' })).toEqual([
+      'to_shift_end',
+    ]);
+    expect(pick({ resolution: 'absence_review', first_in: '2026-11-04T07:00:00Z' })).toEqual([
+      'to_shift_end',
+    ]);
     expect(pick({ resolution: 'schedule_conflict' })).toEqual([]);
     expect(
       pick({
@@ -1073,7 +1078,13 @@ describe('quickPlan', () => {
   });
 
   it('closes an empty day off its own: no shift and no punch, even marked worked_on_off', () => {
-    const empty = { first_in: null, last_out: null, punches: 0, scheduled_start: null, scheduled_end: null };
+    const empty = {
+      first_in: null,
+      last_out: null,
+      punches: 0,
+      scheduled_start: null,
+      scheduled_end: null,
+    };
     const { clear, ask } = plan([day({ ...empty, resolution: 'worked_on_off' })]);
     expect(ask).toHaveLength(0);
     expect(clear[0].primary).toMatchObject({ type: 'decide', decision: 'as_is' });
@@ -1438,6 +1449,35 @@ describe('faster decisions', () => {
     expect(ask).toEqual([]);
     expect(quickPlan([absent], TODAY, new Map(), new Set(), () => 2).ask[0].group).toBe('absence');
   });
+
+  it('moves a held day from the one-click list to the questions with its reason', () => {
+    const absent = day({ resolution: 'absence_review' });
+    const plan = quickPlan([absent], TODAY, new Map(), new Set(), () => 2, new Set(['s1']));
+    expect(plan.clear).toHaveLength(1);
+    const reason = 'عادته بيمشي بدري';
+    const held = applyAutoHolds(
+      plan,
+      new Map([
+        [
+          's1-' + absent.date,
+          {
+            staff_id: 's1',
+            date: absent.date,
+            kind: 'day' as const,
+            reason_code: 'habit_leaves_early',
+            reason,
+            attempts: 1,
+            last_tried_at: '',
+          },
+        ],
+      ])
+    );
+    expect(held.clear).toEqual([]);
+    expect(held.ask).toHaveLength(1);
+    expect(held.ask[0].clear).toBe(false);
+    expect(held.ask[0].why).toContain(reason);
+    expect(applyAutoHolds(plan, new Map())).toBe(plan);
+  });
 });
 
 describe('overtime evidence next to the decision', () => {
@@ -1545,7 +1585,13 @@ describe('overtime evidence next to the decision', () => {
     expect(
       overtimeAutoDecision(priced, withDay({}, { late: 60, after: 150, res: 'very_late' })).action
     ).toBe('approve');
-    const asked = { id: 'r', staff_id: 's1', from_date: '2026-11-01', to_date: '2026-11-01', note: 'جرد' };
+    const asked = {
+      id: 'r',
+      staff_id: 's1',
+      from_date: '2026-11-01',
+      to_date: '2026-11-01',
+      note: 'جرد',
+    };
     expect(overtimeAutoDecision(priced, withDay({ full: 2, own: 0 }), 0, asked)).toEqual({
       action: 'approve',
       why: 'انت اللي طالب منه يقعد (جرد) · يتحسب 1س 30د',
@@ -1566,7 +1612,9 @@ describe('overtime evidence next to the decision', () => {
     expect(overtimeAutoDecision(priced, withDay({}), 1).action).toBe('reject');
     expect(overtimeAutoDecision(priced, withDay({ branch: 0 })).action).toBe('reject');
     expect(overtimeAutoDecision(priced, withDay({ own: 0 })).action).toBe('reject');
-    expect(overtimeAutoDecision(priced, withDay({}, { late: 49, after: 43, res: 'very_late' }))).toEqual({
+    expect(
+      overtimeAutoDecision(priced, withDay({}, { late: 49, after: 43, res: 'very_late' }))
+    ).toEqual({
       action: 'reject',
       why: 'جه متأخر 49د وقعد بعده 43د: ده تعويض للتأخير مش أوفر تايم',
     });
@@ -1611,7 +1659,10 @@ describe('overtime evidence next to the decision', () => {
     expect(overtimeAutoDecision(priced, quick).minutes).toBeUndefined();
     // The handover counts even when the branch sold nothing in it.
     expect(
-      overtimeAutoDecision(priced, withPeople([{ name: 'عمرو', in: '16:25', out: '23:00' }], { branch: 0 }))
+      overtimeAutoDecision(
+        priced,
+        withPeople([{ name: 'عمرو', in: '16:25', out: '23:00' }], { branch: 0 })
+      )
     ).toMatchObject({ action: 'approve', minutes: 55 });
   });
 
@@ -1628,15 +1679,36 @@ describe('overtime evidence next to the decision', () => {
     const ids = { comparison_group: 'warehouse' as const, warehouse_staff_ids: ['s1', 'w2'] };
     expect(overtimeAutoDecision(priced, withPeople([], {}, ids)).action).toBe('ask');
     expect(
-      overtimeAutoDecision(priced, withPeople([{ name: 'نور', in: '16:10', out: '23:00' }], {}, ids))
+      overtimeAutoDecision(
+        priced,
+        withPeople([{ name: 'نور', in: '16:10', out: '23:00' }], {}, ids)
+      )
     ).toMatchObject({ action: 'approve', minutes: 40 });
     const open = [
-      { staff_id: 'w2', date: '2026-11-01', branch: 'فرع الشامي', first_in: '2026-11-01T08:00:00Z', last_out: '2026-11-01T20:00:00Z', status: 'pending_review' },
-      { staff_id: 's9', date: '2026-11-01', branch: 'المخزن', first_in: '2026-11-01T08:00:00Z', last_out: '2026-11-01T20:00:00Z', status: 'pending_review' },
+      {
+        staff_id: 'w2',
+        date: '2026-11-01',
+        branch: 'فرع الشامي',
+        first_in: '2026-11-01T08:00:00Z',
+        last_out: '2026-11-01T20:00:00Z',
+        status: 'pending_review',
+      },
+      {
+        staff_id: 's9',
+        date: '2026-11-01',
+        branch: 'المخزن',
+        first_in: '2026-11-01T08:00:00Z',
+        last_out: '2026-11-01T20:00:00Z',
+        status: 'pending_review',
+      },
     ] as DrWaelDay[];
     const inWarehouse = withPeople([], {}, { ...ids, branch: 'المخزن' });
     expect(overtimeOpenColleagues(open, inWarehouse).map((d) => d.staff_id)).toEqual(['w2']);
-    const inBranch = withPeople([], {}, { comparison_group: 'branch', warehouse_staff_ids: ['w2'], branch: 'فرع الشامي' });
+    const inBranch = withPeople(
+      [],
+      {},
+      { comparison_group: 'branch', warehouse_staff_ids: ['w2'], branch: 'فرع الشامي' }
+    );
     expect(overtimeOpenColleagues(open, inBranch)).toEqual([]);
   });
 

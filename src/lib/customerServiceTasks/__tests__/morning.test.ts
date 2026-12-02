@@ -254,6 +254,46 @@ describe('transferIssues', () => {
     );
     expect(kinds).toEqual(['qty', 'missing', 'money']);
   });
+
+  it('accepts a sale at the selling price and a strip sold against a fraction of a box', () => {
+    const p = {
+      purchase: purchase('22199', 433.64, '2026-11-30T10:00:00', {
+        items: 3,
+        lines: [
+          { code: '73234', name: 'wellinta', qty: 1, price: 185.25, total: 185.25, sell_price: 248 },
+          { code: '81677', name: 'femoston', qty: 1, price: 225.5, total: 225.5, sell_price: 275 },
+          { code: '76498', name: 'blincorest', qty: 0.34, price: 67.32, total: 22.89, sell_price: 99 },
+        ],
+      }),
+      rest: [],
+      sale: sale('46738', 556, '2026-11-30T10:00:00', {
+        lines: 3,
+        items: [
+          { code: '73234', name: 'wellinta', qty: 1, price: 248, total: 248 },
+          { code: '81677', name: 'femoston', qty: 1, price: 275, total: 275 },
+          { code: '76498', name: 'blincorest', qty: 1, price: 33, total: 33 },
+        ],
+      }),
+      how: 'number' as const,
+    };
+    expect(transferIssues(p)).toEqual([]);
+  });
+
+  it('still flags two boxes against one even at the selling price', () => {
+    const p = {
+      purchase: purchase('1', 99, '2026-11-30T10:00:00', {
+        items: 1,
+        lines: [{ code: 'a', name: 'x', qty: 1, price: 70, total: 70, sell_price: 99 }],
+      }),
+      rest: [],
+      sale: sale('9', 198, '2026-11-30T10:00:00', {
+        lines: 1,
+        items: [{ code: 'a', name: 'x', qty: 2, price: 99, total: 198 }],
+      }),
+      how: 'number' as const,
+    };
+    expect(transferIssues(p).map((x) => x.kind)).toEqual(['qty', 'money']);
+  });
 });
 
 describe('one purchase on several sales', () => {
