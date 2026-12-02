@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Copy, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState, MiniBox, Panel } from '@/components/dashboard/DashboardPrimitives';
@@ -29,7 +29,14 @@ const time = (v: string | null) =>
     : '';
 
 export default function PurchaseProblems() {
-  const [day, setDay] = useState('');
+  // اليوم في اللينك (?day=2026-12-02) عشان أي حد أو أي أداة تفتح تقرير يوم معين على طول.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('day') ?? '';
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : '';
+  const setDay = useCallback(
+    (v: string) => setParams(v ? { day: v } : {}, { replace: true }),
+    [setParams]
+  );
   const [data, setData] = useState<ProblemsDay | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
