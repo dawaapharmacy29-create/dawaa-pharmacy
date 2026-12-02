@@ -190,6 +190,7 @@ import {
   type StaffDebtCategory,
 } from '@/lib/payroll/staffDebts';
 import { withPayrollRetry } from '@/lib/payroll/payrollRetry';
+import { payrollCycleTotals, type CycleTotalsInput } from '@/lib/payroll/payrollCycleTotals';
 import { getWildcardSearchHint } from '@/lib/appSearch';
 import { useAuth } from '@/hooks/useAuth';
 import { hasPermission } from '@/lib/core/permissionSystem';
@@ -323,6 +324,63 @@ function Kpi({ label, value, tone = 'gray' }: { label: string; value: string; to
       <div className={`text-[11px] ${MUTED}`}>{label}</div>
       <div className={`text-lg font-bold leading-7 ${VALUE_TONES[tone]}`}>{value}</div>
     </div>
+  );
+}
+
+/** The cycle for the owner: the cost after every incentive, what the debts take, what is paid out, and what carries over. */
+function PayrollCycleSummary({ rows, partial }: { rows: CycleTotalsInput[]; partial: boolean }) {
+  const t = useMemo(() => payrollCycleTotals(rows), [rows]);
+  if (!t.employees) return null;
+  return (
+    <section className={`${CARD} space-y-3 p-3`} aria-label="إجمالي المرتبات واللي هيترحل">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-bold text-gray-900 dark:text-slate-100">إجمالي المرتبات على التطبيق</h3>
+        <span className={`text-[11px] ${MUTED}`}>
+          {t.employees} موظف · الصافي مقرّب لتحت لأقرب جنيه{partial ? ' · لسه فيه موظفين ماتحسبوش' : ''}
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+        <Kpi label="الإجمالي بعد كل الحوافز" value={money(t.gross)} tone="green" />
+        <Kpi label="سلف وأقساط وجمعيات وديون ومسحوبات" value={money(t.debts)} tone="red" />
+        <Kpi label="خصومات تانية" value={money(t.otherDeductions)} tone="red" />
+        <Kpi label="الصافي بعد خصم السلف" value={money(t.net)} tone="violet" />
+        <Kpi label="هيتصرف فعليًا (الصافي الموجب)" value={money(t.paidOut)} tone="blue" />
+      </div>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h4 className="text-xs font-bold text-gray-900 dark:text-slate-100">اللي هيترحل للشهر الجاي</h4>
+          <span className={`text-[11px] ${MUTED}`}>
+            عليهم {money(t.owedNextMonth)} (صافي بالسالب) · باقي أقساط {money(t.installmentsLeft)}
+          </span>
+        </div>
+        {t.carry.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className={MUTED}>
+                  <th className="py-1 text-right font-bold">الموظف</th>
+                  <th className="py-1 text-right font-bold">باقي مديونية (صافي بالسالب)</th>
+                  <th className="py-1 text-right font-bold">باقي الأقساط</th>
+                  <th className="py-1 text-right font-bold">الإجمالي اللي هيترحل</th>
+                </tr>
+              </thead>
+              <tbody>
+                {t.carry.map((c) => (
+                  <tr key={c.name} className="border-t border-gray-100 dark:border-slate-800">
+                    <td className="py-1 font-bold text-gray-900 dark:text-slate-100">{c.name}</td>
+                    <td className={`py-1 ${c.owed ? VALUE_TONES.red : MUTED}`}>{c.owed ? money(c.owed) : '—'}</td>
+                    <td className={`py-1 ${c.installments ? VALUE_TONES.amber : MUTED}`}>{c.installments ? money(c.installments) : '—'}</td>
+                    <td className="py-1 font-bold text-gray-900 dark:text-slate-100">{money(c.owed + c.installments)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className={`text-xs ${MUTED}`}>مفيش حاجة هتترحل: كل الصافي بالموجب ومفيش أقساط باقية.</p>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -6711,6 +6769,10 @@ function SalariesTab({
             <Kpi label="الخصومات" value={sum((r) => r.adjustments.deductions_total)} tone="red" />
             <Kpi label={loading || failed ? "صافي النتائج الظاهرة" : "صافي الإجمالي"} value={sum((r) => r.display_net_salary)} tone="violet" />
           </div>
+          <PayrollCycleSummary
+            rows={(rows || []).flatMap((r) => (r.row ? [{ name: byId.get(r.staffId)?.name || '', row: r.row }] : []))}
+            partial={loading || failed > 0}
+          />
           {failed || blocked ? (
             <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-bold ${TONES.amber}`}>
               <span>

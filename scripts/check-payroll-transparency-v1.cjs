@@ -122,7 +122,7 @@ assertContains(legacyStatementPdf, "'نهائي ومعتمد' : data.finalizatio
 assertContains(legacyStatementPdf, '/dawaa-logo-full.jpeg', 'Dawaa logo in statement header');
 assertContains(legacyStatementPdf, 'الدخول / الخروج', 'attendance punch transparency');
 assertContains(legacyStatementPdf, 'الإجازات والأذونات خلال الدورة', 'time off detail table');
-assertContains(legacyStatementPdf, 'الحوافز والخصومات والنقاط', 'employee-visible transaction audit');
+assertContains(legacyStatementPdf, 'No points box', 'points box removed by owner decision 2026-12-02');
 assertContains(legacyStatementPdf, 'التسويات المالية اليدوية', 'manual payroll ledger disclosure');
 assertContains(legacyStatementPdf, 'Fingerprint', 'employee statement transparency: Fingerprint');
 assertContains(legacyStatementPdf, 'requireFinalized', 'final PDF frozen guard option');
