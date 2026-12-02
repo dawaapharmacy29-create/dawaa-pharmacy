@@ -45,7 +45,10 @@ export async function downloadPayrollStatementArchive(
           prefetched: await current,
           renderer,
         });
-        files[fileName] = new Uint8Array(pdf.output('arraybuffer'));
+        // Two employees with the same name keep both files.
+        let name = fileName;
+        for (let n = 2; files[name]; n += 1) name = fileName.replace(/\.pdf$/,' (' + n + ').pdf');
+        files[name] = new Uint8Array(pdf.output('arraybuffer'));
       } catch {
         failures.push(employee.name);
       }
@@ -61,7 +64,7 @@ export async function downloadPayrollStatementArchive(
   const url = URL.createObjectURL(new Blob([archive], { type: 'application/zip' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = `كشوف-رواتب-${cycle}.zip`;
+  link.download = `كشوف مرتبات ${cycle}.zip`;
   try {
     link.click();
   } finally {

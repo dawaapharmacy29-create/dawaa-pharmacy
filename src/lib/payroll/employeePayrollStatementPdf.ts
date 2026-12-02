@@ -17,7 +17,7 @@ function esc(value: unknown) {
   return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 }
 
-function deliveryPageHtml(statement: Awaited<ReturnType<typeof buildLegacyEmployeePayrollStatementPdf>>['statement']) {
+export function deliveryPageHtml(statement: Awaited<ReturnType<typeof buildLegacyEmployeePayrollStatementPdf>>['statement']) {
   const financial = statement.financial;
   const breakdown = financial.delivery_breakdown || {};
   const preview = (breakdown.preview || statement.delivery_preview || {}) as Record<string, unknown>;
@@ -39,9 +39,16 @@ function deliveryPageHtml(statement: Awaited<ReturnType<typeof buildLegacyEmploy
   const excluded = Math.max(0, num(get(activity, 'orders_total')) - num(get(activity, 'orders_counted')));
   const pending = num(get(activity, 'orders_pending')) + num(get(activity, 'trips_pending'));
   const baseHours = num(get(earnings, 'base_hours'));
+  const terms = (get(classification, 'cycle_terms') || {}) as Record<string, unknown>;
+  const byFingerprint = get(terms, 'hours_mode') === 'fingerprint';
+  // Orders and trips the owner added by hand (no delivery-app account, or counted outside it) and other additions.
+  const manual = (financial.manual_ledger?.entries || [])
+    .map((entry) => entry as Record<string, unknown>)
+    .filter((entry) => entry.entry_kind === 'earning');
+  const manualTotal = manual.reduce((sum, entry) => sum + num(entry.signed_amount), 0);
   const total =
     num(breakdown.base_salary) + num(breakdown.approved_overtime) + num(breakdown.order_pay) + num(breakdown.trip_pay) +
-    num(breakdown.monthly_incentive) + num(breakdown.quarterly_incentive);
+    num(breakdown.monthly_incentive) + num(breakdown.quarterly_incentive) + manualTotal;
   const plain = (value: number, digits = 0) => value.toLocaleString('ar-EG', { maximumFractionDigits: digits });
 
   const th = 'padding:7px 8px;font-size:9.5px;font-weight:800;color:#fff;background:#0b8c86;text-align:center';
@@ -52,12 +59,19 @@ function deliveryPageHtml(statement: Awaited<ReturnType<typeof buildLegacyEmploy
     '<td style="' + td + '">' + esc(count) + '</td><td style="' + td + '">' + esc(rate) + '</td>' +
     '<td style="' + td + ';font-weight:800">' + esc(money(amount)) + '</td></tr>';
   const rows = [
-    line('ساعات الشغل', baseHours ? plain(baseHours, 2) + ' س' : '-', hourly ? money(hourly) : '-', breakdown.base_salary),
+    line(byFingerprint ? 'ساعات الشغل بالبصمة' : 'ساعات الشغل', baseHours ? plain(baseHours, 2) + ' س' : '-', hourly ? money(hourly) : '-', breakdown.base_salary, byFingerprint ? 'من غير خصم تأخير أو خروج بدري ومن غير أوفر تايم' : ''),
     num(breakdown.approved_overtime) ? line('أوفر تايم معتمد', '-', '-', breakdown.approved_overtime) : '',
-    line('أوردرات عادية', plain(x1), money(orderRate), x1 * orderRate),
+    x1 || !manual.length ? line('أوردرات عادية', plain(x1), money(orderRate), x1 * orderRate) : '',
     x15 ? line('أوردرات بـ 1.5', plain(x15), money(orderRate * 1.5), x15 * orderRate * 1.5) : '',
-    line('مشاوير معتمدة', plain(trips), money(tripRate), breakdown.trip_pay),
-    line('حافز التقييم الشهري', '-', '-', breakdown.monthly_incentive, approval ? 'معتمد من الإدارة' : ''),
+    trips || !manual.length ? line('مشاوير معتمدة', plain(trips), money(tripRate), breakdown.trip_pay) : '',
+    ...manual.map((entry) => {
+      const meta = (entry.metadata || {}) as Record<string, unknown>;
+      const count = num(meta.count);
+      const rate = num(meta.rate);
+      const name = meta.kind === 'orders' ? 'أوردرات (تسجيل يدوي)' : meta.kind === 'trips' ? 'مشاوير (تسجيل يدوي)' : String(entry.reason || 'إضافة');
+      return line(name, count ? plain(count) : '-', rate ? money(rate) : '-', entry.signed_amount, 'إضافة بقرار الإدارة');
+    }),
+    num(breakdown.monthly_incentive) ? line('حافز الشهر', '-', '-', breakdown.monthly_incentive, approval ? 'معتمد من الإدارة' : '') : '',
     num(breakdown.quarterly_incentive) ? line('حافز 3 شهور', '-', '-', breakdown.quarterly_incentive, approval ? 'معتمد من الإدارة' : '') : '',
   ].join('');
 
@@ -77,7 +91,7 @@ function deliveryPageHtml(statement: Awaited<ReturnType<typeof buildLegacyEmploy
     '<table style="width:100%;border-collapse:collapse;border:1px solid #d9e4e5;border-radius:10px;overflow:hidden">' +
       '<thead><tr><th style="' + th + ';text-align:right">البند</th><th style="' + th + '">العدد</th><th style="' + th + '">السعر</th><th style="' + th + '">المبلغ</th></tr></thead>' +
       '<tbody>' + rows + '</tbody>' +
-      '<tfoot><tr><td colspan="3" style="' + td + ';text-align:right;font-weight:900;background:#e7f5f3">إجمالي الدليفري قبل الخصومات</td>' +
+      '<tfoot><tr><td colspan="3" style="' + td + ';text-align:right;font-weight:900;background:#e7f5f3">إجمالي المستحقات قبل الخصومات</td>' +
       '<td style="' + td + ';font-weight:900;background:#e7f5f3">' + esc(money(total)) + '</td></tr></tfoot>' +
     '</table>' +
     '<div style="margin-top:6px;font-size:8.5px;color:#6b7f86">الأوردرات والمشاوير المعتمدة بس من برنامج الدليفري' +
