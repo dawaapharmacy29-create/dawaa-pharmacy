@@ -124,9 +124,12 @@ export type TransferLine = {
   sell_price?: number;
 };
 
-/** A transfer line as one side of the item-by-item compare. */
+/**
+ * A transfer line as one side of the item-by-item compare. Sale lines of فرع شكري carry the whole line
+ * value in the price and no total, so a missing total is the price, not price × qty.
+ */
 export const saleSide = (l: TransferLine) => ({
-  code: l.code, name: l.name, qty: l.qty, price: l.price, total: l.total,
+  code: l.code, name: l.name, qty: l.qty, price: l.price, total: l.total || l.price,
 });
 export const purchaseSide = (l: TransferLine) => ({
   code: l.code, name: l.name, qty: l.qty, price: l.price, total: l.total, sellPrice: l.sell_price,
