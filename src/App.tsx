@@ -63,6 +63,7 @@ const PurchaseInvoiceReview = lazy(() => import('@/pages/PurchaseInvoiceReview')
 const PurchaseReturns = lazy(() => import('@/pages/PurchaseReturns'));
 const PurchaseCycleReport = lazy(() => import('@/pages/PurchaseCycleReport'));
 const PurchaseReview = lazy(() => import('@/pages/PurchaseReview'));
+const PurchaseProblems = lazy(() => import('@/pages/PurchaseProblems'));
 const UncodedInvoicesAnalysis = lazy(() => import('@/pages/UncodedInvoicesAnalysis'));
 const InventoryStock = lazy(() => import('@/pages/InventoryStock'));
 const StockLiberation = lazy(() => import('@/pages/StockLiberation'));
@@ -666,6 +667,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             {routeSuspense(<PurchaseReview />, 'مراجعة المشتريات')}
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/purchase-problems"
+        element={
+          <ProtectedRoute>
+            {routeSuspense(<PurchaseProblems />, 'مشاكل المشتريات والتحويلات')}
           </ProtectedRoute>
         }
       />

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, RefreshCw, Search, Upload } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, Loader2, RefreshCw, Search, Upload } from 'lucide-react';
 import { EmptyState, Panel } from '@/components/dashboard/DashboardPrimitives';
 import MonthPurchases from '@/components/purchase-review/MonthPurchases';
 import NeedsReview, { readDismissed } from '@/components/purchase-review/NeedsReview';
@@ -151,6 +152,13 @@ export default function PurchaseReview() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <Link
+              to="/purchase-problems"
+              className="dawaa-badge dawaa-badge--warning gap-1 rounded-xl px-3 py-2 text-sm font-black"
+            >
+              <AlertTriangle className="h-4 w-4" />
+              مشاكل اليوم
+            </Link>
             <input
               ref={fileInput}
               type="file"

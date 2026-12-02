@@ -1037,6 +1037,7 @@ export const ROUTE_PERMISSION_MAP: Record<string, string | string[]> = {
   '/purchase-returns': 'view_purchases',
   '/purchase-cycle-report': 'view_purchases',
   '/purchase-review': 'view_purchases',
+  '/purchase-problems': 'view_purchases',
   '/uncoded-invoices': 'view_sales_reports',
   '/inventory-stock': 'view_purchases',
   '/stock-liberation': 'view_purchases',
