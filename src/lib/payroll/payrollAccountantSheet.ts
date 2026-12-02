@@ -3,6 +3,7 @@
 // rows already shown on «كشف الرواتب»; nothing is recomputed. The branch is the employee's branch in the app.
 import type { EmployeePayrollFinancialCompositionV2 } from './payrollFinancialCompositionService';
 import { staffDebtTotals } from './staffDebts';
+import { workRuleLedgerTotals, type WorkRuleLedgerLine } from './workRuleLedger';
 
 export type AccountantSheetStaff = {
   staff_id: string;
@@ -18,6 +19,8 @@ export type AccountantSheetRow = {
   overtime: number;
   allowances: number;
   incentives: number;
+  /** Rewards of the owner's work rules (قواعد الشغل), net of the ones cancelled. */
+  ruleRewards: number;
   delivery: number;
   gross: number;
   advance: number;
@@ -26,10 +29,14 @@ export type AccountantSheetRow = {
   jamiya: number;
   debt: number;
   medicine: number;
+  /** Penalties of the owner's work rules, net of the ones cancelled. */
+  rulePenalties: number;
   otherDeductions: number;
   deductions: number;
   net: number;
   notes: string;
+  /** Every work rule applied this cycle, for the «تفصيل القواعد» sheet. */
+  ruleLines: WorkRuleLedgerLine[];
 };
 
 export type AccountantSheetSection = { branch: string; rows: AccountantSheetRow[] };
@@ -103,20 +110,26 @@ export function accountantSheetRow(
     : 0;
   const attendance = r2(num(e.base_salary));
   const overtime = r2(num(e.approved_overtime));
-  const allowances = r2(num(e.manual_other_incentives) + num(a.manual_adjustment));
+  // Work rules land on the ledger as additions and deductions; they get columns of their own. A cancelled rule is an
+  // adjustment that undoes it: netted inside its own column, so the gross and the deductions both drop by it.
+  const rules = workRuleLedgerTotals(entries);
+  const allowances = r2(
+    num(e.manual_other_incentives) + num(a.manual_adjustment) - rules.earned - rules.adjustments
+  );
   const incentives = r2(num(e.automated_incentives_total) - delivery + num(e.list_incentive));
-  const gross = r2(attendance + overtime + allowances + incentives + delivery);
+  const gross = r2(attendance + overtime + allowances + incentives + rules.rewards + delivery);
   const debtSum =
     debts.cash_advance +
     debts.advance_installment +
     debts.jamiya +
     debts.debt +
     debts.medicine_withdrawal;
-  const deductions = r2(num(a.deductions_total));
+  const deductions = r2(num(a.deductions_total) - rules.penaltyReversals);
   // Whole pounds, rounded down (owner decision 2026-12-02): 7000.58 is paid as 7000.
   const net = Math.trunc(r2(num(row.display_net_salary)));
   const notes = [
     net < 0 ? 'الخصومات أكبر من المستحق: الفرق يترحل عليه' : '',
+    rules.lines.length ? 'قواعد: ' + rules.summary : '',
     ...entries
       .filter(
         (entry) =>
@@ -132,6 +145,7 @@ export function accountantSheetRow(
     overtime,
     allowances,
     incentives,
+    ruleRewards: rules.rewards,
     delivery,
     gross,
     advance: debts.cash_advance,
@@ -140,10 +154,12 @@ export function accountantSheetRow(
     jamiya: debts.jamiya,
     debt: debts.debt,
     medicine: debts.medicine_withdrawal,
-    otherDeductions: r2(deductions - debtSum),
+    rulePenalties: rules.penalties,
+    otherDeductions: r2(deductions - debtSum - rules.penalties),
     deductions,
     net,
     notes: notes.join(' · '),
+    ruleLines: rules.lines,
   };
 }
 
@@ -180,7 +196,7 @@ export function accountantSheetTitle(cycle: string) {
 }
 
 type Column = {
-  key: keyof AccountantSheetRow | 'n' | 'sign';
+  key: Exclude<keyof AccountantSheetRow, 'ruleLines'> | 'n' | 'sign';
   header: string;
   width: number;
   money?: boolean;
@@ -194,6 +210,7 @@ const COLUMNS: Column[] = [
   { key: 'overtime', header: 'أوفر تايم', width: 11, money: true, tone: 'earn' },
   { key: 'allowances', header: 'إضافات بقرار الإدارة', width: 13, money: true, tone: 'earn' },
   { key: 'incentives', header: 'حوافز', width: 11, money: true, tone: 'earn' },
+  { key: 'ruleRewards', header: 'مكافآت القواعد', width: 11, money: true, tone: 'earn' },
   { key: 'delivery', header: 'خدمة التوصيل', width: 12, money: true, tone: 'earn' },
   { key: 'gross', header: 'إجمالي المستحق', width: 13, money: true, tone: 'earn' },
   { key: 'advance', header: 'سلفة', width: 10, money: true, tone: 'ded' },
@@ -202,6 +219,7 @@ const COLUMNS: Column[] = [
   { key: 'jamiya', header: 'جمعية', width: 10, money: true, tone: 'ded' },
   { key: 'debt', header: 'ديون', width: 10, money: true, tone: 'ded' },
   { key: 'medicine', header: 'مسحوبات', width: 10, money: true, tone: 'ded' },
+  { key: 'rulePenalties', header: 'جزاءات القواعد', width: 11, money: true, tone: 'ded' },
   { key: 'otherDeductions', header: 'خصومات أخرى', width: 11, money: true, tone: 'ded' },
   { key: 'deductions', header: 'إجمالي الخصومات', width: 13, money: true, tone: 'ded' },
   { key: 'net', header: 'صافي المرتب', width: 14, money: true, tone: 'net' },
@@ -315,13 +333,24 @@ export async function buildAccountantWorkbook(sections: AccountantSheetSection[]
           };
         } else if (c.key === 'deductions') {
           cell.value = {
-            formula: ['advance', 'installment', 'jamiya', 'debt', 'medicine', 'otherDeductions']
+            formula: [
+              'advance',
+              'installment',
+              'jamiya',
+              'debt',
+              'medicine',
+              'rulePenalties',
+              'otherDeductions',
+            ]
               .map((k) => `${col(k as Column['key'])}${r}`)
               .join('+'),
             result: row.deductions,
           };
         } else if (c.key === 'net') {
-          cell.value = { formula: `TRUNC(${col('gross')}${r}-${col('deductions')}${r})`, result: row.net };
+          cell.value = {
+            formula: `TRUNC(${col('gross')}${r}-${col('deductions')}${r})`,
+            result: row.net,
+          };
         } else cell.value = row[c.key];
         cell.font = {
           name: FONT,
@@ -423,7 +452,8 @@ export async function buildAccountantWorkbook(sections: AccountantSheetSection[]
   sheet.mergeCells(r, 2, r + 1, 12);
   const note = sheet.getCell(r, 2);
   note.value =
-    'إجمالي المستحق = حضور وانصراف + أوفر تايم + إضافات بقرار الإدارة + حوافز + خدمة التوصيل. الصافي = إجمالي المستحق − إجمالي الخصومات. ' +
+    'إجمالي المستحق = حضور وانصراف + أوفر تايم + إضافات بقرار الإدارة + حوافز + مكافآت القواعد + خدمة التوصيل. الصافي = إجمالي المستحق − إجمالي الخصومات. ' +
+    'مكافآت وجزاءات القواعد = قواعد الشغل اللي اتسجلت في البرنامج، وتفصيلها في ورقة «تفصيل القواعد». ' +
     '«باقي القسط» للعلم بس ومش داخل في الحساب. الصافي بالسالب معناه إن الخصومات أكبر من المستحق والفرق يترحل على الموظف.';
   note.font = { name: FONT, size: 9, italic: true, color: { argb: 'FF546E7A' } };
   note.alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
@@ -437,6 +467,70 @@ export async function buildAccountantWorkbook(sections: AccountantSheetSection[]
     cell.font = { name: FONT, size: 11, bold: true };
   });
   sheet.pageSetup.printArea = `A1:${letter(width)}${r}`;
+
+  // Every work rule applied this cycle: the day, who, the rule, the amount and who recorded it.
+  const ruleRows = sections.flatMap((section) =>
+    section.rows.flatMap((row) =>
+      row.ruleLines.map((line) => ({ ...line, name: row.name, branch: section.branch }))
+    )
+  );
+  if (ruleRows.length) {
+    const rulesSheet = workbook.addWorksheet('تفصيل القواعد', {
+      views: [{ rightToLeft: true, showGridLines: false }],
+    });
+    const headers = ['اليوم', 'الموظف', 'الفرع', 'البند', 'مكافأة', 'جزاء', 'ملاحظة', 'سجّله'];
+    [12, 24, 14, 40, 11, 11, 36, 18].forEach((w, i) => {
+      rulesSheet.getColumn(i + 1).width = w;
+    });
+    headers.forEach((h, i) => {
+      const cell = rulesSheet.getCell(1, i + 1);
+      cell.value = h;
+      cell.font = { name: FONT, size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = fill(i === 4 ? COLORS.earn : i === 5 ? COLORS.ded : COLORS.header);
+      cell.alignment = { horizontal: 'center' };
+      cell.border = box;
+    });
+    ruleRows.forEach((line, i) => {
+      [
+        line.date,
+        line.name,
+        line.branch,
+        line.title,
+        line.amount > 0 ? line.amount : null,
+        line.amount < 0 ? -line.amount : null,
+        line.note,
+        line.by,
+      ].forEach((v, j) => {
+        const cell = rulesSheet.getCell(i + 2, j + 1);
+        cell.value = v;
+        cell.font = { name: FONT, size: 10, strike: line.cancelled };
+        if (j === 4 || j === 5) cell.numFmt = MONEY;
+        cell.border = box;
+      });
+    });
+    const last = ruleRows.length + 1;
+    rulesSheet.getCell(last + 1, 4).value = 'الإجمالي (من غير الملغي)';
+    rulesSheet.getCell(last + 1, 4).font = { name: FONT, size: 11, bold: true };
+    [5, 6].forEach((c) => {
+      const cell = rulesSheet.getCell(last + 1, c);
+      cell.value = {
+        formula: `SUM(${letter(c)}2:${letter(c)}${last})`,
+        result: ruleRows
+          .filter((l) => !l.cancelled)
+          .reduce((sum, l) => sum + (c === 5 ? Math.max(l.amount, 0) : Math.max(-l.amount, 0)), 0),
+      };
+      cell.numFmt = MONEY;
+      cell.font = { name: FONT, size: 11, bold: true };
+    });
+    // Cancelled lines are struck through and left out of the totals.
+    ruleRows.forEach((line, i) => {
+      if (!line.cancelled) return;
+      [5, 6].forEach((c) => {
+        rulesSheet.getCell(i + 2, c).value = null;
+      });
+      rulesSheet.getCell(i + 2, 7).value = 'اتلغى' + (line.note ? ' · ' + line.note : '');
+    });
+  }
   workbook.calcProperties = { fullCalcOnLoad: true };
   return workbook;
 }

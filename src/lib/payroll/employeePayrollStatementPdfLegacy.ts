@@ -2,6 +2,7 @@ import { getEmployeePayrollStatementV1, type EmployeePayrollStatementV1 } from '
 import { getEvaluationApproval } from '@/lib/evaluationLab/cycleApproval';
 import { supabase } from '@/lib/supabase';
 import { withPayrollRetry } from './payrollRetry';
+import { ruleCounts, rulesForGroup, workRuleGroupOf, WORK_RULE_GROUP_LABEL, WORK_RULES_APPLICATION, type WorkRule } from './workRulesService';
 import { STAFF_DEBT_CATEGORIES, STAFF_DEBT_LABELS, remainingInstallments, staffDebtSum, staffDebtTotals } from './staffDebts';
 
 // Employee payroll statement PDF (owner decisions 2026-11-24 and 2026-12-02):
@@ -565,19 +566,77 @@ function rankingPage(data: EmployeePayrollStatementV1, scorecard: Scorecard, sta
   return pageShell(data, 'كشف المرتب · ترتيب الدكاترة', sections.join('') + note + (advice ? '<div style="margin-top:12px">' + advice + '</div>' : ''), pageNo, status);
 }
 
-export function buildStatementPages(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval, scorecard: Scorecard | null, page2Extra = '') {
+// ---------- last page: the work rules of the employee's role and what was applied this cycle ----------
+export type WorkRulesStatement = {
+  role: string | null;
+  name: string | null;
+  rules: WorkRule[];
+  incidents: { rule_code: string; status: 'charged' | 'warning' | 'capped' | 'reversed'; applied_amount: number; incident_date: string; doubled: boolean }[];
+};
+
+function workRulesPage(data: EmployeePayrollStatementV1, rules: WorkRulesStatement, status: string, pageNo: string) {
+  const group = workRuleGroupOf({ name: rules.name || data.staff.name, role: rules.role, delivery: data.delivery_mode });
+  const mine = rulesForGroup(rules.rules, group);
+  if (!group || !mine.length) return '';
+  const counts = ruleCounts(rules.incidents);
+  const live = rules.incidents.filter((i) => i.status !== 'reversed');
+  const sum = (kind: 'penalty' | 'reward') => live
+    .filter((i) => i.status === 'charged' && mine.find((r) => r.code === i.rule_code)?.rule_kind === kind)
+    .reduce((total, i) => total + num(i.applied_amount), 0);
+  const notYet = data.cycle.month_cycle < '2026-12';
+  const list = (kind: 'penalty' | 'reward') => {
+    const items = mine.filter((r) => r.rule_kind === kind);
+    const color = kind === 'reward' ? C.teal : C.red;
+    const rows = items.map((r) => {
+      const c = counts.get(r.code);
+      return [
+        '<span style="white-space:normal">' + esc(r.title) + (r.details && r.code !== 'doctor_handover_error' ? '<span style="color:' + C.muted + ';font-size:8px"> · ' + esc(r.details) + '</span>' : '') + '</span>',
+        '<b style="color:' + color + '">' + (kind === 'reward' ? '+' : '−') + ar(r.amount) + '</b>',
+        c ? '<b>' + ar(c.times) + ' مرة</b>' : '<span style="color:' + C.faint + '">-</span>',
+        c && c.amount ? '<b style="color:' + color + '">' + esc(money(c.amount)) + '</b>' : '<span style="color:' + C.faint + '">-</span>',
+      ];
+    });
+    return box(h2(kind === 'reward' ? 'المكافآت' : 'الجزاءات', kind === 'reward' ? 'اتضاف لك الشهر ده ' + esc(money(sum('reward'))) : 'اتخصم منك الشهر ده ' + esc(money(sum('penalty')))) +
+      table(rows, ['البند', 'المبلغ', 'اتطبق عليك', kind === 'reward' ? 'اتضاف' : 'اتخصم'], ['58%', '12%', '15%', '15%']), 'margin-bottom:9px');
+  };
+  const handover = group === 'doctor' ? box(h2('تسليم الشيفت', 'أي حاجة ناقصة = خطأ تسليم شيفت') +
+    '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px">' +
+    ['النقدية تتعد وتتكتب في الجروب برقمها', 'أجهزة الضغط والسكر والاستنشاق', 'الريون منظم', 'الاسكانر والشاحن']
+      .map((t) => '<div style="background:' + C.tealSoft + ';border-radius:10px;padding:7px 9px;font-size:9.5px;font-weight:700;color:' + C.tealDark + '">✓ ' + esc(t) + '</div>').join('') +
+    '</div>', 'margin-bottom:9px') : '';
+  const how = box(h2('إزاي القواعد بتتطبق') +
+    '<div style="font-size:9.5px;line-height:1.8;color:' + C.ink + '">' +
+    WORK_RULES_APPLICATION.map((line) => '• ' + esc(line)).join('<br/>') + '</div>');
+  const intro = '<div style="margin-bottom:9px;padding:8px 12px;border-radius:12px;background:' + (notYet ? C.amberSoft : C.soft) + ';font-size:10px;line-height:1.7;color:' + C.ink + '">' +
+    (notYet
+      ? '<b>القواعد دي بتبدأ من دورة ديسمبر (٢٦/١١ – ٢٥/١٢).</b> أول أسبوع تنبيه بس من غير خصم. اقرأها كويس عشان تعرف المطلوب منك ومكافآت الشغل الكويس.'
+      : 'دي قواعد شغل ' + esc(WORK_RULE_GROUP_LABEL[group]) + ' وقواعد الكل. جنب كل بند كام مرة اتطبق عليك الشهر ده.') +
+    '</div>';
+  return pageShell(data, 'كشف المرتب · قواعد شغلك', intro + handover + list('penalty') + list('reward') + how, pageNo, status);
+}
+
+export function buildStatementPages(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval, scorecard: Scorecard | null, page2Extra = '', workRules: WorkRulesStatement | null = null) {
   const status = data.financial.frozen ? 'نهائي ومعتمد' : data.finalization.ready ? 'جاهز للاعتماد' : 'معاينة';
   // Doctors get a third page with every doctor's rank (owner decision 2026-12-02); everyone else stays at two.
   const ranked = !data.delivery_mode && scorecard && scorecard.rows.some((r) => r.id === data.staff.id) ? scorecard : null;
-  const total = ranked ? 3 : 2;
+  const hasRules = Boolean(workRules && workRulesPage(data, workRules, status, ''));
+  const total = (ranked ? 3 : 2) + (hasRules ? 1 : 0);
   const label = (n: number) => 'صفحة ' + ar(n) + ' من ' + ar(total);
   const out: { advice?: string } = {};
   const pages = [salaryPage(data, status, label(1)), incentivePage(data, evaluation, scorecard, page2Extra, status, label(2), out)];
   if (ranked) pages.push(rankingPage(data, ranked, status, label(3), out.advice));
+  if (hasRules && workRules) pages.push(workRulesPage(data, workRules, status, label(pages.length + 1)));
   return pages;
 }
 
-type StatementData = { data: EmployeePayrollStatementV1; evaluation: EvaluationApproval; scorecard: Scorecard | null };
+type StatementData = { data: EmployeePayrollStatementV1; evaluation: EvaluationApproval; scorecard: Scorecard | null; workRules?: WorkRulesStatement | null };
+
+async function getWorkRulesStatement(staffId: string, monthCycle: string): Promise<WorkRulesStatement | null> {
+  const { data, error } = await supabase.rpc('get_work_rules_statement_v1' as never, { p_staff_id: staffId, p_month_cycle: monthCycle } as never);
+  if (error || !data) return null;
+  const value = data as unknown as WorkRulesStatement;
+  return Array.isArray(value.rules) ? { ...value, rules: value.rules.map((r) => ({ ...r, amount: num(r.amount) })) } : null;
+}
 
 // One read of the doctors' scorecard per cycle serves every statement of an archive.
 const scorecards = new Map<string, Promise<Scorecard | null>>();
@@ -603,13 +662,15 @@ function getDoctorScorecard(monthCycle: string) {
 
 /** The statement, the approved evaluation and the doctors' scorecard of one employee (retried when it times out). */
 export async function fetchEmployeePayrollStatementData(staffId: string, monthCycle: string): Promise<StatementData> {
-  const [data, evaluation, scorecard] = await Promise.all([
+  const [data, evaluation, scorecard, workRules] = await Promise.all([
     withPayrollRetry(() => getEmployeePayrollStatementV1(staffId, monthCycle)),
     // The statement still prints without the evaluation (none approved yet, or not allowed to read it).
     getEvaluationApproval(staffId, monthCycle).catch(() => null),
     getDoctorScorecard(monthCycle),
+    // And without the work rules page when they cannot be read.
+    getWorkRulesStatement(staffId, monthCycle).catch(() => null),
   ]);
-  return { data, evaluation, scorecard };
+  return { data, evaluation, scorecard, workRules };
 }
 
 /** The employee's name only, short (owner decision 2026-12-02): «د اميرة.pdf», «د مغازي.pdf», «احمد وجيه.pdf». */
@@ -720,13 +781,13 @@ export async function buildEmployeePayrollStatementPdf(
     renderer?: StatementRenderer;
   } = {}
 ) {
-  const { data, evaluation, scorecard } = options.prefetched ?? (await fetchEmployeePayrollStatementData(staffId, monthCycle));
+  const { data, evaluation, scorecard, workRules } = options.prefetched ?? (await fetchEmployeePayrollStatementData(staffId, monthCycle));
   if (options.requireFinalized && (data.statement_mode !== 'finalized_snapshot_v2' || data.financial.frozen !== true)) {
     throw new Error('finalized_payroll_statement_not_frozen');
   }
   const renderer = options.renderer ?? (await createStatementRenderer());
   try {
-    const pdf = await renderer.render(buildStatementPages(data, evaluation, scorecard, options.page2Extra ? options.page2Extra(data) : ''));
+    const pdf = await renderer.render(buildStatementPages(data, evaluation, scorecard, options.page2Extra ? options.page2Extra(data) : '', workRules ?? null));
     return {
       pdf,
       fileName: statementFileName(data.staff.name),
