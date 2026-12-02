@@ -627,10 +627,12 @@ export async function fetchEmployeePayrollStatementData(staffId: string, monthCy
   return { data, evaluation, scorecard };
 }
 
-/** «كشف مرتب نوفمبر ٢٠٢٦ - أحمد وجيه.pdf». */
-export function statementFileName(name: string, monthCycle: string, frozen: boolean) {
-  const clean = Array.from(name, (char) => (char.charCodeAt(0) < 32 ? '-' : char)).join('').replace(/[<>:"/\\|?*]/g, '-').replace(/\s+/g, ' ').trim();
-  return (frozen ? '' : 'معاينة ') + 'كشف مرتب ' + monthTitle(monthCycle) + ' - ' + clean + '.pdf';
+/** The employee's name only, short (owner decision 2026-12-02): «د اميرة.pdf», «د مغازي.pdf», «احمد وجيه.pdf». */
+export function statementFileName(name: string) {
+  const clean = Array.from(name, (char) => (char.charCodeAt(0) < 32 ? ' ' : char)).join('')
+    .replace(/^\s*د\s*[/\\.]\s*/, 'د ')
+    .replace(/[<>:"/\\|?*]/g, ' ').replace(/\s+/g, ' ').trim();
+  return (clean || 'كشف مرتب') + '.pdf';
 }
 
 const STATEMENT_FONTS =
@@ -742,7 +744,7 @@ export async function buildEmployeePayrollStatementPdf(
     const pdf = await renderer.render(buildStatementPages(data, evaluation, scorecard, options.page2Extra ? options.page2Extra(data) : ''));
     return {
       pdf,
-      fileName: statementFileName(data.staff.name, data.cycle.month_cycle, data.financial.frozen === true),
+      fileName: statementFileName(data.staff.name),
       statement: data,
     };
   } finally {
