@@ -132,6 +132,7 @@ export const GROUPS: NavGroup[] = [
     { path: '/internal-codes', icon: BarChart3, label: 'الأكواد الداخلية', permission: 'view_sales_reports' },
     { path: '/purchases', icon: FileSpreadsheet, label: 'المشتريات', permission: 'view_purchases' },
     { path: '/purchase-review', icon: WalletCards, label: 'مراجعة المشتريات', allowedRoles: ['general_manager', 'executive_manager', 'admin'] },
+    { path: '/purchase-problems', icon: AlertTriangle, label: 'مشاكل المشتريات والتحويلات', allowedRoles: ['general_manager', 'executive_manager', 'admin'] },
     { path: '/uncoded-invoices', icon: FileSpreadsheet, label: 'الفواتير اللي مش متكودة', allowedRoles: ['general_manager', 'executive_manager', 'admin'] },
     { path: '/inventory-stock', icon: Package, label: 'رصيد المخازن', allowedRoles: ['general_manager', 'executive_manager', 'admin'] },
     { path: '/stock-liberation', icon: AlertTriangle, label: 'تحرير المخزون: الرواكد والإكسبير', allowedRoles: ['general_manager', 'executive_manager', 'admin'] },
