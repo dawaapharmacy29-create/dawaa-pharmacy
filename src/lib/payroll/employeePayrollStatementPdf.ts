@@ -68,7 +68,7 @@ function deliveryPageHtml(statement: Awaited<ReturnType<typeof buildLegacyEmploy
 
   return '<div class="delivery-statement-block" style="margin-bottom:9px">' +
     '<div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0b8c86;padding-bottom:6px;margin-bottom:9px">' +
-      '<div style="font-size:13px;font-weight:900">تفاصيل حساب الدليفري</div>' +
+      '<div style="font-size:13px;font-weight:900">تفاصيل راتب الدليفري</div>' +
       '<div style="font-size:9px;color:#6b7f86">' +
         esc(String(get(classInfo, 'display_name') || '')) +
         (num(get(attendance, 'attended_days')) ? ' · ' + esc(plain(num(get(attendance, 'attended_days')))) + ' يوم حضور' : '') +
