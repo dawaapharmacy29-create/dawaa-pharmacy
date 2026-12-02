@@ -5369,8 +5369,17 @@ function QuickDecisions({
   const inFlight = useRef(new Set<string>());
   const refreshTimer = useRef<number | null>(null);
   const key = (day: DrWaelDay) => `${day.staff_id}-${day.date}`;
-  // Days the automatic decider left with a reason; read again with every fresh list of days.
+  // Days the automatic decider left with a reason; read again only when the set of open days changes (the
+  // days array is rebuilt on every render of the page, its content is not).
   const [holds, setHolds] = useState<Map<string, DrWaelAutoHold>>(new Map());
+  const openDays = useMemo(
+    () =>
+      days
+        .map((day) => `${day.staff_id}-${day.date}`)
+        .sort()
+        .join(','),
+    [days]
+  );
   useEffect(() => {
     let live = true;
     fetchDrWaelAutoHolds()
@@ -5386,7 +5395,7 @@ function QuickDecisions({
     return () => {
       live = false;
     };
-  }, [days]);
+  }, [openDays]);
 
   // Fresh data has the final word, except for what is still saving.
   useEffect(() => {
