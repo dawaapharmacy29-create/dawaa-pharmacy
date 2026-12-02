@@ -192,7 +192,7 @@ const COLUMNS: Column[] = [
   { key: 'role', header: 'الوظيفة', width: 12 },
   { key: 'attendance', header: 'حضور وانصراف', width: 13, money: true, tone: 'earn' },
   { key: 'overtime', header: 'أوفر تايم', width: 11, money: true, tone: 'earn' },
-  { key: 'allowances', header: 'بدلات', width: 10, money: true, tone: 'earn' },
+  { key: 'allowances', header: 'إضافات بقرار الإدارة', width: 13, money: true, tone: 'earn' },
   { key: 'incentives', header: 'حوافز', width: 11, money: true, tone: 'earn' },
   { key: 'delivery', header: 'خدمة التوصيل', width: 12, money: true, tone: 'earn' },
   { key: 'gross', header: 'إجمالي المستحق', width: 13, money: true, tone: 'earn' },
@@ -423,7 +423,7 @@ export async function buildAccountantWorkbook(sections: AccountantSheetSection[]
   sheet.mergeCells(r, 2, r + 1, 12);
   const note = sheet.getCell(r, 2);
   note.value =
-    'إجمالي المستحق = حضور وانصراف + أوفر تايم + بدلات + حوافز + خدمة التوصيل. الصافي = إجمالي المستحق − إجمالي الخصومات. ' +
+    'إجمالي المستحق = حضور وانصراف + أوفر تايم + إضافات بقرار الإدارة + حوافز + خدمة التوصيل. الصافي = إجمالي المستحق − إجمالي الخصومات. ' +
     '«باقي القسط» للعلم بس ومش داخل في الحساب. الصافي بالسالب معناه إن الخصومات أكبر من المستحق والفرق يترحل على الموظف.';
   note.font = { name: FONT, size: 9, italic: true, color: { argb: 'FF546E7A' } };
   note.alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
