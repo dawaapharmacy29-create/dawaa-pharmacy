@@ -9,6 +9,7 @@ import {
 } from '@/components/dashboard/DashboardPrimitives';
 import { useAuth } from '@/hooks/useAuth';
 import {
+  TRANSFER_AUTO_APPROVER,
   TRANSFER_MONEY_TOLERANCE,
   TRANSFER_PROBLEMS,
   loadTransferDay,
@@ -209,6 +210,9 @@ export default function MorningTransfersTab({ initialBranch = null, initialDay =
   const donePairs = rows.filter(({ p, saved }) =>
     saved && pairPurchases(p).every((purchase) => purchase.check?.status === 'ok')
   );
+  const autoCount = donePairs.filter(({ p }) =>
+    pairPurchases(p).every((purchase) => purchase.check?.by === TRANSFER_AUTO_APPROVER)
+  ).length;
   const approvedPairs = new Set(donePairs);
   const needPairs = rows.filter((row) => !approvedPairs.has(row));
   const clean = needPairs.filter(({ p, hasDetails, issues }) =>
@@ -312,7 +316,11 @@ export default function MorningTransfersTab({ initialBranch = null, initialDay =
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           <MiniBox label="محتاج مراجعة" value={String(need)} tone={need ? 'amber' : 'green'} />
           <MiniBox label="مقترح للاعتماد" value={String(clean.length)} tone="blue" />
-          <MiniBox label="معتمدة" value={String(doneCount)} tone="green" />
+          <MiniBox
+            label={autoCount ? `معتمدة (${autoCount} منهم تلقائي)` : 'معتمدة'}
+            value={String(doneCount)}
+            tone="green"
+          />
           <MiniBox
             label="من غير ربط"
             value={String(openPurchases.length + openSales.length)}

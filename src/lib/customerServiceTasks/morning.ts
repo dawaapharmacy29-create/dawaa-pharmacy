@@ -808,6 +808,8 @@ export function pairTransfers(
 // المهم في التحويل: كمية مختلفة، كود مختلف، صنف مش موجود. فرق الفلوس بيظهر بس لو أكتر من ٥٠ ج.
 
 export const TRANSFER_MONEY_TOLERANCE = 50;
+/** The name the server saves on a transfer it approved by itself (dawaa_cs_transfer_auto_approve_v1). */
+export const TRANSFER_AUTO_APPROVER = 'تلقائي (السيستم)';
 
 export type TransferIssue = { kind: 'qty' | 'code' | 'missing' | 'money' | 'count'; label: string };
 

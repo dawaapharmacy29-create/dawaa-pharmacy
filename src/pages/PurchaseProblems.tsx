@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { EmptyState, MiniBox, Panel } from '@/components/dashboard/DashboardPrimitives';
 import {
   PROBLEM_KINDS,
+  autoMatched,
   groupProblems,
   loadProblemsDay,
   problemKindLabel,
@@ -65,7 +66,8 @@ export default function PurchaseProblems() {
   }
 
   const s = data?.summary;
-  const autoShare = s && s.transfers ? Math.round((s.transfers_matched / s.transfers) * 100) : 0;
+  const auto = s ? autoMatched(s) : 0;
+  const autoShare = s && s.transfers ? Math.round((auto / s.transfers) * 100) : 0;
 
   return (
     <div className="space-y-4" dir="rtl">
@@ -120,8 +122,8 @@ export default function PurchaseProblems() {
         <>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
             <MiniBox
-              label={`تحويلات مطابقة تلقائي من ${fmt(s.transfers)}`}
-              value={`${fmt(s.transfers_matched)} (${fmt(autoShare)}٪)`}
+              label={`تحويلات مطابقة تلقائي من ${fmt(s.transfers)}${s.transfers_auto_approved ? ` · ${fmt(s.transfers_auto_approved)} اتعمدوا لوحدهم` : ''}`}
+              value={`${fmt(auto)} (${fmt(autoShare)}٪)`}
               tone="green"
             />
             <MiniBox
