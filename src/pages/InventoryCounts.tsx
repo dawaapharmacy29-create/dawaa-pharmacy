@@ -287,11 +287,18 @@ function DailyCountPartUpload({rows}:{rows:DailyTask[]}) {
 function NativeCountDocumentPreview({branch}:{branch:string}) {
   const [preview,setPreview]=useState<Awaited<ReturnType<typeof readNativeCount>>|null>(null);
   const [busy,setBusy]=useState(false);
+  const [confirmed,setConfirmed]=useState(false);
+  const [saved,setSaved]=useState(false);
+  const save=useMutation({mutationFn:async()=>{
+    if(!confirmed||!preview||preview.errors.length||preview.summary.some(r=>r.conflict))throw new Error('invalid_native_count');
+    const {error}=await supabase.rpc('stage_native_inventory_count_v1',{p_branch:branch,p_filename:preview.fileName,p_sha:preview.sha,p_rows:preview.rows});
+    if(error)throw error;
+  },onSuccess:()=>{setSaved(true);toast.success('تم حفظ المستند للمراجعة دون اعتماد العجز');},onError:()=>setError('تعذر الحفظ: تأكد من الفرع والمستند وعدم وجود نسخة مختلفة محفوظة سابقًا.')});
   const [error,setError]=useState('');
   return <Panel className="p-5 space-y-3">
     <SectionTitle title="مستند الجرد الأصلي من B-Connect" subtitle="ارفع المستند كما هو، دون تعديل الأعمدة. يعرض الفرق بعد تجميع الكميات لكل كود داخل كل مستند."/>
     <p className="text-sm font-bold">الفرع المختار: {branch} · المستند لا يحتوي على الفرع؛ تأكد منه قبل المراجعة.</p>
-    <input type="file" accept=".xlsx,.xls" className={inputClass} disabled={busy} onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;setBusy(true);setError('');setPreview(null);try{setPreview(await readNativeCount(file));}catch(err){setError(err instanceof Error?err.message:'تعذر قراءة المستند');}finally{setBusy(false);}}}/>
+    <input type="file" accept=".xlsx,.xls" className={inputClass} disabled={busy||save.isPending} onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;setBusy(true);setError('');setPreview(null);setConfirmed(false);setSaved(false);try{setPreview(await readNativeCount(file));}catch(err){setError(err instanceof Error?err.message:'تعذر قراءة المستند');}finally{setBusy(false);}}}/>
     {busy?<p>جاري فحص المستند…</p>:null}{error?<p role="alert">{error}</p>:null}
     {preview?<div className="space-y-2 text-sm">
       <p className="font-bold">{preview.fileName} · {preview.rows.length} سطر · {preview.summary.length} نتيجة صنف/مستند</p>
@@ -299,7 +306,8 @@ function NativeCountDocumentPreview({branch}:{branch:string}) {
       <p>عجز كمية: {preview.summary.filter(r=>r.status==='shortage').length} · زيادة: {preview.summary.filter(r=>r.status==='surplus').length} · اختلاف صلاحية فقط: {preview.summary.filter(r=>r.status==='expiry_only').length}</p>
       {preview.errors.length?<p role="alert">المستند غير جاهز للمراجعة: {preview.errors.slice(0,8).join('؛ ')}</p>:null}
       <div className="max-h-80 overflow-auto"><table className="w-full text-right text-xs"><thead><tr><th>المستند</th><th>الصنف</th><th>قبل</th><th>بعد</th><th>العجز</th><th>النتيجة</th></tr></thead><tbody>{preview.summary.map(r=><tr key={r.document+':'+r.code} className="border-b border-[var(--dawaa-theme-border)]"><td className="p-1">{r.document}</td><td className="p-1">{r.name} · {r.code}</td><td>{r.before}</td><td>{r.after}</td><td>{r.shortage??'—'}</td><td>{({shortage:'عجز كمية',surplus:'زيادة',expiry_only:'اختلاف صلاحية',matched:'مطابق',needs_review:'تحتاج مراجعة'})[r.status]}</td></tr>)}</tbody></table></div>
-      <p className="dawaa-caption">معاينة محلية فقط، وليست حفظًا أو اعتمادًا. لا يترتب عليها خصم أو تعديل مخزون.</p>
+      <p className="dawaa-caption">الحفظ للمراجعة فقط. لا يترتب عليه خصم أو تعديل مخزون، ولا يعتبر المستخدم المسجل منفذًا فعليًا إلا بدليل.</p>
+      {!preview.errors.length&&!preview.summary.some(r=>r.conflict)?<><label className="flex gap-2 items-center"><input type="checkbox" checked={confirmed} disabled={saved||save.isPending} onChange={e=>setConfirmed(e.target.checked)}/> أؤكد أن المستند يخص {branch}</label><button type="button" className={buttonClass} disabled={!confirmed||saved||save.isPending} onClick={()=>save.mutate()}>{saved?'تم الحفظ للمراجعة':'حفظ المستند للمراجعة'}</button></>:null}
     </div>:null}
   </Panel>;
 }
