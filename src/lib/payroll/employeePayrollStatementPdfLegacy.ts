@@ -120,12 +120,8 @@ function table(rows: string[][], headers: string[], widths: string[]) {
     '<tbody>' + rows.map((cells) => '<tr>' + cells.map((cell) => '<td style="padding:5px 6px;border-bottom:1px solid ' + C.soft + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + cell + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
 }
 
-function pageShell(data: EmployeePayrollStatementV1, title: string, body: string, preview: boolean, pageNo: string, status: string) {
-  const watermark = preview
-    ? '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:.035;font-size:70px;font-weight:900;transform:rotate(-28deg);color:' + C.ink + '">معاينة - غير نهائي</div>'
-    : '';
+function pageShell(data: EmployeePayrollStatementV1, title: string, body: string, _preview: boolean, pageNo: string, status: string) {
   return '<section class="statement-page" style="position:relative;width:794px;height:1123px;box-sizing:border-box;padding:0 0 40px;background:#fff;color:' + C.ink + ';font-family:' + FONT + ';direction:rtl;overflow:hidden">' +
-    watermark +
     '<header style="background:linear-gradient(135deg,' + C.tealDark + ',' + C.teal + ');color:#fff;padding:20px 32px 18px;display:flex;align-items:center;justify-content:space-between;gap:16px">' +
       '<div>' +
         '<div style="font-size:10px;opacity:.85;font-weight:600">' + esc(title) + '</div>' +
