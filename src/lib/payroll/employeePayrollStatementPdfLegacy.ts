@@ -2,12 +2,14 @@ import { getEmployeePayrollStatementV1, type EmployeePayrollStatementV1 } from '
 import { getEvaluationApproval } from '@/lib/evaluationLab/cycleApproval';
 import { supabase } from '@/lib/supabase';
 import { withPayrollRetry } from './payrollRetry';
-import { STAFF_DEBT_CATEGORIES, STAFF_DEBT_LABELS, staffDebtSum, staffDebtTotals } from './staffDebts';
+import { STAFF_DEBT_CATEGORIES, STAFF_DEBT_LABELS, remainingInstallments, staffDebtSum, staffDebtTotals } from './staffDebts';
 
-// Employee payroll statement PDF — never more than two A4 pages (owner decisions 2026-11-24 and 2026-12-02):
-//   1) the salary and the month day by day (attendance calendar, lateness and early leave by day);
-//   2) the month's performance — for a doctor: sales, average invoice, follow-ups, customer requests, list sales,
-//      attendance and the rank in the branch — and how the incentives add up; for delivery staff the delivery pay.
+// Employee payroll statement PDF (owner decisions 2026-11-24 and 2026-12-02):
+//   1) the salary (the net in whole pounds) and the month day by day — every day is approved, so no lateness, early
+//      leave or «under review» is printed, and an absence, a leave or a day off is a blank coloured day;
+//   2) the month's performance — for a doctor: sales, average invoice, follow-ups, customer requests, the branch
+//      against its target, every list item sold — and how the incentives add up; for delivery staff the delivery pay;
+//   3) doctors only: every doctor's rank, score, sales and share of the branch.
 // Drawn as HTML in the app's Cairo font, rendered with html2canvas and saved as compressed JPEG pages.
 
 type EvaluationApproval = Awaited<ReturnType<typeof getEvaluationApproval>> | null;
@@ -21,6 +23,8 @@ export type DoctorScorecardRow = {
   list_units: number; list_incentive: number; list_items: number;
   worked_days: number; hours: number; late_minutes: number; late_days: number; early_minutes: number;
   absence_days: number; missing_punch_days: number;
+  branch_sales_total: number; branch_target: number; branch_target_pct: number | null; sales_share_pct: number;
+  branch_followups: number; branch_requests: number;
   score: number; rank_in_branch: number; branch_size: number;
   sales_rank: number; avg_invoice_rank: number; followups_rank: number; requests_rank: number; list_rank: number; punctuality_rank: number;
 };
@@ -80,7 +84,7 @@ const shortFingerprint = (value?: string | null) => value ? String(value).slice(
 const obj = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {});
 
 const LABELS: Record<string, string> = {
-  approved: 'معتمد', active: 'فعال', pending: 'معلق', pending_review: 'تحت المراجعة', rejected: 'مرفوض', cancelled: 'ملغي', paid: 'مدفوع',
+  approved: 'معتمد', active: 'فعال', pending: 'معلق', pending_review: 'معلق', rejected: 'مرفوض', cancelled: 'ملغي', paid: 'مدفوع',
   reward: 'مكافأة', bonus: 'مكافأة', deduction: 'خصم', penalty: 'جزاء', points: 'نقاط', adjustment: 'تسوية',
 };
 const label = (value?: string | null) => LABELS[String(value || '')] || String(value || '');
@@ -93,9 +97,33 @@ function fingerprintHours(data: EmployeePayrollStatementV1) {
   return data.delivery_mode === true && terms.hours_mode === 'fingerprint';
 }
 
+type LedgerRow = Record<string, unknown>;
+const ledgerRows = (data: EmployeePayrollStatementV1) => (data.financial.manual_ledger?.entries || []).map((raw) => raw as LedgerRow);
+
+/**
+ * An owner recalculation on the actual fingerprint hours (a settlement whose metadata carries actual_hours): the
+ * month is paid hours × rate with no lateness, early leave or separate overtime, so the statement shows that one
+ * amount as the base instead of base + overtime + settlement.
+ */
+function fingerprintRecalc(data: EmployeePayrollStatementV1) {
+  const entry = ledgerRows(data).find((l) => l.entry_kind === 'adjustment' && num(obj(l.metadata).actual_hours) > 0);
+  if (!entry) return null;
+  const meta = obj(entry.metadata);
+  const e = data.financial.earnings;
+  return {
+    entry,
+    hours: num(meta.actual_hours),
+    hourly: num(meta.hourly),
+    amount: num(entry.signed_amount),
+    total: Math.round((num(e.base_salary) + num(e.approved_overtime) + num(entry.signed_amount)) * 100) / 100,
+  };
+}
+
 /** The hours the base salary was paid on, and the rate — the delivery pay for delivery staff, the engine otherwise. */
 function paidHours(data: EmployeePayrollStatementV1) {
   const engine = data.payroll_engine;
+  const recalc = fingerprintRecalc(data);
+  if (recalc) return { paid: recalc.hours, actual: recalc.hours, rate: recalc.hourly || num(engine.true_hourly_rate) };
   if (data.delivery_mode) {
     const preview = obj(data.financial.delivery_breakdown?.preview);
     const hours = obj(preview.attendance_hours);
@@ -105,36 +133,31 @@ function paidHours(data: EmployeePayrollStatementV1) {
   return { paid: num(engine.base_payable_hours), actual: num(engine.actual_worked_hours), rate: num(engine.true_hourly_rate) };
 }
 
-/** One attendance day: the colour family, a short tag and whether it counts as a worked day. */
-function dayLook(d: Day, byFingerprint: boolean) {
+/** The net is paid in whole pounds (owner decision 2026-12-02): 7,000.58 is paid as 7,000. */
+const wholeNet = (value: unknown) => Math.trunc(Math.round(num(value) * 100) / 100);
+
+/**
+ * One attendance day: the colour family and a short tag. Every day of the cycle is approved, so the statement
+ * never says «under review», lateness or early leave (owner decision 2026-12-02). An absence, a leave or a day off
+ * is left blank: only its colour tells it apart.
+ */
+function dayLook(d: Day) {
   const r = String(d.resolution_status || '');
-  const pending = d.status === 'pending_review';
-  const late = Math.round(num(d.late_minutes));
-  const early = Math.round(num(d.early_leave_minutes));
   const punched = Boolean(d.first_in) || Boolean(d.last_out);
-  if (byFingerprint && punched) {
-    return Boolean(d.first_in) !== Boolean(d.last_out) ? { tone: 'amber', tag: 'بصمة ناقصة' } : { tone: 'teal', tag: 'حضور بالبصمة' };
+  if (punched) {
+    if (Boolean(d.first_in) !== Boolean(d.last_out)) return { tone: 'amber', tag: 'بصمة واحدة' };
+    return { tone: 'teal', tag: r === 'worked_on_off' ? 'شغل يوم راحة' : 'حضور' };
   }
-  if (/absence/.test(r) && !punched) return { tone: 'red', tag: pending ? 'غياب · مراجعة' : 'غياب' };
-  if (/time_off|annual_leave|unpaid_leave/.test(r)) return { tone: 'blue', tag: /unpaid/.test(r) ? 'إجازة بدون أجر' : 'إجازة / إذن' };
-  if (r === 'off_day') return { tone: 'grey', tag: 'راحة' };
-  if (r === 'employment_ended' || r === 'no_schedule' || r === 'flexible_no_activity') return { tone: 'grey', tag: r === 'employment_ended' ? '—' : 'بدون شيفت' };
-  // missing_punch is also set on many early-leave review days that have both punches, so only a day with one punch
-  // and not the other (or a missing-checkout resolution) is a missing punch.
-  if (Boolean(d.first_in) !== Boolean(d.last_out) || /missing_check/.test(r)) return { tone: 'amber', tag: 'بصمة ناقصة' };
-  if (pending || /needs_event_review|invalid/.test(r)) return { tone: 'amber', tag: 'تحت المراجعة' };
-  if (late > 0 && early > 0) return { tone: 'amber', tag: 'تأخير ' + ar(late) + 'د · بدري ' + ar(early) + 'د' };
-  if (late > 0) return { tone: 'amber', tag: 'تأخير ' + ar(late) + 'د' };
-  if (early > 0) return { tone: 'amber', tag: 'خروج بدري ' + ar(early) + 'د' };
-  if (r === 'worked_on_off') return { tone: 'teal', tag: 'شغل يوم راحة' };
-  return { tone: 'teal', tag: 'في الميعاد' };
+  if (/absence/.test(r)) return { tone: 'red', tag: '' };
+  if (/time_off|annual_leave|unpaid_leave|sick/.test(r)) return { tone: 'blue', tag: '' };
+  return { tone: 'grey', tag: '' };
 }
 const TONES: Record<string, { bg: string; fg: string; bar: string }> = {
   teal: { bg: '#ffffff', fg: C.teal, bar: C.teal },
   amber: { bg: '#fffaf0', fg: C.amber, bar: '#e3a72f' },
-  red: { bg: C.redSoft, fg: C.red, bar: C.red },
-  blue: { bg: C.blueSoft, fg: C.blue, bar: C.blue },
-  grey: { bg: C.greySoft, fg: C.grey, bar: '#c9d3d6' },
+  red: { bg: '#f9dede', fg: C.red, bar: C.red },
+  blue: { bg: '#dce8f8', fg: C.blue, bar: C.blue },
+  grey: { bg: '#eceff0', fg: C.grey, bar: '#c9d3d6' },
 };
 
 // ---------- building blocks ----------
@@ -143,7 +166,7 @@ const h2 = (title: string, aside = '') =>
     '<div style="font-size:13px;font-weight:800;color:' + C.ink + '"><span style="display:inline-block;width:4px;height:13px;border-radius:2px;background:' + C.teal + ';margin-left:7px;vertical-align:-1px"></span>' + esc(title) + '</div>' +
     (aside ? '<div style="font-size:9px;color:' + C.muted + '">' + aside + '</div>' : '') +
   '</div>';
-const box = (inner: string, extra = '') => '<div style="border:1px solid ' + C.line + ';border-radius:14px;padding:12px 14px;background:#fff;' + extra + '">' + inner + '</div>';
+const box = (inner: string, extra = '') => '<div style="border:1px solid ' + C.line + ';border-radius:14px;padding:10px 13px;background:#fff;box-sizing:border-box;' + extra + '">' + inner + '</div>';
 const row = (name: string, value: string, opts: { hint?: string; strong?: boolean; color?: string } = {}) =>
   '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:5px 0;border-bottom:1px dashed ' + C.line + '">' +
     '<div style="font-size:10.5px;color:' + C.ink + ';font-weight:' + (opts.strong ? 800 : 500) + '">' + esc(name) + (opts.hint ? '<div style="font-size:8.5px;color:' + C.muted + ';font-weight:400">' + esc(opts.hint) + '</div>' : '') + '</div>' +
@@ -155,13 +178,15 @@ const stat = (name: string, value: string, hint = '', color: string = C.ink) =>
     '<div style="font-size:15px;font-weight:900;color:' + color + ';line-height:1.35;white-space:nowrap">' + esc(value) + '</div>' +
     (hint ? '<div style="font-size:8px;color:' + C.faint + ';white-space:nowrap">' + esc(hint) + '</div>' : '') +
   '</div>';
-function table(rows: string[][], headers: string[], widths: string[]) {
+function table(rows: string[][], headers: string[], widths: string[], highlight = -1) {
   return '<table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:9.5px">' +
     '<colgroup>' + widths.map((w) => '<col style="width:' + w + '"/>').join('') + '</colgroup>' +
     '<thead><tr>' + headers.map((h) => '<th style="text-align:right;padding:5px 6px;font-size:8.5px;font-weight:700;color:' + C.muted + ';border-bottom:1px solid ' + C.line + '">' + esc(h) + '</th>').join('') + '</tr></thead>' +
-    '<tbody>' + rows.map((cells) => '<tr>' + cells.map((cell) => '<td style="padding:5px 6px;border-bottom:1px solid ' + C.soft + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + cell + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+    '<tbody>' + rows.map((cells, i) => '<tr style="' + (i === highlight ? 'background:' + C.tealSoft + ';font-weight:800' : '') + '">' + cells.map((cell) => '<td style="padding:3.5px 6px;border-bottom:1px solid ' + C.soft + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + cell + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
 }
 const more = (count: number, what: string) => count > 0 ? '<div style="font-size:8.5px;color:' + C.muted + ';margin-top:4px">و' + ar(count) + ' ' + what + ' كمان في صفحة المرتبات</div>' : '';
+const bar = (pct: number, color: string = C.teal, height = 7) =>
+  '<div style="height:' + height + 'px;border-radius:99px;background:' + C.soft + ';overflow:hidden"><div style="height:100%;width:' + Math.max(0, Math.min(100, pct)) + '%;background:' + color + ';border-radius:99px"></div></div>';
 
 function pageShell(data: EmployeePayrollStatementV1, title: string, body: string, pageNo: string, status: string) {
   return '<section class="statement-page" style="position:relative;width:794px;height:1123px;box-sizing:border-box;padding:0 0 40px;background:#fff;color:' + C.ink + ';font-family:' + FONT + ';direction:rtl;overflow:hidden">' +
@@ -176,24 +201,32 @@ function pageShell(data: EmployeePayrollStatementV1, title: string, body: string
         '<div style="width:56px;height:56px;border-radius:14px;background:#fff;overflow:hidden;display:flex;align-items:center;justify-content:center"><img src="/dawaa-logo-full.jpeg" alt="صيدليات دواء" style="width:56px;height:76px;object-fit:contain;transform:translateY(-6px)"/></div>' +
       '</div>' +
     '</header>' +
-    '<div class="statement-fit" style="padding:14px 32px 0">' + body + '</div>' +
+    // border-box: when a long page is scaled to fit, its width (padding included) still matches the page.
+    '<div class="statement-fit" style="box-sizing:border-box;padding:14px 32px 0">' + body + '</div>' +
     '<footer style="position:absolute;bottom:14px;right:32px;left:32px;border-top:1px solid ' + C.line + ';padding-top:6px;font-size:8px;color:' + C.faint + ';display:flex;justify-content:space-between"><span>صيدليات دواء · كشف المرتب الشهري</span><span>' + esc(pageNo) + '</span></footer>' +
   '</section>';
 }
 
 // ---------- page 1: salary and the month day by day ----------
-function salaryPage(data: EmployeePayrollStatementV1, status: string) {
+function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: string) {
   const f = data.financial;
   const e = f.earnings;
   const a = f.adjustments;
-  const attendance = data.attendance.summary;
   const overtime = data.overtime.summary;
   const days = data.attendance.days;
   const byFingerprint = fingerprintHours(data);
+  const recalc = fingerprintRecalc(data);
+  const actualHours = byFingerprint || Boolean(recalc);
   const hours = paidHours(data);
-  const earnings = num(e.base_salary) + num(e.automated_incentives_total) + num(e.list_incentive) + num(e.approved_overtime) + num(e.manual_other_incentives);
-  const looks = days.map((d) => dayLook(d, byFingerprint));
-  const count = (tone: string, re?: RegExp) => looks.filter((l) => l.tone === tone && (!re || re.test(l.tag))).length;
+  const baseShown = recalc ? recalc.total : num(e.base_salary);
+  const overtimeShown = recalc ? 0 : num(e.approved_overtime);
+  const settlement = Math.round((num(a.manual_adjustment) - (recalc ? recalc.amount : 0)) * 100) / 100;
+  const earnings = baseShown + num(e.automated_incentives_total) + num(e.list_incentive) + overtimeShown + num(e.manual_other_incentives);
+  const exactNet = num(f.display_net_salary);
+  const net = wholeNet(exactNet);
+  const fraction = Math.round((exactNet - net) * 100) / 100;
+  const looks = days.map((d) => dayLook(d));
+  const count = (tone: string) => looks.filter((l) => l.tone === tone).length;
   const worked = days.filter((d) => d.first_in || d.last_out).length;
   const scheduled = days.length - count('grey');
 
@@ -205,29 +238,32 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string) {
   const term = (name: string, value: number, sign: string, color: string = C.ink) =>
     '<div style="text-align:center;min-width:0"><div style="font-size:8.5px;color:' + C.muted + ';white-space:nowrap">' + esc(name) + '</div><div style="font-size:12.5px;font-weight:800;color:' + color + ';white-space:nowrap">' + esc(sign + money(value)) + '</div></div>';
   const op = (s: string) => '<div style="font-size:15px;color:' + C.faint + ';font-weight:700;padding:0 2px">' + s + '</div>';
-  const terms: string[] = [term('الأساسي', num(e.base_salary), '')];
+  const terms: string[] = [term('الأساسي', baseShown, '')];
   if (num(e.automated_incentives_total)) terms.push(op('+'), term(data.delivery_mode ? 'أوردرات ومشاوير وحوافز' : 'الحوافز', num(e.automated_incentives_total), '', C.teal));
   if (num(e.list_incentive)) terms.push(op('+'), term('حافز اللستة', num(e.list_incentive), '', C.teal));
-  if (num(e.approved_overtime)) terms.push(op('+'), term('أوفر تايم', num(e.approved_overtime), '', C.teal));
+  if (overtimeShown) terms.push(op('+'), term('أوفر تايم', overtimeShown, '', C.teal));
   if (num(e.manual_other_incentives)) terms.push(op('+'), term('إضافات', num(e.manual_other_incentives), '', C.teal));
   if (num(a.deductions_total)) terms.push(op('−'), term('الخصومات', num(a.deductions_total), '', C.red));
-  if (num(a.manual_adjustment)) terms.push(op(num(a.manual_adjustment) > 0 ? '+' : '−'), term('تسوية', Math.abs(num(a.manual_adjustment)), '', C.ink));
+  if (settlement) terms.push(op(settlement > 0 ? '+' : '−'), term('تسوية', Math.abs(settlement), '', C.ink));
+  if (fraction) terms.push(op('−'), term('كسور', Math.abs(fraction), '', C.muted));
 
   const hero =
-    '<div style="display:flex;gap:12px;margin-bottom:12px">' +
+    '<div style="display:flex;gap:10px;margin-bottom:9px">' +
       '<div style="flex:0 0 205px;border-radius:16px;background:' + C.tealSoft + ';padding:13px 16px">' +
         '<div style="font-size:10px;color:' + C.tealDark + ';font-weight:700">صافي المرتب</div>' +
-        '<div style="font-size:30px;font-weight:900;color:' + (num(f.display_net_salary) < 0 ? C.red : C.tealDark) + ';line-height:1.25">' + esc(money(f.display_net_salary)) + '</div>' +
-        '<div style="font-size:8.5px;color:' + C.muted + '">' + (f.frozen ? 'نهائي ومعتمد' : num(f.display_net_salary) < 0 ? 'الفرق بيترحل على الشهر الجاي' : 'محسوب لآخر الدورة') + '</div>' +
+        '<div style="font-size:30px;font-weight:900;color:' + (net < 0 ? C.red : C.tealDark) + ';line-height:1.25">' + esc(money(net)) + '</div>' +
+        '<div style="font-size:8.5px;color:' + C.muted + '">' + (f.frozen ? 'نهائي ومعتمد' : net < 0 ? 'الفرق بيترحل على الشهر الجاي' : 'محسوب لآخر الدورة') + (fraction ? ' · مقرّب لأقرب جنيه' : '') + '</div>' +
       '</div>' +
       '<div style="flex:1;min-width:0;border:1px solid ' + C.line + ';border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;justify-content:center">' +
         '<div style="font-size:9px;color:' + C.muted + ';margin-bottom:6px">المرتب اتحسب كده</div>' +
-        '<div style="display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:nowrap">' + terms.join('') + op('=') + term('الصافي', num(f.display_net_salary), '', C.tealDark) + '</div>' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:nowrap">' + terms.join('') + op('=') + term('الصافي', net, '', C.tealDark) + '</div>' +
       '</div>' +
     '</div>';
 
   // Advances, installments, the savings circle and debts sit inside other_deduction; each gets its own line.
-  const debts = staffDebtTotals(f.manual_ledger?.entries);
+  const entries = ledgerRows(data);
+  const debts = staffDebtTotals(entries);
+  const stillOwed = remainingInstallments(entries);
   const deductionRows = [
     ['عجز / إكسبير', a.expiry_shortage_deduction], ['خصم عام على الفرع', a.branch_general_deduction],
     ['خصم فردي', a.individual_deduction],
@@ -235,60 +271,58 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string) {
     ['خصومات أخرى', num(a.other_deduction) - staffDebtSum(debts)],
   ].filter(([, v]) => Math.abs(num(v)) >= 0.005);
   // Deductions are already itemised above; the ledger lines shown are the additions and the settlements.
-  const entries = (f.manual_ledger?.entries || []).map((raw) => raw as Record<string, unknown>);
   const additions = entries.filter((l) => l.entry_kind === 'earning').map((l) => String(l.reason || '')).filter(Boolean);
-  const ledger = entries.filter((l) => l.entry_kind === 'adjustment');
-  const baseHint = hours.paid && hours.rate ? hm(hours.paid) + ' × ' + money(hours.rate) + ' للساعة' + (byFingerprint ? ' (بالبصمة)' : '') : '';
+  const ledger = entries.filter((l) => l.entry_kind === 'adjustment' && l !== recalc?.entry);
+  const baseHint = hours.paid && hours.rate
+    ? hm(hours.paid) + ' × ' + money(hours.rate) + ' للساعة' + (actualHours ? ' · بساعات البصمة الفعلية' : '')
+    : '';
   const details =
-    '<div style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:12px;margin-bottom:12px">' +
+    '<div style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:10px;margin-bottom:9px">' +
       box(h2('المستحقات', esc(money(earnings))) +
-        row('الأساسي', money(e.base_salary), { hint: baseHint }) +
+        row('الأساسي', money(baseShown), { hint: baseHint }) +
         row(data.delivery_mode ? 'الأوردرات والمشاوير والحوافز' : 'حافز الأداء والتقييم', money(e.automated_incentives_total), { hint: 'تفصيله في الصفحة التانية' }) +
         (num(e.list_incentive) || !data.delivery_mode ? row('حافز اللستة', money(e.list_incentive)) : '') +
-        (num(e.approved_overtime) ? row('أوفر تايم معتمد', money(e.approved_overtime), { hint: num(overtime.approved_hours) ? hm(overtime.approved_hours) : '' }) : '') +
+        (overtimeShown ? row('أوفر تايم معتمد', money(overtimeShown), { hint: num(overtime.approved_hours) ? hm(overtime.approved_hours) : '' }) : '') +
         (num(e.manual_other_incentives) ? row('إضافات بقرار الإدارة', money(e.manual_other_incentives), { hint: additions.join(' · ') }) : '')) +
       box(h2('الخصومات والتسويات', esc(money(a.deductions_total))) +
         (deductionRows.length ? deductionRows.map(([n, v]) => row(String(n), money(v), { color: C.red })).join('') : '<div style="font-size:10px;color:' + C.muted + ';padding:6px 0">مفيش خصومات على الشهر ده.</div>') +
+        (stillOwed ? row('باقي الأقساط', money(stillOwed), { hint: 'للعلم: بيتخصم على الشهور الجاية', color: C.muted }) : '') +
         (ledger.length ? '<div style="margin-top:6px;font-size:9px;font-weight:700;color:' + C.ink + '">التسويات المالية اليدوية</div>' +
           ledger.slice(0, 3).map((l) => row('تسوية', money(l.signed_amount), { hint: String(l.reason || '') })).join('') + more(ledger.length - 3, 'بند')
-          : num(a.manual_adjustment) ? row('تسوية', money(a.manual_adjustment)) : '')) +
+          : settlement ? row('تسوية', money(settlement)) : '')) +
     '</div>' + audit;
 
-  const lateDays = days.filter((d) => d.first_in && num(d.late_minutes) > 0);
-  const earlyDays = days.filter((d) => d.last_out && num(d.early_leave_minutes) > 0);
-  const lateTotal = lateDays.reduce((s, d) => s + num(d.late_minutes), 0);
-  const earlyTotal = earlyDays.reduce((s, d) => s + num(d.early_leave_minutes), 0);
   const stats =
-    '<div style="display:flex;border:1px solid ' + C.line + ';border-radius:14px;padding:9px 2px;margin-bottom:12px">' +
+    '<div style="display:flex;border:1px solid ' + C.line + ';border-radius:14px;padding:7px 2px;margin-bottom:9px">' +
       stat('أيام الحضور', ar(worked), 'من ' + ar(scheduled) + ' يوم شغل') +
       stat('الساعات الفعلية', hm(hours.actual)) +
       stat('ساعات الأساسي المحتسبة', hm(hours.paid)) +
-      (byFingerprint
-        ? stat('التأخير والبدري', 'مش محسوب', 'بقرار الإدارة للدورة دي', C.teal)
-        : stat('التأخير', ar(lateTotal) + ' د', 'في ' + ar(lateDays.length) + ' يوم', lateTotal ? C.amber : C.ink) +
-          stat('خروج بدري', ar(earlyTotal) + ' د', 'في ' + ar(earlyDays.length) + ' يوم', earlyTotal ? C.amber : C.ink)) +
-      stat('غياب', ar(count('red')), '', count('red') ? C.red : C.ink) +
-      stat('بصمة ناقصة', ar(count('amber', /بصمة ناقصة/)), num(data.missing_punch.summary.deduction_amount) ? 'خصم ' + money(data.missing_punch.summary.deduction_amount) : 'بدون خصم', count('amber', /بصمة ناقصة/) ? C.amber : C.ink) +
-      stat('إجازات', ar(count('blue'))) +
+      stat('غياب', ar(count('red')), 'يوم', count('red') ? C.red : C.ink) +
+      stat('إجازات', ar(count('blue')), 'يوم', count('blue') ? C.blue : C.ink) +
+      stat('راحة', ar(count('grey')), 'يوم') +
+      stat('بصمة واحدة', ar(count('amber')), num(data.missing_punch.summary.deduction_amount) ? 'خصم ' + money(data.missing_punch.summary.deduction_amount) : 'بدون خصم', count('amber') ? C.amber : C.ink) +
     '</div>';
 
-  // Attendance calendar: weeks start on Saturday.
+  // Attendance calendar: weeks start on Saturday. A day off, a leave and an absence stay blank, coloured only.
   const WEEK = ['السبت', 'الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة'];
   const firstCol = days.length ? (new Date(days[0].date + 'T12:00:00Z').getUTCDay() + 1) % 7 : 0;
   const cells: string[] = Array.from({ length: firstCol }, () => '<div></div>');
+  const dayHoursOf = (d: Day) => num(actualHours ? d.candidate_hours : d.payroll_eligible_hours ?? d.candidate_hours);
   days.forEach((d, i) => {
     const look = looks[i];
     const tone = TONES[look.tone];
+    const blank = !look.tag;
     const inOut = d.first_in || d.last_out ? (clock(d.first_in) || '؟') + ' ← ' + (clock(d.last_out) || '؟') : '';
-    const dayHours = num(byFingerprint ? d.candidate_hours : d.payroll_eligible_hours ?? d.candidate_hours);
+    const dayHours = blank ? 0 : dayHoursOf(d);
     cells.push(
-      '<div style="border:1px solid ' + C.line + ';border-top:3px solid ' + tone.bar + ';border-radius:8px;background:' + tone.bg + ';padding:4px 6px;height:58px;box-sizing:border-box;overflow:hidden">' +
-        '<div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:12px">' + ar(Number(d.date.slice(8, 10))) + '</b>' + (dayHours ? '<b style="font-size:10px;color:' + C.ink + '">' + esc(hm(dayHours)) + '</b>' : '') + '</div>' +
-        '<div style="font-size:7.5px;color:' + C.muted + ';white-space:nowrap;height:11px">' + esc(inOut) + '</div>' +
-        '<div style="font-size:8px;font-weight:700;color:' + tone.fg + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(look.tag) + '</div>' +
+      '<div style="border:1px solid ' + (blank ? tone.bg : C.line) + ';border-top:3px solid ' + tone.bar + ';border-radius:8px;background:' + tone.bg + ';padding:3px 6px;height:44px;box-sizing:border-box;overflow:hidden">' +
+        '<div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:12px;color:' + (blank ? tone.fg : C.ink) + '">' + ar(Number(d.date.slice(8, 10))) + '</b>' + (dayHours ? '<b style="font-size:10px;color:' + C.ink + '">' + esc(hm(dayHours)) + '</b>' : '') + '</div>' +
+        (blank ? '' :
+          '<div style="font-size:7.5px;color:' + C.muted + ';white-space:nowrap;height:11px">' + esc(inOut) + '</div>' +
+          '<div style="font-size:8px;font-weight:700;color:' + tone.fg + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(look.tag) + '</div>') +
       '</div>');
   });
-  const legend = [['teal', byFingerprint ? 'حضور' : 'في الميعاد'], ['amber', byFingerprint ? 'بصمة ناقصة' : 'تأخير / بدري / بصمة ناقصة'], ['red', 'غياب'], ['blue', 'إجازة / إذن'], ['grey', 'راحة']]
+  const legend = [['teal', 'حضور'], ['amber', 'بصمة واحدة'], ['red', 'غياب'], ['blue', 'إجازة / إذن'], ['grey', 'راحة']]
     .map(([t, n]) => '<span style="margin-left:12px"><span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:' + TONES[t].bar + ';vertical-align:-1px;margin-left:4px"></span>' + esc(n) + '</span>').join('');
   const calendar = box(
     h2('الحضور يوم بيوم', 'الدخول / الخروج والساعات المحتسبة لكل يوم') +
@@ -296,50 +330,49 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string) {
       WEEK.map((w) => '<div style="text-align:center;font-size:8.5px;font-weight:700;color:' + C.muted + '">' + w + '</div>').join('') +
       cells.join('') +
     '</div>' +
-    '<div style="font-size:8.5px;color:' + C.muted + ';margin-top:8px">' + legend + '</div>', 'margin-bottom:12px');
+    '<div style="font-size:8.5px;color:' + C.muted + ';margin-top:8px">' + legend + '</div>', 'margin-bottom:9px');
 
-  // Lateness and early leave by day, the longest first, so the employee sees exactly which days cost them.
-  const list = (items: Day[], key: 'late_minutes' | 'early_leave_minutes') =>
-    [...items].sort((x, y) => num(y[key]) - num(x[key])).slice(0, 10)
-      .map((d) => '<span style="display:inline-block;margin:0 0 3px 6px;padding:1px 7px;border-radius:999px;background:' + C.amberSoft + ';color:' + C.amber + ';font-weight:700">' + esc(shortDate(d.date)) + ' · ' + esc(ar(num(d[key]))) + 'د</span>').join('') +
-    (items.length > 10 ? '<span style="color:' + C.muted + '">و' + ar(items.length - 10) + ' يوم تاني</span>' : '');
-  const discipline = byFingerprint
-    ? '<div style="font-size:9.5px;line-height:1.8;color:' + C.teal + '">الدورة دي اتحسبت بساعات البصمة الفعلية: مفيش خصم تأخير ولا خروج بدري، ومفيش أوفر تايم منفصل.</div>'
-    : (lateDays.length || earlyDays.length
-      ? (lateDays.length ? '<div style="font-size:9px;font-weight:700;margin-bottom:3px">التأخير (' + ar(lateTotal) + ' د في ' + ar(lateDays.length) + ' يوم)</div><div style="font-size:8.5px;line-height:1.5;margin-bottom:5px">' + list(lateDays, 'late_minutes') + '</div>' : '') +
-        (earlyDays.length ? '<div style="font-size:9px;font-weight:700;margin-bottom:3px">الخروج البدري (' + ar(earlyTotal) + ' د في ' + ar(earlyDays.length) + ' يوم)</div><div style="font-size:8.5px;line-height:1.5">' + list(earlyDays, 'early_leave_minutes') + '</div>' : '')
-      : '<div style="font-size:9.5px;color:' + C.teal + '">مفيش تأخير ولا خروج بدري الشهر ده.</div>');
+  // The hours week by week (Saturday to Friday), so the month reads at a glance.
+  const weeks: Array<{ from: string; to: string; days: number; hours: number }> = [];
+  days.forEach((d) => {
+    const col = (new Date(d.date + 'T12:00:00Z').getUTCDay() + 1) % 7;
+    if (!weeks.length || col === 0) weeks.push({ from: d.date, to: d.date, days: 0, hours: 0 });
+    const w = weeks[weeks.length - 1];
+    w.to = d.date;
+    if (d.first_in || d.last_out) { w.days += 1; w.hours += dayHoursOf(d); }
+  });
+  const maxWeek = Math.max(1, ...weeks.map((w) => w.hours));
+  const weekly = weeks.map((w) =>
+    '<div style="display:grid;grid-template-columns:92px minmax(0,1fr) 92px;gap:8px;align-items:center;margin-bottom:3px;font-size:9px">' +
+      '<span style="color:' + C.muted + '">' + esc(shortDate(w.from)) + ' – ' + esc(shortDate(w.to)) + '</span>' +
+      bar((w.hours / maxWeek) * 100) +
+      '<b style="text-align:left">' + esc(hm(w.hours)) + ' <span style="color:' + C.faint + ';font-weight:400">· ' + ar(w.days) + ' يوم</span></b>' +
+    '</div>').join('');
 
   const timeOff = data.time_off.requests.map((r) =>
     esc(r.label || r.kind) + ' ' + esc(shortDate(r.start_date)) + (r.end_date && r.end_date !== r.start_date ? ' – ' + esc(shortDate(r.end_date)) : '') +
-    ' <span style="color:' + C.muted + '">(' + esc(r.duration_minutes ? ar(r.duration_minutes) + ' د' : 'يوم كامل') + '، ' + esc(label(r.status)) + ')</span>');
-  const pending = [
-    num(data.payroll_engine.pending_review_days) > 0 && !byFingerprint ? ar(data.payroll_engine.pending_review_days) + ' يوم حضور تحت المراجعة' : '',
-    num(overtime.pending_cases) > 0 && !byFingerprint ? ar(overtime.pending_cases) + ' حالة أوفر تايم مستنية قرار (' + hm(overtime.pending_hours) + ')' : '',
-    num(data.transactions.summary.pending_rows) > 0 ? ar(data.transactions.summary.pending_rows) + ' حركة معلقة' : '',
-  ].filter(Boolean);
+    ' <span style="color:' + C.muted + '">(' + esc(r.duration_minutes ? ar(r.duration_minutes) + ' د' : 'يوم كامل') + ')</span>');
+  const pendingTx = num(data.transactions.summary.pending_rows) > 0 ? ar(data.transactions.summary.pending_rows) + ' حركة معلقة مش داخلة الصافي لحد ما تتعتمد' : '';
   const bottom =
-    '<div style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:12px">' +
-      box(h2(byFingerprint ? 'حساب الساعات' : 'التأخير والخروج البدري بالأيام') + discipline) +
-      box(h2('الإجازات والأذونات خلال الدورة') + '<div style="font-size:9.5px;line-height:1.8">' + (timeOff.length ? timeOff.slice(0, 4).join('<br/>') + (timeOff.length > 4 ? '<br/><span style="color:' + C.muted + '">و' + ar(timeOff.length - 4) + ' طلب تاني</span>' : '') : '<span style="color:' + C.muted + '">مفيش طلبات إجازة أو إذن.</span>') + '</div>' +
-        (pending.length ? '<div style="font-size:9px;line-height:1.7;margin-top:6px;color:' + C.amber + '">' + pending.map((p) => '• ' + esc(p)).join('<br/>') + '<div style="font-size:8px;color:' + C.faint + '">المعلق مش داخل الصافي لحد ما يتعتمد.</div></div>' : '')) +
+    '<div style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:10px">' +
+      box(h2('ساعاتك أسبوع بأسبوع', hm(hours.actual) + ' في الشهر') + weekly) +
+      box(h2('الإجازات والأذونات خلال الدورة') + '<div style="font-size:9.5px;line-height:1.8">' + (timeOff.length ? timeOff.slice(0, 5).join('<br/>') + (timeOff.length > 5 ? '<br/><span style="color:' + C.muted + '">و' + ar(timeOff.length - 5) + ' طلب تاني</span>' : '') : '<span style="color:' + C.muted + '">مفيش طلبات إجازة أو إذن.</span>') + '</div>' +
+        (pendingTx ? '<div style="font-size:9px;margin-top:6px;color:' + C.amber + '">• ' + esc(pendingTx) + '</div>' : '')) +
     '</div>';
 
-  return pageShell(data, 'كشف المرتب · المرتب والحضور', hero + details + stats + calendar + bottom, 'صفحة ١ من ٢', status);
+  return pageShell(data, 'كشف المرتب · المرتب والحضور', hero + details + stats + calendar + bottom, pageNo, status);
 }
 
 // ---------- page 2: the month's performance and the incentives ----------
-function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval, scorecard: Scorecard | null, extra: string, status: string) {
+function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval, scorecard: Scorecard | null, extra: string, status: string, pageNo: string, out: { advice?: string } = {}) {
   const f = data.financial;
   const e = f.earnings;
   const approval = evaluation?.approved ? evaluation.approval : null;
   const listItems = evaluation?.list_items || [];
   const kpi = data.kpi;
-  const days = data.attendance.days;
-  const byFingerprint = fingerprintHours(data);
-  const looks = days.map((d) => dayLook(d, byFingerprint));
+  const looks = data.attendance.days.map((d) => dayLook(d));
   const advice: Array<{ kind: string; text: string }> = [];
-  const me = scorecard?.rows.find((r) => r.id === data.staff.id) || null;
+  const me = data.delivery_mode ? null : scorecard?.rows.find((r) => r.id === data.staff.id) || null;
   const peers = me ? (scorecard?.rows || []).filter((r) => r.branch === me.branch) : [];
   let top = '';
 
@@ -353,18 +386,35 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
   if (data.delivery_mode) {
     top = extra;
   } else if (me) {
-    const best = (key: keyof DoctorScorecardRow, low = false) => {
+    const best = (key: keyof DoctorScorecardRow) => {
       const values = peers.map((p) => num(p[key]));
-      return values.length ? (low ? Math.min(...values) : Math.max(...values)) : 0;
+      return values.length ? Math.max(...values) : 0;
     };
     const scoreColor = me.score >= 70 ? C.teal : me.score >= 40 ? C.amber : C.red;
     top =
-      '<div style="display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;gap:10px;margin-bottom:12px">' +
+      '<div style="display:grid;grid-template-columns:1.1fr 1fr 1.15fr 1fr;gap:10px;margin-bottom:9px">' +
         card('ترتيبك في الفرع', of(me.rank_in_branch, me.branch_size), me.branch || '', 'teal') +
         card('درجة أداء الشهر', '<span style="color:' + scoreColor + '">' + ar(me.score) + '</span> <span style="font-size:11px;color:' + C.muted + '">من ١٠٠</span>', 'مقارنة بأحسن دكتور في الفرع') +
-        card('مبيعاتك', esc(money(me.sales_total)), ar(me.invoices) + ' فاتورة') +
+        card('مبيعاتك', esc(money(me.sales_total)), ar(num(me.sales_share_pct), 1) + '٪ من مبيعات الفرع · ' + ar(me.invoices) + ' فاتورة') +
         card('متوسط فاتورتك', esc(money(me.avg_invoice)), 'ترتيبك ' + ar(me.avg_invoice_rank) + ' في الفرع') +
       '</div>';
+
+    // The branch's month: sales against the target; follow-ups and requests as counts, with no target.
+    const target = num(me.branch_target);
+    const pct = target ? (num(me.branch_sales_total) / target) * 100 : 0;
+    const cell = (name: string, value: string, hint: string, extraHtml = '') =>
+      '<div style="padding:0 12px;border-left:1px solid ' + C.line + '"><div style="font-size:8.5px;color:' + C.muted + '">' + esc(name) + '</div>' +
+      '<div style="font-size:15px;font-weight:900;line-height:1.4">' + value + '</div>' + extraHtml +
+      '<div style="font-size:8px;color:' + C.faint + ';margin-top:2px">' + esc(hint) + '</div></div>';
+    top += box(h2('فرعك الشهر ده', esc(me.branch || '')) +
+      '<div style="display:grid;grid-template-columns:1.6fr 1fr 1fr">' +
+        cell('مبيعات الفرع من التارجت', esc(money(me.branch_sales_total)) + (target ? ' <span style="font-size:10px;color:' + C.muted + '">من ' + esc(money(target)) + '</span>' : ''),
+          target ? 'اتحقق ' + ar(pct, 1) + '٪ من التارجت · مساهمتك ' + money(me.sales_total) : 'مفيش تارجت متسجل للفرع',
+          target ? '<div style="margin-top:3px">' + bar(pct, pct >= 100 ? C.teal : pct >= 85 ? C.amber : C.red, 8) + '</div>' : '') +
+        cell('متابعات الفرع', ar(me.branch_followups), 'منهم ' + ar(me.followups) + ' متابعة ليك') +
+        cell('طلبات العملاء المسجلة', ar(me.branch_requests), 'منهم ' + ar(me.customer_requests) + ' طلب سجلته') +
+      '</div>', 'margin-bottom:9px');
+
     const rankChip = (rank: number) => {
       const color = rank === 1 ? C.teal : rank <= Math.ceil(me.branch_size / 2) ? C.blue : C.amber;
       return '<b style="color:' + color + '">' + ar(rank) + '</b> <span style="color:' + C.faint + '">/ ' + ar(me.branch_size) + '</span>';
@@ -373,28 +423,29 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
       '<b>' + esc(name) + '</b>' + (hint ? ' <span style="color:' + C.faint + ';font-size:8px">' + esc(hint) + '</span>' : ''),
       '<b>' + esc(mine) + '</b>', rankChip(rank), '<span style="color:' + C.muted + '">' + esc(bestValue) + '</span>',
     ];
+    const daysRank = 1 + peers.filter((p) => num(p.worked_days) > num(me.worked_days)).length;
     const rows = [
       metric('المتابعات', ar(me.followups), me.followups_rank, ar(best('followups')), 'وزن ٣٥'),
       metric('المبيعات', money(me.sales_total), me.sales_rank, money(best('sales_total')), 'وزن ٢٥'),
       metric('طلبات العملاء اللي سجلتها', ar(me.customer_requests), me.requests_rank, ar(best('customer_requests')), 'وزن ١٥'),
       metric('متوسط الفاتورة', money(me.avg_invoice), me.avg_invoice_rank, money(best('avg_invoice')), 'وزن ١٥'),
       metric('مبيعات اللستة', ar(me.list_units, 1) + ' علبة · ' + ar(me.list_items) + ' صنف', me.list_rank, ar(best('list_units'), 1) + ' علبة', 'وزن ١٠'),
-      metric('الالتزام بالمواعيد', ar(me.late_minutes) + ' د تأخير · ' + ar(me.absence_days) + ' غياب', me.punctuality_rank, ar(best('late_minutes', true)) + ' د'),
+      metric('الالتزام والحضور', ar(me.worked_days) + ' يوم · ' + hm(me.hours) + (me.absence_days ? ' · ' + ar(me.absence_days) + ' غياب' : ''), daysRank, ar(best('worked_days')) + ' يوم'),
     ];
     top += box(h2('أداءك الشهر ده مقارنة بالفرع', 'ترتيبك من ' + ar(me.branch_size) + ' دكاترة في ' + esc(me.branch || 'الفرع')) +
       table(rows, ['البند', 'رقمك', 'ترتيبك', 'الأحسن في الفرع'], ['30%', '30%', '15%', '25%']) +
-      '<div style="font-size:8px;color:' + C.faint + ';margin-top:5px">درجة الأداء = كل بند كنسبة من أحسن دكتور في الفرع × وزنه. المبيعات من فواتير برنامج الصيدلية باسمك، والمتابعات وطلبات العملاء من سجلاتها في البرنامج.</div>', 'margin-bottom:12px');
+      '<div style="font-size:8px;color:' + C.faint + ';margin-top:4px">درجة الأداء = كل بند كنسبة من أحسن دكتور في الفرع × وزنه · ترتيب كل الدكاترة في الصفحة التالتة.</div>', 'margin-bottom:9px');
 
     // What to keep and what to work on, from the ranks.
     const ranked: Array<[string, number]> = [['المتابعات', me.followups_rank], ['المبيعات', me.sales_rank], ['طلبات العملاء', me.requests_rank], ['متوسط الفاتورة', me.avg_invoice_rank], ['اللستة', me.list_rank]];
     ranked.filter(([, r]) => r === 1).forEach(([n]) => advice.push({ kind: 'strength', text: 'الأول في الفرع في ' + n + '. حافظ على المستوى ده.' }));
     ranked.filter(([, r]) => r > Math.ceil(me.branch_size / 2)).slice(0, 3)
-      .forEach(([n]) => advice.push({ kind: 'improve', text: n + ': ترتيبك ' + ar(ranked.find(([x]) => x === n)?.[1] || 0) + ' من ' + ar(me.branch_size) + ' في الفرع. ده أسرع بند يرفع درجتك.' }));
+      .forEach(([n, r]) => advice.push({ kind: 'improve', text: n + ': ترتيبك ' + ar(r) + ' من ' + ar(me.branch_size) + ' في الفرع. ده أسرع بند يرفع درجتك.' }));
   } else if (approval && approval.score !== null && approval.score !== undefined) {
     const score = num(approval.score);
     const scoreColor = score >= 85 ? C.teal : score >= 60 ? C.amber : C.red;
     top =
-      '<div style="display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:10px;margin-bottom:12px">' +
+      '<div style="display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:10px;margin-bottom:9px">' +
         card('التقييم الشهري', '<span style="color:' + scoreColor + '">' + ar(score) + '</span> <span style="font-size:11px;color:' + C.muted + '">من ١٠٠</span>', approval.tier_label || '', 'teal') +
         card('ترتيبك في الفرع', approval.rank_in_branch ? of(approval.rank_in_branch, num(approval.rank_in_branch_of)) : '—', approval.branch || '') +
         card('ترتيبك في الصيدليات', approval.rank_overall ? of(approval.rank_overall, num(approval.rank_overall_of)) : '—', 'الكل') +
@@ -403,7 +454,7 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
   } else {
     const sales = kpi?.employee_sales_kpi;
     if (sales && num(sales.invoices_count)) {
-      top = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:12px">' +
+      top = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:9px">' +
         card('مبيعاتك', esc(money(sales.sales_total)), '', 'teal') +
         card('فواتيرك', ar(sales.invoices_count), '') +
         card('متوسط فاتورتك', esc(money(sales.avg_invoice)), '') +
@@ -415,37 +466,52 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
   const followups = num(e.followup_bonus_included_in_automated_total) + num(e.customer_request_bonus_included_in_automated_total);
   const incentiveTotal = num(e.automated_incentives_total) + num(e.list_incentive);
   const tierHint = approval && approval.tier_percent !== null && approval.tier_percent !== undefined ? 'شريحة ' + ar(approval.tier_percent) + '٪' + (approval.tier_label ? ' · ' + approval.tier_label : '') : 'بقرار الإدارة';
-  const calc = data.delivery_mode ? '' : box(h2('حوافزك الشهر ده', esc(money(incentiveTotal))) +
-    row('حافز التقييم الشهري', money(e.performance_incentive_included_in_automated_total), { hint: tierHint }) +
-    (num(e.target_bonus_included_in_automated_total) ? row('حافز التارجت', money(e.target_bonus_included_in_automated_total)) : '') +
-    (followups ? row('المتابعات وطلبات العملاء', money(followups)) : '') +
-    (num(e.branch_star_bonus_included_in_automated_total) ? row('نجم الفرع', money(e.branch_star_bonus_included_in_automated_total), { color: C.amber }) : '') +
-    row('حافز اللستة', money(e.list_incentive), { hint: listItems.length ? ar(listItems.length) + ' صنف' : '' }) +
-    row('إجمالي حوافزك', money(incentiveTotal), { strong: true, color: C.tealDark }));
+  // One strip, so the list below it always has room: each incentive as it is paid, then the total.
+  const calcCells: Array<[string, unknown, string, string?]> = [
+    ['حافز التقييم الشهري', e.performance_incentive_included_in_automated_total, tierHint],
+    ...(num(e.target_bonus_included_in_automated_total) ? [['حافز التارجت', e.target_bonus_included_in_automated_total, ''] as [string, unknown, string]] : []),
+    ...(followups ? [['المتابعات وطلبات العملاء', followups, ''] as [string, unknown, string]] : []),
+    ...(num(e.branch_star_bonus_included_in_automated_total) ? [['نجم الفرع', e.branch_star_bonus_included_in_automated_total, '', C.amber] as [string, unknown, string, string]] : []),
+    ['حافز اللستة', e.list_incentive, listItems.length ? ar(listItems.length) + ' صنف' : ''],
+  ];
+  const calc = data.delivery_mode ? '' : box(h2('حوافزك الشهر ده') +
+    '<div style="display:grid;grid-template-columns:repeat(' + (calcCells.length + 1) + ',minmax(0,1fr))">' +
+      calcCells.map(([name, value, hint, color]) =>
+        '<div style="padding:0 10px;border-left:1px solid ' + C.line + '"><div style="font-size:8.5px;color:' + C.muted + '">' + esc(name) + '</div>' +
+        '<div style="font-size:13px;font-weight:800;color:' + (color || C.ink) + '">' + esc(money(value)) + '</div>' +
+        (hint ? '<div style="font-size:8px;color:' + C.faint + '">' + esc(hint) + '</div>' : '') + '</div>').join('') +
+      '<div style="padding:4px 10px;border-radius:10px;background:' + C.tealSoft + '"><div style="font-size:8.5px;color:' + C.tealDark + '">إجمالي حوافزك</div>' +
+        '<div style="font-size:15px;font-weight:900;color:' + C.tealDark + '">' + esc(money(incentiveTotal)) + '</div></div>' +
+    '</div>');
 
-  const listBox = data.delivery_mode ? '' : box(h2('أصناف اللستة اللي بعتها', listItems.length ? ar(listItems.length) + ' صنف' : '') +
-    (listItems.length
-      ? table(listItems.slice(0, 7).map((i) => [esc(i.product_name), ar(i.quantity, 1), '<b>' + esc(money(i.incentive_total)) + '</b>']), ['الصنف', 'الكمية', 'الحافز'], ['60%', '15%', '25%']) +
-        more(listItems.length - 7, 'صنف')
-      : '<div style="font-size:10px;color:' + C.muted + ';padding:4px 0">مفيش أصناف لستة اتباعت باسمك في الدورة دي.</div>'));
+  // Every list item sold, with its count and incentive (owner decision 2026-12-02: all of them, not the top few).
+  const listUnits = listItems.reduce((s, i) => s + num(i.quantity), 0);
+  const listTable = (items: typeof listItems) => table(
+    items.map((i) => [esc(i.product_name), ar(i.quantity, 1), '<b>' + esc(money(i.incentive_total)) + '</b>']),
+    ['الصنف', 'الكمية', 'الحافز'], ['62%', '14%', '24%']);
+  const half = Math.ceil(listItems.length / 2);
+  const listBox = data.delivery_mode ? '' : box(h2('أصناف اللستة ومبيعاتها', listItems.length ? ar(listItems.length) + ' صنف · ' + ar(listUnits, 1) + ' علبة · ' + esc(money(e.list_incentive)) : '') +
+    (!listItems.length
+      ? '<div style="font-size:10px;color:' + C.muted + ';padding:4px 0">مفيش أصناف لستة اتباعت باسمك في الدورة دي.</div>'
+      : listItems.length <= 8
+        ? listTable(listItems)
+        : '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px">' + listTable(listItems.slice(0, half)) + listTable(listItems.slice(half)) + '</div>'), 'margin-bottom:9px');
 
   const tx = data.transactions.items.filter((t) => t.employee_visible !== false && (num(t.amount) || num(t.points)));
   const txBox = box(h2('الحوافز والخصومات والنقاط', tx.length ? ar(tx.length) + ' حركة' : '') +
     (tx.length
-      ? table(tx.slice(0, 5).map((t) => [
+      ? table(tx.slice(0, 3).map((t) => [
           esc(t.date ? shortDate(String(t.date).slice(0, 10)) : '-'),
           esc(t.title || label(t.type || t.source) || 'حركة'),
           esc(label(t.status)),
           num(t.amount) ? '<b style="color:' + (num(t.amount) < 0 ? C.red : C.ink) + '">' + esc(money(t.amount)) + '</b>' : '<span style="color:' + C.faint + '">—</span>',
           num(t.points) ? '<b>' + esc(ar(t.points)) + '</b>' : '<span style="color:' + C.faint + '">—</span>',
-        ]), ['التاريخ', 'البند', 'الحالة', 'المبلغ', 'النقاط'], ['15%', '42%', '15%', '16%', '12%']) + more(tx.length - 5, 'حركة')
-      : '<div style="font-size:10px;color:' + C.muted + ';padding:4px 0">مفيش حركات على الشهر ده.</div>'), 'margin-bottom:12px');
+        ]), ['التاريخ', 'البند', 'الحالة', 'المبلغ', 'النقاط'], ['15%', '42%', '15%', '16%', '12%']) + more(tx.length - 3, 'حركة')
+      : '<div style="font-size:10px;color:' + C.muted + ';padding:4px 0">مفيش حركات على الشهر ده.</div>'), 'margin-bottom:9px');
 
-  const late = num(data.attendance.summary.late_minutes);
-  const missing = looks.filter((l) => /بصمة ناقصة/.test(l.tag)).length;
+  const missing = looks.filter((l) => l.tone === 'amber').length;
   const absent = looks.filter((l) => l.tone === 'red').length;
-  if (!byFingerprint && late >= 30) advice.push({ kind: 'note', text: 'اتأخرت ' + ar(late) + ' دقيقة الشهر ده. الالتزام بالميعاد بيحمي حافزك ومرتبك.' });
-  if (missing > 0) advice.push({ kind: 'note', text: 'عندك ' + ar(missing) + ' يوم ببصمة ناقصة. بصّم دخول وخروج كل يوم.' });
+  if (missing > 0) advice.push({ kind: 'note', text: 'عندك ' + ar(missing) + ' يوم ببصمة واحدة. بصّم دخول وخروج كل يوم.' });
   if (absent > 0) advice.push({ kind: 'note', text: 'غبت ' + ar(absent) + ' يوم. أي غياب من غير إذن معتمد بيخصم من الحافز.' });
   if (!advice.length) advice.push({ kind: 'strength', text: 'شهر منضبط، كمّل على نفس المستوى.' });
   const KIND: Record<string, { color: string; bg: string; mark: string }> = {
@@ -455,7 +521,7 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
   };
   const adviceBox = box(h2('توصيات الشهر الجاي') +
     '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px">' +
-    advice.slice(0, 6).map((item) => {
+    advice.slice(0, 4).map((item) => {
       const k = KIND[item.kind] || KIND.note;
       return '<div style="display:flex;gap:8px;align-items:flex-start;background:' + k.bg + ';border-radius:10px;padding:7px 10px">' +
         '<div style="flex:0 0 auto;padding:0 7px;border-radius:999px;background:' + k.color + ';color:#fff;font-size:8.5px;font-weight:800;line-height:17px;white-space:nowrap">' + k.mark + '</div>' +
@@ -468,14 +534,62 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
       blockers.slice(0, 4).map((b) => esc((b as Record<string, unknown>).label || (b as Record<string, unknown>).code || 'مراجعة مطلوبة')).join(' · ') + '</div>'
     : '';
   const signed = approval ? '<div style="font-size:8px;color:' + C.faint + ';margin-top:8px">اعتمد الحوافز: ' + esc(approval.approved_by_name || '-') + ' · ' + esc(cairoDateTime(approval.approved_at)) + '</div>' : '';
-  const middle = data.delivery_mode ? '' : '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-bottom:12px">' + calc + listBox + '</div>';
-  const body = top + middle + (!data.delivery_mode && extra ? '<div style="margin-bottom:12px">' + extra + '</div>' : '') + txBox + adviceBox + blockerNote + signed;
-  return pageShell(data, data.delivery_mode ? 'كشف المرتب · حساب الدليفري' : 'كشف المرتب · الأداء والحوافز', body, 'صفحة ٢ من ٢', status);
+  const middle = data.delivery_mode ? '' : '<div style="margin-bottom:9px">' + calc + '</div>' + listBox;
+  // A doctor's recommendations go on the ranking page, so this page never has to shrink to fit.
+  const moveAdvice = Boolean(me);
+  if (moveAdvice) out.advice = txBox + adviceBox;
+  const body = top + middle + (!data.delivery_mode && extra ? '<div style="margin-bottom:9px">' + extra + '</div>' : '') + (moveAdvice ? '' : txBox + adviceBox) + blockerNote + signed;
+  return pageShell(data, data.delivery_mode ? 'كشف المرتب · حساب الدليفري' : 'كشف المرتب · الأداء والحوافز', body, pageNo, status);
+}
+
+// ---------- page 3 (doctors): every doctor's rank, score and sales ----------
+function rankingPage(data: EmployeePayrollStatementV1, scorecard: Scorecard, status: string, pageNo: string, advice = '') {
+  const mine = scorecard.rows.find((r) => r.id === data.staff.id);
+  const branches = Array.from(new Set(scorecard.rows.map((r) => r.branch || '')));
+  branches.sort((x, y) => (x === mine?.branch ? -1 : y === mine?.branch ? 1 : x.localeCompare(y, 'ar')));
+  const medal = (rank: number) => {
+    const color = rank === 1 ? '#c9971c' : rank === 2 ? '#8d9aa0' : rank === 3 ? '#b0703a' : C.faint;
+    return '<span style="display:inline-block;min-width:20px;height:20px;line-height:20px;border-radius:99px;text-align:center;font-weight:900;color:#fff;background:' + color + '">' + ar(rank) + '</span>';
+  };
+  const sections = branches.map((branch) => {
+    const rows = scorecard.rows.filter((r) => (r.branch || '') === branch).sort((x, y) => x.rank_in_branch - y.rank_in_branch);
+    const first = rows[0];
+    const target = num(first?.branch_target);
+    const pct = target ? (num(first?.branch_sales_total) / target) * 100 : 0;
+    const highlight = rows.findIndex((r) => r.id === data.staff.id);
+    const body = rows.map((r) => [
+      medal(r.rank_in_branch),
+      '<b>' + esc(r.name) + '</b>',
+      '<div style="display:flex;align-items:center;gap:5px"><b style="min-width:26px">' + ar(r.score) + '</b><div style="flex:1">' + bar(num(r.score), r.score >= 70 ? C.teal : r.score >= 40 ? '#e3a72f' : C.red, 6) + '</div></div>',
+      esc(money(r.sales_total)),
+      ar(num(r.sales_share_pct), 1) + '٪',
+      esc(money(r.avg_invoice)),
+      ar(r.followups),
+      ar(r.customer_requests),
+      ar(r.list_units, 1),
+    ]);
+    return box(
+      h2(branch || 'الفرع', target ? 'مبيعات الفرع ' + esc(money(first.branch_sales_total)) + ' من تارجت ' + esc(money(target)) + ' · ' + ar(pct, 1) + '٪' : '') +
+      (target ? '<div style="margin:-2px 0 8px">' + bar(pct, pct >= 100 ? C.teal : pct >= 85 ? '#e3a72f' : C.red, 6) + '</div>' : '') +
+      table(body, ['#', 'الدكتور', 'الدرجة من ١٠٠', 'المبيعات', 'من الفرع', 'متوسط الفاتورة', 'المتابعات', 'الطلبات', 'اللستة'],
+        ['6%', '17%', '17%', '14%', '8%', '12%', '9%', '8%', '9%'], highlight) +
+      '<div style="font-size:8px;color:' + C.faint + ';margin-top:5px">متابعات الفرع ' + ar(num(first?.branch_followups)) + ' · طلبات العملاء المسجلة ' + ar(num(first?.branch_requests)) + '</div>',
+      'margin-bottom:9px');
+  });
+  const note = '<div style="font-size:8.5px;color:' + C.muted + ';line-height:1.7">الدرجة من ١٠٠ = المتابعات ٣٥ + المبيعات ٢٥ + طلبات العملاء ١٥ + متوسط الفاتورة ١٥ + اللستة ١٠، كل بند كنسبة من أحسن دكتور في نفس الفرع. «من الفرع» = نسبة مبيعات الدكتور من مبيعات فرعه في الدورة. اسمك متعلّم في الجدول.</div>';
+  return pageShell(data, 'كشف المرتب · ترتيب الدكاترة', sections.join('') + note + (advice ? '<div style="margin-top:12px">' + advice + '</div>' : ''), pageNo, status);
 }
 
 export function buildStatementPages(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval, scorecard: Scorecard | null, page2Extra = '') {
   const status = data.financial.frozen ? 'نهائي ومعتمد' : data.finalization.ready ? 'جاهز للاعتماد' : 'معاينة';
-  return [salaryPage(data, status), incentivePage(data, evaluation, scorecard, page2Extra, status)];
+  // Doctors get a third page with every doctor's rank (owner decision 2026-12-02); everyone else stays at two.
+  const ranked = !data.delivery_mode && scorecard && scorecard.rows.some((r) => r.id === data.staff.id) ? scorecard : null;
+  const total = ranked ? 3 : 2;
+  const label = (n: number) => 'صفحة ' + ar(n) + ' من ' + ar(total);
+  const out: { advice?: string } = {};
+  const pages = [salaryPage(data, status, label(1)), incentivePage(data, evaluation, scorecard, page2Extra, status, label(2), out)];
+  if (ranked) pages.push(rankingPage(data, ranked, status, label(3), out.advice));
+  return pages;
 }
 
 type StatementData = { data: EmployeePayrollStatementV1; evaluation: EvaluationApproval; scorecard: Scorecard | null };

@@ -40,6 +40,23 @@ export function staffDebtTotals(entries: ReadonlyArray<unknown> | null | undefin
   return totals;
 }
 
+/**
+ * What is still owed on the advance installments after this month («فاضل 3000» in the owner's list, or
+ * metadata.remaining). For the employee's information only: it is not deducted this month.
+ */
+export function remainingInstallments(entries: ReadonlyArray<unknown> | null | undefined): number {
+  let total = 0;
+  for (const raw of entries ?? []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const row = raw as Record<string, unknown>;
+    if ((row.entry_kind ?? row.kind) !== 'deduction' || row.category !== 'advance_installment') continue;
+    const meta = row.metadata && typeof row.metadata === 'object' ? (row.metadata as Record<string, unknown>) : {};
+    const match = /فاضل\s*([\d,٬.]+)/.exec(String(row.reason ?? ''));
+    total += meta.remaining !== undefined ? num(meta.remaining) : match ? num(match[1].replace(/[,٬]/g, '')) : 0;
+  }
+  return Math.round(total * 100) / 100;
+}
+
 export function staffDebtSum(totals: StaffDebtTotals): number {
   return Math.round(STAFF_DEBT_CATEGORIES.reduce((sum, key) => sum + totals[key], 0) * 100) / 100;
 }

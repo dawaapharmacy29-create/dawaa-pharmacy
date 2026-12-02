@@ -59,7 +59,7 @@ export function deliveryPageHtml(statement: Awaited<ReturnType<typeof buildLegac
     '<td style="' + td + '">' + esc(count) + '</td><td style="' + td + '">' + esc(rate) + '</td>' +
     '<td style="' + td + ';font-weight:800">' + esc(money(amount)) + '</td></tr>';
   const rows = [
-    line(byFingerprint ? 'ساعات الشغل بالبصمة' : 'ساعات الشغل', baseHours ? plain(baseHours, 2) + ' س' : '-', hourly ? money(hourly) : '-', breakdown.base_salary, byFingerprint ? 'من غير خصم تأخير أو خروج بدري ومن غير أوفر تايم' : ''),
+    line(byFingerprint ? 'ساعات الشغل بالبصمة' : 'ساعات الشغل', baseHours ? plain(baseHours, 2) + ' س' : '-', hourly ? money(hourly) : '-', breakdown.base_salary, byFingerprint ? 'محسوبة بالساعات الفعلية من البصمة' : ''),
     num(breakdown.approved_overtime) ? line('أوفر تايم معتمد', '-', '-', breakdown.approved_overtime) : '',
     x1 || !manual.length ? line('أوردرات عادية', plain(x1), money(orderRate), x1 * orderRate) : '',
     x15 ? line('أوردرات بـ 1.5', plain(x15), money(orderRate * 1.5), x15 * orderRate * 1.5) : '',
