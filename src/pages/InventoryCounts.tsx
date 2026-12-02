@@ -327,6 +327,25 @@ function DailyAssignedTasks({branch}:{branch?:string}) {
     }
     return [...groups.entries()];
   },[tasks.data]);
+  const exportDay=async()=>{
+    const rows=tasks.data||[];
+    if(!rows.length)return;
+    try{
+      const XLSX=await import('xlsx');
+      const wb=XLSX.utils.book_new();
+      const staffGroups=new Map<string,DailyTask[]>();
+      for(const r of rows){const key=r.plan_id+':'+r.slot; if(!staffGroups.has(key))staffGroups.set(key,[]);staffGroups.get(key)!.push(r);}
+      const overview=XLSX.utils.aoa_to_sheet([['الموظف','الفرع','تاريخ التكليف','عدد الأصناف','عدد الأجزاء'],...[...staffGroups.values()].map(g=>[g[0].staff_name,g[0].branch,g[0].plan_day,g.length,Math.ceil(g.length/10)])]);
+      overview['!cols']=[{wch:26},{wch:24},{wch:16},{wch:15},{wch:15}];
+      XLSX.utils.book_append_sheet(wb,overview,'ملخص اليوم');
+      for(const [i,g] of [...staffGroups.values()].entries()){
+        const sheet=XLSX.utils.aoa_to_sheet([['الجزء','الترتيب','كود الصنف','اسم الصنف','القسم','المكان المسجل','الموظف','الفرع','تاريخ التكليف'],...g.map(r=>[Math.ceil(r.position/10),r.position,r.code,r.name,r.zone,r.location||'غير مؤكد',r.staff_name,r.branch,r.plan_day])]);
+        sheet['!cols']=[{wch:10},{wch:10},{wch:16},{wch:42},{wch:25},{wch:24},{wch:25},{wch:20},{wch:16}];
+        XLSX.utils.book_append_sheet(wb,sheet,'مجموعة '+(i+1));
+      }
+      XLSX.writeFile(wb,'جرد-'+rows[0].plan_day+'-'+(branch||rows[0].staff_name)+'.xlsx');
+    }catch{toast.error('تعذر تحميل قوائم اليوم');}
+  };
   const exportPart=async(rows:DailyTask[])=>{
     if(!rows.length)return;
     try {
@@ -341,7 +360,7 @@ function DailyAssignedTasks({branch}:{branch?:string}) {
   return <Panel className="p-5 space-y-3">
     <SectionTitle title={branch?'قوائم جرد اليوم':'جردي اليوم'} subtitle="جرد الأصناف على B-Connect. كل جزء حتى 10 أصناف متجاورة قدر الإمكان. القائمة تكليف فقط وليست إثبات إنجاز." />
     {tasks.isLoading?<Loader2 className="h-5 w-5 animate-spin"/>:tasks.isError?<EmptyState label="تعذر تحميل مهام الجرد" error onRetry={()=>tasks.refetch()}/>:!tasks.data?.length?<EmptyState label="لا توجد قائمة جرد مسندة اليوم"/>:<>
-      <p className="text-sm font-bold">{tasks.data.length} صنف مطلوب · {grouped.length} جزء</p>
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold">{tasks.data.length} صنف مطلوب · {grouped.length} جزء</p><button type="button" className={buttonClass} onClick={()=>void exportDay()}>{branch?'تحميل جميع قوائم الفرع Excel':'تحميل قائمة اليوم كاملة Excel'}</button></div>
       {grouped.map(([key,rows])=><div key={key} className="space-y-2 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><strong>{branch?rows[0].staff_name+' · ':''}الجزء {Math.ceil(rows[0].position/10)} · {rows.length} صنف</strong><p className="dawaa-caption text-xs">{rows[0].branch} · {rows[0].location||rows[0].zone}</p></div>
