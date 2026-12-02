@@ -113,7 +113,8 @@ export function accountantSheetRow(
     debts.debt +
     debts.medicine_withdrawal;
   const deductions = r2(num(a.deductions_total));
-  const net = r2(num(row.display_net_salary));
+  // Whole pounds, rounded down (owner decision 2026-12-02): 7000.58 is paid as 7000.
+  const net = Math.trunc(r2(num(row.display_net_salary)));
   const notes = [
     net < 0 ? 'الخصومات أكبر من المستحق: الفرق يترحل عليه' : '',
     ...entries
@@ -320,7 +321,7 @@ export async function buildAccountantWorkbook(sections: AccountantSheetSection[]
             result: row.deductions,
           };
         } else if (c.key === 'net') {
-          cell.value = { formula: `${col('gross')}${r}-${col('deductions')}${r}`, result: row.net };
+          cell.value = { formula: `TRUNC(${col('gross')}${r}-${col('deductions')}${r})`, result: row.net };
         } else cell.value = row[c.key];
         cell.font = {
           name: FONT,

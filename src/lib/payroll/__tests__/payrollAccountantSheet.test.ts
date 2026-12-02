@@ -108,9 +108,11 @@ describe('accountantSheetRow', () => {
       advance: 1700,
       deductions: 1700,
       otherDeductions: 0,
-      net: 4793.05,
+      net: 4793,
     });
-    expect(r.gross - r.deductions).toBeCloseTo(r.net, 2);
+    // The net is paid in whole pounds, rounded down: 4793.05 → 4793.
+    expect(r.net).toBe(4793);
+    expect(Math.trunc(r.gross - r.deductions)).toBe(r.net);
   });
 
   it('reads what is left of an installment and lists the medicine split', () => {
