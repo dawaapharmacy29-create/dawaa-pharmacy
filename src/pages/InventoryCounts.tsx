@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClipboardList, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
+import { readCountUpload } from '@/lib/inventory/dailyCountUpload';
 import { EmptyState, Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
 import { isBranchManagerRole, useAuth } from '@/hooks/useAuth';
 import { normalizeBranchName } from '@/lib/branch';
@@ -256,11 +257,30 @@ function DailyInventoryProposal({ branch }: { branch: string }) {
   );
 }
 
-type DailyTask = { plan_id:string; branch:string; plan_day:string; snapshot_day:string; staff_account_id:string; staff_name:string; slot:number; position:number; code:string; name:string; zone:string; location:string|null };
+type DailyTask = { plan_id:string; branch:string; plan_day:string; snapshot_day:string; staff_account_id:string; staff_name:string; slot:number; position:number; code:string; name:string; zone:string; location:string|null; uploaded_at?:string|null; upload_name?:string|null };
 async function fetchDailyTasks(branch?:string): Promise<DailyTask[]> {
   const {data,error}=await supabase.rpc('dawaa_daily_inventory_tasks_v1',{p_branch:branch||null});
   if(error) throw error;
   return (data||[]) as DailyTask[];
+}
+function DailyCountPartUpload({rows}:{rows:DailyTask[]}) {
+  const queryClient=useQueryClient();
+  const [preview,setPreview]=useState<Awaited<ReturnType<typeof readCountUpload>>|null>(null);
+  const [reading,setReading]=useState(false);
+  const [error,setError]=useState('');
+  const upload=useMutation({mutationFn:async()=>{
+    if(!preview||preview.errors.length||preview.missing.length||!rows.length)throw new Error('invalid_count_upload');
+    const {error}=await supabase.rpc('dawaa_stage_daily_count_upload_v1',{p_plan_id:rows[0].plan_id,p_slot:rows[0].slot,p_part:Math.ceil(rows[0].position/10),p_filename:preview.fileName,p_sha:preview.sha,p_rows:preview.rows});
+    if(error)throw error;
+  },onSuccess:()=>{setPreview(null);toast.success('تم حفظ نتائج الجزء للمراجعة');void queryClient.invalidateQueries({queryKey:['daily-inventory-tasks']});},onError:()=>setError('تعذر حفظ الملف. راجع إذا تم رفع الجزء سابقًا أو تغيّر التكليف. لا يوجد اعتماد تلقائي.')});
+  if(rows[0]?.uploaded_at)return <p className="text-xs font-bold">تم رفع نتيجة الجزء · بانتظار المراجعة · {rows[0].upload_name}</p>;
+  return <div className="space-y-2"><label className="block text-xs font-bold">رفع نتيجة هذا الجزء من B-Connect
+    <input type="file" accept=".xlsx,.xls,.csv" className={inputClass} disabled={reading||upload.isPending} onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;setPreview(null);setError('');setReading(true);try{setPreview(await readCountUpload(file,rows.map(r=>r.code)));}catch(err){setError(err instanceof Error?err.message:'تعذر قراءة الملف');}finally{setReading(false);}}}/></label>
+    {reading?<p className="text-xs">جاري فحص الملف…</p>:null}{error?<p role="alert" className="text-xs">{error}</p>:null}
+    {preview?<div className="space-y-1 text-xs"><p>{preview.fileName} · {new Set(preview.rows.map(r=>r.code)).size} / {rows.length} صنف</p>
+      {preview.missing.length?<p>أكواد ناقصة: {preview.missing.join('، ')}</p>:null}{preview.errors.slice(0,8).map((x,i)=><p key={i}>{x}</p>)}{preview.errors.length>8?<p>و{preview.errors.length-8} أخطاء أخرى</p>:null}
+      {!preview.errors.length&&!preview.missing.length?<><p>الملف مطابق للتكليف. الحفظ للمراجعة فقط، وليس اعتماد العجز أو تعديل الرصيد.</p><button type="button" className={buttonClass} disabled={upload.isPending} onClick={()=>upload.mutate()}>حفظ نتيجة الجزء</button></>:null}</div>:null}
+  </div>;
 }
 function DailyAssignedTasks({branch}:{branch?:string}) {
   const tasks=useQuery({queryKey:['daily-inventory-tasks',branch||'mine'],queryFn:()=>fetchDailyTasks(branch),staleTime:0,refetchOnMount:'always'});
@@ -294,6 +314,7 @@ function DailyAssignedTasks({branch}:{branch?:string}) {
           <div><strong>{branch?rows[0].staff_name+' · ':''}الجزء {Math.ceil(rows[0].position/10)} · {rows.length} صنف</strong><p className="dawaa-caption text-xs">{rows[0].branch} · {rows[0].location||rows[0].zone}</p></div>
           <div className="flex gap-2"><button type="button" className={buttonClass} onClick={()=>setOpened(opened===key?null:key)}>{opened===key?'إخفاء':'عرض الأصناف'}</button><button type="button" className={buttonClass} onClick={()=>void exportPart(rows)}>تحميل Excel</button></div>
         </div>
+        <DailyCountPartUpload key={key} rows={rows}/>
         {opened===key?<div className="space-y-1">{rows.map(r=><div key={r.code} className="flex justify-between gap-2 text-sm"><span>{r.name}</span><span dir="ltr">{r.code}</span></div>)}</div>:null}
       </div>)}
     </>}
