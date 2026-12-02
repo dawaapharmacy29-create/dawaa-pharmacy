@@ -186,6 +186,7 @@ import {
   staffDebtTotals,
   type StaffDebtCategory,
 } from '@/lib/payroll/staffDebts';
+import { withPayrollRetry } from '@/lib/payroll/payrollRetry';
 import { getWildcardSearchHint } from '@/lib/appSearch';
 import { useAuth } from '@/hooks/useAuth';
 import { hasPermission } from '@/lib/core/permissionSystem';
@@ -6312,6 +6313,7 @@ function SalariesTab({
   const [allRows, setRows] = useState<PayrollRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [exportProgress, setExportProgress] = useState<number | null>(null);
+  const [exportTotal, setExportTotal] = useState(0);
   const [exportError, setExportError] = useState<string | null>(null);
   const exportRunning = useRef(false);
   const [loadError, setLoadError] = useState(false);
@@ -6350,7 +6352,7 @@ function SalariesTab({
         let row: EmployeePayrollFinancialCompositionV2;
         if (cacheReady.current) {
           try {
-            row = await refreshDrWaelPayrollRow(staffId, cycle, signal);
+            row = await withPayrollRetry(() => refreshDrWaelPayrollRow(staffId, cycle, signal), { signal });
           } catch (err) {
             const missing = err instanceof Error
               && /PGRST202|Could not find the function|dr_wael_payroll_preview_refresh_v1/i.test(err.message);
@@ -6359,7 +6361,7 @@ function SalariesTab({
             row = await getEmployeePayrollFinancialComposition(staffId, cycle, signal);
           }
         } else {
-          row = await getEmployeePayrollFinancialComposition(staffId, cycle, signal);
+          row = await withPayrollRetry(() => getEmployeePayrollFinancialComposition(staffId, cycle, signal), { signal });
         }
         result = { staffId, row, error: null, computedAt: new Date().toISOString(), stale: false };
       } catch (err) {
@@ -6493,8 +6495,13 @@ function SalariesTab({
         const extra = await fetchDrWaelPayrollExtra();
         const roster = payrollStaff(cycleEmployees, extra, worked, payrollExcluded);
         if (!roster.length) throw new Error('payroll_export_empty_roster');
+        setExportTotal(roster.length);
         const failures = await downloadPayrollStatementArchive(roster, cycle, setExportProgress);
-        if (failures.length) setExportError(`تعذر تجهيز ملفات: ${failures.join('، ')}. أعد المحاولة لتصدير كشف كامل.`);
+        if (failures.length === roster.length) {
+          setExportError('السيرفر مشغول ومقدرناش نجهز الكشوف دلوقتي. جرّب تاني بعد شوية.');
+        } else if (failures.length) {
+          setExportError(`نزل الملف من غير كشوف: ${failures.join('، ')} (السيرفر كان مشغول). اضغط تاني عشان تنزّلهم.`);
+        }
       }
     } catch {
       setExportError('تعذر تصدير كشوف الرواتب.');
@@ -6615,7 +6622,11 @@ function SalariesTab({
           <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> إعادة حساب الكل
         </button>
       </div>
-      {exportProgress !== null ? <p role="status" className={MUTED}>جارٍ تجهيز ملفات PDF · {exportProgress}</p> : null}
+      {exportProgress !== null ? (
+        <p role="status" className={MUTED}>
+          جارٍ تجهيز كشوف PDF · {exportProgress}{exportTotal ? ` من ${exportTotal}` : ''}
+        </p>
+      ) : null}
       {exportError ? <p role="alert" className={TONES.red}>{exportError}</p> : null}
       {loading && rows && pending > 0 ? (
         <div role="status" className={`${SOFT} space-y-1.5 px-3 py-2 text-xs ${MUTED}`}>
@@ -6876,7 +6887,11 @@ function SalariesTab({
               >
                 تنزيل كشوف كل الموظفين (ZIP)
               </button>
-              {exportProgress !== null ? <p role="status" className={MUTED}>جارٍ تجهيز ملفات PDF · {exportProgress}</p> : null}
+              {exportProgress !== null ? (
+        <p role="status" className={MUTED}>
+          جارٍ تجهيز كشوف PDF · {exportProgress}{exportTotal ? ` من ${exportTotal}` : ''}
+        </p>
+      ) : null}
               {exportError ? <p role="alert" className={TONES.red}>{exportError}</p> : null}
               <div>
                 <h3 className="text-sm font-bold text-gray-900 dark:text-slate-100">
