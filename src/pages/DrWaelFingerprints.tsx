@@ -201,6 +201,7 @@ import {
   type PendingStaffLifecycleChangeV2,
 } from '@/lib/hr/staffLifecycleService';
 
+const WorkRulesTab = lazy(() => import('@/components/payroll/WorkRulesTab'));
 const AttendanceResolutionCenter = lazy(
   () => import('@/components/attendance/AttendanceResolutionCenter')
 );
@@ -212,7 +213,7 @@ const AttendanceResolutionCenter = lazy(
 const ATTENDANCE_SECTIONS = [
   { label: 'المراجعة', views: [['quick', 'القرارات'], ['overtime', 'الأوفر تايم']] },
   { label: 'الحضور', views: [['workday', 'حسب اليوم'], ['attendance', 'حسب الموظف'], ['dashboard', 'الموجودون الآن']] },
-  { label: 'المرتبات', views: [['salaries', 'كشف الرواتب'], ['adjustments', 'الحوافز والخصومات'], ['credit', 'الكريديت']] },
+  { label: 'المرتبات', views: [['salaries', 'كشف الرواتب'], ['adjustments', 'الحوافز والخصومات'], ['credit', 'الكريديت'], ['rules', 'قواعد الشغل']] },
   { label: 'الفريق', views: [['employees', 'الموظفون'], ['leaves', 'الإجازات والأذونات'], ['archive', 'ترك العمل والأرشيف'], ['reports', 'تقارير الموظفين']] },
 ] as const;
 type Tab = (typeof ATTENDANCE_SECTIONS)[number]['views'][number][0];
@@ -963,6 +964,9 @@ export default function DrWaelFingerprints() {
               void load(cycle);
             }}
           />
+        ) : null}
+        {tab === 'rules' ? (
+          <Suspense fallback={null}><WorkRulesTab employees={employees} /></Suspense>
         ) : null}
         {tab === 'reports' ? <ReportsTab data={scoped} employees={employees} /> : null}
         <DayReviewSheet review={linkedReview} onClose={() => setLinkedReview(null)}

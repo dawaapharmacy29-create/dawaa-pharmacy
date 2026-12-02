@@ -36,6 +36,7 @@ const CATEGORY_LABELS: Record<PayrollManualEntryCategory, string> = {
   jamiya: 'جمعية',
   debt: 'ديون',
   medicine_withdrawal: 'مسحوبات أدوية',
+  work_rule: 'قواعد الشغل',
 };
 
 export default function PayrollManualEntriesPanel({ staffId, monthCycle }: { staffId: string; monthCycle: string }) {
@@ -159,7 +160,7 @@ export default function PayrollManualEntriesPanel({ staffId, monthCycle }: { sta
           {Object.entries(KIND_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
         <select value={category} onChange={(e) => setCategory(e.target.value as PayrollManualEntryCategory)} className="input">
-          {Object.entries(CATEGORY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {Object.entries(CATEGORY_LABELS).filter(([value]) => value !== 'work_rule').map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
         <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} className="input" placeholder={kind === 'adjustment' ? 'مبلغ +/-' : 'المبلغ'} />
         <input value={reason} onChange={(e) => setReason(e.target.value)} className="input" placeholder="سبب الحركة" />
