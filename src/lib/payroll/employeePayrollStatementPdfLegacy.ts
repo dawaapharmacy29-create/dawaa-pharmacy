@@ -166,7 +166,7 @@ const h2 = (title: string, aside = '') =>
     '<div style="font-size:13px;font-weight:800;color:' + C.ink + '"><span style="display:inline-block;width:4px;height:13px;border-radius:2px;background:' + C.teal + ';margin-left:7px;vertical-align:-1px"></span>' + esc(title) + '</div>' +
     (aside ? '<div style="font-size:9px;color:' + C.muted + '">' + aside + '</div>' : '') +
   '</div>';
-const box = (inner: string, extra = '') => '<div style="border:1px solid ' + C.line + ';border-radius:14px;padding:12px 14px;background:#fff;box-sizing:border-box;' + extra + '">' + inner + '</div>';
+const box = (inner: string, extra = '') => '<div style="border:1px solid ' + C.line + ';border-radius:14px;padding:10px 13px;background:#fff;box-sizing:border-box;' + extra + '">' + inner + '</div>';
 const row = (name: string, value: string, opts: { hint?: string; strong?: boolean; color?: string } = {}) =>
   '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:5px 0;border-bottom:1px dashed ' + C.line + '">' +
     '<div style="font-size:10.5px;color:' + C.ink + ';font-weight:' + (opts.strong ? 800 : 500) + '">' + esc(name) + (opts.hint ? '<div style="font-size:8.5px;color:' + C.muted + ';font-weight:400">' + esc(opts.hint) + '</div>' : '') + '</div>' +
@@ -182,7 +182,7 @@ function table(rows: string[][], headers: string[], widths: string[], highlight 
   return '<table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:9.5px">' +
     '<colgroup>' + widths.map((w) => '<col style="width:' + w + '"/>').join('') + '</colgroup>' +
     '<thead><tr>' + headers.map((h) => '<th style="text-align:right;padding:5px 6px;font-size:8.5px;font-weight:700;color:' + C.muted + ';border-bottom:1px solid ' + C.line + '">' + esc(h) + '</th>').join('') + '</tr></thead>' +
-    '<tbody>' + rows.map((cells, i) => '<tr style="' + (i === highlight ? 'background:' + C.tealSoft + ';font-weight:800' : '') + '">' + cells.map((cell) => '<td style="padding:5px 6px;border-bottom:1px solid ' + C.soft + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + cell + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+    '<tbody>' + rows.map((cells, i) => '<tr style="' + (i === highlight ? 'background:' + C.tealSoft + ';font-weight:800' : '') + '">' + cells.map((cell) => '<td style="padding:3.5px 6px;border-bottom:1px solid ' + C.soft + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + cell + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
 }
 const more = (count: number, what: string) => count > 0 ? '<div style="font-size:8.5px;color:' + C.muted + ';margin-top:4px">و' + ar(count) + ' ' + what + ' كمان في صفحة المرتبات</div>' : '';
 const bar = (pct: number, color: string = C.teal, height = 7) =>
@@ -248,7 +248,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   if (fraction) terms.push(op('−'), term('كسور', Math.abs(fraction), '', C.muted));
 
   const hero =
-    '<div style="display:flex;gap:12px;margin-bottom:12px">' +
+    '<div style="display:flex;gap:10px;margin-bottom:9px">' +
       '<div style="flex:0 0 205px;border-radius:16px;background:' + C.tealSoft + ';padding:13px 16px">' +
         '<div style="font-size:10px;color:' + C.tealDark + ';font-weight:700">صافي المرتب</div>' +
         '<div style="font-size:30px;font-weight:900;color:' + (net < 0 ? C.red : C.tealDark) + ';line-height:1.25">' + esc(money(net)) + '</div>' +
@@ -277,7 +277,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     ? hm(hours.paid) + ' × ' + money(hours.rate) + ' للساعة' + (actualHours ? ' · بساعات البصمة الفعلية' : '')
     : '';
   const details =
-    '<div style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:12px;margin-bottom:12px">' +
+    '<div style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:10px;margin-bottom:9px">' +
       box(h2('المستحقات', esc(money(earnings))) +
         row('الأساسي', money(baseShown), { hint: baseHint }) +
         row(data.delivery_mode ? 'الأوردرات والمشاوير والحوافز' : 'حافز الأداء والتقييم', money(e.automated_incentives_total), { hint: 'تفصيله في الصفحة التانية' }) +
@@ -293,7 +293,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     '</div>' + audit;
 
   const stats =
-    '<div style="display:flex;border:1px solid ' + C.line + ';border-radius:14px;padding:9px 2px;margin-bottom:12px">' +
+    '<div style="display:flex;border:1px solid ' + C.line + ';border-radius:14px;padding:7px 2px;margin-bottom:9px">' +
       stat('أيام الحضور', ar(worked), 'من ' + ar(scheduled) + ' يوم شغل') +
       stat('الساعات الفعلية', hm(hours.actual)) +
       stat('ساعات الأساسي المحتسبة', hm(hours.paid)) +
@@ -315,7 +315,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     const inOut = d.first_in || d.last_out ? (clock(d.first_in) || '؟') + ' ← ' + (clock(d.last_out) || '؟') : '';
     const dayHours = blank ? 0 : dayHoursOf(d);
     cells.push(
-      '<div style="border:1px solid ' + (blank ? tone.bg : C.line) + ';border-top:3px solid ' + tone.bar + ';border-radius:8px;background:' + tone.bg + ';padding:4px 6px;height:58px;box-sizing:border-box;overflow:hidden">' +
+      '<div style="border:1px solid ' + (blank ? tone.bg : C.line) + ';border-top:3px solid ' + tone.bar + ';border-radius:8px;background:' + tone.bg + ';padding:3px 6px;height:44px;box-sizing:border-box;overflow:hidden">' +
         '<div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:12px;color:' + (blank ? tone.fg : C.ink) + '">' + ar(Number(d.date.slice(8, 10))) + '</b>' + (dayHours ? '<b style="font-size:10px;color:' + C.ink + '">' + esc(hm(dayHours)) + '</b>' : '') + '</div>' +
         (blank ? '' :
           '<div style="font-size:7.5px;color:' + C.muted + ';white-space:nowrap;height:11px">' + esc(inOut) + '</div>' +
@@ -330,7 +330,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
       WEEK.map((w) => '<div style="text-align:center;font-size:8.5px;font-weight:700;color:' + C.muted + '">' + w + '</div>').join('') +
       cells.join('') +
     '</div>' +
-    '<div style="font-size:8.5px;color:' + C.muted + ';margin-top:8px">' + legend + '</div>', 'margin-bottom:12px');
+    '<div style="font-size:8.5px;color:' + C.muted + ';margin-top:8px">' + legend + '</div>', 'margin-bottom:9px');
 
   // The hours week by week (Saturday to Friday), so the month reads at a glance.
   const weeks: Array<{ from: string; to: string; days: number; hours: number }> = [];
@@ -343,7 +343,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   });
   const maxWeek = Math.max(1, ...weeks.map((w) => w.hours));
   const weekly = weeks.map((w) =>
-    '<div style="display:grid;grid-template-columns:92px minmax(0,1fr) 92px;gap:8px;align-items:center;margin-bottom:5px;font-size:9px">' +
+    '<div style="display:grid;grid-template-columns:92px minmax(0,1fr) 92px;gap:8px;align-items:center;margin-bottom:3px;font-size:9px">' +
       '<span style="color:' + C.muted + '">' + esc(shortDate(w.from)) + ' – ' + esc(shortDate(w.to)) + '</span>' +
       bar((w.hours / maxWeek) * 100) +
       '<b style="text-align:left">' + esc(hm(w.hours)) + ' <span style="color:' + C.faint + ';font-weight:400">· ' + ar(w.days) + ' يوم</span></b>' +
@@ -354,7 +354,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     ' <span style="color:' + C.muted + '">(' + esc(r.duration_minutes ? ar(r.duration_minutes) + ' د' : 'يوم كامل') + ')</span>');
   const pendingTx = num(data.transactions.summary.pending_rows) > 0 ? ar(data.transactions.summary.pending_rows) + ' حركة معلقة مش داخلة الصافي لحد ما تتعتمد' : '';
   const bottom =
-    '<div style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:12px">' +
+    '<div style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:10px">' +
       box(h2('ساعاتك أسبوع بأسبوع', hm(hours.actual) + ' في الشهر') + weekly) +
       box(h2('الإجازات والأذونات خلال الدورة') + '<div style="font-size:9.5px;line-height:1.8">' + (timeOff.length ? timeOff.slice(0, 5).join('<br/>') + (timeOff.length > 5 ? '<br/><span style="color:' + C.muted + '">و' + ar(timeOff.length - 5) + ' طلب تاني</span>' : '') : '<span style="color:' + C.muted + '">مفيش طلبات إجازة أو إذن.</span>') + '</div>' +
         (pendingTx ? '<div style="font-size:9px;margin-top:6px;color:' + C.amber + '">• ' + esc(pendingTx) + '</div>' : '')) +
@@ -364,7 +364,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
 }
 
 // ---------- page 2: the month's performance and the incentives ----------
-function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval, scorecard: Scorecard | null, extra: string, status: string, pageNo: string) {
+function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval, scorecard: Scorecard | null, extra: string, status: string, pageNo: string, out: { advice?: string } = {}) {
   const f = data.financial;
   const e = f.earnings;
   const approval = evaluation?.approved ? evaluation.approval : null;
@@ -392,7 +392,7 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
     };
     const scoreColor = me.score >= 70 ? C.teal : me.score >= 40 ? C.amber : C.red;
     top =
-      '<div style="display:grid;grid-template-columns:1.1fr 1fr 1.15fr 1fr;gap:10px;margin-bottom:12px">' +
+      '<div style="display:grid;grid-template-columns:1.1fr 1fr 1.15fr 1fr;gap:10px;margin-bottom:9px">' +
         card('ترتيبك في الفرع', of(me.rank_in_branch, me.branch_size), me.branch || '', 'teal') +
         card('درجة أداء الشهر', '<span style="color:' + scoreColor + '">' + ar(me.score) + '</span> <span style="font-size:11px;color:' + C.muted + '">من ١٠٠</span>', 'مقارنة بأحسن دكتور في الفرع') +
         card('مبيعاتك', esc(money(me.sales_total)), ar(num(me.sales_share_pct), 1) + '٪ من مبيعات الفرع · ' + ar(me.invoices) + ' فاتورة') +
@@ -413,7 +413,7 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
           target ? '<div style="margin-top:3px">' + bar(pct, pct >= 100 ? C.teal : pct >= 85 ? C.amber : C.red, 8) + '</div>' : '') +
         cell('متابعات الفرع', ar(me.branch_followups), 'منهم ' + ar(me.followups) + ' متابعة ليك') +
         cell('طلبات العملاء المسجلة', ar(me.branch_requests), 'منهم ' + ar(me.customer_requests) + ' طلب سجلته') +
-      '</div>', 'margin-bottom:12px');
+      '</div>', 'margin-bottom:9px');
 
     const rankChip = (rank: number) => {
       const color = rank === 1 ? C.teal : rank <= Math.ceil(me.branch_size / 2) ? C.blue : C.amber;
@@ -434,7 +434,7 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
     ];
     top += box(h2('أداءك الشهر ده مقارنة بالفرع', 'ترتيبك من ' + ar(me.branch_size) + ' دكاترة في ' + esc(me.branch || 'الفرع')) +
       table(rows, ['البند', 'رقمك', 'ترتيبك', 'الأحسن في الفرع'], ['30%', '30%', '15%', '25%']) +
-      '<div style="font-size:8px;color:' + C.faint + ';margin-top:5px">درجة الأداء = كل بند كنسبة من أحسن دكتور في الفرع × وزنه. المبيعات من فواتير برنامج الصيدلية باسمك، والمتابعات وطلبات العملاء من سجلاتها في البرنامج. ترتيب كل الدكاترة في الصفحة التالتة.</div>', 'margin-bottom:12px');
+      '<div style="font-size:8px;color:' + C.faint + ';margin-top:4px">درجة الأداء = كل بند كنسبة من أحسن دكتور في الفرع × وزنه · ترتيب كل الدكاترة في الصفحة التالتة.</div>', 'margin-bottom:9px');
 
     // What to keep and what to work on, from the ranks.
     const ranked: Array<[string, number]> = [['المتابعات', me.followups_rank], ['المبيعات', me.sales_rank], ['طلبات العملاء', me.requests_rank], ['متوسط الفاتورة', me.avg_invoice_rank], ['اللستة', me.list_rank]];
@@ -445,7 +445,7 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
     const score = num(approval.score);
     const scoreColor = score >= 85 ? C.teal : score >= 60 ? C.amber : C.red;
     top =
-      '<div style="display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:10px;margin-bottom:12px">' +
+      '<div style="display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:10px;margin-bottom:9px">' +
         card('التقييم الشهري', '<span style="color:' + scoreColor + '">' + ar(score) + '</span> <span style="font-size:11px;color:' + C.muted + '">من ١٠٠</span>', approval.tier_label || '', 'teal') +
         card('ترتيبك في الفرع', approval.rank_in_branch ? of(approval.rank_in_branch, num(approval.rank_in_branch_of)) : '—', approval.branch || '') +
         card('ترتيبك في الصيدليات', approval.rank_overall ? of(approval.rank_overall, num(approval.rank_overall_of)) : '—', 'الكل') +
@@ -454,7 +454,7 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
   } else {
     const sales = kpi?.employee_sales_kpi;
     if (sales && num(sales.invoices_count)) {
-      top = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:12px">' +
+      top = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:9px">' +
         card('مبيعاتك', esc(money(sales.sales_total)), '', 'teal') +
         card('فواتيرك', ar(sales.invoices_count), '') +
         card('متوسط فاتورتك', esc(money(sales.avg_invoice)), '') +
@@ -466,13 +466,23 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
   const followups = num(e.followup_bonus_included_in_automated_total) + num(e.customer_request_bonus_included_in_automated_total);
   const incentiveTotal = num(e.automated_incentives_total) + num(e.list_incentive);
   const tierHint = approval && approval.tier_percent !== null && approval.tier_percent !== undefined ? 'شريحة ' + ar(approval.tier_percent) + '٪' + (approval.tier_label ? ' · ' + approval.tier_label : '') : 'بقرار الإدارة';
-  const calc = data.delivery_mode ? '' : box(h2('حوافزك الشهر ده', esc(money(incentiveTotal))) +
-    row('حافز التقييم الشهري', money(e.performance_incentive_included_in_automated_total), { hint: tierHint }) +
-    (num(e.target_bonus_included_in_automated_total) ? row('حافز التارجت', money(e.target_bonus_included_in_automated_total)) : '') +
-    (followups ? row('المتابعات وطلبات العملاء', money(followups)) : '') +
-    (num(e.branch_star_bonus_included_in_automated_total) ? row('نجم الفرع', money(e.branch_star_bonus_included_in_automated_total), { color: C.amber }) : '') +
-    row('حافز اللستة', money(e.list_incentive), { hint: listItems.length ? ar(listItems.length) + ' صنف' : '' }) +
-    row('إجمالي حوافزك', money(incentiveTotal), { strong: true, color: C.tealDark }));
+  // One strip, so the list below it always has room: each incentive as it is paid, then the total.
+  const calcCells: Array<[string, unknown, string, string?]> = [
+    ['حافز التقييم الشهري', e.performance_incentive_included_in_automated_total, tierHint],
+    ...(num(e.target_bonus_included_in_automated_total) ? [['حافز التارجت', e.target_bonus_included_in_automated_total, ''] as [string, unknown, string]] : []),
+    ...(followups ? [['المتابعات وطلبات العملاء', followups, ''] as [string, unknown, string]] : []),
+    ...(num(e.branch_star_bonus_included_in_automated_total) ? [['نجم الفرع', e.branch_star_bonus_included_in_automated_total, '', C.amber] as [string, unknown, string, string]] : []),
+    ['حافز اللستة', e.list_incentive, listItems.length ? ar(listItems.length) + ' صنف' : ''],
+  ];
+  const calc = data.delivery_mode ? '' : box(h2('حوافزك الشهر ده') +
+    '<div style="display:grid;grid-template-columns:repeat(' + (calcCells.length + 1) + ',minmax(0,1fr))">' +
+      calcCells.map(([name, value, hint, color]) =>
+        '<div style="padding:0 10px;border-left:1px solid ' + C.line + '"><div style="font-size:8.5px;color:' + C.muted + '">' + esc(name) + '</div>' +
+        '<div style="font-size:13px;font-weight:800;color:' + (color || C.ink) + '">' + esc(money(value)) + '</div>' +
+        (hint ? '<div style="font-size:8px;color:' + C.faint + '">' + esc(hint) + '</div>' : '') + '</div>').join('') +
+      '<div style="padding:4px 10px;border-radius:10px;background:' + C.tealSoft + '"><div style="font-size:8.5px;color:' + C.tealDark + '">إجمالي حوافزك</div>' +
+        '<div style="font-size:15px;font-weight:900;color:' + C.tealDark + '">' + esc(money(incentiveTotal)) + '</div></div>' +
+    '</div>');
 
   // Every list item sold, with its count and incentive (owner decision 2026-12-02: all of them, not the top few).
   const listUnits = listItems.reduce((s, i) => s + num(i.quantity), 0);
@@ -485,19 +495,19 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
       ? '<div style="font-size:10px;color:' + C.muted + ';padding:4px 0">مفيش أصناف لستة اتباعت باسمك في الدورة دي.</div>'
       : listItems.length <= 8
         ? listTable(listItems)
-        : '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px">' + listTable(listItems.slice(0, half)) + listTable(listItems.slice(half)) + '</div>'), 'margin-bottom:12px');
+        : '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px">' + listTable(listItems.slice(0, half)) + listTable(listItems.slice(half)) + '</div>'), 'margin-bottom:9px');
 
   const tx = data.transactions.items.filter((t) => t.employee_visible !== false && (num(t.amount) || num(t.points)));
   const txBox = box(h2('الحوافز والخصومات والنقاط', tx.length ? ar(tx.length) + ' حركة' : '') +
     (tx.length
-      ? table(tx.slice(0, 4).map((t) => [
+      ? table(tx.slice(0, 3).map((t) => [
           esc(t.date ? shortDate(String(t.date).slice(0, 10)) : '-'),
           esc(t.title || label(t.type || t.source) || 'حركة'),
           esc(label(t.status)),
           num(t.amount) ? '<b style="color:' + (num(t.amount) < 0 ? C.red : C.ink) + '">' + esc(money(t.amount)) + '</b>' : '<span style="color:' + C.faint + '">—</span>',
           num(t.points) ? '<b>' + esc(ar(t.points)) + '</b>' : '<span style="color:' + C.faint + '">—</span>',
-        ]), ['التاريخ', 'البند', 'الحالة', 'المبلغ', 'النقاط'], ['15%', '42%', '15%', '16%', '12%']) + more(tx.length - 4, 'حركة')
-      : '<div style="font-size:10px;color:' + C.muted + ';padding:4px 0">مفيش حركات على الشهر ده.</div>'), 'margin-bottom:12px');
+        ]), ['التاريخ', 'البند', 'الحالة', 'المبلغ', 'النقاط'], ['15%', '42%', '15%', '16%', '12%']) + more(tx.length - 3, 'حركة')
+      : '<div style="font-size:10px;color:' + C.muted + ';padding:4px 0">مفيش حركات على الشهر ده.</div>'), 'margin-bottom:9px');
 
   const missing = looks.filter((l) => l.tone === 'amber').length;
   const absent = looks.filter((l) => l.tone === 'red').length;
@@ -524,13 +534,16 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
       blockers.slice(0, 4).map((b) => esc((b as Record<string, unknown>).label || (b as Record<string, unknown>).code || 'مراجعة مطلوبة')).join(' · ') + '</div>'
     : '';
   const signed = approval ? '<div style="font-size:8px;color:' + C.faint + ';margin-top:8px">اعتمد الحوافز: ' + esc(approval.approved_by_name || '-') + ' · ' + esc(cairoDateTime(approval.approved_at)) + '</div>' : '';
-  const middle = data.delivery_mode ? '' : '<div style="margin-bottom:12px">' + calc + '</div>' + listBox;
-  const body = top + middle + (!data.delivery_mode && extra ? '<div style="margin-bottom:12px">' + extra + '</div>' : '') + txBox + adviceBox + blockerNote + signed;
+  const middle = data.delivery_mode ? '' : '<div style="margin-bottom:9px">' + calc + '</div>' + listBox;
+  // A doctor's recommendations go on the ranking page, so this page never has to shrink to fit.
+  const moveAdvice = Boolean(me);
+  if (moveAdvice) out.advice = txBox + adviceBox;
+  const body = top + middle + (!data.delivery_mode && extra ? '<div style="margin-bottom:9px">' + extra + '</div>' : '') + (moveAdvice ? '' : txBox + adviceBox) + blockerNote + signed;
   return pageShell(data, data.delivery_mode ? 'كشف المرتب · حساب الدليفري' : 'كشف المرتب · الأداء والحوافز', body, pageNo, status);
 }
 
 // ---------- page 3 (doctors): every doctor's rank, score and sales ----------
-function rankingPage(data: EmployeePayrollStatementV1, scorecard: Scorecard, status: string, pageNo: string) {
+function rankingPage(data: EmployeePayrollStatementV1, scorecard: Scorecard, status: string, pageNo: string, advice = '') {
   const mine = scorecard.rows.find((r) => r.id === data.staff.id);
   const branches = Array.from(new Set(scorecard.rows.map((r) => r.branch || '')));
   branches.sort((x, y) => (x === mine?.branch ? -1 : y === mine?.branch ? 1 : x.localeCompare(y, 'ar')));
@@ -561,10 +574,10 @@ function rankingPage(data: EmployeePayrollStatementV1, scorecard: Scorecard, sta
       table(body, ['#', 'الدكتور', 'الدرجة من ١٠٠', 'المبيعات', 'من الفرع', 'متوسط الفاتورة', 'المتابعات', 'الطلبات', 'اللستة'],
         ['6%', '17%', '17%', '14%', '8%', '12%', '9%', '8%', '9%'], highlight) +
       '<div style="font-size:8px;color:' + C.faint + ';margin-top:5px">متابعات الفرع ' + ar(num(first?.branch_followups)) + ' · طلبات العملاء المسجلة ' + ar(num(first?.branch_requests)) + '</div>',
-      'margin-bottom:12px');
+      'margin-bottom:9px');
   });
   const note = '<div style="font-size:8.5px;color:' + C.muted + ';line-height:1.7">الدرجة من ١٠٠ = المتابعات ٣٥ + المبيعات ٢٥ + طلبات العملاء ١٥ + متوسط الفاتورة ١٥ + اللستة ١٠، كل بند كنسبة من أحسن دكتور في نفس الفرع. «من الفرع» = نسبة مبيعات الدكتور من مبيعات فرعه في الدورة. اسمك متعلّم في الجدول.</div>';
-  return pageShell(data, 'كشف المرتب · ترتيب الدكاترة', sections.join('') + note, pageNo, status);
+  return pageShell(data, 'كشف المرتب · ترتيب الدكاترة', sections.join('') + note + (advice ? '<div style="margin-top:12px">' + advice + '</div>' : ''), pageNo, status);
 }
 
 export function buildStatementPages(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval, scorecard: Scorecard | null, page2Extra = '') {
@@ -573,8 +586,9 @@ export function buildStatementPages(data: EmployeePayrollStatementV1, evaluation
   const ranked = !data.delivery_mode && scorecard && scorecard.rows.some((r) => r.id === data.staff.id) ? scorecard : null;
   const total = ranked ? 3 : 2;
   const label = (n: number) => 'صفحة ' + ar(n) + ' من ' + ar(total);
-  const pages = [salaryPage(data, status, label(1)), incentivePage(data, evaluation, scorecard, page2Extra, status, label(2))];
-  if (ranked) pages.push(rankingPage(data, ranked, status, label(3)));
+  const out: { advice?: string } = {};
+  const pages = [salaryPage(data, status, label(1)), incentivePage(data, evaluation, scorecard, page2Extra, status, label(2), out)];
+  if (ranked) pages.push(rankingPage(data, ranked, status, label(3), out.advice));
   return pages;
 }
 
