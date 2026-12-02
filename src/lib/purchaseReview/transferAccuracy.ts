@@ -1,6 +1,8 @@
 import {
   pairPurchases,
   pairTransfers,
+  purchaseSide,
+  saleSide,
   type TransferDay,
   type TransferPurchase,
   type TransferSale,
@@ -112,10 +114,8 @@ export function transferAccuracy(days: TransferDay[]): TransferAccuracy {
       }
       compared += 1;
       const rows = compareTransferLines(
-        sale.items.map((i) => ({ code: i.code, name: i.name, qty: i.qty, price: i.price })),
-        all.flatMap((p) =>
-          p.lines.map((l) => ({ code: l.code, name: l.name, qty: l.qty, price: l.price }))
-        )
+        sale.items.map(saleSide),
+        all.flatMap((p) => p.lines.map(purchaseSide))
       ).filter((r) => r.check !== 'ok');
       const seller = who(sale.seller);
       const receivers = [...new Set(all.map((p) => who(p.entered_by)))];

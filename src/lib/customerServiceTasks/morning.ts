@@ -120,7 +120,17 @@ export type TransferLine = {
   qty: number;
   price: number;
   total: number;
+  /** On a purchase line: the selling price of one box. The other branch often sells the transfer at it. */
+  sell_price?: number;
 };
+
+/** A transfer line as one side of the item-by-item compare. */
+export const saleSide = (l: TransferLine) => ({
+  code: l.code, name: l.name, qty: l.qty, price: l.price, total: l.total,
+});
+export const purchaseSide = (l: TransferLine) => ({
+  code: l.code, name: l.name, qty: l.qty, price: l.price, total: l.total, sellPrice: l.sell_price,
+});
 
 export type TransferSale = {
   invoice: string;
@@ -369,6 +379,7 @@ const transferLine = (l: Partial<TransferLine>): TransferLine => ({
   qty: num(l.qty),
   price: num(l.price),
   total: num(l.total),
+  sell_price: num(l.sell_price),
 });
 
 function transferData(d: TransferDay): TransferDay {
@@ -804,10 +815,8 @@ export function transferIssues(p: TransferPair): TransferIssue[] {
   const hasLines = all.every((x) => x.lines.length > 0) && p.sale.items.length > 0;
   if (hasLines) {
     const rows = compareTransferLines(
-      p.sale.items.map((i) => ({ code: i.code, name: i.name, qty: i.qty, price: i.price })),
-      all.flatMap((x) =>
-        x.lines.map((l) => ({ code: l.code, name: l.name, qty: l.qty, price: l.price }))
-      )
+      p.sale.items.map(saleSide),
+      all.flatMap((x) => x.lines.map(purchaseSide))
     );
     const qty = rows.filter(
       (r) => r.check === 'qty' || (r.check === 'code' && r.qtyDiffers)
@@ -825,7 +834,14 @@ export function transferIssues(p: TransferPair): TransferIssue[] {
       out.push({ kind: 'count', label: `أصناف الشراء ${items} والبيع ${p.sale.lines}` });
   }
   const diff = all.reduce((t, x) => t + x.net, 0) - p.sale.net;
-  if (Math.abs(diff) > TRANSFER_MONEY_TOLERANCE)
+  // الفرع التاني ساعات بيبيع التحويل بسعر البيع مش بسعر الشراء: لو قيمة أصناف الشراء بسعر البيع
+  // هي قيمة فاتورة البيع، الفلوس مظبوطة.
+  const atSellPrice =
+    hasLines && all.every((x) => x.lines.every((l) => (l.sell_price ?? 0) > 0))
+      ? all.reduce((t, x) => t + x.lines.reduce((u, l) => u + l.qty * (l.sell_price ?? 0), 0), 0)
+      : null;
+  const sellDiff = atSellPrice == null ? Infinity : atSellPrice - p.sale.net;
+  if (Math.abs(diff) > TRANSFER_MONEY_TOLERANCE && Math.abs(sellDiff) > TRANSFER_MONEY_TOLERANCE)
     out.push({
       kind: 'money',
       label: `فرق ${diff.toLocaleString('ar-EG', { maximumFractionDigits: 2 })} ج`,

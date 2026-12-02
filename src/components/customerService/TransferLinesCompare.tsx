@@ -5,7 +5,12 @@ import {
   type LineCheck,
   type LineCompare,
 } from '@/lib/purchaseReview/invoiceLines';
-import type { TransferPurchase, TransferSale } from '@/lib/customerServiceTasks/morning';
+import {
+  purchaseSide,
+  saleSide,
+  type TransferPurchase,
+  type TransferSale,
+} from '@/lib/customerServiceTasks/morning';
 
 // أصناف التحويل صنف صنف: البيع في الفرع اللي بعت قصاد الشراء في الفرع اللي استلم.
 
@@ -28,10 +33,8 @@ const qty = (v: number) => v.toLocaleString('ar-EG', { maximumFractionDigits: 2 
 /** The sale's items against the items of every purchase it was received as. */
 export function compareTransfer(purchases: TransferPurchase[], sale: TransferSale): LineCompare[] {
   return compareTransferLines(
-    sale.items.map((i) => ({ code: i.code, name: i.name, qty: i.qty, price: i.price })),
-    purchases.flatMap((p) =>
-      p.lines.map((l) => ({ code: l.code, name: l.name, qty: l.qty, price: l.price }))
-    )
+    sale.items.map(saleSide),
+    purchases.flatMap((p) => p.lines.map(purchaseSide))
   );
 }
 
