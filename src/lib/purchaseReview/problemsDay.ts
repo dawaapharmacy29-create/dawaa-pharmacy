@@ -75,6 +75,11 @@ export const PROBLEM_KINDS: Record<string, { label: string; tone: 'danger' | 'wa
     tone: 'danger',
     todo: 'فاتورة البيع لازم تتعدل بقيمة الأصناف',
   },
+  dup_purchase: {
+    label: 'شراء تحويل متكرر محتمل',
+    tone: 'danger',
+    todo: 'امسح الشراء الزيادة أو صحح ربطه بالبيع الصح',
+  },
   dup_sale: {
     label: 'بيع تحويل متكرر محتمل',
     tone: 'warning',
