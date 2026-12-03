@@ -81,9 +81,10 @@ export type TransferSaved = {
   extraSales?: string[];
 };
 
-export default function MorningTransfersTab({ initialBranch = null, initialDay = '' }: {
+export default function MorningTransfersTab({ initialBranch = null, initialDay = '', initialSearch = '' }: {
   initialBranch?: string | null;
   initialDay?: string;
+  initialSearch?: string;
 } = {}) {
   const { user } = useAuth();
   const [branch, setBranch] = useState<string | null>(initialBranch);
@@ -92,8 +93,8 @@ export default function MorningTransfersTab({ initialBranch = null, initialDay =
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<Editing>(null);
   const [busy, setBusy] = useState('');
-  const [view, setView] = useState<View>('review');
-  const [search, setSearch] = useState('');
+  const [view, setView] = useState<View>(initialSearch ? 'all' : 'review');
+  const [search, setSearch] = useState(initialSearch);
   const formRef = useRef<HTMLDivElement>(null);
   const request = useRef(0);
   useEffect(() => {
