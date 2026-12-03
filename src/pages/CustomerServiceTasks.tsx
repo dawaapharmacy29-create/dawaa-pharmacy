@@ -115,6 +115,8 @@ export default function CustomerServiceTasks() {
   const reviewBranch = branchParam === 'فرع شكري' || branchParam === 'فرع الشامي' ? branchParam : null;
   const dayParam = searchParams.get('reviewDay') ?? '';
   const reviewDay = /^\d{4}-\d{2}-\d{2}$/.test(dayParam) ? dayParam : '';
+  // رقم فاتورة يتكتب في البحث على طول (جاي من صفحة مشاكل المشتريات).
+  const reviewSearch = (searchParams.get('reviewSearch') ?? '').slice(0, 40);
   const tab: PageTab = PAGE_TABS.includes(searchParams.get('tab') as PageTab)
     ? (searchParams.get('tab') as PageTab)
     : 'mine';
@@ -221,9 +223,19 @@ export default function CustomerServiceTasks() {
       ) : tab === 'files' ? (
         <MorningFilesTab today={today} />
       ) : tab === 'purchases' ? (
-        <MorningPurchasesTab key={`${reviewBranch}:${reviewDay}`} initialBranch={reviewBranch} initialDay={reviewDay} />
+        <MorningPurchasesTab
+          key={`${reviewBranch}:${reviewDay}:${reviewSearch}`}
+          initialBranch={reviewBranch}
+          initialDay={reviewDay}
+          initialSearch={reviewSearch}
+        />
       ) : tab === 'transfers' ? (
-        <MorningTransfersTab key={`${reviewBranch}:${reviewDay}`} initialBranch={reviewBranch} initialDay={reviewDay} />
+        <MorningTransfersTab
+          key={`${reviewBranch}:${reviewDay}:${reviewSearch}`}
+          initialBranch={reviewBranch}
+          initialDay={reviewDay}
+          initialSearch={reviewSearch}
+        />
       ) : tab === 'groups' ? (
         <GroupsTab />
       ) : tab === 'conversations' && checkPermission('view_reviews') ? (

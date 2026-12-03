@@ -140,9 +140,11 @@ export default function MorningPurchasesTab({
   onProgress,
   initialBranch = null,
   initialDay = '',
+  initialSearch = '',
 }: {
   initialBranch?: string | null;
   initialDay?: string;
+  initialSearch?: string;
   onProgress?: (done: number, total: number) => void;
 }) {
   const { user } = useAuth();
@@ -152,11 +154,11 @@ export default function MorningPurchasesTab({
   const [pickedDay, setPickedDay] = useState<string>(initialDay);
   const [day, setDay] = useState<PurchaseDay | null>(null);
   const [error, setError] = useState('');
-  const [status, setStatus] = useState<StatusFilter>('open');
+  const [status, setStatus] = useState<StatusFilter>(initialSearch ? 'all' : 'open');
   const [store, setStore] = useState('');
   const [mode, setMode] = useState<Mode>(null);
   const [busy, setBusy] = useState('');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialSearch);
   const [who, setWho] = useState('');
   const [found, setFound] = useState<PurchaseInvoice[] | null>(null);
   const [searching, setSearching] = useState(false);

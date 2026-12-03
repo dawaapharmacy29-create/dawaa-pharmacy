@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  casesByBranch,
   groupProblems,
+  problemCases,
+  reviewDayOf,
+  reviewLink,
   normalizeProblemsDay,
   problemsByPerson,
   problemsReportText,
@@ -54,7 +58,11 @@ describe('daily purchase problems', () => {
         from: '2026-11-30T09:00:00',
         to: '2026-12-01T09:00:00',
         summary: {} as never,
-        items: [item('dup_purchase', '13310', { detail: 'نفس فاتورة البيع 85129 متربطة كمان بشراء 13312' })],
+        items: [
+          item('dup_purchase', '13310', {
+            detail: 'نفس فاتورة البيع 85129 متربطة كمان بشراء 13312',
+          }),
+        ],
       })
     );
     expect(text).toContain('■ شراء تحويل متكرر محتمل (١)');
@@ -80,7 +88,12 @@ describe('daily purchase problems', () => {
         day: '2026-12-01',
         from: '2026-11-30T09:00:00',
         to: '2026-12-01T09:00:00',
-        summary: { transfers: 18, transfers_matched: 14, transfers_with_problems: 3, purchases: 81 } as never,
+        summary: {
+          transfers: 18,
+          transfers_matched: 14,
+          transfers_with_problems: 3,
+          purchases: 81,
+        } as never,
         items: [item('sale_zero', '13322', { detail: 'فاتورة البيع 85149 متسجلة بصفر' })],
       })
     );
@@ -90,7 +103,56 @@ describe('daily purchase problems', () => {
     expect(text).toContain('فاتورة البيع 85149 متسجلة بصفر');
   });
 
+  it('splits problems into fix, check and follow, and joins a transfer entered twice', () => {
+    const d = normalizeProblemsDay({
+      day: '2026-12-03',
+      items: [
+        item('price_up', '22312', { area: 'purchase', branch: 'فرع شكري', net: 4567 }),
+        item('dup_purchase', '13390', {
+          sale_invoice: '85421',
+          entered_by: 'ادهم',
+          at: '2026-12-02 19:44:00',
+        }),
+        item('dup_purchase', '13389', {
+          sale_invoice: '85421',
+          entered_by: 'ادهم',
+          at: '2026-12-02 19:42:00',
+        }),
+        item('saved_problem', '22291'),
+        item('no_sale', '22327', { at: '2026-12-03 01:07:00' }),
+      ],
+    });
+    const cases = problemCases(d);
+    expect(cases.map((c) => [c.section, c.kind, c.serials.join('+')])).toEqual([
+      ['fix', 'no_sale', '22327'],
+      ['fix', 'dup_purchase', '13389+13390'],
+      ['check', 'price_up', '22312'],
+      ['follow', 'saved_problem', '22291'],
+    ]);
+    expect(cases[1].people).toEqual(['ادهم']);
+    expect(cases[1].day).toBe('2026-12-03');
+    expect(cases[0].day).toBe('2026-12-03');
+    expect(casesByBranch(cases, [])).toEqual([
+      { branch: 'فرع الشامي', count: 3 },
+      { branch: 'فرع شكري', count: 1 },
+    ]);
+    const text = problemsReportText(d);
+    expect(text).toContain('══ لازم يتصلح (٢) ══');
+    expect(text).toContain('تحويل 13389 و13390');
+  });
+
+  it('opens an invoice in the right review tab, on the day of its period', () => {
+    expect(reviewDayOf('2026-11-30 23:59:00', 'x')).toBe('2026-12-01');
+    expect(reviewDayOf('2026-12-01 08:59:00', 'x')).toBe('2026-12-01');
+    expect(reviewDayOf(null, '2026-12-03')).toBe('2026-12-03');
+    expect(reviewLink('purchase', 'فرع شكري', '2026-12-03', '22312')).toBe(
+      '/customer-service-tasks?tab=purchases&reviewDay=2026-12-03&reviewBranch=%D9%81%D8%B1%D8%B9+%D8%B4%D9%83%D8%B1%D9%8A&reviewSearch=22312'
+    );
+  });
+
   it('says so when there is nothing wrong', () => {
-    expect(problemsReportText(normalizeProblemsDay({ day: '2026-12-01' }))).toContain('مفيش مشاكل جديدة');
+    expect(problemsReportText(normalizeProblemsDay({ day: '2026-12-01' }))).toContain(
+      'مفيش مشاكل جديدة'
+    );
   });
 });

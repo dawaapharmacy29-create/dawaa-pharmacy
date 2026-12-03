@@ -1,21 +1,38 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Copy, Loader2, RefreshCw } from 'lucide-react';
+import {
+  AlertOctagon,
+  ArrowLeft,
+  CheckCircle2,
+  Clock3,
+  Copy,
+  Eye,
+  Loader2,
+  RefreshCw,
+} from 'lucide-react';
 import { toast } from 'sonner';
-import { EmptyState, MiniBox, Panel } from '@/components/dashboard/DashboardPrimitives';
+import { EmptyState, Panel } from '@/components/dashboard/DashboardPrimitives';
 import {
   PROBLEM_KINDS,
+  PROBLEM_SECTIONS,
   autoMatched,
-  groupProblems,
+  casesByBranch,
   loadProblemsDay,
+  problemCases,
   problemKindLabel,
   problemsByPerson,
   problemsReportText,
+  reviewDayOf,
+  reviewLink,
+  type OlderProblem,
+  type ProblemCase,
+  type ProblemSection,
   type ProblemsDay,
 } from '@/lib/purchaseReview/problemsDay';
 
 // «مشاكل المشتريات اليومية»: السيستم فحص كل فاتورة مشتريات وتحويل دخلت من ٩ الصبح امبارح لـ ٩ الصبح،
-// والصفحة بتعرض اللي فيه مشكلة بس، مقسم حسب نوع المشكلة، ومعاه نص التقرير للنسخ.
+// والصفحة بتعرض اللي فيه مشكلة بس، مقسم ٣ أقسام: لازم يتصلح، محتاج مراجعة، ومتابعة.
+// كل مشكلة جنبها «افتح» بيودي على الفاتورة نفسها في صفحة التحويلات أو المشتريات.
 
 const fmt = (v: number) => v.toLocaleString('ar-EG', { maximumFractionDigits: 0 });
 const money = (v: number) => v.toLocaleString('ar-EG', { maximumFractionDigits: 2 });
@@ -27,6 +44,18 @@ const time = (v: string | null) =>
         minute: '2-digit',
       })
     : '';
+
+const SECTIONS: ProblemSection[] = ['fix', 'check', 'follow'];
+const SECTION_STYLE: Record<ProblemSection, { tone: string; icon: ReactNode }> = {
+  fix: { tone: 'danger', icon: <AlertOctagon className="h-5 w-5" /> },
+  check: { tone: 'warning', icon: <Eye className="h-5 w-5" /> },
+  follow: { tone: 'info', icon: <Clock3 className="h-5 w-5" /> },
+};
+const toneVars = (tone: string) => ({
+  borderColor: `var(--dawaa-status-${tone}-border)`,
+  background: `var(--dawaa-status-${tone}-bg)`,
+  color: `var(--dawaa-status-${tone}-text)`,
+});
 
 export default function PurchaseProblems() {
   // اليوم في اللينك (?day=2026-12-02) عشان أي حد أو أي أداة تفتح تقرير يوم معين على طول.
@@ -40,6 +69,7 @@ export default function PurchaseProblems() {
   const [data, setData] = useState<ProblemsDay | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [branch, setBranch] = useState('');
   const request = useRef(0);
 
   const load = useCallback(async () => {
@@ -59,8 +89,20 @@ export default function PurchaseProblems() {
     void load();
   }, [load]);
 
-  const groups = useMemo(() => (data ? groupProblems(data.items) : []), [data]);
+  const allCases = useMemo(() => (data ? problemCases(data) : []), [data]);
+  const branches = useMemo(
+    () => (data ? casesByBranch(allCases, data.older) : []),
+    [allCases, data]
+  );
+  const cases = branch ? allCases.filter((c) => c.branch === branch) : allCases;
+  const older = (data?.older ?? []).filter((o) => !branch || o.branch === branch);
   const people = useMemo(() => (data ? problemsByPerson(data.items) : []), [data]);
+  const bySection = (sec: ProblemSection) => cases.filter((c) => c.section === sec);
+  const counts: Record<ProblemSection, number> = {
+    fix: bySection('fix').length,
+    check: bySection('check').length,
+    follow: bySection('follow').length + older.length,
+  };
 
   async function copyReport() {
     if (!data) return;
@@ -75,6 +117,7 @@ export default function PurchaseProblems() {
   const s = data?.summary;
   const auto = s ? autoMatched(s) : 0;
   const autoShare = s && s.transfers ? Math.round((auto / s.transfers) * 100) : 0;
+  const missingDetails = s ? s.purchases - s.purchases_with_details : 0;
 
   return (
     <div className="space-y-4" dir="rtl">
@@ -84,7 +127,9 @@ export default function PurchaseProblems() {
             <h1 className="dawaa-title text-2xl">مشاكل المشتريات والتحويلات</h1>
             <p className="dawaa-caption mt-1 text-xs font-bold">
               السيستم بيفحص كل فاتورة لوحده، والمطابق مش بيظهر هنا.
-              {data ? ` الفترة من ${data.from.slice(0, 10)} ٩ ص لـ ${data.to.slice(0, 10)} ٩ ص.` : ''}
+              {data
+                ? ` الفترة من ${data.from.slice(0, 10)} ٩ ص لـ ${data.to.slice(0, 10)} ٩ ص.`
+                : ''}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -110,11 +155,25 @@ export default function PurchaseProblems() {
             >
               <Copy className="h-4 w-4" /> انسخ التقرير
             </button>
-            <button type="button" className="dawaa-tab text-xs" aria-label="تحديث" onClick={() => void load()}>
+            <button
+              type="button"
+              className="dawaa-tab text-xs"
+              aria-label="تحديث"
+              onClick={() => void load()}
+            >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
           </div>
         </div>
+        {s ? (
+          <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs font-black opacity-80">
+            <span>
+              التحويلات {fmt(s.transfers)} · اتطابقوا لوحدهم {fmt(auto)} ({fmt(autoShare)}٪)
+            </span>
+            <span>المشتريات {fmt(s.purchases)}</span>
+            <span>قيمة الفواتير اللي فيها مشاكل {money(s.problem_money)} ج</span>
+          </p>
+        ) : null}
       </section>
 
       {error ? (
@@ -127,83 +186,89 @@ export default function PurchaseProblems() {
         </Panel>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-            <MiniBox
-              label={`تحويلات مطابقة تلقائي من ${fmt(s.transfers)}${s.transfers_auto_approved ? ` · ${fmt(s.transfers_auto_approved)} اتعمدوا لوحدهم` : ''}`}
-              value={`${fmt(auto)} (${fmt(autoShare)}٪)`}
-              tone="green"
-            />
-            <MiniBox
-              label="تحويلات فيها مشاكل"
-              value={fmt(s.transfers_with_problems + s.sales_without_purchase + s.duplicate_sales)}
-              tone={s.transfers_with_problems + s.sales_without_purchase + s.duplicate_sales ? 'amber' : 'cyan'}
-            />
-            <MiniBox
-              label={`مشتريات فيها مشاكل من ${fmt(s.purchases)}`}
-              value={fmt(s.purchases_with_problems)}
-              tone={s.purchases_with_problems ? 'amber' : 'cyan'}
-            />
-            <MiniBox label="قيمة الفواتير اللي فيها مشاكل" value={`${money(s.problem_money)} ج`} tone="blue" />
+          {/* الخلاصة: ٣ أرقام بس، والضغط على أي واحد بينزل على القسم بتاعه */}
+          <div className="grid grid-cols-3 gap-2">
+            {SECTIONS.map((sec) => (
+              <a
+                key={sec}
+                href={`#problems-${sec}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  document
+                    .getElementById(`problems-${sec}`)
+                    ?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className="rounded-2xl border p-3 transition hover:opacity-90"
+                style={toneVars(counts[sec] ? SECTION_STYLE[sec].tone : 'success')}
+              >
+                <div className="flex items-center gap-2 text-sm font-black">
+                  {counts[sec] ? SECTION_STYLE[sec].icon : <CheckCircle2 className="h-5 w-5" />}
+                  {PROBLEM_SECTIONS[sec].title}
+                </div>
+                <div className="mt-1 text-3xl font-black">{fmt(counts[sec])}</div>
+              </a>
+            ))}
           </div>
-          {s.transfers_no_details || s.purchases - s.purchases_with_details > 0 ? (
+
+          {branches.length > 1 ? (
+            <div className="flex flex-wrap gap-2" role="group" aria-label="الفرع">
+              <button
+                type="button"
+                className={`dawaa-tab text-xs ${branch ? '' : 'is-active'}`}
+                onClick={() => setBranch('')}
+              >
+                الفرعين ({fmt(allCases.length + data.older.length)})
+              </button>
+              {branches.map((b) => (
+                <button
+                  key={b.branch}
+                  type="button"
+                  className={`dawaa-tab text-xs ${branch === b.branch ? 'is-active' : ''}`}
+                  onClick={() => setBranch(b.branch)}
+                >
+                  {b.branch} ({fmt(b.count)})
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {s.transfers_no_details || missingDetails > 0 ? (
             <p className="text-xs font-bold opacity-75">
               {s.transfers_no_details ? `${fmt(s.transfers_no_details)} تحويل ` : ''}
-              {s.purchases - s.purchases_with_details > 0
-                ? `${s.transfers_no_details ? 'و' : ''}${fmt(s.purchases - s.purchases_with_details)} فاتورة شراء `
+              {missingDetails > 0
+                ? `${s.transfers_no_details ? 'و' : ''}${fmt(missingDetails)} فاتورة شراء `
                 : ''}
               من غير تفاصيل أصناف، فمااتفحصوش صنف صنف. ارفع تقرير المشتريات بالأصناف.
             </p>
           ) : null}
 
-          {!groups.length ? (
+          {!cases.length && !older.length ? (
             <Panel className="p-6">
-              <EmptyState label="مفيش مشاكل جديدة في الفترة دي" />
+              <EmptyState label="مفيش مشاكل في الفترة دي" />
             </Panel>
-          ) : (
-            groups.map((g) => {
-              const kind = PROBLEM_KINDS[g.kind];
-              const danger = kind?.tone === 'danger';
-              return (
-                <Panel key={g.kind} className="p-3">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h2
-                      className={`text-base font-black ${
-                        danger
-                          ? 'text-[var(--dawaa-status-danger-text)]'
-                          : 'text-[var(--dawaa-status-warning-text,#b45309)]'
-                      }`}
-                    >
-                      {problemKindLabel(g.kind)} ({fmt(g.items.length)})
-                    </h2>
-                    {kind?.todo ? <span className="text-xs font-bold opacity-70">{kind.todo}</span> : null}
+          ) : null}
+
+          {SECTIONS.map((sec) =>
+            counts[sec] ? (
+              <ProblemSectionPanel key={sec} section={sec} count={counts[sec]}>
+                <CasesByKind cases={bySection(sec)} />
+                {sec === 'follow' && older.length ? (
+                  <div>
+                    <h3 className="text-sm font-black">من أيام قبل كده ({fmt(older.length)})</h3>
+                    <ul className="mt-1 space-y-2">
+                      {older.map((o, i) => (
+                        <OlderRow key={`${o.area}-${o.serial}-${i}`} o={o} fallbackDay={data.day} />
+                      ))}
+                    </ul>
                   </div>
-                  <ul className="mt-2 divide-y divide-[var(--dawaa-theme-border)]">
-                    {g.items.map((x) => (
-                      <li key={`${x.area}-${x.store ?? ''}-${x.serial}-${x.kind}`} className="py-2 text-sm">
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-black">
-                          <span>
-                            {x.area === 'transfer' ? 'تحويل' : 'شراء'} {x.serial}
-                          </span>
-                          <span className="opacity-70">{x.branch}</span>
-                          <span>{money(x.net)} ج</span>
-                          {x.entered_by ? <span className="opacity-80">سجلها: {x.entered_by}</span> : null}
-                          {x.sale_seller && x.area === 'transfer' ? (
-                            <span className="opacity-80">باعها: {x.sale_seller}</span>
-                          ) : null}
-                          <span className="text-xs opacity-60">{time(x.at)}</span>
-                        </div>
-                        <p className="mt-0.5 text-xs font-bold opacity-80">{x.detail}</p>
-                      </li>
-                    ))}
-                  </ul>
-                </Panel>
-              );
-            })
+                ) : null}
+              </ProblemSectionPanel>
+            ) : null
           )}
 
           {people.length ? (
             <Panel className="p-3">
-              <h2 className="text-base font-black">المشاكل حسب اللي سجل الفاتورة</h2>
+              <h2 className="text-sm font-black">مين سجّل الفواتير اللي فيها مشاكل</h2>
               <div className="mt-2 flex flex-wrap gap-2">
                 {people.map((p) => (
                   <span
@@ -216,41 +281,128 @@ export default function PurchaseProblems() {
               </div>
             </Panel>
           ) : null}
-
-          {data.older.length ? (
-            <Panel className="p-3">
-              <h2 className="text-base font-black">مشاكل الفريق سجلها من قبل كده ولسه مفتوحة ({fmt(data.older.length)})</h2>
-              <ul className="mt-2 divide-y divide-[var(--dawaa-theme-border)]">
-                {data.older.map((o) => (
-                  <li key={`${o.area}-${o.serial}`} className="py-2 text-sm">
-                    <span className="font-black">
-                      {o.area === 'transfer' ? 'تحويل' : 'شراء'} {o.serial}
-                    </span>{' '}
-                    <span className="opacity-70">
-                      {o.branch} {o.at ? `· ${o.at.slice(0, 10)}` : ''}
-                      {o.net != null ? ` · ${money(o.net)} ج` : ''}
-                      {o.by ? ` · سجلها ${o.by}` : ''}
-                    </span>
-                    {o.note ? <p className="mt-0.5 text-xs font-bold opacity-80">{o.note}</p> : null}
-                  </li>
-                ))}
-              </ul>
-            </Panel>
-          ) : null}
-
-          <p className="text-xs font-bold opacity-70">
-            التحويلات تتعمد أو تتصلح من{' '}
-            <Link to="/customer-service-tasks?tab=transfers" className="underline">
-              صفحة التحويلات
-            </Link>
-            ، والمشتريات من{' '}
-            <Link to="/customer-service-tasks?tab=purchases" className="underline">
-              فواتير مشتريات امبارح
-            </Link>
-            .
-          </p>
         </>
       )}
     </div>
+  );
+}
+
+function ProblemSectionPanel({
+  section,
+  count,
+  children,
+}: {
+  section: ProblemSection;
+  count: number;
+  children: ReactNode;
+}) {
+  const tone = SECTION_STYLE[section].tone;
+  return (
+    <Panel
+      id={`problems-${section}`}
+      className="scroll-mt-20 border-r-4 p-3"
+      style={{ borderRightColor: `var(--dawaa-status-${tone}-border)` }}
+    >
+      <div
+        className="flex flex-wrap items-center gap-2"
+        style={{ color: `var(--dawaa-status-${tone}-text)` }}
+      >
+        {SECTION_STYLE[section].icon}
+        <h2 className="text-lg font-black">
+          {PROBLEM_SECTIONS[section].title} ({fmt(count)})
+        </h2>
+        <span className="text-xs font-bold opacity-80">{PROBLEM_SECTIONS[section].hint}</span>
+      </div>
+      <div className="mt-2 space-y-3">{children}</div>
+    </Panel>
+  );
+}
+
+function CasesByKind({ cases }: { cases: ProblemCase[] }) {
+  const kinds = [...new Set(cases.map((c) => c.kind))];
+  return (
+    <>
+      {kinds.map((kind) => {
+        const list = cases.filter((c) => c.kind === kind);
+        return (
+          <div key={kind}>
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <h3 className="text-sm font-black">
+                {problemKindLabel(kind)} ({fmt(list.length)})
+              </h3>
+              {PROBLEM_KINDS[kind]?.todo ? (
+                <span className="text-xs font-bold opacity-70">
+                  المطلوب: {PROBLEM_KINDS[kind].todo}
+                </span>
+              ) : null}
+            </div>
+            <ul className="mt-1 space-y-2">
+              {list.map((c) => (
+                <CaseRow key={c.key} c={c} />
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+const rowClass =
+  'flex flex-wrap items-start justify-between gap-2 rounded-2xl border border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-surface)] p-3 text-sm';
+const chipClass = 'rounded-lg bg-[var(--dawaa-theme-soft)] px-2 py-0.5 text-xs font-black';
+const openClass = 'dawaa-tab inline-flex items-center gap-1 text-xs';
+
+function CaseRow({ c }: { c: ProblemCase }) {
+  return (
+    <li className={rowClass}>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className={chipClass}>{c.area === 'transfer' ? 'تحويل' : 'شراء'}</span>
+          <span className="text-base font-black">{c.serials.join(' + ')}</span>
+          <span className="font-bold opacity-70">{c.branch}</span>
+          <span className="font-black">{money(c.net)} ج</span>
+        </div>
+        <p className="mt-1 font-bold">{c.detail}</p>
+        <p className="mt-1 flex flex-wrap gap-x-3 text-xs font-bold opacity-70">
+          {c.people.length ? <span>سجلها: {c.people.join('، ')}</span> : null}
+          {c.seller ? <span>باعها: {c.seller}</span> : null}
+          {c.at ? <span>{time(c.at)}</span> : null}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {c.serials.map((serial) => (
+          <Link key={serial} to={reviewLink(c.area, c.branch, c.day, serial)} className={openClass}>
+            افتح{c.serials.length > 1 ? ` ${serial}` : ''} <ArrowLeft className="h-3.5 w-3.5" />
+          </Link>
+        ))}
+      </div>
+    </li>
+  );
+}
+
+function OlderRow({ o, fallbackDay }: { o: OlderProblem; fallbackDay: string }) {
+  return (
+    <li className={rowClass}>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className={chipClass}>{o.area === 'transfer' ? 'تحويل' : 'شراء'}</span>
+          {o.serial ? <span className="text-base font-black">{o.serial}</span> : null}
+          {o.branch ? <span className="font-bold opacity-70">{o.branch}</span> : null}
+          {o.net ? <span className="font-black">{money(o.net)} ج</span> : null}
+          {o.at ? <span className="text-xs font-bold opacity-70">{o.at.slice(0, 10)}</span> : null}
+        </div>
+        {o.note ? <p className="mt-1 font-bold">{o.note}</p> : null}
+        {o.by ? <p className="mt-1 text-xs font-bold opacity-70">سجلها مشكلة: {o.by}</p> : null}
+      </div>
+      {o.serial ? (
+        <Link
+          to={reviewLink(o.area, o.branch, reviewDayOf(o.at, fallbackDay), o.serial)}
+          className={openClass}
+        >
+          افتح <ArrowLeft className="h-3.5 w-3.5" />
+        </Link>
+      ) : null}
+    </li>
   );
 }
