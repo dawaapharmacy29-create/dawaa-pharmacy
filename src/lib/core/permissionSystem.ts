@@ -986,6 +986,7 @@ export const ROUTE_PERMISSION_MAP: Record<string, string | string[]> = {
   '/customer-welcome': 'customer_welcome_messages_view',
   '/customer-coding': 'view_customer_service',
   '/customer-service-tasks': ['customer_service_daily_tasks', 'customer_service_daily_tasks_manage'],
+  '/customer-service-report': 'customer_service_daily_tasks_manage',
   '/quick-replies': 'whatsapp_customer',
   '/doctor-competition': 'view_doctor_dashboard',
   '/customer-cashback': 'view_cashback',
