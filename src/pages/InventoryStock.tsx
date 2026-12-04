@@ -16,16 +16,24 @@ import {
   type RequestAdvice,
   type InvCompany,
   type InvCount,
-  type InvDead,
-  type InvExpiryStore,
+  loadActionList,
+  type ActionList,
+  type ActionListRow,
   type InvItem,
   type InvItemSearch,
   type InvMover,
-  type InvNearExpiry,
   type InvOrder,
-  type InvOver,
   type InvRequest,
 } from '@/lib/inventory/stock';
+import { exportActionList, SPECS } from '@/lib/inventory/actionSpecs';
+import {
+  DECISION_META,
+  URGENCY_LABEL,
+  type Decision,
+  type DecisionKey,
+  type Tone,
+  type Urgency,
+} from '@/lib/inventory/stockDecisions';
 
 // «رصيد المخازن»: ملف بي كونكت بيترفع كل يوم، ومنه إحنا فين (قيمة المخزون وبيكفي كام يوم)، والطلبية المقترحة في حدود
 // الميزانية، وطلبات العملاء اللي صنفها اتوفر، واللي قرب يخلص تاريخه، والإكسبير، والرواكد، والأوفر ستوك، والجرد المقترح.
@@ -210,7 +218,7 @@ export default function InventoryStock() {
                   />
                 </div>
                 <div className="mt-3">
-                  <TabBody data={data} tab={tab} q={q} />
+                  <TabBody data={data} tab={tab} q={q} branch={branch} />
                 </div>
               </>
             )}
@@ -548,6 +556,9 @@ function DataTable<T>({
   exportName,
   note,
   rowTone,
+  onExport,
+  total,
+  toolbar,
 }: {
   rows: T[];
   cols: Column<T>[];
@@ -556,36 +567,60 @@ function DataTable<T>({
   exportName: string;
   note?: ReactNode;
   rowTone?: (r: T) => string;
+  /** إكسيل مخصوص (القايمة كلها من السيرفر بالقرارات) بدل تصدير اللي ظاهر. */
+  onExport?: () => Promise<void>;
+  /** عدد القايمة كلها لو الصفحة عارضة جزء منها. */
+  total?: number | null;
+  toolbar?: ReactNode;
 }) {
   const [limit, setLimit] = useState(100);
+  const [exporting, setExporting] = useState(false);
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     return t ? rows.filter((r) => text(r).toLowerCase().includes(t)) : rows;
   }, [rows, q, text]);
 
   async function exportExcel() {
-    const sheetCols: Col<never>[] = cols
-      .filter((c) => c.excel)
-      .map((c) => ({ header: c.header, width: c.width ?? 14, value: c.excel as never }));
-    download(
-      await exportSheets([{ name: exportName, rows: shown, cols: sheetCols }], exportName),
-      `${exportName}-${cairoToday()}.xlsx`
-    );
+    setExporting(true);
+    try {
+      if (onExport) {
+        await onExport();
+        return;
+      }
+      const sheetCols: Col<never>[] = cols
+        .filter((c) => c.excel)
+        .map((c) => ({ header: c.header, width: c.width ?? 14, value: c.excel as never }));
+      download(
+        await exportSheets([{ name: exportName, rows: shown, cols: sheetCols }], exportName),
+        `${exportName}-${cairoToday()}.xlsx`
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setExporting(false);
+    }
   }
 
   return (
     <>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
         {note ? <span className="flex-1 opacity-70">{note}</span> : <span className="flex-1" />}
-        <span className="font-bold">{n(shown.length)} سطر</span>
+        <span className="font-bold">
+          {n(shown.length)} سطر
+          {total != null && total > rows.length && !q.trim() ? (
+            <span className="font-normal opacity-70"> من {n(total)} · الإكسيل فيه الكل</span>
+          ) : null}
+        </span>
         <button
           className="btn-secondary inline-flex items-center gap-1 !px-2 !py-1 text-xs"
-          disabled={!shown.length}
+          disabled={(!shown.length && !onExport) || exporting}
           onClick={() => void exportExcel()}
         >
-          <Download size={14} /> إكسيل
+          {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}{' '}
+          إكسيل
         </button>
       </div>
+      {toolbar}
       {shown.length === 0 ? (
         <EmptyState label={q ? 'مفيش حاجة بالبحث ده' : 'مفيش حاجة هنا'} />
       ) : (
@@ -626,6 +661,198 @@ function DataTable<T>({
   );
 }
 
+// ---------- الرواكد والأوفر ستوك وقرب الانتهاء ومخزن الإكسبير: قرار لكل صنف ----------
+
+const TONE_TEXT: Record<Tone, string> = {
+  danger: 'text-[var(--dawaa-status-danger-text)]',
+  warning: 'text-[var(--dawaa-status-warning-text)]',
+  info: 'text-[var(--dawaa-status-info-text)]',
+  success: 'text-[var(--dawaa-status-success-text)]',
+  muted: 'opacity-70',
+};
+const URGENCY_CLS: Record<Urgency, string> = {
+  1: 'bg-[var(--dawaa-status-danger-bg,#fee2e2)] text-[var(--dawaa-status-danger-text)]',
+  2: 'bg-[var(--dawaa-status-warning-bg,#fef3c7)] text-[var(--dawaa-status-warning-text,#b45309)]',
+  3: 'bg-[var(--dawaa-theme-soft)] opacity-80',
+};
+
+/** «آخر بيع»: التاريخ، أو «مااتباعش من …» لو مفيش بيع في البيانات. */
+function sold(last: string | null | undefined, since: string | null | undefined) {
+  if (last) return dm(last);
+  return since ? `مااتباعش من ${dm(since)}` : '—';
+}
+
+function DecisionCell({ d }: { d: Decision }) {
+  return (
+    <span className="block min-w-[220px]">
+      <span
+        className={`ml-1 rounded px-1.5 py-0.5 text-[10px] font-black ${URGENCY_CLS[d.urgency]}`}
+      >
+        {URGENCY_LABEL[d.urgency]}
+      </span>
+      <b className={TONE_TEXT[DECISION_META[d.key].tone]}>{d.label}</b>
+      <span className="block text-[11px] opacity-70">{d.why}</span>
+    </span>
+  );
+}
+
+type Decided<T> = { r: T; d: Decision };
+type LoadedList = {
+  rows: unknown[];
+  totals: { count: number; value: number } | null;
+  sales_since: string | null;
+};
+/** القوايم اللي اتحمّلت (لكل فرع وملف)، عشان التنقل بين التابات مايعيدش التحميل. null = التحديث مش متطبق. */
+const listCache = new Map<string, LoadedList | null>();
+
+function ActionTable<L extends ActionList>({
+  list,
+  rows,
+  data,
+  branch,
+  q,
+  note,
+  cols,
+  rowTone,
+}: {
+  list: L;
+  rows: ActionListRow[L][];
+  data: InventoryOverview;
+  branch: string;
+  q: string;
+  note: ReactNode;
+  cols: (
+    since: string | null
+  ) => Array<{ header: string; cell: (r: ActionListRow[L]) => ReactNode }>;
+  rowTone?: (r: ActionListRow[L]) => string;
+}) {
+  type Row = ActionListRow[L];
+  const spec = SPECS[list] as unknown as {
+    title: string;
+    decide: (r: Row, since?: string | null) => Decision;
+    text: (r: Row) => string;
+    money: (r: Row) => number;
+    moneyLabel: string;
+  };
+  // التفاصيل (آخر بيع، الصلاحية، المورد…) بتتحمّل لما التاب يتفتح بس، عشان تحميل الصفحة يفضل سريع.
+  const key = `${list}|${branch}|${data.upload.at ?? data.upload.day}`;
+  const [loaded, setLoaded] = useState<LoadedList | null | undefined>(() => listCache.get(key));
+  useEffect(() => {
+    if (listCache.has(key)) {
+      setLoaded(listCache.get(key));
+      return;
+    }
+    let off = false;
+    setLoaded(undefined);
+    loadActionList(list, branch || null, 400)
+      .then((res) => {
+        const v = res as LoadedList | null;
+        listCache.set(key, v);
+        if (!off) setLoaded(v);
+      })
+      .catch(() => {
+        if (!off) setLoaded(null);
+      });
+    return () => {
+      off = true;
+    };
+  }, [key, list, branch]);
+  const baseRows = (loaded?.rows as Row[] | undefined) ?? rows;
+  const since = loaded?.sales_since ?? null;
+  const decided = useMemo<Decided<Row>[]>(
+    () => baseRows.map((r) => ({ r, d: spec.decide(r, since) })),
+    [baseRows, spec, since]
+  );
+  const [pick, setPick] = useState<DecisionKey | 'urgent' | null>(null);
+  const groups = useMemo(() => {
+    const m = new Map<DecisionKey, { n: number; v: number }>();
+    for (const x of decided) {
+      const g = m.get(x.d.key) ?? { n: 0, v: 0 };
+      g.n += 1;
+      g.v += spec.money(x.r);
+      m.set(x.d.key, g);
+    }
+    return [...m.entries()].sort((a, b) => b[1].v - a[1].v);
+  }, [decided, spec]);
+  const urgent = decided.filter((x) => x.d.urgency === 1).length;
+  const shownRows = useMemo(
+    () =>
+      pick
+        ? decided.filter((x) => (pick === 'urgent' ? x.d.urgency === 1 : x.d.key === pick))
+        : decided,
+    [decided, pick]
+  );
+  const chip = (key: DecisionKey | 'urgent' | null, label: ReactNode) => (
+    <button
+      key={String(key)}
+      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+        pick === key
+          ? 'border-[var(--dawaa-theme-primary)] bg-[var(--dawaa-theme-primary)] text-white'
+          : 'border-[var(--dawaa-theme-border)]'
+      }`}
+      onClick={() => setPick(pick === key ? null : key)}
+    >
+      {label}
+    </button>
+  );
+  const toolbar = decided.length ? (
+    <div className="mb-2 flex flex-wrap items-center gap-1.5">
+      {chip(null, `الكل ${n(decided.length)}`)}
+      {urgent ? chip('urgent', `النهارده ${n(urgent)}`) : null}
+      {groups.map(([k, g]) =>
+        chip(
+          k,
+          <>
+            {DECISION_META[k].title} {n(g.n)} · {money(g.v)}
+          </>
+        )
+      )}
+    </div>
+  ) : null;
+
+  const xcols: Column<Decided<Row>>[] = [
+    ...cols(since).map((c) => ({ header: c.header, cell: (x: Decided<Row>) => c.cell(x.r) })),
+    { header: 'القرار', cell: (x) => <DecisionCell d={x.d} /> },
+  ];
+
+  return (
+    <DataTable<Decided<Row>>
+      rows={shownRows}
+      q={q}
+      text={(x) => `${spec.text(x.r)} ${x.d.label}`}
+      exportName={spec.title}
+      note={
+        loaded === undefined ? (
+          <>
+            {note} <Loader2 size={12} className="inline animate-spin" /> بيحمّل آخر بيع والصلاحية…
+          </>
+        ) : (
+          note
+        )
+      }
+      toolbar={toolbar}
+      total={pick ? null : (loaded?.totals?.count ?? null)}
+      rowTone={rowTone ? (x) => rowTone(x.r) : undefined}
+      cols={xcols}
+      onExport={async () => {
+        const res = await exportActionList({
+          list,
+          branch: branch || null,
+          day: data.upload.day,
+          q,
+          fallbackRows: baseRows,
+          salesSince: since,
+        });
+        toast.success(
+          res.full
+            ? `اتصدر ${n(res.rows)} صنف في الإكسيل`
+            : `اتصدر ${n(res.rows)} صنف (اللي في الصفحة بس، القايمة الكاملة لسه مستنية تحديث قاعدة البيانات)`
+        );
+      }}
+    />
+  );
+}
+
 const item = (code: string, name: string, sub?: string | null) => (
   <span>
     <span className="font-bold" dir="auto">
@@ -642,7 +869,17 @@ const branchCol = <T extends { branch: string }>(): Column<T> => ({
   width: 10,
 });
 
-function TabBody({ data, tab, q }: { data: InventoryOverview; tab: Tab; q: string }) {
+function TabBody({
+  data,
+  tab,
+  q,
+  branch,
+}: {
+  data: InventoryOverview;
+  tab: Tab;
+  q: string;
+  branch: string;
+}) {
   if (tab === 'orders') {
     const rows = data.orders.filter((o) => o.buy_qty > 0 || o.transfer_qty > 0);
     return (
@@ -779,41 +1016,48 @@ function TabBody({ data, tab, q }: { data: InventoryOverview; tab: Tab; q: strin
   }
   if (tab === 'expiry') {
     return (
-      <DataTable<InvNearExpiry>
+      <ActionTable
+        list="near_expiry"
         rows={data.near_expiry}
+        data={data}
+        branch={branch}
         q={q}
-        exportName="قرب الانتهاء"
-        text={(r) => `${r.code} ${r.name} ${r.supplier ?? ''} ${r.store}`}
-        note="التشغيلات اللي صلاحيتها في ٦ شهور في المخزن الرئيسي ومخزن الدكتور. «مش هيتباع» = الكمية اللي فوق معدل البيع لحد قبل الانتهاء بشهر: رجّعيها للمورد أو حوّليها أو اعرضيها."
+        note="التشغيلات اللي صلاحيتها في ٦ شهور في المخزن الرئيسي ومخزن الدكتور. «مش هيتباع» = الكمية اللي فوق معدل البيع لحد قبل الانتهاء بشهر."
         rowTone={(r) => (r.days < 0 ? 'bg-[var(--dawaa-status-danger-bg)]' : '')}
-        cols={[
+        cols={(since) => [
           branchCol(),
-          { header: 'المخزن', cell: (r) => r.store, excel: (r) => r.store, width: 16 },
           {
             header: 'الصنف',
-            cell: (r) => item(r.code, r.name, r.location ? `مكانه: ${r.location}` : null),
-            excel: (r) => r.name,
-            width: 32,
+            cell: (r) =>
+              item(
+                r.code,
+                r.name,
+                [r.store, r.location ? `مكانه: ${r.location}` : null].filter(Boolean).join(' · ')
+              ),
           },
-          { header: 'الكود', cell: (r) => r.code, excel: (r) => r.code, width: 9 },
           {
             header: 'الصلاحية',
             cell: (r) => (
               <b className={r.days < 60 ? 'text-[var(--dawaa-status-danger-text)]' : ''}>
                 {dm(r.expiry)}
-                {r.days < 0 ? ' (خلصت)' : ` (${n(r.days)} يوم)`}
+                <span className="block text-[11px] font-normal">
+                  {r.days < 0 ? 'خلصت' : `باقي ${n(r.days)} يوم`}
+                </span>
               </b>
             ),
-            excel: (r) => r.expiry,
-            width: 11,
           },
-          { header: 'الكمية', cell: (r) => n(r.qty, 1), excel: (r) => r.qty, width: 8 },
+          { header: 'الكمية', cell: (r) => n(r.qty, 1) },
           {
-            header: 'بيتباع في الشهر',
-            cell: (r) =>
-              `${n(r.rate30, 1)}${r.other_rate30 ? ` · التاني ${n(r.other_rate30, 1)}` : ''}`,
-            excel: (r) => r.rate30,
-            width: 12,
+            header: 'البيع',
+            cell: (r) => (
+              <span>
+                {n(r.rate30, 1)} في الشهر
+                <span className="block text-[11px] opacity-60">
+                  آخر بيع {sold(r.last_sale, since)}
+                  {r.other_rate30 ? ` · التاني ${n(r.other_rate30, 1)}` : ''}
+                </span>
+              </span>
+            ),
           },
           {
             header: 'مش هيتباع',
@@ -825,72 +1069,116 @@ function TabBody({ data, tab, q }: { data: InventoryOverview; tab: Tab; q: strin
               ) : (
                 <span className="text-[var(--dawaa-status-success-text)]">هيتباع</span>
               ),
-            excel: (r) => r.risk_qty,
-            width: 12,
           },
-          { header: 'القيمة', cell: (r) => money(r.value), excel: (r) => r.value, width: 10 },
-          { header: 'المورد', cell: (r) => r.supplier ?? '—', excel: (r) => r.supplier, width: 18 },
+          { header: 'المورد', cell: (r) => r.supplier ?? '—' },
         ]}
       />
     );
   }
   if (tab === 'expiry_store') {
     return (
-      <DataTable<InvExpiryStore>
+      <ActionTable
+        list="expiry_store"
         rows={data.expiry_store}
+        data={data}
+        branch={branch}
         q={q}
-        exportName="مخزن الإكسبير"
-        text={(r) => `${r.code} ${r.name} ${r.supplier ?? ''}`}
-        note="اللي في مخزن الإكسبير بقيمته ومورده، عشان يرجع للمورد أو يتعدم."
-        cols={[
+        note="اللي في مخزن الإكسبير بقيمته ومورده. لو فيه تشغيلة صلاحيتها لسه بعيدة بتطلع «اتأكدي» عشان ممكن تكون اتحطت غلط."
+        cols={() => [
           branchCol(),
-          { header: 'الصنف', cell: (r) => item(r.code, r.name), excel: (r) => r.name, width: 32 },
-          { header: 'الكود', cell: (r) => r.code, excel: (r) => r.code, width: 9 },
-          { header: 'الكمية', cell: (r) => n(r.qty, 1), excel: (r) => r.qty, width: 8 },
-          { header: 'الصلاحية', cell: (r) => dm(r.expiry), excel: (r) => r.expiry, width: 11 },
-          { header: 'القيمة', cell: (r) => money(r.value), excel: (r) => r.value, width: 10 },
-          { header: 'المورد', cell: (r) => r.supplier ?? '—', excel: (r) => r.supplier, width: 22 },
+          { header: 'الصنف', cell: (r) => item(r.code, r.name, r.company) },
+          { header: 'الكمية', cell: (r) => n(r.qty, 1) },
+          {
+            header: 'الصلاحية',
+            cell: (r) =>
+              r.max_expiry && r.max_expiry !== r.expiry
+                ? `${dm(r.expiry)} ← ${dm(r.max_expiry)}`
+                : dm(r.expiry),
+          },
+          { header: 'القيمة', cell: (r) => <b>{money(r.value)}</b> },
+          { header: 'المورد', cell: (r) => r.supplier ?? '—' },
+          {
+            header: 'على الرف',
+            cell: (r) =>
+              r.shelf_qty ? `${n(r.shelf_qty, 1)} · بيتباع ${n(r.rate30 ?? 0, 1)} في الشهر` : '—',
+          },
         ]}
       />
     );
   }
   if (tab === 'dead') {
     return (
-      <DataTable<InvDead>
+      <ActionTable
+        list="dead"
         rows={data.dead}
+        data={data}
+        branch={branch}
         q={q}
-        exportName="الرواكد"
-        text={(r) => `${r.code} ${r.name} ${r.company ?? ''}`}
-        note="عليه رصيد ومااتباعش ولا مرة في ٩٠ يوم (ومادخلش جديد آخر ٣٠ يوم). لو الفرع التاني بيبيعه، حوّليه ليه."
-        cols={[
+        note="عليه رصيد ومااتباعش ولا مرة في ٩٠ يوم (ومادخلش جديد آخر ٣٠ يوم). لكل صنف قرار: تحويل، مرتجع، صرف، أو سيبيه."
+        cols={(since) => [
           branchCol(),
           {
             header: 'الصنف',
-            cell: (r) => item(r.code, r.name, r.company),
-            excel: (r) => r.name,
-            width: 32,
-          },
-          { header: 'الكود', cell: (r) => r.code, excel: (r) => r.code, width: 9 },
-          { header: 'الرصيد', cell: (r) => n(r.qty, 1), excel: (r) => r.qty, width: 8 },
-          {
-            header: 'القيمة',
-            cell: (r) => <b>{money(r.value)}</b>,
-            excel: (r) => r.value,
-            width: 10,
-          },
-          { header: 'آخر شرا', cell: (r) => dm(r.last_buy), excel: (r) => r.last_buy, width: 10 },
-          {
-            header: 'الفرع التاني بيبيع في الشهر',
             cell: (r) =>
-              r.other_rate30 ? (
-                <b className="text-[var(--dawaa-status-info-text)]">
-                  {n(r.other_rate30, 1)} ← حوّليه
-                </b>
+              item(
+                r.code,
+                r.name,
+                [r.company, r.location ? `مكانه: ${r.location}` : null].filter(Boolean).join(' · ')
+              ),
+          },
+          {
+            header: 'الرصيد',
+            cell: (r) => (
+              <span>
+                {n(r.qty, 1)}
+                {r.doctor_qty ? (
+                  <span className="block text-[11px] opacity-60">
+                    منه {n(r.doctor_qty, 1)} عند الدكتور
+                  </span>
+                ) : null}
+              </span>
+            ),
+          },
+          { header: 'القيمة', cell: (r) => <b>{money(r.value)}</b> },
+          {
+            header: 'آخر بيع',
+            cell: (r) => (
+              <span>
+                {sold(r.last_sale, since)}
+                <span className="block text-[11px] opacity-60">آخر شرا {dm(r.last_buy)}</span>
+              </span>
+            ),
+          },
+          {
+            header: 'أقرب صلاحية',
+            cell: (r) =>
+              r.nearest_expiry ? (
+                <span
+                  className={
+                    (r.expiry_days ?? 999) < 180
+                      ? 'font-bold text-[var(--dawaa-status-danger-text)]'
+                      : ''
+                  }
+                >
+                  {dm(r.nearest_expiry)}
+                  <span className="block text-[11px] font-normal opacity-70">
+                    {(r.expiry_days ?? 0) < 0 ? 'خلصت' : `باقي ${n(r.expiry_days)} يوم`}
+                  </span>
+                </span>
               ) : (
                 '—'
               ),
-            excel: (r) => r.other_rate30,
-            width: 14,
+          },
+          {
+            header: 'الفرع التاني',
+            cell: (r) =>
+              r.other_rate30 || r.other_qty ? (
+                <span className={r.other_rate30 ? 'text-[var(--dawaa-status-info-text)]' : ''}>
+                  بيبيع {n(r.other_rate30, 1)} · رصيد {n(r.other_qty, 1)}
+                </span>
+              ) : (
+                '—'
+              ),
           },
         ]}
       />
@@ -898,28 +1186,27 @@ function TabBody({ data, tab, q }: { data: InventoryOverview; tab: Tab; q: strin
   }
   if (tab === 'over') {
     return (
-      <DataTable<InvOver>
+      <ActionTable
+        list="over"
         rows={data.overstock}
+        data={data}
+        branch={branch}
         q={q}
-        exportName="الأوفر ستوك"
-        text={(r) => `${r.code} ${r.name}`}
-        note="الرصيد بيكفي أكتر من ٤ شهور. «الزيادة» = اللي فوق شهرين بيع: ماتطلبيهوش تاني لحد ما ينزل، أو حوّليه."
-        cols={[
+        note="الرصيد بيكفي أكتر من ٤ شهور. «الزيادة» = اللي فوق شهرين بيع. القرار بيقولك تحوّلي ولا ترجّعي ولا توقفي الطلب لحد إمتى."
+        cols={(since) => [
           branchCol(),
-          { header: 'الصنف', cell: (r) => item(r.code, r.name), excel: (r) => r.name, width: 32 },
-          { header: 'الكود', cell: (r) => r.code, excel: (r) => r.code, width: 9 },
-          { header: 'الرصيد', cell: (r) => n(r.qty, 1), excel: (r) => r.qty, width: 8 },
+          { header: 'الصنف', cell: (r) => item(r.code, r.name, r.company) },
+          { header: 'الرصيد', cell: (r) => n(r.qty, 1) },
           {
-            header: 'بيتباع في الشهر',
-            cell: (r) => n(r.rate30, 1),
-            excel: (r) => r.rate30,
-            width: 10,
-          },
-          {
-            header: 'بيكفي',
-            cell: (r) => `${n(r.cover_days)} يوم`,
-            excel: (r) => r.cover_days,
-            width: 8,
+            header: 'البيع',
+            cell: (r) => (
+              <span>
+                {n(r.rate30, 1)} في الشهر · يكفي {n(r.cover_days)} يوم
+                <span className="block text-[11px] opacity-60">
+                  آخر بيع {sold(r.last_sale, since)} · آخر شرا {dm(r.last_buy)}
+                </span>
+              </span>
+            ),
           },
           {
             header: 'الزيادة',
@@ -928,14 +1215,26 @@ function TabBody({ data, tab, q }: { data: InventoryOverview; tab: Tab; q: strin
                 {n(r.excess_qty, 1)} · {money(r.excess_value)}
               </b>
             ),
-            excel: (r) => r.excess_value,
-            width: 12,
+          },
+          {
+            header: 'أقرب صلاحية',
+            cell: (r) =>
+              r.nearest_expiry ? (
+                <span>
+                  {dm(r.nearest_expiry)}
+                  {(r.risk_qty ?? 0) > 0 ? (
+                    <b className="block text-[11px] text-[var(--dawaa-status-danger-text)]">
+                      {n(r.risk_qty, 1)} مش هيخلصوا قبلها
+                    </b>
+                  ) : null}
+                </span>
+              ) : (
+                '—'
+              ),
           },
           {
             header: 'الفرع التاني',
             cell: (r) => `رصيد ${n(r.other_qty, 1)} · بيبيع ${n(r.other_rate30, 1)}`,
-            excel: (r) => r.other_qty,
-            width: 16,
           },
         ]}
       />
