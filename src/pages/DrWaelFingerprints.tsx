@@ -124,6 +124,8 @@ import {
   previewEndEmployment,
   undoEndEmployment,
   undoEndEmploymentText,
+  returnToWork,
+  returnToWorkText,
   type EndEmploymentPreview,
   type RecentEndEmployment,
   endDrWaelLeave,
@@ -2026,6 +2028,7 @@ function leaveError(text: string): string {
     return 'مرتبات الشهر ده اتقفلت؛ الرجوع في القرار من الموارد البشرية';
   if (text.includes('later_lifecycle_change_exists'))
     return 'فيه قرار متسجل للموظف ده بعد اليوم ده؛ راجعه من الموارد البشرية';
+  if (text.includes('invalid_return_day')) return 'يوم الرجوع لازم يكون من آخر شهرين لحد النهارده';
   if (text.includes('invalid_last_day')) return 'آخر يوم لازم يكون من آخر 4 شهور لحد شهرين قدام';
   if (text.includes('requester_cannot_approve_own'))
     return 'لازم المدير التاني هو اللي يعتمد الأرشفة';
@@ -2163,6 +2166,9 @@ function RecentEndEmploymentsPanel({
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: Tone; text: string } | null>(null);
+  const [returning, setReturning] = useState<string | null>(null);
+  const [returnFrom, setReturnFrom] = useState('');
+  const [openLogin, setOpenLogin] = useState(true);
   useEffect(() => {
     let live = true;
     listRecentEndEmployments()
@@ -2174,6 +2180,29 @@ function RecentEndEmploymentsPanel({
   }, [data]);
   const shown = rows.filter((row) => inBranch(row.branch));
   if (!shown.length && !message) return null;
+  const today = cairoDayOf(new Date().toISOString()) ?? '';
+  const startReturn = (row: RecentEndEmployment) => {
+    setAsking(null);
+    setReturning(row.change_id);
+    setReturnFrom(today);
+    setOpenLogin(true);
+  };
+  const back = async (row: RecentEndEmployment) => {
+    setBusy(row.change_id);
+    setMessage(null);
+    try {
+      setMessage({
+        tone: 'green',
+        text: returnToWorkText(row.name, await returnToWork(row.staff_id, returnFrom, openLogin)),
+      });
+      setReturning(null);
+      onSaved();
+    } catch (e) {
+      setMessage({ tone: 'red', text: leaveError(e instanceof Error ? e.message : '') });
+    } finally {
+      setBusy(null);
+    }
+  };
   const undo = async (row: RecentEndEmployment) => {
     setBusy(row.change_id);
     setMessage(null);
@@ -2224,7 +2253,9 @@ function RecentEndEmploymentsPanel({
                 <p className={MUTED}>مفيش حاجة مفتوحة</p>
               )}
               {!row.can_undo ? (
-                <p className={`text-[11px] ${MUTED}`}>الرجوع في القرار ده من الموارد البشرية</p>
+                row.can_return ? null : (
+                  <p className={`text-[11px] ${MUTED}`}>الرجوع في القرار ده من الموارد البشرية</p>
+                )
               ) : asking === row.change_id ? (
                 <div className="space-y-1">
                   <p>
@@ -2258,6 +2289,59 @@ function RecentEndEmploymentsPanel({
                   className={`rounded-lg px-3 py-1.5 font-bold ${IDLE}`}
                 >
                   رجوع في القرار
+                </button>
+              )}
+              {!row.can_return ? null : returning === row.change_id ? (
+                <div className="space-y-2">
+                  <label className="flex items-center gap-2">
+                    <span>راجع من يوم</span>
+                    <input
+                      type="date"
+                      value={returnFrom}
+                      min={row.last_day}
+                      max={today}
+                      onChange={(e) => setReturnFrom(e.target.value)}
+                      className="rounded-lg border px-2 py-1 text-xs text-gray-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={openLogin}
+                      onChange={(e) => setOpenLogin(e.target.checked)}
+                    />
+                    <span>افتح دخوله على التطبيق كمان</span>
+                  </label>
+                  <p className={MUTED}>
+                    هيرجع نشط من اليوم ده، وبصماته من اليوم ده هتتحسب له.
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={Boolean(busy) || !returnFrom}
+                      onClick={() => void back(row)}
+                      className="rounded-lg bg-emerald-600 px-3 py-1.5 font-bold text-white disabled:opacity-50"
+                    >
+                      {busy === row.change_id ? 'جارٍ الحفظ…' : 'تأكيد الرجوع للشغل'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(busy)}
+                      onClick={() => setReturning(null)}
+                      className={`rounded-lg px-3 py-1.5 font-bold ${IDLE}`}
+                    >
+                      لأ
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={Boolean(busy)}
+                  onClick={() => startReturn(row)}
+                  className={`rounded-lg px-3 py-1.5 font-bold ${IDLE}`}
+                >
+                  رجع للشغل
                 </button>
               )}
             </div>
