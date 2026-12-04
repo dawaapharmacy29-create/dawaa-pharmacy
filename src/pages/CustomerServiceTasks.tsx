@@ -47,6 +47,7 @@ import {
 import MorningTransfersTab from '@/components/customerService/MorningTransfersTab';
 import DoctorEntryErrorsTab from '@/components/customerService/DoctorEntryErrorsTab';
 import CsLeadChecklist from '@/components/customerService/CsLeadChecklist';
+import IncubationTab from '@/components/customerService/IncubationTab';
 import { buildUncodedNoteTasks } from '@/lib/customerServiceTasks/morning';
 import { useAuth } from '@/hooks/useAuth';
 import { normalizeRole } from '@/lib/core/permissionSystem';
@@ -64,7 +65,8 @@ type PageTab =
   | 'team'
   | 'competition'
   | 'errors'
-  | 'conversations';
+  | 'conversations'
+  | 'incubation';
 const PAGE_TABS: PageTab[] = [
   'mine',
   'lead',
@@ -76,6 +78,7 @@ const PAGE_TABS: PageTab[] = [
   'competition',
   'errors',
   'conversations',
+  'incubation',
 ];
 
 function cycleStart(today: string): string {
@@ -243,6 +246,14 @@ export default function CustomerServiceTasks() {
               الفريق والمتابعة
             </button>
           ) : null}
+          {settings.can_manage ? (
+            <button
+              className={tab === 'incubation' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setTab('incubation')}
+            >
+              الحضانة
+            </button>
+          ) : null}
           {checkPermission('view_reviews') ? (
             <button
               className={tab === 'conversations' ? 'btn-primary' : 'btn-secondary'}
@@ -285,6 +296,8 @@ export default function CustomerServiceTasks() {
         <CustomerConversationsTab />
       ) : tab === 'errors' && isTopManager ? (
         <DoctorEntryErrorsTab today={today} />
+      ) : tab === 'incubation' && settings.can_manage ? (
+        <IncubationTab />
       ) : tab === 'team' && settings.can_manage ? (
         <TeamTab today={today} settings={settings} onSaved={reloadSettings} />
       ) : (
