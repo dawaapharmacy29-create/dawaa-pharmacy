@@ -21,6 +21,8 @@ import {
   followupCandidates,
   importFollowups,
   importRequests,
+  loadRequestOutcomes,
+  type RequestOutcomeBranch,
   itemTotals,
   knownFingerprints,
   loadGroupDoctors,
@@ -37,7 +39,7 @@ import {
   type RequestItem,
   type RequestStatus,
 } from '@/lib/customerServiceTasks/groups';
-import { whatsappNumber } from '@/lib/customerServiceTasks/tasks';
+import { REASON_CHOICES, choiceLabel, whatsappNumber } from '@/lib/customerServiceTasks/tasks';
 import { bestMatch, loadCatalog, type CatalogItem } from '@/lib/customerServiceTasks/productSearch';
 import {
   FOLLOWUP_KINDS,
@@ -228,10 +230,14 @@ function FollowupsSection({
     try {
       const entries = await loadGroupFollowups(branchView || null, savedStart);
       const cairoDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' });
-      setSaved(savedPeriod === 'previous' ? entries.filter(({ sent_at }) => {
-        const day = cairoDay.format(new Date(sent_at));
-        return day >= savedStart && day <= savedEnd;
-      }) : entries);
+      setSaved(
+        savedPeriod === 'previous'
+          ? entries.filter(({ sent_at }) => {
+              const day = cairoDay.format(new Date(sent_at));
+              return day >= savedStart && day <= savedEnd;
+            })
+          : entries
+      );
     } catch (e) {
       setSavedError(e instanceof Error ? e.message : String(e));
       setSaved(null);
@@ -375,10 +381,17 @@ function FollowupsSection({
           subtitle="صدّري الجروب من الواتساب (من غير وسائط) وارفعيه. كل حالة فيها كود أو رقم عميل بتبقى مهمة في شيت النهارده، وبتتحسب للدكتور في المسابقة."
         />
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <select aria-label="فترة استيراد جروب المتابعات" className="input-field w-auto"
-            value={importCycle} disabled={busy || !!loaded} onChange={(e) => setImportCycle(e.target.value)}>
+          <select
+            aria-label="فترة استيراد جروب المتابعات"
+            className="input-field w-auto"
+            value={importCycle}
+            disabled={busy || !!loaded}
+            onChange={(e) => setImportCycle(e.target.value)}
+          >
             <option value="recent">متابعات آخر أسبوع</option>
-            <option value="previous">الدورة السابقة ({previousCycle.start} إلى {previousCycle.end})</option>
+            <option value="previous">
+              الدورة السابقة ({previousCycle.start} إلى {previousCycle.end})
+            </option>
           </select>
           <FilePick label="ارفعي تصدير جروب المتابعات" busy={busy} onFile={(f) => void open(f)} />
           <GroupFolder
@@ -399,16 +412,18 @@ function FollowupsSection({
                   <option key={b}>{b}</option>
                 ))}
               </select>
-              {importCycle === 'recent' ? <select
-                className="input-field w-auto"
-                value={days}
-                onChange={(e) => setDays(Number(e.target.value))}
-              >
-                <option value={1}>النهارده بس</option>
-                <option value={2}>امبارح والنهارده</option>
-                <option value={3}>آخر ٣ أيام</option>
-                <option value={7}>آخر أسبوع (اللي أقدم من ٣ أيام بيتحسب للدكتور بس)</option>
-              </select> : null}
+              {importCycle === 'recent' ? (
+                <select
+                  className="input-field w-auto"
+                  value={days}
+                  onChange={(e) => setDays(Number(e.target.value))}
+                >
+                  <option value={1}>النهارده بس</option>
+                  <option value={2}>امبارح والنهارده</option>
+                  <option value={3}>آخر ٣ أيام</option>
+                  <option value={7}>آخر أسبوع (اللي أقدم من ٣ أيام بيتحسب للدكتور بس)</option>
+                </select>
+              ) : null}
             </>
           ) : null}
         </div>
@@ -537,8 +552,12 @@ function FollowupsSection({
             subtitle="كل حالة: بقت مهمة على مين، ونتيجتها لو اتعملت"
           />
           <div className="mt-2 flex flex-wrap gap-2">
-            <select aria-label="فترة سجل المتابعات" className="input-field w-auto"
-              value={savedPeriod} onChange={(e) => setSavedPeriod(e.target.value)}>
+            <select
+              aria-label="فترة سجل المتابعات"
+              className="input-field w-auto"
+              value={savedPeriod}
+              onChange={(e) => setSavedPeriod(e.target.value)}
+            >
               <option value="recent">آخر ٣ أيام</option>
               <option value="previous">الدورة السابقة</option>
             </select>
@@ -567,7 +586,9 @@ function FollowupsSection({
             </button>
           </div>
           {savedError ? (
-            <p role="alert" className="mt-3 text-sm text-red-400">{savedError}</p>
+            <p role="alert" className="mt-3 text-sm text-red-400">
+              {savedError}
+            </p>
           ) : !saved ? (
             <div className="flex justify-center p-6">
               <Loader2 className="animate-spin" />
@@ -764,6 +785,70 @@ const idle = () =>
       w.requestIdleCallback((d) => resolve(d.timeRemaining()), { timeout: 800 });
     else setTimeout(() => resolve(8), 30);
   });
+
+// رد العميل في مكالمة المتابعة (لما مايشتريش في خلال ٣ أيام من الطلب).
+const FOLLOWUP_LABELS: Record<string, string> = {
+  satisfied: 'الطلب وصله',
+  done_ok: 'الطلب وصله',
+  ordered: 'عمل أوردر',
+  branch_notified: 'عمل أوردر',
+  will_buy: 'هيشتري',
+  wants_item: 'لسه محتاجه',
+  not_needed: 'مش محتاجه',
+  complaint: 'عنده شكوى',
+  no_answer: 'مردش',
+  wrong_number: 'الرقم غلط',
+  message_sent: 'اتبعتله رسالة',
+};
+
+/** What happened to the period's requests: met (bought after), the follow-up calls, and what is still unknown. */
+function RequestOutcomes({ from, to, branch }: { from: string; to: string; branch: string }) {
+  const [rows, setRows] = useState<RequestOutcomeBranch[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadRequestOutcomes(from, to)
+      .then((r) => live && setRows(r))
+      .catch(() => live && setRows(null));
+    return () => {
+      live = false;
+    };
+  }, [from, to]);
+  const list = (rows ?? []).filter((r) => !branch || r.branch === branch);
+  if (!list.length) return null;
+  const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}٪` : '—');
+  return (
+    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+      {list.map((b) => (
+        <div
+          key={b.branch}
+          className="rounded-xl border border-[var(--dawaa-theme-border)] p-3 text-xs font-bold"
+        >
+          <div className="mb-1 text-sm font-black">
+            {b.branch} · {b.total} طلب
+          </div>
+          <div>
+            اشترى بعد الطلب في ٣ أيام: {b.bought_3d} ({pct(b.bought_3d, b.total)}) · في أسبوع:{' '}
+            {b.bought_7d} ({pct(b.bought_7d, b.total)})
+          </div>
+          <div>
+            اتكلمناله لأنه مااشتراش: {b.followed}
+            {b.followed
+              ? ` — وصله ${b.got_it} · هيشتري/أوردر ${b.will_buy} · مش محتاجه ${b.not_needed} · مردش ${b.no_answer}`
+              : ''}
+          </div>
+          {b.item_missing || b.other_pharmacy ? (
+            <div className="text-[var(--dawaa-status-danger-text)]">
+              الصنف ماكانش موجود: {b.item_missing} · جابه من صيدلية تانية: {b.other_pharmacy}
+            </div>
+          ) : null}
+          <div className="opacity-70">
+            لسه مانعرفش حصل إيه: {b.open_unknown} (بيدخلوا شيت خدمة العملاء بعد ٣ أيام من الطلب)
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function RequestsSection({
   doctors,
@@ -1153,8 +1238,9 @@ function RequestsSection({
         <Panel>
           <SectionTitle
             title="متابعة الطلبات"
-            subtitle="جديد ← بنوفره ← اتوفر (بيعمل مهمة تبليغ في الشيت) ← العميل اتبلغ ← اتسلم"
+            subtitle="جديد ← بنوفره ← اتوفر (بيعمل مهمة تبليغ في الشيت) ← العميل اتبلغ ← اتسلم. العميل اللي مااشتراش في ٣ أيام بيدخل شيت خدمة العملاء يتسأل الطلب وصله ولا لأ."
           />
+          <RequestOutcomes from={from} to={to} branch={branch} />
           <button
             className={`${adding ? 'btn-secondary' : 'btn-primary'} inline-flex items-center gap-1`}
             onClick={() => setAdding(!adding)}
@@ -1571,6 +1657,20 @@ function RequestRow({
           )}
           {r.status_note ? (
             <span className="mt-1 block opacity-70">ملاحظة: {r.status_note}</span>
+          ) : null}
+          {r.bought_at ? (
+            <span className="mt-1 block text-[var(--dawaa-status-success-text)]">
+              اشترى بعدها يوم {r.bought_at}
+              {r.bought_net ? ` (${Math.round(r.bought_net)} ج)` : ''}
+            </span>
+          ) : null}
+          {r.followup_outcome ? (
+            <span className="mt-1 block">
+              متابعة خدمة العملاء: {FOLLOWUP_LABELS[r.followup_outcome] ?? r.followup_outcome}
+              {r.followup_reason ? ` · ${choiceLabel(REASON_CHOICES, r.followup_reason)}` : ''}
+              {r.followup_note ? ` · ${r.followup_note}` : ''}
+              {r.followup_by ? <span className="opacity-60"> — {r.followup_by}</span> : null}
+            </span>
           ) : null}
           <button className="mt-1 text-[11px] font-bold underline opacity-70" onClick={onEdit}>
             {editing ? 'قفل' : 'عدّلي الأصناف والكمية'}
