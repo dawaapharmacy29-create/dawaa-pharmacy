@@ -1,0 +1,65 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/supabaseClient', () => ({ supabase: {} }));
+
+import { leadChecklist, weeklyReminder, type LeadLive } from '../leadChecklist';
+
+const base: LeadLive = {
+  members: [
+    { staff_account_id: 'a', name: 'هاجر', on_leave: false },
+    { staff_account_id: 'b', name: 'هبه', on_leave: false },
+  ],
+  overview: {
+    members: [
+      { name: 'هاجر', staff_account_id: 'a', tasks: 10, done: 10, no_answer: 0, complaints: 0, bought_after: 0 },
+      { name: 'هبه', staff_account_id: 'b', tasks: 8, done: 4, no_answer: 0, complaints: 1, bought_after: 0 },
+    ],
+    by_source: [],
+    complaints: [
+      { queue_date: '2026-12-05', branch: 'فرع شكري', customer_code: null, customer_name: 'عميل', customer_phone: null, result_note: null, by_name: 'هبه' },
+    ],
+    upcoming: [],
+    chat_exports: [{ day: '2026-12-05', branch: 'فرع الشامي', n: 7 }],
+  },
+  cameraPending: 3,
+  cameraNextDeadline: '2026-12-05',
+  cameraExpiringToday: 1,
+  conversationsToReview: 0,
+};
+
+const byKey = (live: LeadLive) => Object.fromEntries(leadChecklist(live, '2026-12-05').map((i) => [i.key, i]));
+
+describe('customer service lead checklist', () => {
+  it('reads the team, the camera and the complaints from live data', () => {
+    const items = byKey(base);
+    expect(items.team_sheets.auto).toBe(true);
+    expect(items.leave_cover.auto).toBe(true);
+    expect(items.camera_reviews.auto).toBe(false);
+    expect(items.camera_reviews.urgent).toBe(true);
+    expect(items.complaints.urgent).toBe(true);
+    expect(items.sheets_closed.auto).toBe(false);
+    expect(items.sheets_closed.metric).toContain('٧٨');
+    expect(items.chat_sample.metric).toContain('٧');
+    expect(items.day_summary.needsNote).toBe(true);
+    // No purchases item: she has nothing to do with purchases.
+    expect(Object.keys(items).some((k) => /purchase|transfer/.test(k))).toBe(false);
+  });
+
+  it('flags a member who has not started and counts camera as done when nothing waits', () => {
+    const items = byKey({
+      ...base,
+      members: [...base.members, { staff_account_id: 'c', name: 'جديدة', on_leave: false }],
+      cameraPending: 0,
+      cameraExpiringToday: 0,
+    });
+    expect(items.team_sheets.auto).toBe(false);
+    expect(items.team_sheets.urgent).toBe(true);
+    expect(items.camera_reviews.auto).toBe(true);
+  });
+
+  it('reminds of the camera draws on Wednesday and Saturday only', () => {
+    expect(weeklyReminder('2026-12-02')).toContain('الأربع');
+    expect(weeklyReminder('2026-12-05')).toContain('السبت');
+    expect(weeklyReminder('2026-12-04')).toBeNull();
+  });
+});

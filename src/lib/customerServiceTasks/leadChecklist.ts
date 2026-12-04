@@ -1,0 +1,214 @@
+import { supabase } from '@/supabaseClient';
+import type { Overview, TaskMember } from './api';
+
+// التشيك ليست اليومية لمسئولة خدمة العملاء (د علياء، صاحب الصيدلية 2026-12-03): توزيع ومتابعة مهام الفريق،
+// متابعة المحادثات، ومراجعة فواتير المبيعات على الكاميرا. مفيهاش مشتريات.
+// البند بيتعلّم لوحده لما البيانات تقول إنه خلص، وإلا هي بتعلّمه بإيدها، والعلامات بتتحفظ في cs_lead_checklist_v1
+// عشان المدير العام يشوف مين خلّص إيه.
+
+export type LeadSlot = 'open' | 'quality' | 'close';
+export const LEAD_SLOTS: Array<{ key: LeadSlot; title: string; hint: string }> = [
+  { key: 'open', title: 'أول اليوم: التوزيع', hint: 'الفريق يبدأ وكل حاجة ليها مسئول' },
+  { key: 'quality', title: 'وسط اليوم: الجودة', hint: 'الكاميرا والمحادثات والشكاوى' },
+  { key: 'close', title: 'آخر اليوم: القفل', hint: 'الشيتات اترفعت والمعلّق ليه قرار' },
+];
+
+export type LeadLive = {
+  members: TaskMember[];
+  overview: Overview | null;
+  /** Camera samples still waiting for her (her own are left out). */
+  cameraPending: number;
+  cameraNextDeadline: string | null;
+  cameraExpiringToday: number;
+  conversationsToReview: number;
+};
+
+export type LeadItemState = {
+  key: string;
+  slot: LeadSlot;
+  title: string;
+  todo: string;
+  link: string;
+  /** What the data says right now (null when the app can't measure it). */
+  metric: string | null;
+  /** The data says it is done, so it counts without a tick. */
+  auto: boolean;
+  /** Needs attention now (shown red). */
+  urgent: boolean;
+  /** Needs a written note when ticked. */
+  needsNote?: boolean;
+};
+
+const n = (value: number) => value.toLocaleString('ar-EG');
+
+export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
+  const working = live.members.filter((m) => !m.on_leave);
+  const onLeave = live.members.filter((m) => m.on_leave);
+  const byId = new Map((live.overview?.members ?? []).map((m) => [m.staff_account_id ?? '', m]));
+  const started = working.filter((m) => (byId.get(m.staff_account_id)?.tasks ?? 0) > 0);
+  const tasks = working.reduce((s, m) => s + (byId.get(m.staff_account_id)?.tasks ?? 0), 0);
+  const done = working.reduce((s, m) => s + (byId.get(m.staff_account_id)?.done ?? 0), 0);
+  const complaints = live.overview?.complaints.filter((c) => c.queue_date === today).length ?? 0;
+  const exportsToday = (live.overview?.chat_exports ?? [])
+    .filter((e) => e.day === today)
+    .reduce((s, e) => s + e.n, 0);
+  const pct = tasks ? Math.round((done / tasks) * 100) : 0;
+
+  return [
+    {
+      key: 'team_sheets',
+      slot: 'open',
+      title: 'الفريق نزّل شيت النهارده',
+      todo: 'كل واحدة شغالة لازم يبقى عندها مهام النهارده. لو حد مانزّلش، كلّميه.',
+      link: '/customer-service-tasks?tab=team',
+      metric: live.overview
+        ? `${n(started.length)} من ${n(working.length)} نزّلوا · ${n(tasks)} مهمة`
+        : null,
+      auto: working.length > 0 && started.length === working.length,
+      urgent: working.length > 0 && started.length < working.length,
+    },
+    {
+      key: 'leave_cover',
+      slot: 'open',
+      title: 'مهام اللي في إجازة اتوزعت',
+      todo: 'اللي في إجازة اتعلّمت في «الفريق والمتابعة» عشان مهامها تروح لغيرها.',
+      link: '/customer-service-tasks?tab=team',
+      metric: onLeave.length
+        ? `في إجازة: ${onLeave.map((m) => m.name).join('، ')}`
+        : 'مفيش حد في إجازة',
+      auto: onLeave.length === 0,
+      urgent: false,
+    },
+    {
+      key: 'late_followups',
+      slot: 'open',
+      title: 'المتابعات المتأخرة من امبارح',
+      todo: 'اللي ماتردش عليه امبارح يتوزع النهارده أو يتصعّد، ومايفضلش من غير مسئول.',
+      link: '/customer-service-tasks?tab=team',
+      metric: null,
+      auto: false,
+      urgent: false,
+    },
+    {
+      key: 'customer_requests',
+      slot: 'open',
+      title: 'طلبات العملاء المفتوحة',
+      todo: 'كل طلب مفتوح ليه مسئول وميعاد رد. الطلب اللي عدّى ميعاده يتابع النهارده.',
+      link: '/customer-requests',
+      metric: null,
+      auto: false,
+      urgent: false,
+    },
+    {
+      key: 'groups',
+      slot: 'open',
+      title: 'الجروبات',
+      todo: 'طلبات الجروب اتسجلت باسم الدكتور الصح، ومفيش طلب من غير رد.',
+      link: '/customer-service-tasks?tab=groups',
+      metric: null,
+      auto: false,
+      urgent: false,
+    },
+    {
+      key: 'camera_reviews',
+      slot: 'quality',
+      title: 'مراجعة المبيعات على الكاميرا',
+      todo: 'راجعي الفواتير المسحوبة، الأقدم الأول، قبل ما الكاميرا تمسحها بعد ٥ أيام.',
+      link: '/weekly-reviews',
+      metric: live.cameraPending
+        ? `${n(live.cameraPending)} فاتورة مستنية${live.cameraExpiringToday ? ` · ${n(live.cameraExpiringToday)} آخر يوم ليها النهارده` : ''}`
+        : 'مفيش فواتير مستنية',
+      auto: live.cameraPending === 0,
+      urgent: live.cameraExpiringToday > 0,
+    },
+    {
+      key: 'chat_sample',
+      slot: 'quality',
+      title: 'متابعة المحادثات',
+      todo: 'المحادثات بتتصدّر وبتوصل للتطبيق، وعينة المحادثات اتراجعت.',
+      link: '/customer-service-tasks?tab=conversations',
+      metric: `${n(exportsToday)} محادثة اتصدّرت النهارده${live.conversationsToReview ? ` · ${n(live.conversationsToReview)} عينة مستنية` : ''}`,
+      auto: false,
+      urgent: false,
+    },
+    {
+      key: 'complaints',
+      slot: 'quality',
+      title: 'الشكاوى',
+      todo: 'كل عميل اشتكى النهارده تكلّميه بنفسك أو توصّليه للي يحل المشكلة.',
+      link: '/customer-service-tasks?tab=team',
+      metric: `${n(complaints)} شكوى النهارده`,
+      auto: live.overview != null && complaints === 0,
+      urgent: complaints > 0,
+    },
+    {
+      key: 'sheets_closed',
+      slot: 'close',
+      title: 'الفريق رفع الشيت',
+      todo: 'كل واحدة رفعت شيتها آخر اليوم، واللي ماخلصش يتعرف ليه.',
+      link: '/customer-service-tasks?tab=team',
+      metric: tasks ? `اتعمل ${n(done)} من ${n(tasks)} (${n(pct)}٪)` : null,
+      auto: tasks > 0 && done >= tasks,
+      urgent: false,
+    },
+    {
+      key: 'manager_cases',
+      slot: 'close',
+      title: 'الحالات اللي محتاجة قرار',
+      todo: 'أي حالة معلّقة: تاخدي فيها قرار أو تصعّديها للمدير العام النهارده.',
+      link: '/customer-service-tasks?tab=team',
+      metric: null,
+      auto: false,
+      urgent: false,
+    },
+    {
+      key: 'day_summary',
+      slot: 'close',
+      title: 'ملخص اليوم للمدير العام',
+      todo: 'سطرين: إيه اللي اتعمل، وإيه المشكلة، وإيه محتاج قرار منه.',
+      link: '/customer-service-tasks?tab=lead',
+      metric: null,
+      auto: false,
+      urgent: false,
+      needsNote: true,
+    },
+  ];
+}
+
+/** The reminder of the day of the week (Cairo calendar): camera samples are drawn on Wednesday and Saturday. */
+export function weeklyReminder(today: string): string | null {
+  const dow = new Date(`${today}T00:00:00Z`).getUTCDay();
+  if (dow === 3)
+    return 'النهارده الأربع: اتسحبت فواتير كاميرا جديدة (من السبت للتلات). راجعيها قبل ما تتمسح.';
+  if (dow === 6)
+    return 'النهارده السبت: فواتير كاميرا جديدة (من الأربع للجمعة) وعينة محادثات الأسبوع، وراجعي تقرير خدمة العملاء والمسابقة.';
+  return null;
+}
+
+export type LeadTick = {
+  staff_account_id: string;
+  name: string | null;
+  item_key: string;
+  done_at: string;
+  note: string | null;
+};
+export type LeadTicks = { day: string; me: string; rows: LeadTick[] };
+
+export async function loadLeadTicks(day: string): Promise<LeadTicks> {
+  const { data, error } = await supabase.rpc('dawaa_cs_lead_checklist_v1', { p_day: day });
+  if (error) throw new Error(error.message);
+  return data as LeadTicks;
+}
+
+export async function markLeadItem(
+  itemKey: string,
+  done: boolean,
+  note: string | null
+): Promise<void> {
+  const { error } = await supabase.rpc('dawaa_cs_lead_checklist_mark_v1', {
+    p_item_key: itemKey,
+    p_done: done,
+    p_note: note,
+  });
+  if (error) throw new Error(error.message);
+}
