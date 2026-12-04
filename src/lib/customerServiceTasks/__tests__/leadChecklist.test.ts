@@ -11,12 +11,36 @@ const base: LeadLive = {
   ],
   overview: {
     members: [
-      { name: 'هاجر', staff_account_id: 'a', tasks: 10, done: 10, no_answer: 0, complaints: 0, bought_after: 0 },
-      { name: 'هبه', staff_account_id: 'b', tasks: 8, done: 4, no_answer: 0, complaints: 1, bought_after: 0 },
+      {
+        name: 'هاجر',
+        staff_account_id: 'a',
+        tasks: 10,
+        done: 10,
+        no_answer: 0,
+        complaints: 0,
+        bought_after: 0,
+      },
+      {
+        name: 'هبه',
+        staff_account_id: 'b',
+        tasks: 8,
+        done: 4,
+        no_answer: 0,
+        complaints: 1,
+        bought_after: 0,
+      },
     ],
     by_source: [],
     complaints: [
-      { queue_date: '2026-12-05', branch: 'فرع شكري', customer_code: null, customer_name: 'عميل', customer_phone: null, result_note: null, by_name: 'هبه' },
+      {
+        queue_date: '2026-12-05',
+        branch: 'فرع شكري',
+        customer_code: null,
+        customer_name: 'عميل',
+        customer_phone: null,
+        result_note: null,
+        by_name: 'هبه',
+      },
     ],
     upcoming: [],
     chat_exports: [{ day: '2026-12-05', branch: 'فرع الشامي', n: 7 }],
@@ -27,7 +51,8 @@ const base: LeadLive = {
   conversationsToReview: 0,
 };
 
-const byKey = (live: LeadLive) => Object.fromEntries(leadChecklist(live, '2026-12-05').map((i) => [i.key, i]));
+const byKey = (live: LeadLive) =>
+  Object.fromEntries(leadChecklist(live, '2026-12-05').map((i) => [i.key, i]));
 
 describe('customer service lead checklist', () => {
   it('reads the team, the camera and the complaints from live data', () => {
@@ -55,6 +80,18 @@ describe('customer service lead checklist', () => {
     expect(items.team_sheets.auto).toBe(false);
     expect(items.team_sheets.urgent).toBe(true);
     expect(items.camera_reviews.auto).toBe(true);
+  });
+
+  it('leaves out a member whose account was closed', () => {
+    const items = byKey({
+      ...base,
+      members: [
+        ...base.members,
+        { staff_account_id: 'n', name: 'نور', on_leave: false, has_permission: false },
+      ],
+    });
+    expect(items.team_sheets.auto).toBe(true);
+    expect(items.team_sheets.metric).toContain('٢ من ٢');
   });
 
   it('reminds of the camera draws on Wednesday and Saturday only', () => {
