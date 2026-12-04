@@ -134,6 +134,21 @@ function paidHours(data: EmployeePayrollStatementV1) {
   return { paid: num(engine.base_payable_hours), actual: num(engine.actual_worked_hours), rate: num(engine.true_hourly_rate) };
 }
 
+/**
+ * The monthly hour rate written in the employee's file (e.g. 800): one hour every day of the month.
+ * The pay for one worked hour is this rate / 26.
+ */
+function monthlyHourRate(data: EmployeePayrollStatementV1) {
+  const reference = num(data.payroll_engine.monthly_reference_rate);
+  if (reference > 0) return reference;
+  const rate = paidHours(data).rate;
+  return rate > 0 ? Math.round(rate * 26 * 100) / 100 : 0;
+}
+
+/** Page bitmap resolution and JPEG quality of the statement PDF. */
+const STATEMENT_SCALE = 1.6;
+const STATEMENT_JPEG_QUALITY = 0.8;
+
 /** The net is paid in whole pounds (owner decision 2026-12-02): 7,000.58 is paid as 7,000. */
 const wholeNet = (value: unknown) => Math.trunc(Math.round(num(value) * 100) / 100);
 
@@ -190,12 +205,17 @@ const bar = (pct: number, color: string = C.teal, height = 7) =>
   '<div style="height:' + height + 'px;border-radius:99px;background:' + C.soft + ';overflow:hidden"><div style="height:100%;width:' + Math.max(0, Math.min(100, pct)) + '%;background:' + color + ';border-radius:99px"></div></div>';
 
 function pageShell(data: EmployeePayrollStatementV1, title: string, body: string, pageNo: string, status: string) {
+  const monthly = monthlyHourRate(data);
+  const ratePill = monthly
+    ? '<div style="margin-top:6px;display:inline-block;padding:2px 10px;border-radius:999px;background:rgba(255,255,255,.18);font-size:9.5px;font-weight:700;line-height:1.7">سعر الساعة الشهرية ' + esc(money(monthly)) + ' · الساعة الفعلية ' + esc(money(monthly / 26)) + '</div>'
+    : '';
   return '<section class="statement-page" style="position:relative;width:794px;height:1123px;box-sizing:border-box;padding:0 0 40px;background:#fff;color:' + C.ink + ';font-family:' + FONT + ';direction:rtl;overflow:hidden">' +
     '<header style="background:linear-gradient(135deg,' + C.tealDark + ',' + C.teal + ');color:#fff;padding:18px 32px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px">' +
       '<div>' +
         '<div style="font-size:10px;opacity:.85;font-weight:600">' + esc(title) + '</div>' +
         '<div style="font-size:22px;font-weight:900;line-height:1.3">' + esc(data.staff.name) + '</div>' +
         '<div style="font-size:10px;opacity:.9;margin-top:2px">' + esc(data.staff.branch || '') + ' · كشف مرتب ' + esc(monthTitle(data.cycle.month_cycle)) + ' · من ' + esc(longDate(data.cycle.start)) + ' لـ ' + esc(longDate(data.cycle.end, true)) + '</div>' +
+        ratePill +
       '</div>' +
       '<div style="display:flex;align-items:center;gap:10px">' +
         '<div style="text-align:left"><div style="font-size:12px;font-weight:800">صيدليات دواء</div><div style="margin-top:5px;display:inline-block;padding:3px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.55);font-size:9.5px;font-weight:700;line-height:1.6">' + esc(status) + '</div></div>' +
@@ -275,7 +295,9 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   const additions = entries.filter((l) => l.entry_kind === 'earning').map((l) => String(l.reason || '')).filter(Boolean);
   const ledger = entries.filter((l) => l.entry_kind === 'adjustment' && l !== recalc?.entry);
   const baseHint = hours.paid && hours.rate
-    ? hm(hours.paid) + ' × ' + money(hours.rate) + ' للساعة' + (actualHours ? ' · بساعات البصمة الفعلية' : '')
+    ? hm(hours.paid) + ' × ' + money(hours.rate) + ' للساعة'
+      + (Math.abs(monthlyHourRate(data) / 26 - hours.rate) < 0.01 ? ' (سعر الساعة الشهرية ' + money(monthlyHourRate(data)) + ' ÷ ٢٦)' : '')
+      + (actualHours ? ' · بساعات البصمة الفعلية' : '')
     : '';
   const details =
     '<div style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:10px;margin-bottom:9px">' +
@@ -579,40 +601,91 @@ function workRulesPage(data: EmployeePayrollStatementV1, rules: WorkRulesStateme
   const mine = rulesForGroup(rules.rules, group);
   if (!group || !mine.length) return '';
   const counts = ruleCounts(rules.incidents);
-  const live = rules.incidents.filter((i) => i.status !== 'reversed');
-  const sum = (kind: 'penalty' | 'reward') => live
-    .filter((i) => i.status === 'charged' && mine.find((r) => r.code === i.rule_code)?.rule_kind === kind)
-    .reduce((total, i) => total + num(i.applied_amount), 0);
+  const byCode = new Map(rules.rules.map((r) => [r.code, r] as const));
+  const live = rules.incidents
+    .filter((i) => i.status !== 'reversed' && byCode.has(i.rule_code))
+    .sort((x, y) => x.incident_date.localeCompare(y.incident_date));
+  const kindOf = (code: string) => byCode.get(code)?.rule_kind;
+  const charged = (kind: 'penalty' | 'reward') => live.filter((i) => i.status === 'charged' && kindOf(i.rule_code) === kind);
+  const total = (kind: 'penalty' | 'reward') => charged(kind).reduce((t, i) => t + num(i.applied_amount), 0);
+  const penalties = total('penalty');
+  const rewards = total('reward');
+  const warnings = live.filter((i) => i.status === 'warning').length;
   const notYet = data.cycle.month_cycle < '2026-12';
-  const list = (kind: 'penalty' | 'reward') => {
+
+  // 1. The month in three numbers.
+  const card = (title: string, value: string, sub: string, fg: string, bg: string) =>
+    '<div style="flex:1;min-width:0;border-radius:14px;background:' + bg + ';padding:10px 14px">' +
+      '<div style="font-size:9.5px;font-weight:700;color:' + fg + '">' + esc(title) + '</div>' +
+      '<div style="font-size:21px;font-weight:900;color:' + fg + ';line-height:1.35;white-space:nowrap">' + esc(value) + '</div>' +
+      '<div style="font-size:8.5px;color:' + C.muted + '">' + esc(sub) + '</div>' +
+    '</div>';
+  const balance = rewards - penalties;
+  const summary = '<div style="display:flex;gap:9px;margin-bottom:10px">' +
+    card('الجزاءات', penalties ? '−' + money(penalties) : money(0), charged('penalty').length ? ar(charged('penalty').length) + ' مرة اتخصمت' : 'مفيش خصم الشهر ده', C.red, C.redSoft) +
+    card('المكافآت', rewards ? '+' + money(rewards) : money(0), charged('reward').length ? ar(charged('reward').length) + ' مرة اتضافت' : 'مفيش مكافآت الشهر ده', C.teal, C.tealSoft) +
+    card('الصافي على المرتب', (balance > 0 ? '+' : balance < 0 ? '−' : '') + money(Math.abs(balance)), warnings ? ar(warnings) + ' تنبيه من غير خصم' : 'من القواعد بس', balance < 0 ? C.red : C.tealDark, C.soft) +
+  '</div>';
+
+  // 2. What happened, day by day.
+  const statusTag = (i: (typeof live)[number], color: string) => {
+    if (i.status === 'warning') return '<span style="color:' + C.amber + ';font-weight:700">تنبيه · بدون خصم</span>';
+    if (i.status === 'capped') return '<span style="color:' + C.muted + ';font-weight:700">فوق الحد · ماتحسبش</span>';
+    const sign = kindOf(i.rule_code) === 'reward' ? '+' : '−';
+    return '<b style="color:' + color + '">' + sign + esc(money(i.applied_amount)) + '</b>' + (i.doubled ? ' <span style="font-size:8px;color:' + C.red + ';font-weight:700">(ضعف)</span>' : '');
+  };
+  const day = (d: string) => ar(Number(d.slice(8, 10))) + '/' + ar(Number(d.slice(5, 7)));
+  const happened = live.length
+    ? box(h2('اللي اتسجل عليك الشهر ده', ar(live.length) + ' بند') +
+        live.map((i) => {
+          const reward = kindOf(i.rule_code) === 'reward';
+          const color = reward ? C.teal : C.red;
+          return '<div style="display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px dashed ' + C.line + ';font-size:10px">' +
+            '<div style="flex:0 0 38px;color:' + C.muted + ';font-weight:700">' + esc(day(i.incident_date)) + '</div>' +
+            '<div style="flex:0 0 54px"><span style="display:inline-block;padding:1px 8px;border-radius:999px;font-size:8.5px;font-weight:800;background:' + (reward ? C.tealSoft : C.redSoft) + ';color:' + color + '">' + (reward ? 'مكافأة' : 'جزاء') + '</span></div>' +
+            '<div style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(byCode.get(i.rule_code)?.title || i.rule_code) + '</div>' +
+            '<div style="flex:0 0 auto;white-space:nowrap">' + statusTag(i, color) + '</div>' +
+          '</div>';
+        }).join(''), 'margin-bottom:10px')
+    : '<div style="margin-bottom:10px;padding:12px 14px;border-radius:14px;background:' + C.tealSoft + ';font-size:11px;font-weight:700;color:' + C.tealDark + ';text-align:center">مفيش ولا جزاء ولا مكافأة اتسجلت عليك الشهر ده.</div>';
+
+  // 3. The rules themselves: penalties and rewards side by side, the ones applied this month marked.
+  const column = (kind: 'penalty' | 'reward') => {
     const items = mine.filter((r) => r.rule_kind === kind);
     const color = kind === 'reward' ? C.teal : C.red;
-    const rows = items.map((r) => {
+    const soft = kind === 'reward' ? C.tealSoft : C.redSoft;
+    const lines = items.map((r) => {
       const c = counts.get(r.code);
-      return [
-        '<span style="white-space:normal">' + esc(r.title) + (r.details && r.code !== 'doctor_handover_error' ? '<span style="color:' + C.muted + ';font-size:8px"> · ' + esc(r.details) + '</span>' : '') + '</span>',
-        '<b style="color:' + color + '">' + (kind === 'reward' ? '+' : '−') + ar(r.amount) + '</b>',
-        c ? '<b>' + ar(c.times) + ' مرة</b>' : '<span style="color:' + C.faint + '">-</span>',
-        c && c.amount ? '<b style="color:' + color + '">' + esc(money(c.amount)) + '</b>' : '<span style="color:' + C.faint + '">-</span>',
-      ];
-    });
-    return box(h2(kind === 'reward' ? 'المكافآت' : 'الجزاءات', kind === 'reward' ? 'اتضاف لك الشهر ده ' + esc(money(sum('reward'))) : 'اتخصم منك الشهر ده ' + esc(money(sum('penalty')))) +
-      table(rows, ['البند', 'المبلغ', 'اتطبق عليك', kind === 'reward' ? 'اتضاف' : 'اتخصم'], ['58%', '12%', '15%', '15%']), 'margin-bottom:9px');
+      return '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid ' + C.soft + '">' +
+        '<div style="min-width:0;font-size:9.5px;line-height:1.45;color:' + C.ink + ';font-weight:' + (c ? 800 : 500) + '">' + esc(r.title) +
+          (r.details && r.code !== 'doctor_handover_error' ? '<div style="font-size:7.5px;color:' + C.muted + ';font-weight:400">' + esc(r.details) + '</div>' : '') +
+        '</div>' +
+        '<div style="flex:0 0 auto;text-align:left;white-space:nowrap">' +
+          '<span style="display:inline-block;padding:1px 7px;border-radius:999px;background:' + soft + ';color:' + color + ';font-size:9px;font-weight:800">' + (kind === 'reward' ? '+' : '−') + ar(r.amount) + '</span>' +
+          (c ? '<div style="font-size:7.5px;color:' + color + ';font-weight:700;margin-top:1px">اتطبق ' + ar(c.times) + ' مرة</div>' : '') +
+        '</div>' +
+      '</div>';
+    }).join('');
+    return '<div style="flex:1;min-width:0;border:1px solid ' + C.line + ';border-top:3px solid ' + color + ';border-radius:12px;padding:8px 11px">' +
+      '<div style="font-size:11px;font-weight:800;color:' + color + ';margin-bottom:3px">' + (kind === 'reward' ? 'المكافآت' : 'الجزاءات') + '</div>' +
+      (lines || '<div style="font-size:9px;color:' + C.muted + '">-</div>') +
+    '</div>';
   };
+  const ruleBook = box(h2('قواعد ' + WORK_RULE_GROUP_LABEL[group], 'البنود اللي اتطبقت عليك مكتوبة بالبولد') +
+    '<div style="display:flex;gap:9px;align-items:flex-start">' + column('penalty') + column('reward') + '</div>', 'margin-bottom:10px');
+
   const handover = group === 'doctor' ? box(h2('تسليم الشيفت', 'أي حاجة ناقصة = خطأ تسليم شيفت') +
     '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px">' +
     ['النقدية تتعد وتتكتب في الجروب برقمها', 'أجهزة الضغط والسكر والاستنشاق', 'الريون منظم', 'الاسكانر والشاحن']
-      .map((t) => '<div style="background:' + C.tealSoft + ';border-radius:10px;padding:7px 9px;font-size:9.5px;font-weight:700;color:' + C.tealDark + '">✓ ' + esc(t) + '</div>').join('') +
-    '</div>', 'margin-bottom:9px') : '';
+      .map((t) => '<div style="background:' + C.tealSoft + ';border-radius:10px;padding:6px 9px;font-size:9px;font-weight:700;color:' + C.tealDark + '">✓ ' + esc(t) + '</div>').join('') +
+    '</div>', 'margin-bottom:10px') : '';
   const how = box(h2('إزاي القواعد بتتطبق') +
-    '<div style="font-size:9.5px;line-height:1.8;color:' + C.ink + '">' +
-    WORK_RULES_APPLICATION.map((line) => '• ' + esc(line)).join('<br/>') + '</div>');
-  const intro = '<div style="margin-bottom:9px;padding:8px 12px;border-radius:12px;background:' + (notYet ? C.amberSoft : C.soft) + ';font-size:10px;line-height:1.7;color:' + C.ink + '">' +
-    (notYet
-      ? '<b>القواعد دي بتبدأ من دورة ديسمبر (٢٦/١١ – ٢٥/١٢).</b> أول أسبوع تنبيه بس من غير خصم. اقرأها كويس عشان تعرف المطلوب منك ومكافآت الشغل الكويس.'
-      : 'دي قواعد شغل ' + esc(WORK_RULE_GROUP_LABEL[group]) + ' وقواعد الكل. جنب كل بند كام مرة اتطبق عليك الشهر ده.') +
-    '</div>';
-  return pageShell(data, 'كشف المرتب · قواعد شغلك', intro + handover + list('penalty') + list('reward') + how, pageNo, status);
+    '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px;font-size:9px;line-height:1.6;color:' + C.ink + '">' +
+    WORK_RULES_APPLICATION.map((line) => '<div>• ' + esc(line) + '</div>').join('') + '</div>');
+  const intro = notYet
+    ? '<div style="margin-bottom:10px;padding:8px 12px;border-radius:12px;background:' + C.amberSoft + ';font-size:10px;line-height:1.7;color:' + C.ink + '"><b>القواعد دي بتبدأ من دورة ديسمبر (٢٦/١١ – ٢٥/١٢).</b> أول أسبوع تنبيه بس من غير خصم. اقرأها كويس عشان تعرف المطلوب منك ومكافآت الشغل الكويس.</div>'
+    : '';
+  return pageShell(data, 'كشف المرتب · الجزاءات والمكافآت', intro + (notYet ? '' : summary + happened) + ruleBook + handover + how, pageNo, status);
 }
 
 export function buildStatementPages(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval, scorecard: Scorecard | null, page2Extra = '', workRules: WorkRulesStatement | null = null) {
@@ -750,12 +823,13 @@ export async function createStatementRenderer(): Promise<StatementRenderer> {
         }
       });
       // JPEG + compression: PNG pages at 2x were ~10 MB each (an 8-page statement came out at 85 MB).
+      // 1.6x at quality 0.8 (~150 dpi on A4) keeps the text sharp at about a third of the 2x / 0.9 size.
       const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4', compress: true });
       const elements = Array.from(host.querySelectorAll('.statement-page')) as HTMLElement[];
       for (let index = 0; index < elements.length; index += 1) {
-        const canvas = await html2canvas(elements[index], { scale: 2, backgroundColor: '#fff', logging: false, useCORS: true });
+        const canvas = await html2canvas(elements[index], { scale: STATEMENT_SCALE, backgroundColor: '#fff', logging: false, useCORS: true });
         if (index > 0) pdf.addPage();
-        pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+        pdf.addImage(canvas.toDataURL('image/jpeg', STATEMENT_JPEG_QUALITY), 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
         // Let the browser drop the page bitmap now rather than after the whole archive.
         canvas.width = 0;
         canvas.height = 0;

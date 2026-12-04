@@ -17,6 +17,13 @@ function money(value: unknown) {
   return num(value).toLocaleString('ar-EG', { maximumFractionDigits: 2 }) + ' ج.م';
 }
 
+/** «سعر الساعة الشهرية ٨٠٠ ج.م · الساعة الفعلية ٣٠٫٧٧ ج.م» — the monthly rate is what the employee's file says. */
+function hourRateHint(engine: { monthly_reference_rate?: unknown; true_hourly_rate?: unknown }) {
+  const monthly = num(engine.monthly_reference_rate) || num(engine.true_hourly_rate) * 26;
+  if (!monthly) return 'سعر الساعة: ' + money(engine.true_hourly_rate);
+  return 'سعر الساعة الشهرية ' + money(monthly) + ' · الساعة الفعلية ' + money(monthly / 26);
+}
+
 function duration(value: unknown) {
   const minutes = Math.round(num(value) * 60);
   const hours = Math.floor(minutes / 60);
@@ -151,7 +158,7 @@ export default function PayrollTransparencyPanel(props: { staffId: string; month
       {tab === 'summary' && (
         <div className="mt-4 space-y-4">
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat label="الساعات المحتسبة للأساسي" value={duration(engine.base_payable_hours)} hint={'سعر الساعة: ' + money(engine.true_hourly_rate)} />
+            <Stat label="الساعات المحتسبة للأساسي" value={duration(engine.base_payable_hours)} hint={hourRateHint(engine)} />
             <Stat label="الأساسي المحسوب" value={money(earnings?.base_salary ?? engine.base_salary_computed)} />
             <Stat label="أوفر تايم معتمد" value={duration(overtime.approved_hours)} hint={money(earnings?.approved_overtime ?? overtime.approved_amount)} />
             <Stat label="الحوافز الآلية" value={money(earnings?.automated_incentives_total ?? incentives.automated_incentives_total_egp)} />
@@ -273,7 +280,7 @@ export default function PayrollTransparencyPanel(props: { staffId: string; month
               </button>
             </div>
             <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              <Stat label="ساعات أساسي" value={duration(engine.base_payable_hours)} hint={'× ' + money(engine.true_hourly_rate)} />
+              <Stat label="ساعات أساسي" value={duration(engine.base_payable_hours)} hint={hourRateHint(engine)} />
               <Stat label="الأساسي" value={money(financial.earnings.base_salary)} />
               <Stat label="إضافي معتمد" value={money(financial.earnings.approved_overtime)} hint={duration(overtime.approved_hours)} />
               <Stat label="الصافي الحالي" value={money(financial.display_net_salary)} hint={financial.frozen ? 'قيمة مجمدة' : 'Preview قبل الإقفال'} />
