@@ -821,6 +821,8 @@ export interface RecentEndEmployment extends EndEmploymentLeft {
   decided_at: string;
   days_closed: number;
   can_undo: boolean;
+  /** The last day has passed, so «رجع للشغل» can bring the person back. */
+  can_return: boolean;
 }
 
 export async function previewEndEmployment(
@@ -849,6 +851,42 @@ export async function undoEndEmployment(
   });
   if (error) throw new Error(error.message);
   return data as { days_reopened: number; days_kept: number; login_still_closed: boolean };
+}
+
+export interface ReturnToWorkResult {
+  already?: boolean;
+  from: string;
+  punches_linked?: number;
+  days_reopened?: number;
+  logins_opened?: number;
+  has_login?: boolean;
+  has_schedule?: boolean;
+}
+
+/** «رجع للشغل»: active again from `from`, dropped punches since then linked, login opened when asked. */
+export async function returnToWork(
+  staffId: string,
+  from: string,
+  openLogin: boolean
+): Promise<ReturnToWorkResult> {
+  const { data, error } = await supabase.rpc('dr_wael_return_to_work_v1', {
+    p_staff_id: staffId,
+    p_from: from,
+    p_open_login: openLogin,
+  });
+  if (error) throw new Error(error.message);
+  return data as ReturnToWorkResult;
+}
+
+export function returnToWorkText(name: string, result: ReturnToWorkResult): string {
+  if (result.already) return `${name}: راجع للشغل من ${result.from} بالفعل ومفيش حاجة اتغيرت`;
+  return (
+    `${name}: رجع للشغل من ${result.from}` +
+    (result.punches_linked ? ` · اتربطت ${result.punches_linked} بصمة` : '') +
+    (result.days_reopened ? ` · اترجع ${result.days_reopened} يوم للحساب` : '') +
+    (result.has_login ? '' : ' · الدخول على التطبيق لسه مقفول') +
+    (result.has_schedule ? '' : ' · مالوش جدول، حدد شيفته')
+  );
 }
 
 const dayMonth = (day: string) => {
