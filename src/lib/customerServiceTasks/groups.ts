@@ -354,7 +354,61 @@ export type GroupRequest = {
   status_by: string | null;
   status_at: string | null;
   notify_task: boolean;
+  /** Matched every night against sales: the first purchase in the branch within 7 days of the request. */
+  bought_at?: string | null;
+  bought_net?: number | null;
+  /** The answer of the customer service follow-up call (when he didn't buy within 3 days). */
+  followup_outcome?: string | null;
+  followup_reason?: string | null;
+  followup_note?: string | null;
+  followup_by?: string | null;
+  followup_at?: string | null;
 };
+
+export type RequestOutcomeBranch = {
+  branch: string;
+  total: number;
+  bought_3d: number;
+  bought_7d: number;
+  followed: number;
+  got_it: number;
+  will_buy: number;
+  not_needed: number;
+  no_answer: number;
+  item_missing: number;
+  other_pharmacy: number;
+  delivered: number;
+  cancelled: number;
+  open_unknown: number;
+};
+
+/** What happened to the period's requests, per branch (bought after, the follow-up calls and their answers). */
+export async function loadRequestOutcomes(
+  from: string,
+  to: string
+): Promise<RequestOutcomeBranch[]> {
+  const { data, error } = await supabase.rpc('dawaa_cs_group_requests_outcome_v1', {
+    p_from: from,
+    p_to: to,
+  });
+  if (error) fail(error, 'تعذّر تحميل نتيجة الطلبات');
+  return ((data as { branches?: RequestOutcomeBranch[] } | null)?.branches ?? []).map((b) => ({
+    ...b,
+    total: num(b.total),
+    bought_3d: num(b.bought_3d),
+    bought_7d: num(b.bought_7d),
+    followed: num(b.followed),
+    got_it: num(b.got_it),
+    will_buy: num(b.will_buy),
+    not_needed: num(b.not_needed),
+    no_answer: num(b.no_answer),
+    item_missing: num(b.item_missing),
+    other_pharmacy: num(b.other_pharmacy),
+    delivered: num(b.delivered),
+    cancelled: num(b.cancelled),
+    open_unknown: num(b.open_unknown),
+  }));
+}
 
 export async function loadGroupRequests(filter: {
   from: string;
