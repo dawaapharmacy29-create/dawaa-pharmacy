@@ -78,10 +78,12 @@ export const realSupplier = (s: string | null | undefined) =>
 const supplierOf = (s: string | null | undefined) => realSupplier(s) ?? 'المورد';
 const cairoToday = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
-const addDays = (days: number) => {
+/** تاريخ بعد عدد أيام، أو null لو الرقم مش منطقي (كان بيوقّع الصفحة بـ Invalid time value). */
+const addDays = (days: number): string | null => {
+  if (!Number.isFinite(days)) return null;
   const d = new Date(`${cairoToday()}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
 };
 const daysSince = (iso: string | null | undefined) =>
   iso
@@ -219,10 +221,15 @@ export function decideOver(r: InvOver): Decision {
       why: `اتشرى ${dm(r.last_buy)} والرصيد يكفي ${f(r.cover_days)} يوم (الزيادة ${money(excessValue)})`,
       urgency: 2,
     };
-  const until = addDays(Math.max(0, Math.round(r.cover_days - 60)));
+  const cover = Number(r.cover_days);
+  // فوق سنتين مفيش معنى لتاريخ، والأرقام الكبيرة أوي كانت بتطلع تاريخ مش صالح.
+  const until =
+    Number.isFinite(cover) && cover - 60 <= 730
+      ? addDays(Math.max(0, Math.round(cover - 60)))
+      : null;
   return {
     key: 'stop',
-    label: `وقفي طلبه لحد ${dm(until)}`,
+    label: until ? `وقفي طلبه لحد ${dm(until)}` : 'وقفي طلبه خالص (يكفي أكتر من سنتين)',
     why: `الرصيد يكفي ${f(r.cover_days)} يوم على بيع ${f(r.rate30, 1)} في الشهر`,
     urgency: excessValue >= 2000 ? 2 : 3,
   };

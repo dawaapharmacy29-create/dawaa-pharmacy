@@ -29,6 +29,7 @@ import { exportActionList, SPECS } from '@/lib/inventory/actionSpecs';
 import {
   DECISION_META,
   URGENCY_LABEL,
+  realSupplier,
   type Decision,
   type DecisionKey,
   type Tone,
@@ -736,22 +737,28 @@ function ActionTable<L extends ActionList>({
   };
   // التفاصيل (آخر بيع، الصلاحية، المورد…) بتتحمّل لما التاب يتفتح بس، عشان تحميل الصفحة يفضل سريع.
   const key = `${list}|${branch}|${data.upload.at ?? data.upload.day}`;
-  const [loaded, setLoaded] = useState<LoadedList | null | undefined>(() => listCache.get(key));
+  // الحالة مربوطة بالمفتاح: لما التاب يتغيّر نفس المكوّن بيتعاد استخدامه، ومن غير كده كان أول رسم
+  // بيطبّق قواعد التاب الجديد على صفوف التاب القديم (الأوفر ستوك على الرواكد) والصفحة توقع.
+  const [state, setState] = useState<{ key: string; v: LoadedList | null | undefined }>(() => ({
+    key,
+    v: listCache.get(key),
+  }));
+  const loaded = state.key === key ? state.v : listCache.get(key);
   useEffect(() => {
     if (listCache.has(key)) {
-      setLoaded(listCache.get(key));
+      setState({ key, v: listCache.get(key) });
       return;
     }
     let off = false;
-    setLoaded(undefined);
+    setState({ key, v: undefined });
     loadActionList(list, branch || null, 400)
       .then((res) => {
         const v = res as LoadedList | null;
         listCache.set(key, v);
-        if (!off) setLoaded(v);
+        if (!off) setState({ key, v });
       })
       .catch(() => {
-        if (!off) setLoaded(null);
+        if (!off) setState({ key, v: null });
       });
     return () => {
       off = true;
@@ -763,7 +770,13 @@ function ActionTable<L extends ActionList>({
     () => baseRows.map((r) => ({ r, d: spec.decide(r, since) })),
     [baseRows, spec, since]
   );
-  const [pick, setPick] = useState<DecisionKey | 'urgent' | null>(null);
+  const [picked, setPicked] = useState<{ list: string; key: DecisionKey | 'urgent' | null }>({
+    list,
+    key: null,
+  });
+  // فلتر القرار بيرجع «الكل» لما التاب يتغيّر.
+  const pick = picked.list === list ? picked.key : null;
+  const setPick = (k: DecisionKey | 'urgent' | null) => setPicked({ list, key: k });
   const groups = useMemo(() => {
     const m = new Map<DecisionKey, { n: number; v: number }>();
     for (const x of decided) {
@@ -1070,7 +1083,7 @@ function TabBody({
                 <span className="text-[var(--dawaa-status-success-text)]">هيتباع</span>
               ),
           },
-          { header: 'المورد', cell: (r) => r.supplier ?? '—' },
+          { header: 'المورد', cell: (r) => realSupplier(r.supplier) ?? '—' },
         ]}
       />
     );
@@ -1096,7 +1109,7 @@ function TabBody({
                 : dm(r.expiry),
           },
           { header: 'القيمة', cell: (r) => <b>{money(r.value)}</b> },
-          { header: 'المورد', cell: (r) => r.supplier ?? '—' },
+          { header: 'المورد', cell: (r) => realSupplier(r.supplier) ?? '—' },
           {
             header: 'على الرف',
             cell: (r) =>
