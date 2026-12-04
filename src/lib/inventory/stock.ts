@@ -120,6 +120,15 @@ export type InvNearExpiry = {
   risk_qty: number;
   risk_value: number;
   other_rate30: number;
+  // من dawaa_inventory_action_list_v1 (20261204120000): بتظهر لما التحديث يتطبق
+  company?: string | null;
+  n90?: number;
+  branch_qty?: number;
+  last_sale?: string | null;
+  last_buy?: string | null;
+  requests?: number;
+  other_qty?: number;
+  other_last_sale?: string | null;
 };
 
 export type InvExpiryStore = {
@@ -131,6 +140,15 @@ export type InvExpiryStore = {
   value: number;
   expiry: string | null;
   supplier: string | null;
+  company?: string | null;
+  max_expiry?: string | null;
+  days?: number | null;
+  max_days?: number | null;
+  last_buy?: string | null;
+  shelf_qty?: number;
+  rate30?: number;
+  last_sale?: string | null;
+  other_rate30?: number;
 };
 
 export type InvDead = {
@@ -144,6 +162,18 @@ export type InvDead = {
   last_sale: string | null;
   other_rate30: number;
   other_qty: number;
+  doctor_qty?: number;
+  cost?: number | null;
+  price?: number | null;
+  sold_total?: number;
+  idle_days?: number | null;
+  nearest_expiry?: string | null;
+  expiry_days?: number | null;
+  supplier?: string | null;
+  location?: string | null;
+  requests?: number;
+  other_last_sale?: string | null;
+  other_requests?: number;
 };
 
 export type InvOver = {
@@ -158,6 +188,19 @@ export type InvOver = {
   value: number;
   other_rate30: number;
   other_qty: number;
+  company?: string | null;
+  n90?: number;
+  cost?: number | null;
+  last_buy?: string | null;
+  last_sale?: string | null;
+  nearest_expiry?: string | null;
+  expiry_days?: number | null;
+  risk_qty?: number;
+  risk_value?: number;
+  supplier?: string | null;
+  location?: string | null;
+  requests?: number;
+  other_cover_days?: number | null;
 };
 
 export type RequestAdvice = 'release' | 'release_important' | 'low' | 'other_branch';
@@ -243,6 +286,43 @@ export type InventoryOverview = {
   movers_down: InvMover[];
   companies: InvCompany[];
 };
+
+export type ActionList = 'dead' | 'over' | 'near_expiry' | 'expiry_store';
+export type ListTotals = { count: number; value: number };
+export type ActionListRow = {
+  dead: InvDead;
+  over: InvOver;
+  near_expiry: InvNearExpiry;
+  expiry_store: InvExpiryStore;
+};
+
+/** القايمة بالتفاصيل والقرارات (من غير limit = كلها، للإكسيل). null = التحديث لسه متطبقش على قاعدة البيانات. */
+export async function loadActionList<L extends ActionList>(
+  list: L,
+  branch: string | null,
+  limit: number | null = null
+): Promise<{
+  rows: ActionListRow[L][];
+  totals: ListTotals | null;
+  sales_since: string | null;
+} | null> {
+  const { data, error } = await supabase.rpc('dawaa_inventory_action_list_v1', {
+    p_list: list,
+    p_branch: branch,
+    p_limit: limit,
+  });
+  if (error) {
+    if (/function .* does not exist|Could not find the function/i.test(String(error.message)))
+      return null;
+    fail(error, 'تعذّر تحميل القايمة كلها');
+  }
+  const d = (data ?? {}) as {
+    rows?: ActionListRow[L][];
+    totals?: ListTotals;
+    sales_since?: string | null;
+  };
+  return { rows: d.rows ?? [], totals: d.totals ?? null, sales_since: d.sales_since ?? null };
+}
 
 export async function loadInventoryOverview(opts: {
   branch: string | null;
