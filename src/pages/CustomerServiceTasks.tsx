@@ -44,6 +44,7 @@ import {
 } from '@/lib/customerServiceTasks/onboarding';
 import MorningTransfersTab from '@/components/customerService/MorningTransfersTab';
 import DoctorEntryErrorsTab from '@/components/customerService/DoctorEntryErrorsTab';
+import CsLeadChecklist from '@/components/customerService/CsLeadChecklist';
 import { buildUncodedNoteTasks } from '@/lib/customerServiceTasks/morning';
 import { useAuth } from '@/hooks/useAuth';
 import { normalizeRole } from '@/lib/core/permissionSystem';
@@ -51,9 +52,10 @@ import { normalizeRole } from '@/lib/core/permissionSystem';
 // شيت مهام خدمة العملاء اليومي: كل واحد في الفريق بيحمّل مهامه الصبح، يشتغل على الإكسيل، ويرفعه آخر اليوم.
 // اللي يفتح الصفحة لأي حد تاني هو مفتاح customer_service_daily_tasks من صلاحيات الحسابات، والإدارة بمفتاح _manage.
 
-type PageTab = 'mine' | 'files' | 'purchases' | 'transfers' | 'groups' | 'team' | 'competition' | 'errors' | 'conversations';
+type PageTab = 'mine' | 'lead' | 'files' | 'purchases' | 'transfers' | 'groups' | 'team' | 'competition' | 'errors' | 'conversations';
 const PAGE_TABS: PageTab[] = [
   'mine',
+  'lead',
   'files',
   'purchases',
   'transfers',
@@ -107,6 +109,10 @@ export default function CustomerServiceTasks() {
   const { user, checkPermission } = useAuth();
   // تقرير أخطاء التسجيل للمدير العام والتنفيذي بس؛ الداتابيز بترفض أي حد تاني كمان.
   const isTopManager = ['general_manager', 'executive_manager'].includes(normalizeRole(user?.role));
+  // دكتورة مسئولة عن خدمة العملاء (د علياء): مالهاش علاقة بالمشتريات، فملفات الصبح والفواتير والتحويلات مابتظهرلهاش،
+  // وبتفتح على التشيك ليست بتاعتها.
+  const csOnly = ['pharmacist', 'shift_supervisor_morning', 'shift_supervisor_evening'].includes(normalizeRole(user?.role));
+  const purchaseTabs: PageTab[] = ['files', 'purchases', 'transfers'];
   const [settings, setSettings] = useState<TaskSettings | null>(null);
   const [loadError, setLoadError] = useState('');
   // التبويب في الرابط (?tab=competition) عشان «المسابقة» في القايمة الجانبية تفتح عليه على طول.
@@ -117,9 +123,13 @@ export default function CustomerServiceTasks() {
   const reviewDay = /^\d{4}-\d{2}-\d{2}$/.test(dayParam) ? dayParam : '';
   // رقم فاتورة يتكتب في البحث على طول (جاي من صفحة مشاكل المشتريات).
   const reviewSearch = (searchParams.get('reviewSearch') ?? '').slice(0, 40);
-  const tab: PageTab = PAGE_TABS.includes(searchParams.get('tab') as PageTab)
-    ? (searchParams.get('tab') as PageTab)
-    : 'mine';
+  const askedTab = searchParams.get('tab') as PageTab;
+  const tab: PageTab =
+    PAGE_TABS.includes(askedTab) && !(csOnly && purchaseTabs.includes(askedTab))
+      ? askedTab
+      : csOnly
+        ? 'lead'
+        : 'mine';
   const setTab = (next: PageTab) =>
     setSearchParams(next === 'mine' ? {} : { tab: next }, { replace: true });
 
@@ -153,30 +163,46 @@ export default function CustomerServiceTasks() {
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-xl font-black">مهام خدمة العملاء اليومية</h1>
         <div className="mr-auto flex flex-wrap gap-2">
-          <button
-            className={tab === 'files' ? 'btn-primary' : 'btn-secondary'}
-            onClick={() => setTab('files')}
-          >
-            ملفات الصبح
-          </button>
-          <button
-            className={tab === 'mine' ? 'btn-primary' : 'btn-secondary'}
-            onClick={() => setTab('mine')}
-          >
-            الشيت
-          </button>
-          <button
-            className={tab === 'purchases' ? 'btn-primary' : 'btn-secondary'}
-            onClick={() => setTab('purchases')}
-          >
-            فواتير امبارح
-          </button>
-          <button
-            className={tab === 'transfers' ? 'btn-primary' : 'btn-secondary'}
-            onClick={() => setTab('transfers')}
-          >
-            التحويلات
-          </button>
+          {settings.can_manage ? (
+            <button
+              className={tab === 'lead' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setTab('lead')}
+            >
+              التشيك ليست
+            </button>
+          ) : null}
+          {csOnly ? null : (
+            <button
+              className={tab === 'files' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setTab('files')}
+            >
+              ملفات الصبح
+            </button>
+          )}
+          {csOnly && settings.can_manage ? null : (
+            <button
+              className={tab === 'mine' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setTab('mine')}
+            >
+              الشيت
+            </button>
+          )}
+          {csOnly ? null : (
+            <button
+              className={tab === 'purchases' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setTab('purchases')}
+            >
+              فواتير امبارح
+            </button>
+          )}
+          {csOnly ? null : (
+            <button
+              className={tab === 'transfers' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setTab('transfers')}
+            >
+              التحويلات
+            </button>
+          )}
           <button
             className={tab === 'groups' ? 'btn-primary' : 'btn-secondary'}
             onClick={() => setTab('groups')}
@@ -218,7 +244,9 @@ export default function CustomerServiceTasks() {
           </button>
         </div>
       </div>
-      {tab === 'competition' ? (
+      {tab === 'lead' && settings.can_manage ? (
+        <CsLeadChecklist today={today} settings={settings} />
+      ) : tab === 'competition' ? (
         <CsCompetitionTab />
       ) : tab === 'files' ? (
         <MorningFilesTab today={today} />

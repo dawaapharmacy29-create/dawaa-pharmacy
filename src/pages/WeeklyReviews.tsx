@@ -6,6 +6,7 @@ import {
   listCycleTargets, listReviewSamples, nextCycleStart, saveCycleTarget, saveInvoiceReview, searchReviewCandidates, suggestCycleTargets,
   type CycleTargetRow, type InvoiceCriteria, type ReviewCandidate, type ReviewKind, type ReviewSample, type SampleOrigin, type SampleStatus,
 } from '@/lib/evaluationLab/reviewSamples';
+import { useAuth } from '@/hooks/useAuth';
 
 // v7.1 weekly random reviews (owner 2026-11-17): cash invoices checked on the cameras (they keep 5 days) and
 // delivery conversations the capture folder brought into the Master Brain. The database draws the samples; opening the page
@@ -263,6 +264,10 @@ function TargetsTab({ cycle }: { cycle: string }) {
 
 export default function WeeklyReviews() {
   const today = cairoToday();
+  const { user, checkPermission } = useAuth();
+  // مسئولة خدمة العملاء بتراجع بمفتاح الكاميرا بس: التارجت للإدارة، وعيناتها هي مابتظهرلهاش (الداتابيز بترفضها كمان).
+  const isOwner = checkPermission('manage_evaluation_rules');
+  const myStaffId = user?.staffId || '';
   const [cycle, setCycle] = useState(cycleStartOf(today));
   const [tab, setTab] = useState<'invoice' | 'conversation' | 'targets'>('invoice');
   const [samples, setSamples] = useState<ReviewSample[]>([]);
@@ -277,10 +282,11 @@ export default function WeeklyReviews() {
         const added = await generateDueBatches(today);
         if (added) setNote(`اتسحبت ${added} عينة جديدة`);
       }
-      setSamples(await listReviewSamples(cycle));
+      const rows = await listReviewSamples(cycle);
+      setSamples(isOwner || !myStaffId ? rows : rows.filter((s) => s.staffId !== myStaffId));
     } catch (e) { setNote(e instanceof Error ? e.message : 'تعذّر التحميل'); }
     finally { setLoading(false); }
-  }, [cycle, today]);
+  }, [cycle, today, isOwner, myStaffId]);
   useEffect(() => { void load(cycle === cycleStartOf(today)); }, [load, cycle, today]);
 
   const invoices = useMemo(() => samples.filter((s) => s.kind === 'invoice'), [samples]);
@@ -312,15 +318,15 @@ export default function WeeklyReviews() {
     </section>
 
     <div className="flex flex-wrap gap-2">
-      {([['invoice', `مراجعة جودة البيع${pendingInvoices ? ` (${pendingInvoices})` : ''}`, Camera], ['conversation', 'المحادثات', MessageCircle], ['targets', 'التارجت الشهري', Target]] as const).map(([key, label, Icon]) =>
+      {([['invoice', `مراجعة جودة البيع${pendingInvoices ? ` (${pendingInvoices})` : ''}`, Camera], ['conversation', 'المحادثات', MessageCircle], ['targets', 'التارجت الشهري', Target]] as const).filter(([key]) => isOwner || key !== 'targets').map(([key, label, Icon]) =>
         <button key={key} type="button" onClick={() => { setTab(key); setPicking(false); }} className={`rounded-xl border px-3 py-2 text-xs font-black ${tab === key ? 'bg-teal-700 text-white' : ''}`} style={tab === key ? undefined : surface}>
           <Icon className="ml-1 inline h-4 w-4" />{label}</button>)}
     </div>
 
-    {tab === 'targets' ? <TargetsTab cycle={cycleStartOf(today)} /> : <>
+    {tab === 'targets' && isOwner ? <TargetsTab cycle={cycleStartOf(today)} /> : <>
       <Summary samples={tab === 'invoice' ? invoices : conversations} title={tab === 'invoice' ? 'جودة البيع لكل دكتور: اتراجع/المسحوب · المتوسط (الهدف ١٠ بيعات في الشهر)' : 'المحادثات لكل دكتور: اتقيّم/المسحوب · المتوسط'} />
       {tab === 'conversation' && !conversations.length && !loading ? <p className="text-xs font-bold text-slate-600">المحادثات بتتسحب بس من اللي وصل للعقل المدبر من <Link to="/whatsapp-smart-folder-watcher" className="underline">فولدر الالتقاط</Link>. لو مفيش عينات، اتأكد إن الجهاز شغال وبيصدّر المحادثات.</p> : null}
-      {isCurrent ? <PickPanel key={tab} kind={tab} open={picking} setOpen={setPicking} onAdded={changed} /> : null}
+      {isCurrent ? <PickPanel key={tab} kind={tab === 'conversation' ? 'conversation' : 'invoice'} open={picking} setOpen={setPicking} onAdded={changed} /> : null}
       {shown.length ? <div className="grid gap-2 lg:grid-cols-2">
         {shown.map((s) => (s.kind === 'invoice'
           ? <InvoiceCard key={s.id} sample={s} onSaved={() => void load(false)} onExcluded={changed} onPickMyself={() => setPicking(true)} />

@@ -79,7 +79,7 @@ export const GROUPS: NavGroup[] = [
   { title: 'الأداء والتقييمات', icon: ClipboardCheck, items: [
     { path: '/employee-kpi', icon: BarChart3, label: 'مؤشرات الموظفين', excludeRoles: ['branch_manager'] },
     { path: '/evaluation-lab', icon: ClipboardCheck, label: 'التقييم الشهري (المختبر)', permission: 'manage_evaluation_rules' },
-    { path: '/weekly-reviews', icon: Star, label: 'المراجعات الأسبوعية (جودة البيع والمحادثات)', permission: 'manage_evaluation_rules' },
+    { path: '/weekly-reviews', icon: Star, label: 'المراجعات الأسبوعية (جودة البيع والمحادثات)', permission: ['manage_evaluation_rules', 'evaluation_camera_reviews'] },
     { path: '/performance-pillars', icon: BarChart3, label: 'مؤشر الأداء الشامل', excludeRoles: ['customer_service_manager', 'branch_manager'] },
     { path: '/doctor-quality-summary', icon: Star, label: 'ملخص أداء الدكاترة', excludeRoles: ['pharmacist', 'customer_service_manager'] },
     { path: '/shift-performance', icon: ClipboardList, label: 'تقييم أداء الشيفتات', permission: 'view_shift_performance', excludeRoles: ['customer_service_manager'] },
@@ -190,6 +190,16 @@ export const PHARMACIST_GROUPS: NavGroup[] = [
   { title: 'الأصناف', icon: Store, items: [
     { path: '/stagnant-medicines', icon: Package, label: 'الرواكد', permission: 'view_stagnant_medicines' },
     { path: '/incentive-medicines', icon: Sparkles, label: 'أصناف الحافز', permission: 'view_incentive_medicines' },
+  ]},
+  // دكتورة مسئولة عن خدمة العملاء (د علياء، صاحب الصيدلية 2026-12-03): الجروب ده بيظهر بمفتاح إدارة المهام بس،
+  // فباقي الدكاترة مابيشوفوهوش. مفيش فيه مشتريات.
+  { title: 'إدارة خدمة العملاء', icon: HeadphonesIcon, items: [
+    { path: '/customer-service-tasks?tab=lead', icon: ClipboardCheck, label: 'التشيك ليست اليومية', permission: 'customer_service_daily_tasks_manage' },
+    { path: '/customer-service-tasks?tab=team', icon: Users, label: 'الفريق وتوزيع المهام', permission: 'customer_service_daily_tasks_manage' },
+    { path: '/customer-service-tasks?tab=conversations', icon: MessageCircle, label: 'محادثات العملاء', permission: 'customer_service_daily_tasks_manage' },
+    { path: '/weekly-reviews', icon: Star, label: 'مراجعة المبيعات بالكاميرا', permission: 'evaluation_camera_reviews' },
+    { path: '/customer-requests', icon: PackageSearch, label: 'طلبات العملاء', permission: 'customer_service_daily_tasks_manage' },
+    { path: '/customer-service-report', icon: BarChart3, label: 'تقرير خدمة العملاء', permission: 'customer_service_daily_tasks_manage' },
   ]},
   { title: 'أدائي وحافزي', icon: Star, items: [
     { path: '/points', icon: Star, label: 'نقاطي وحافزي', permission: 'view_points' },

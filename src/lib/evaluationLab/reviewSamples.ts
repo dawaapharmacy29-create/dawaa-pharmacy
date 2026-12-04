@@ -159,6 +159,7 @@ const REVIEW_ERRORS: Record<string, string> = {
   review_sample_already_reviewed: 'العينة دي اتقيّمت خلاص، مينفعش تتشال',
   review_sample_not_found: 'العينة مش موجودة أو اتشالت قبل كده',
   review_samples_not_authorized: 'الصلاحية دي للمالك بس',
+  review_own_sample: 'دي عينة من فواتيرك أو محادثاتك، الإدارة هي اللي بتراجعها',
 };
 export function reviewErrorMessage(message: string): string {
   const code = Object.keys(REVIEW_ERRORS).find((key) => message.includes(key));

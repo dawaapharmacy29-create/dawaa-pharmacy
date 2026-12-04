@@ -986,6 +986,7 @@ export const ROUTE_PERMISSION_MAP: Record<string, string | string[]> = {
   '/customer-welcome': 'customer_welcome_messages_view',
   '/customer-coding': 'view_customer_service',
   '/customer-service-tasks': ['customer_service_daily_tasks', 'customer_service_daily_tasks_manage'],
+  '/customer-service-report': 'customer_service_daily_tasks_manage',
   '/quick-replies': 'whatsapp_customer',
   '/doctor-competition': 'view_doctor_dashboard',
   '/customer-cashback': 'view_cashback',
@@ -1081,7 +1082,8 @@ export const ROUTE_PERMISSION_MAP: Record<string, string | string[]> = {
   '/diagnostics': 'view_diagnostics',
   '/evaluation-rules': 'manage_evaluation_rules',
   '/evaluation-lab': 'manage_evaluation_rules',
-  '/weekly-reviews': 'manage_evaluation_rules',
+  // مراجعة فواتير الكاميرا: الإدارة، أو مسئولة خدمة العملاء بمفتاح الكاميرا بس (من غير قواعد التقييم).
+  '/weekly-reviews': ['manage_evaluation_rules', 'evaluation_camera_reviews'],
   // صفحات كانت من غير أي فحص صلاحية لأنها مش موجودة في الخريطة أصلًا —
   // ده كان بيخلي أي حساب مسجّل دخول (بما فيهم الدكاترة) يقدر يفتحها لو عرف الرابط،
   // مع إنها صفحات إدارية بحتة أو مراجعة مجمّعة لأداء كل الدكاترة.
