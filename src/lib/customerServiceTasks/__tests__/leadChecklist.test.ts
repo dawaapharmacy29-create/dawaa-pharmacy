@@ -116,6 +116,15 @@ describe('customer service lead checklist', () => {
     expect(items.camera_reviews.urgent).toBe(true);
   });
 
+  it('adds her own calls only when she has tasks of her own today', () => {
+    expect(byKey(base).my_calls).toBeUndefined();
+    expect(byKey({ ...base, myTasks: { tasks: 0, done: 0 } }).my_calls).toBeUndefined();
+    const items = byKey({ ...base, myTasks: { tasks: 10, done: 4 } });
+    expect(items.my_calls.metric).toContain('٤ من ١٠');
+    expect(items.my_calls.auto).toBe(false);
+    expect(byKey({ ...base, myTasks: { tasks: 10, done: 10 } }).my_calls.auto).toBe(true);
+  });
+
   it('reminds of the camera draws on Wednesday and Saturday only', () => {
     expect(weeklyReminder('2026-12-02')).toContain('الأربع');
     expect(weeklyReminder('2026-12-05')).toContain('السبت');

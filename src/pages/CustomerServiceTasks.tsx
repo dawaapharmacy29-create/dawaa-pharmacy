@@ -14,6 +14,8 @@ import {
   listTasks,
   loadOverview,
   loadTaskSettings,
+  reassignTask,
+  saveLeadSettings,
   saveTaskSettings,
   submitSheet,
   type DailyTask,
@@ -52,7 +54,17 @@ import { normalizeRole } from '@/lib/core/permissionSystem';
 // شيت مهام خدمة العملاء اليومي: كل واحد في الفريق بيحمّل مهامه الصبح، يشتغل على الإكسيل، ويرفعه آخر اليوم.
 // اللي يفتح الصفحة لأي حد تاني هو مفتاح customer_service_daily_tasks من صلاحيات الحسابات، والإدارة بمفتاح _manage.
 
-type PageTab = 'mine' | 'lead' | 'files' | 'purchases' | 'transfers' | 'groups' | 'team' | 'competition' | 'errors' | 'conversations';
+type PageTab =
+  | 'mine'
+  | 'lead'
+  | 'files'
+  | 'purchases'
+  | 'transfers'
+  | 'groups'
+  | 'team'
+  | 'competition'
+  | 'errors'
+  | 'conversations';
 const PAGE_TABS: PageTab[] = [
   'mine',
   'lead',
@@ -111,14 +123,17 @@ export default function CustomerServiceTasks() {
   const isTopManager = ['general_manager', 'executive_manager'].includes(normalizeRole(user?.role));
   // دكتورة مسئولة عن خدمة العملاء (د علياء): مالهاش علاقة بالمشتريات، فملفات الصبح والفواتير والتحويلات مابتظهرلهاش،
   // وبتفتح على التشيك ليست بتاعتها.
-  const csOnly = ['pharmacist', 'shift_supervisor_morning', 'shift_supervisor_evening'].includes(normalizeRole(user?.role));
+  const csOnly = ['pharmacist', 'shift_supervisor_morning', 'shift_supervisor_evening'].includes(
+    normalizeRole(user?.role)
+  );
   const purchaseTabs: PageTab[] = ['files', 'purchases', 'transfers'];
   const [settings, setSettings] = useState<TaskSettings | null>(null);
   const [loadError, setLoadError] = useState('');
   // التبويب في الرابط (?tab=competition) عشان «المسابقة» في القايمة الجانبية تفتح عليه على طول.
   const [searchParams, setSearchParams] = useSearchParams();
   const branchParam = searchParams.get('reviewBranch');
-  const reviewBranch = branchParam === 'فرع شكري' || branchParam === 'فرع الشامي' ? branchParam : null;
+  const reviewBranch =
+    branchParam === 'فرع شكري' || branchParam === 'فرع الشامي' ? branchParam : null;
   const dayParam = searchParams.get('reviewDay') ?? '';
   const reviewDay = /^\d{4}-\d{2}-\d{2}$/.test(dayParam) ? dayParam : '';
   // رقم فاتورة يتكتب في البحث على طول (جاي من صفحة مشاكل المشتريات).
@@ -179,14 +194,12 @@ export default function CustomerServiceTasks() {
               ملفات الصبح
             </button>
           )}
-          {csOnly && settings.can_manage ? null : (
-            <button
-              className={tab === 'mine' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setTab('mine')}
-            >
-              الشيت
-            </button>
-          )}
+          <button
+            className={tab === 'mine' ? 'btn-primary' : 'btn-secondary'}
+            onClick={() => setTab('mine')}
+          >
+            {csOnly && settings.can_manage ? 'شيت المهام' : 'الشيت'}
+          </button>
           {csOnly ? null : (
             <button
               className={tab === 'purchases' ? 'btn-primary' : 'btn-secondary'}
@@ -218,7 +231,9 @@ export default function CustomerServiceTasks() {
             </button>
           ) : null}
           {settings.can_manage ? (
-            <Link className="btn-secondary" to="/customer-service-report">تقرير خدمة العملاء</Link>
+            <Link className="btn-secondary" to="/customer-service-report">
+              تقرير خدمة العملاء
+            </Link>
           ) : null}
           {settings.can_manage ? (
             <button
@@ -273,7 +288,11 @@ export default function CustomerServiceTasks() {
       ) : tab === 'team' && settings.can_manage ? (
         <TeamTab today={today} settings={settings} onSaved={reloadSettings} />
       ) : (
-        <SheetTab today={today} settings={settings} canReviewConversations={checkPermission('view_reviews')} />
+        <SheetTab
+          today={today}
+          settings={settings}
+          canReviewConversations={checkPermission('view_reviews')}
+        />
       )}
     </div>
   );
@@ -304,14 +323,44 @@ function otherBranch(branch: string | null | undefined): string | null {
   return null;
 }
 
-function SheetTab({ today, settings, canReviewConversations }: {
+function SheetTab({
+  today,
+  settings,
+  canReviewConversations,
+}: {
   today: string;
   settings: TaskSettings;
   canReviewConversations: boolean;
 }) {
   const members = settings.members.filter((m) => m.staff_account_id);
   const isMember = members.some((m) => m.staff_account_id === settings.me);
-  const [who, setWho] = useState<string>(isMember || !settings.can_manage ? settings.me : 'all');
+  // المسئولة مش من الفريق بس ليها مهام بتاعتها (أهم العملاء اللي بيقلّوا والشكاوى المتأجلة).
+  const leadId = settings.lead_staff_account_id ?? null;
+  const isLead = !!leadId && leadId === settings.me;
+  const [who, setWho] = useState<string>(
+    isMember || isLead || !settings.can_manage ? settings.me : 'all'
+  );
+  // اللي ممكن تتنقل له مهمة مفتوحة: الفريق الشغال والمسئولة.
+  const assignees = [
+    ...(leadId ? [{ id: leadId, name: settings.lead_name ?? 'المسئولة' }] : []),
+    ...members
+      .filter((m) => m.has_permission !== false && m.staff_account_id !== leadId)
+      .map((m) => ({ id: m.staff_account_id, name: m.name ?? m.staff_account_id })),
+  ];
+  const [moving, setMoving] = useState('');
+  const move = async (task: DailyTask, to: string) => {
+    if (!to || to === task.assigned_staff_id) return;
+    setMoving(task.id);
+    try {
+      await reassignTask(task.id, to);
+      toast.success('اتنقلت');
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setMoving('');
+    }
+  };
   const [tasks, setTasks] = useState<DailyTask[] | null>(null);
   const [busy, setBusy] = useState('');
   const [pending, setPending] = useState<Pending | null>(null);
@@ -320,7 +369,9 @@ function SheetTab({ today, settings, canReviewConversations }: {
   const all = who === 'all';
   const whoName = all
     ? 'الفريق كله'
-    : (members.find((m) => m.staff_account_id === who)?.name ?? 'أنا');
+    : who === leadId && !isLead
+      ? (settings.lead_name ?? 'المسئولة')
+      : (members.find((m) => m.staff_account_id === who)?.name ?? 'أنا');
 
   const refresh = useCallback(async () => {
     try {
@@ -471,9 +522,12 @@ function SheetTab({ today, settings, canReviewConversations }: {
               value={who}
               onChange={(e) => setWho(e.target.value)}
             >
-              {!isMember ? null : <option value={settings.me}>مهامي</option>}
+              {isMember || isLead ? <option value={settings.me}>مهامي</option> : null}
+              {leadId && !isLead ? (
+                <option value={leadId}>{settings.lead_name ?? 'المسئولة'} (المسئولة)</option>
+              ) : null}
               {members
-                .filter((m) => m.staff_account_id !== settings.me)
+                .filter((m) => m.staff_account_id !== settings.me && m.staff_account_id !== leadId)
                 .map((m) => (
                   <option key={m.staff_account_id} value={m.staff_account_id}>
                     {m.name ?? m.staff_account_id}
@@ -613,8 +667,8 @@ function SheetTab({ today, settings, canReviewConversations }: {
             <details className="group mt-3 rounded-lg border border-[var(--dawaa-theme-border)]">
               <summary className="cursor-pointer p-3 font-semibold">
                 <span className="group-open:hidden">عرض</span>
-                <span className="hidden group-open:inline">إخفاء</span>{' '}
-                تفاصيل مهام اليوم ({tasks.length})
+                <span className="hidden group-open:inline">إخفاء</span> تفاصيل مهام اليوم (
+                {tasks.length})
               </summary>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -641,7 +695,32 @@ function SheetTab({ today, settings, canReviewConversations }: {
                         </td>
                         <td className="p-2 text-xs">{t.reason}</td>
                         {all ? (
-                          <td className="p-2 whitespace-nowrap text-xs">{t.assigned_name ?? '—'}</td>
+                          <td className="p-2 whitespace-nowrap text-xs">
+                            {settings.can_manage && !t.result && assignees.length > 1 ? (
+                              <select
+                                className="input-field w-auto py-1 text-xs"
+                                value={t.assigned_staff_id ?? ''}
+                                disabled={moving === t.id}
+                                aria-label="انقل المهمة"
+                                onChange={(e) => void move(t, e.target.value)}
+                              >
+                                {t.assigned_staff_id &&
+                                !assignees.some((a) => a.id === t.assigned_staff_id) ? (
+                                  <option value={t.assigned_staff_id}>
+                                    {t.assigned_name ?? '—'}
+                                  </option>
+                                ) : null}
+                                {!t.assigned_staff_id ? <option value="">—</option> : null}
+                                {assignees.map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {a.name}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              (t.assigned_name ?? '—')
+                            )}
+                          </td>
                         ) : null}
                         <td className="p-2 whitespace-nowrap text-xs">{t.result_label ?? '—'}</td>
                       </tr>
@@ -653,7 +732,6 @@ function SheetTab({ today, settings, canReviewConversations }: {
           </>
         )}
       </Panel>
-
     </div>
   );
 }
@@ -691,6 +769,37 @@ function TeamTab({
   const candidates = (settings.candidates ?? []).filter(
     (c) => !members.some((m) => m.staff_account_id === String(c.staff_account_id))
   );
+
+  const [leadId, setLeadId] = useState(settings.lead_staff_account_id ?? '');
+  const [leadCap, setLeadCap] = useState(String(settings.lead_daily_cap ?? 10));
+  const [savingLead, setSavingLead] = useState(false);
+  // المسئولة مش من الفريق: لو اتضافت للفريق هتاخد مهام الفريق كمان.
+  const leadOptions = [
+    ...(settings.lead_staff_account_id
+      ? [{ id: settings.lead_staff_account_id, name: settings.lead_name ?? 'المسئولة' }]
+      : []),
+    ...(settings.candidates ?? [])
+      .filter((c) => String(c.staff_account_id) !== settings.lead_staff_account_id)
+      .map((c) => ({ id: String(c.staff_account_id), name: c.name })),
+  ].filter((o) => !members.some((m) => m.staff_account_id === o.id));
+
+  async function saveLead() {
+    const capN = Number(leadCap);
+    if (!(capN >= 0 && capN <= 60)) {
+      toast.error('مهام المسئولة بين ٠ و ٦٠');
+      return;
+    }
+    setSavingLead(true);
+    try {
+      await saveLeadSettings(leadId || null, Math.round(capN));
+      toast.success('اتحفظ');
+      await onSaved();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSavingLead(false);
+    }
+  }
 
   async function save() {
     const min = Number(minInvoice);
@@ -766,7 +875,13 @@ function TeamTab({
                   onChange={(e) =>
                     setMembers(
                       members.map((x) =>
-                        x === m ? { ...x, branch: e.target.value || null, next_month_branch: otherBranch(e.target.value) } : x
+                        x === m
+                          ? {
+                              ...x,
+                              branch: e.target.value || null,
+                              next_month_branch: otherBranch(e.target.value),
+                            }
+                          : x
                       )
                     )
                   }
@@ -830,9 +945,9 @@ function TeamTab({
             </button>
           </div>
           <p className="text-xs opacity-70">
-            كل فرع بياخد مهامه للي شغالين عليه. لو فرع مالوش حد النهارده (إجازة)، الموجودين بيتقسم عليهم
-            الفرعين لحد ما ترجع. اللي بتضيفه هنا بياخد مهام. عشان يفتح الصفحة لازم يكون معاه «مهام خدمة العملاء اليومية»
-            من{' '}
+            كل فرع بياخد مهامه للي شغالين عليه. لو فرع مالوش حد النهارده (إجازة)، الموجودين بيتقسم
+            عليهم الفرعين لحد ما ترجع. اللي بتضيفه هنا بياخد مهام. عشان يفتح الصفحة لازم يكون معاه
+            «مهام خدمة العملاء اليومية» من{' '}
             <Link to="/roles-permissions" className="underline">
               صلاحيات الحسابات
             </Link>
@@ -845,6 +960,51 @@ function TeamTab({
           onClick={() => void save()}
         >
           {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} احفظ
+        </button>
+      </Panel>
+
+      <Panel>
+        <SectionTitle
+          title="مسئولة خدمة العملاء"
+          subtitle="بتاخد كل يوم أهم العملاء (أعلى ١٠٪ صرف) اللي بدأوا يقلّوا أو بطّلوا، والشكاوى اللي اتأجلت. مهامها مش من حصة الفريق."
+        />
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className="text-sm">
+            المسئولة
+            <select
+              className="input-field mt-1"
+              value={leadId}
+              onChange={(e) => setLeadId(e.target.value)}
+            >
+              <option value="">مفيش (كله على الفريق)</option>
+              {leadOptions.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm">
+            أقصى مهام ليها في اليوم
+            <input
+              className="input-field mt-1"
+              type="number"
+              min={0}
+              max={60}
+              value={leadCap}
+              onChange={(e) => setLeadCap(e.target.value)}
+            />
+          </label>
+        </div>
+        <p className="mt-2 text-xs opacity-70">
+          من «شيت المهام» ← «الفريق كله» تقدر تنقل أي مهمة مفتوحة بينها وبين الفريق.
+        </p>
+        <button
+          className="btn-primary mt-3 inline-flex items-center gap-1"
+          disabled={savingLead}
+          onClick={() => void saveLead()}
+        >
+          {savingLead ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} احفظ
         </button>
       </Panel>
 
@@ -870,8 +1030,8 @@ function TeamTab({
             <details className="group mt-3 rounded-lg border border-[var(--dawaa-theme-border)]">
               <summary className="cursor-pointer p-3 font-semibold">
                 <span className="group-open:hidden">عرض</span>
-                <span className="hidden group-open:inline">إخفاء</span>{' '}
-                تفاصيل أداء الفريق ({overview.members.length})
+                <span className="hidden group-open:inline">إخفاء</span> تفاصيل أداء الفريق (
+                {overview.members.length})
               </summary>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -935,7 +1095,10 @@ function TeamTab({
                 <div>
                   <div className="mb-1 font-bold">الأسباب (حسب نوع المكالمة)</div>
                   {(overview.reasons ?? []).map((x) => (
-                    <div key={`${x.reason_code}-${x.source}`} className="flex justify-between text-sm">
+                    <div
+                      key={`${x.reason_code}-${x.source}`}
+                      className="flex justify-between text-sm"
+                    >
                       <span>
                         {choiceLabel(REASON_CHOICES, x.reason_code) ?? x.reason_code} ·{' '}
                         <span className="opacity-70">{sourceLabel(x.source)}</span>

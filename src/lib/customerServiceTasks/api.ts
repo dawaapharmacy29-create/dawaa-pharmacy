@@ -53,6 +53,10 @@ export type TaskSettings = {
   me: string;
   members: TaskMember[];
   candidates: Array<{ staff_account_id: string; name: string; branch: string | null }> | null;
+  /** مسئولة خدمة العملاء: بتاخد كل يوم أهم العملاء اللي بيقلّوا (فئة A) والشكاوى المتأجلة، ومش من الفريق. */
+  lead_staff_account_id?: string | null;
+  lead_name?: string | null;
+  lead_daily_cap?: number;
 };
 export type BuildResult = {
   date: string;
@@ -120,6 +124,23 @@ export async function saveTaskSettings(
       on_leave: m.on_leave,
       branch: m.branch ?? null,
     })),
+  });
+  if (error) throw fail(error.message);
+}
+
+export async function saveLeadSettings(leadId: string | null, cap: number): Promise<void> {
+  const { error } = await supabase.rpc('dawaa_cs_lead_settings_save_v1', {
+    p_lead: leadId,
+    p_cap: cap,
+  });
+  if (error) throw fail(error.message);
+}
+
+/** Move an open task to a team member or to the lead (management only). */
+export async function reassignTask(id: string, staffAccountId: string): Promise<void> {
+  const { error } = await supabase.rpc('dawaa_cs_task_reassign_v1', {
+    p_id: id,
+    p_staff: staffAccountId,
   });
   if (error) throw fail(error.message);
 }
@@ -252,12 +273,17 @@ export type Competition = {
 };
 
 export async function loadCompetition(cycleStart: string | null): Promise<Competition> {
-  const { data, error } = await supabase.rpc('dawaa_cs_competition_v1', { p_cycle_start: cycleStart });
+  const { data, error } = await supabase.rpc('dawaa_cs_competition_v1', {
+    p_cycle_start: cycleStart,
+  });
   if (error) throw fail(error.message);
   return data as Competition;
 }
 
-export async function markCoupon(id: string, status: 'used' | 'not_used' | 'cancelled' | null): Promise<void> {
+export async function markCoupon(
+  id: string,
+  status: 'used' | 'not_used' | 'cancelled' | null
+): Promise<void> {
   const { error } = await supabase.rpc('dawaa_cs_coupon_mark_v1', { p_id: id, p_status: status });
   if (error) throw fail(error.message);
 }

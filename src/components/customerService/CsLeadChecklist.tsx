@@ -94,10 +94,25 @@ export default function CsLeadChecklist({
         conversationsToReview: (samples ?? []).filter(
           (s) => s.kind === 'conversation' && s.status === 'to_review'
         ).length,
+        myTasks:
+          overview && settings.lead_staff_account_id === settings.me
+            ? (() => {
+                const row = overview.members.find((m) => m.staff_account_id === settings.me);
+                return row ? { tasks: row.tasks, done: row.done } : null;
+              })()
+            : null,
       },
       today
     ).filter((item) => canCamera || item.key !== 'camera_reviews');
-  }, [samples, settings.members, overview, today, canCamera]);
+  }, [
+    samples,
+    settings.members,
+    settings.lead_staff_account_id,
+    settings.me,
+    overview,
+    today,
+    canCamera,
+  ]);
 
   const me = ticks?.me ?? settings.me;
   const mine = new Map(

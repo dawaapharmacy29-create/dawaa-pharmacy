@@ -24,6 +24,8 @@ export type LeadLive = {
   cameraNextDeadline: string | null;
   cameraExpiringToday: number;
   conversationsToReview: number;
+  /** Her own calls today (top customers who slipped, held complaints); null = she isn't the lead or it didn't load. */
+  myTasks?: { tasks: number; done: number } | null;
 };
 
 export type LeadItemState = {
@@ -116,6 +118,20 @@ export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
       auto: false,
       urgent: false,
     },
+    ...(live.myTasks && live.myTasks.tasks > 0
+      ? [
+          {
+            key: 'my_calls',
+            slot: 'quality' as const,
+            title: 'مكالماتك مع العملاء المهمين',
+            todo: 'أهم عملاء الفرع اللي بدأوا يقلّوا أو بطّلوا، والشكاوى اللي اتأجلت. اسمعي السبب واكتبيه في الشيت.',
+            link: '/customer-service-tasks',
+            metric: `اتعمل ${n(live.myTasks.done)} من ${n(live.myTasks.tasks)}`,
+            auto: live.myTasks.done >= live.myTasks.tasks,
+            urgent: false,
+          },
+        ]
+      : []),
     {
       key: 'camera_reviews',
       slot: 'quality',
