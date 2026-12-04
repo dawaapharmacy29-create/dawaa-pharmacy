@@ -42,8 +42,10 @@ export type LeadItemState = {
 const n = (value: number) => value.toLocaleString('ar-EG');
 
 export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
-  const working = live.members.filter((m) => !m.on_leave);
-  const onLeave = live.members.filter((m) => m.on_leave);
+  // اللي ساب الشغل (حسابه اتقفل، زي نور 30/11) بيفضل في قايمة الفريق لحد ما يتشال، فمابيتحسبش هنا.
+  const team = live.members.filter((m) => m.has_permission !== false);
+  const working = team.filter((m) => !m.on_leave);
+  const onLeave = team.filter((m) => m.on_leave);
   const byId = new Map((live.overview?.members ?? []).map((m) => [m.staff_account_id ?? '', m]));
   const started = working.filter((m) => (byId.get(m.staff_account_id)?.tasks ?? 0) > 0);
   const tasks = working.reduce((s, m) => s + (byId.get(m.staff_account_id)?.tasks ?? 0), 0);
