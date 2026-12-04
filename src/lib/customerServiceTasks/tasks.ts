@@ -10,7 +10,8 @@ export type TaskSource =
   | 'regular_due'
   | 'declining'
   | 'lost'
-  | 'uncoded_note';
+  | 'uncoded_note'
+  | 'incubation';
 
 export const SOURCE_LABELS: Record<TaskSource, string> = {
   doctor_case: 'حالة من الدكتور',
@@ -21,6 +22,7 @@ export const SOURCE_LABELS: Record<TaskSource, string> = {
   declining: 'نشط وقلّل',
   lost: 'اختفى',
   uncoded_note: 'عميل مش متكود',
+  incubation: 'حضانة',
 };
 
 export function sourceLabel(source: string): string {
@@ -100,6 +102,12 @@ export const SHEET_SECTIONS: Array<{ key: SheetSectionKey; title: string; todo: 
     title: 'طلبات نواقص',
     todo: 'لو الصنف اتوفر بلّغ الفرع يكلمه ويعمل الأوردر، ولو لسه طمّنه إننا بندوّر عليه.',
     say: 'بخصوص الصنف اللي حضرتك طلبته من الفرع…',
+  },
+  {
+    key: 'incubation',
+    title: 'عملاء الحضانة (بنرجّعهم بعرض)',
+    todo: 'اعرض العرض المكتوب في «المطلوب منك»، واسأل ليه قلّ أو بطّل، واختار السبب (سافر، العلاج خلص، صيدلية تانية، الأسعار…).',
+    say: 'وحشتنا يا فندم، معاك خدمة عملاء صيدليات دواء. حبينا نطمّن على حضرتك، وعاملين لحضرتك عرض خاص الشهر ده…',
   },
   {
     key: 'regular_due',

@@ -70,6 +70,7 @@ const SECTION_FILL: Record<SheetSectionKey, string> = {
   regular_due: 'FFEFEFEF',
   declining: 'FFFFE9D6',
   lost: 'FFEDE4FA',
+  incubation: 'FFE3F6D8',
   no_phone: 'FFE5E5E5',
 };
 
@@ -84,6 +85,7 @@ const SECTION_TODO: Record<SheetSectionKey, string> = {
   regular_due: 'فكّره إن علاجه قرّب يخلص',
   declining: 'اسأله ليه قلّل واختار السبب',
   lost: 'اسأله ليه بطّل واختار السبب',
+  incubation: 'اعرض العرض واسأله ليه قلّ واختار السبب',
   no_phone: 'اطلب الرقم من الفرع',
 };
 
