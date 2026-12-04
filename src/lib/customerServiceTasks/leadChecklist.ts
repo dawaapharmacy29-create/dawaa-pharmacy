@@ -15,7 +15,10 @@ export const LEAD_SLOTS: Array<{ key: LeadSlot; title: string; hint: string }> =
 
 export type LeadLive = {
   members: TaskMember[];
+  /** null = the team's numbers did not load: nothing built on them is shown or ticked. */
   overview: Overview | null;
+  /** false = the camera samples did not load (a failed load is never read as «nothing waiting»). */
+  cameraLoaded: boolean;
   /** Camera samples still waiting for her (her own are left out). */
   cameraPending: number;
   cameraNextDeadline: string | null;
@@ -40,6 +43,7 @@ export type LeadItemState = {
 };
 
 const n = (value: number) => value.toLocaleString('ar-EG');
+export const LOAD_FAILED = 'تعذر التحميل، اعملي تحديث';
 
 export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
   // اللي ساب الشغل (حسابه اتقفل، زي نور 30/11) بيفضل في قايمة الفريق لحد ما يتشال، فمابيتحسبش هنا.
@@ -55,6 +59,7 @@ export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
     .filter((e) => e.day === today)
     .reduce((s, e) => s + e.n, 0);
   const pct = tasks ? Math.round((done / tasks) * 100) : 0;
+  const teamLoaded = live.overview != null;
 
   return [
     {
@@ -63,11 +68,11 @@ export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
       title: 'الفريق نزّل شيت النهارده',
       todo: 'كل واحدة شغالة لازم يبقى عندها مهام النهارده. لو حد مانزّلش، كلّميه.',
       link: '/customer-service-tasks?tab=team',
-      metric: live.overview
+      metric: teamLoaded
         ? `${n(started.length)} من ${n(working.length)} نزّلوا · ${n(tasks)} مهمة`
-        : null,
-      auto: working.length > 0 && started.length === working.length,
-      urgent: working.length > 0 && started.length < working.length,
+        : LOAD_FAILED,
+      auto: teamLoaded && working.length > 0 && started.length === working.length,
+      urgent: !teamLoaded || (working.length > 0 && started.length < working.length),
     },
     {
       key: 'leave_cover',
@@ -117,11 +122,13 @@ export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
       title: 'مراجعة المبيعات على الكاميرا',
       todo: 'راجعي الفواتير المسحوبة، الأقدم الأول، قبل ما الكاميرا تمسحها بعد ٥ أيام.',
       link: '/weekly-reviews',
-      metric: live.cameraPending
-        ? `${n(live.cameraPending)} فاتورة مستنية${live.cameraExpiringToday ? ` · ${n(live.cameraExpiringToday)} آخر يوم ليها النهارده` : ''}`
-        : 'مفيش فواتير مستنية',
-      auto: live.cameraPending === 0,
-      urgent: live.cameraExpiringToday > 0,
+      metric: !live.cameraLoaded
+        ? LOAD_FAILED
+        : live.cameraPending
+          ? `${n(live.cameraPending)} فاتورة مستنية${live.cameraExpiringToday ? ` · ${n(live.cameraExpiringToday)} آخر يوم ليها النهارده` : ''}`
+          : 'مفيش فواتير مستنية',
+      auto: live.cameraLoaded && live.cameraPending === 0,
+      urgent: !live.cameraLoaded || live.cameraExpiringToday > 0,
     },
     {
       key: 'chat_sample',
@@ -129,7 +136,9 @@ export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
       title: 'متابعة المحادثات',
       todo: 'المحادثات بتتصدّر وبتوصل للتطبيق، وعينة المحادثات اتراجعت.',
       link: '/customer-service-tasks?tab=conversations',
-      metric: `${n(exportsToday)} محادثة اتصدّرت النهارده${live.conversationsToReview ? ` · ${n(live.conversationsToReview)} عينة مستنية` : ''}`,
+      metric: teamLoaded
+        ? `${n(exportsToday)} محادثة اتصدّرت النهارده${live.conversationsToReview ? ` · ${n(live.conversationsToReview)} عينة مستنية` : ''}`
+        : LOAD_FAILED,
       auto: false,
       urgent: false,
     },
@@ -139,9 +148,9 @@ export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
       title: 'الشكاوى',
       todo: 'كل عميل اشتكى النهارده تكلّميه بنفسك أو توصّليه للي يحل المشكلة.',
       link: '/customer-service-tasks?tab=team',
-      metric: `${n(complaints)} شكوى النهارده`,
-      auto: live.overview != null && complaints === 0,
-      urgent: complaints > 0,
+      metric: teamLoaded ? `${n(complaints)} شكوى النهارده` : LOAD_FAILED,
+      auto: teamLoaded && complaints === 0,
+      urgent: !teamLoaded || complaints > 0,
     },
     {
       key: 'sheets_closed',
@@ -149,7 +158,11 @@ export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
       title: 'الفريق رفع الشيت',
       todo: 'كل واحدة رفعت شيتها آخر اليوم، واللي ماخلصش يتعرف ليه.',
       link: '/customer-service-tasks?tab=team',
-      metric: tasks ? `اتعمل ${n(done)} من ${n(tasks)} (${n(pct)}٪)` : null,
+      metric: !teamLoaded
+        ? LOAD_FAILED
+        : tasks
+          ? `اتعمل ${n(done)} من ${n(tasks)} (${n(pct)}٪)`
+          : null,
       auto: tasks > 0 && done >= tasks,
       urgent: false,
     },

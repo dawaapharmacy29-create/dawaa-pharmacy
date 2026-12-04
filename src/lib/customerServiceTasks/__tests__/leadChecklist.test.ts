@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/supabaseClient', () => ({ supabase: {} }));
 
-import { leadChecklist, weeklyReminder, type LeadLive } from '../leadChecklist';
+import { LOAD_FAILED, leadChecklist, weeklyReminder, type LeadLive } from '../leadChecklist';
 
 const base: LeadLive = {
   members: [
@@ -45,6 +45,7 @@ const base: LeadLive = {
     upcoming: [],
     chat_exports: [{ day: '2026-12-05', branch: 'فرع الشامي', n: 7 }],
   },
+  cameraLoaded: true,
   cameraPending: 3,
   cameraNextDeadline: '2026-12-05',
   cameraExpiringToday: 1,
@@ -92,6 +93,27 @@ describe('customer service lead checklist', () => {
     });
     expect(items.team_sheets.auto).toBe(true);
     expect(items.team_sheets.metric).toContain('٢ من ٢');
+  });
+
+  it('never reads a failed load as zero or ticks on it', () => {
+    const items = byKey({
+      ...base,
+      overview: null,
+      cameraLoaded: false,
+      cameraPending: 0,
+      cameraExpiringToday: 0,
+    });
+    for (const key of [
+      'team_sheets',
+      'camera_reviews',
+      'complaints',
+      'chat_sample',
+      'sheets_closed',
+    ]) {
+      expect(items[key].metric).toBe(LOAD_FAILED);
+      expect(items[key].auto).toBe(false);
+    }
+    expect(items.camera_reviews.urgent).toBe(true);
   });
 
   it('reminds of the camera draws on Wednesday and Saturday only', () => {

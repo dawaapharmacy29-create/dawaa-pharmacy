@@ -41,7 +41,9 @@ export default function CsLeadChecklist({
   const isOwner = checkPermission('manage_evaluation_rules');
   const myStaffId = user?.staffId || '';
   const [overview, setOverview] = useState<Overview | null>(null);
-  const [samples, setSamples] = useState<ReviewSample[]>([]);
+  // null = didn't load: the checklist then says «تعذر التحميل» instead of reading it as zero.
+  const [samples, setSamples] = useState<ReviewSample[] | null>(null);
+  const [firstLoad, setFirstLoad] = useState(true);
   const [ticks, setTicks] = useState<LeadTicks | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
@@ -55,11 +57,14 @@ export default function CsLeadChecklist({
       canCamera ? listReviewSamples(cycleStartOf(today)) : Promise.resolve([] as ReviewSample[]),
       loadLeadTicks(today),
     ]);
-    if (ov.status === 'fulfilled') setOverview(ov.value);
-    if (sm.status === 'fulfilled')
-      setSamples(
-        isOwner || !myStaffId ? sm.value : sm.value.filter((s) => s.staffId !== myStaffId)
-      );
+    setOverview(ov.status === 'fulfilled' ? ov.value : null);
+    setSamples(
+      sm.status !== 'fulfilled'
+        ? null
+        : isOwner || !myStaffId
+          ? sm.value
+          : sm.value.filter((s) => s.staffId !== myStaffId)
+    );
     if (tk.status === 'fulfilled') {
       setTicks(tk.value);
       setNote(
@@ -69,22 +74,24 @@ export default function CsLeadChecklist({
       );
     } else toast.error(tk.reason instanceof Error ? tk.reason.message : 'تعذر تحميل التشيك ليست');
     setLoading(false);
+    setFirstLoad(false);
   }, [today, canCamera, isOwner, myStaffId]);
   useEffect(() => {
     void load();
   }, [load]);
 
   const items = useMemo(() => {
-    const pending = samples.filter((s) => s.kind === 'invoice' && s.status === 'pending');
+    const pending = (samples ?? []).filter((s) => s.kind === 'invoice' && s.status === 'pending');
     const deadlines = pending.map((s) => s.deadline).sort();
     return leadChecklist(
       {
         members: settings.members,
         overview,
+        cameraLoaded: samples != null,
         cameraPending: pending.length,
         cameraNextDeadline: deadlines[0] ?? null,
         cameraExpiringToday: pending.filter((s) => s.deadline <= today).length,
-        conversationsToReview: samples.filter(
+        conversationsToReview: (samples ?? []).filter(
           (s) => s.kind === 'conversation' && s.status === 'to_review'
         ).length,
       },
@@ -117,6 +124,13 @@ export default function CsLeadChecklist({
       setBusy('');
     }
   };
+
+  if (firstLoad)
+    return (
+      <div className="flex justify-center p-10">
+        <Loader2 className="animate-spin" />
+      </div>
+    );
 
   return (
     <div className="space-y-4" dir="rtl">
