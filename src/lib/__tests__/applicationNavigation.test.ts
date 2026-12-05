@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'fs';
 import { resolve } from 'path';
 import {
   BRANCH_MANAGER_GROUPS,
+  CS_LEAD_GROUPS,
   GROUPS,
   PHARMACIST_GROUPS,
   activeItem,
@@ -77,8 +78,41 @@ const LEGACY_WHATSAPP_ROUTES = [
   '/whatsapp-branch-comparison',
 ];
 
+describe('customer service lead menu (د علياء)', () => {
+  const lead = { role: 'pharmacist', permissions: {} };
+  const extra = new Set(['customer_service_daily_tasks_manage', 'evaluation_camera_reviews']);
+  const checkPermission = (key: string) => extra.has(key) || hasPermission(lead, key);
+  const visible = () =>
+    menuGroupsFor('pharmacist', true, true)
+      .main.map((group) => ({
+        ...group,
+        items: group.items.filter((item) =>
+          isNavItemVisible(item, { rawRole: 'pharmacist', role: 'pharmacist', privileged: false, checkPermission })
+        ),
+      }))
+      .filter((group) => group.items.length);
+
+  it('opens on customer service first, then the branch days', () => {
+    expect(visible().map((group) => group.title)).toEqual(['خدمة العملاء', 'أيام الفرع']);
+  });
+
+  it('shows the camera review and hides the doctor incentive pages', () => {
+    const paths = visible().flatMap((group) => group.items.map((item) => item.path));
+    expect(paths).toContain('/weekly-reviews');
+    expect(paths).toContain('/customer-service-tasks?tab=incubation');
+    for (const hidden of ['/stagnant-medicines', '/incentive-medicines', '/points', '/monthly-report-360'])
+      expect(paths).not.toContain(hidden);
+  });
+
+  it('other pharmacists keep the doctor menu without customer service', () => {
+    const paths = menuGroupsFor('pharmacist', true).main.flatMap((group) => group.items.map((item) => item.path));
+    expect(paths).toContain('/stagnant-medicines');
+    expect(paths.some((path) => path.startsWith('/customer-service-tasks'))).toBe(false);
+  });
+});
+
 describe('application navigation consolidation', () => {
-  const allNavPaths = [...GROUPS, ...PHARMACIST_GROUPS].flatMap((group) =>
+  const allNavPaths = [...GROUPS, ...PHARMACIST_GROUPS, ...CS_LEAD_GROUPS].flatMap((group) =>
     group.items.map((item) => item.path)
   );
 
