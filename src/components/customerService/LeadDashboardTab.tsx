@@ -3,6 +3,7 @@ import { AlertTriangle, LayoutDashboard, Loader2, RefreshCw } from 'lucide-react
 import { Link } from 'react-router-dom';
 import { Panel } from '@/components/dashboard/DashboardPrimitives';
 import CsHint from '@/components/customerService/CsHint';
+import { DailyReportPanel, OwnerNotesPanel } from '@/components/customerService/OwnerNotesPanel';
 import {
   branchDays,
   deadDays,
@@ -85,6 +86,7 @@ export default function LeadDashboardTab() {
 
   return (
     <div className="space-y-4">
+      <OwnerNotesPanel />
       <Panel>
         <div className="flex flex-wrap items-center gap-2">
           <LayoutDashboard size={18} className="text-[var(--dawaa-theme-primary)]" />
@@ -168,6 +170,7 @@ export default function LeadDashboardTab() {
         <Requests data={data} />
         <LeadWork data={data} />
       </div>
+      <DailyReportPanel />
     </div>
   );
 }

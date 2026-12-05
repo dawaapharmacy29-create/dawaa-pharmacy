@@ -38,6 +38,8 @@ export type LeadLive = {
   } | null;
   /** Group follow-ups with no customer (no task yet) and requests stuck past 3 days; undefined = not asked for. */
   routing?: { needsCustomer: number; stuckRequests: number } | null;
+  /** The owner's notes she has not opened yet; undefined = not asked for, null = did not load. */
+  ownerNotes?: number | null;
 };
 
 export type LeadItemState = {
@@ -91,7 +93,23 @@ export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
   const idle = branchSheets.flatMap((b) => b.idle);
   const rt = live.routing;
 
+  const on = live.ownerNotes;
+
   return [
+    ...(on === undefined
+      ? []
+      : [
+          {
+            key: 'owner_notes',
+            slot: 'open' as const,
+            title: 'ملاحظات صاحب الصيدلية',
+            todo: 'اقري ملاحظاته الأول وعلّمي «شفتها»، ولما تتعمل علّمي «اتعملت» واكتبي عملتي إيه.',
+            link: '/customer-service-tasks?tab=board',
+            metric: on === null ? LOAD_FAILED : on ? `${n(on)} ملاحظة لسه ماتشافتش` : 'مفيش ملاحظات جديدة',
+            auto: on === 0,
+            urgent: !!on,
+          },
+        ]),
     {
       key: 'team_sheets',
       slot: 'open',

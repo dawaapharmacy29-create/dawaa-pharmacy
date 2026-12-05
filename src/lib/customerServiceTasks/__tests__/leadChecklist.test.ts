@@ -163,6 +163,16 @@ describe('customer service lead checklist', () => {
     expect(byKey({ ...base, routing: null }).groups.metric).toBe(LOAD_FAILED);
   });
 
+  it('puts the owner notes first, red while unseen', () => {
+    expect(byKey(base).owner_notes).toBeUndefined();
+    const items = leadChecklist({ ...base, ownerNotes: 2 }, '2026-12-05');
+    expect(items[0].key).toBe('owner_notes');
+    expect(items[0].metric).toContain('٢');
+    expect(items[0].urgent).toBe(true);
+    expect(byKey({ ...base, ownerNotes: 0 }).owner_notes.auto).toBe(true);
+    expect(byKey({ ...base, ownerNotes: null }).owner_notes.metric).toBe(LOAD_FAILED);
+  });
+
   it('reminds of the camera draws on Wednesday and Saturday only', () => {
     expect(weeklyReminder('2026-12-02')).toContain('الأربع');
     expect(weeklyReminder('2026-12-05')).toContain('السبت');
