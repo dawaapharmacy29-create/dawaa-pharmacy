@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Download, FileSpreadsheet, Loader2, RefreshCw, Save, Upload } from 'lucide-react';
 import { toast } from 'sonner';
@@ -47,9 +47,6 @@ import {
 import MorningTransfersTab from '@/components/customerService/MorningTransfersTab';
 import DoctorEntryErrorsTab from '@/components/customerService/DoctorEntryErrorsTab';
 import CsLeadChecklist from '@/components/customerService/CsLeadChecklist';
-import IncubationTab from '@/components/customerService/IncubationTab';
-import QualityTab from '@/components/customerService/QualityTab';
-import RoutingTab from '@/components/customerService/RoutingTab';
 import { loadQuality, type QualityTeamRow } from '@/lib/customerServiceTasks/quality';
 import CsHint, { CsFold } from '@/components/customerService/CsHint';
 import { buildUncodedNoteTasks } from '@/lib/customerServiceTasks/morning';
@@ -58,6 +55,17 @@ import { normalizeRole } from '@/lib/core/permissionSystem';
 
 // شيت مهام خدمة العملاء اليومي: كل واحد في الفريق بيحمّل مهامه الصبح، يشتغل على الإكسيل، ويرفعه آخر اليوم.
 // اللي يفتح الصفحة لأي حد تاني هو مفتاح customer_service_daily_tasks من صلاحيات الحسابات، والإدارة بمفتاح _manage.
+
+// تبويبات المسئولة بس بتتحمّل لما تتفتح، عشان الصفحة تفضل خفيفة على الفريق (وحد حجم الصفحة ١٠٠ ك.ب).
+const IncubationTab = lazy(() => import('@/components/customerService/IncubationTab'));
+const QualityTab = lazy(() => import('@/components/customerService/QualityTab'));
+const RoutingTab = lazy(() => import('@/components/customerService/RoutingTab'));
+const LeadDashboardTab = lazy(() => import('@/components/customerService/LeadDashboardTab'));
+const tabFallback = (
+  <div className="flex justify-center p-10">
+    <Loader2 className="animate-spin" />
+  </div>
+);
 
 type PageTab =
   | 'mine'
@@ -72,7 +80,8 @@ type PageTab =
   | 'conversations'
   | 'incubation'
   | 'quality'
-  | 'route';
+  | 'route'
+  | 'board';
 const PAGE_TABS: PageTab[] = [
   'mine',
   'lead',
@@ -87,6 +96,7 @@ const PAGE_TABS: PageTab[] = [
   'incubation',
   'quality',
   'route',
+  'board',
 ];
 
 function cycleStart(today: string): string {
@@ -189,6 +199,7 @@ export default function CustomerServiceTasks() {
     ...(settings.can_manage
       ? [
           { key: 'lead', label: 'التشيك ليست' },
+          { key: 'board', label: 'لوحة الفريق' },
           { key: 'quality', label: 'مراجعة الجودة' },
           { key: 'route', label: 'توجيه الجروبات' },
         ]
@@ -269,12 +280,22 @@ export default function CustomerServiceTasks() {
         <CustomerConversationsTab />
       ) : tab === 'errors' && isTopManager ? (
         <DoctorEntryErrorsTab today={today} />
+      ) : tab === 'board' && settings.can_manage ? (
+        <Suspense fallback={tabFallback}>
+          <LeadDashboardTab />
+        </Suspense>
       ) : tab === 'route' && settings.can_manage ? (
-        <RoutingTab />
+        <Suspense fallback={tabFallback}>
+          <RoutingTab />
+        </Suspense>
       ) : tab === 'quality' && settings.can_manage ? (
-        <QualityTab today={today} />
+        <Suspense fallback={tabFallback}>
+          <QualityTab today={today} />
+        </Suspense>
       ) : tab === 'incubation' && settings.can_manage ? (
-        <IncubationTab />
+        <Suspense fallback={tabFallback}>
+          <IncubationTab />
+        </Suspense>
       ) : tab === 'team' && settings.can_manage ? (
         <TeamTab today={today} settings={settings} onSaved={reloadSettings} />
       ) : (

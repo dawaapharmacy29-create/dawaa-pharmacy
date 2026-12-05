@@ -219,6 +219,7 @@ const CS_LEAD_KEY = 'customer_service_daily_tasks_manage';
 export const CS_LEAD_GROUPS: NavGroup[] = [
   { title: 'خدمة العملاء', icon: HeadphonesIcon, items: [
     { path: '/customer-service-tasks?tab=lead', icon: ClipboardCheck, label: 'التشيك ليست اليومية', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=board', icon: BarChart3, label: 'لوحة الفريق', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=quality', icon: ClipboardCheck, label: 'مراجعة جودة الفريق', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=route', icon: PackageSearch, label: 'توجيه الجروبات والطلبات', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=mine', icon: FileSpreadsheet, label: 'شيت المهام', permission: CS_LEAD_KEY },
