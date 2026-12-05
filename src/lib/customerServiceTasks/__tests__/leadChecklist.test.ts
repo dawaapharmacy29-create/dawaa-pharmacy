@@ -125,6 +125,32 @@ describe('customer service lead checklist', () => {
     expect(byKey({ ...base, myTasks: { tasks: 10, done: 10 } }).my_calls.auto).toBe(true);
   });
 
+  it('shows the last day sheets and the quality sample only when they were asked for', () => {
+    expect(byKey(base).yesterday_sheets).toBeUndefined();
+    expect(byKey(base).quality_sample).toBeUndefined();
+    const items = byKey({
+      ...base,
+      quality: {
+        day: '2026-12-03',
+        sheets: [
+          { branch: 'فرع شكري', staff_name: 'هاجر', tasks: 102, done: 41 },
+          { branch: 'فرع الشامي', staff_name: 'هبه', tasks: 105, done: 0 },
+        ],
+        samples: 20,
+        pending: 15,
+      },
+    });
+    expect(items.yesterday_sheets.metric).toContain('الشامي ٠ من ١٠٥');
+    expect(items.yesterday_sheets.metric).toContain('مارفعتش: هبه');
+    expect(items.yesterday_sheets.urgent).toBe(true);
+    expect(items.yesterday_sheets.auto).toBe(false);
+    expect(items.quality_sample.metric).toContain('٥ من ٢٠');
+    expect(items.quality_sample.auto).toBe(false);
+    const failed = byKey({ ...base, quality: null });
+    expect(failed.yesterday_sheets.metric).toBe(LOAD_FAILED);
+    expect(failed.quality_sample.auto).toBe(false);
+  });
+
   it('reminds of the camera draws on Wednesday and Saturday only', () => {
     expect(weeklyReminder('2026-12-02')).toContain('الأربع');
     expect(weeklyReminder('2026-12-05')).toContain('السبت');

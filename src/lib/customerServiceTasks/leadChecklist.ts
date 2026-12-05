@@ -26,6 +26,16 @@ export type LeadLive = {
   conversationsToReview: number;
   /** Her own calls today (top customers who slipped, held complaints); null = she isn't the lead or it didn't load. */
   myTasks?: { tasks: number; done: number } | null;
+  /**
+   * The last working day's sheets and its quality sample (dawaa_cs_quality_v1). undefined = not asked for,
+   * null = did not load.
+   */
+  quality?: {
+    day: string;
+    sheets: Array<{ branch: string; staff_name: string | null; tasks: number; done: number }>;
+    samples: number;
+    pending: number;
+  } | null;
 };
 
 export type LeadItemState = {
@@ -62,6 +72,21 @@ export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
     .reduce((s, e) => s + e.n, 0);
   const pct = tasks ? Math.round((done / tasks) * 100) : 0;
   const teamLoaded = live.overview != null;
+  const q = live.quality;
+  const shortDay = (d: string) => d.slice(5).split('-').reverse().join('/');
+  // Each branch with tasks that day: how many were done. A branch where nothing was done is the red flag.
+  const branchSheets = q
+    ? [...new Set(q.sheets.map((r) => r.branch))].map((b) => {
+        const rows = q.sheets.filter((r) => r.branch === b);
+        return {
+          branch: b,
+          tasks: rows.reduce((s, r) => s + r.tasks, 0),
+          done: rows.reduce((s, r) => s + r.done, 0),
+          idle: rows.filter((r) => r.tasks > 0 && r.done === 0).map((r) => r.staff_name ?? '—'),
+        };
+      })
+    : [];
+  const idle = branchSheets.flatMap((b) => b.idle);
 
   return [
     {
@@ -76,6 +101,26 @@ export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
       auto: teamLoaded && working.length > 0 && started.length === working.length,
       urgent: !teamLoaded || (working.length > 0 && started.length < working.length),
     },
+    ...(q === undefined
+      ? []
+      : [
+          {
+            key: 'yesterday_sheets',
+            slot: 'open' as const,
+            title: 'الفريق خلّص ورفع شيت آخر يوم',
+            todo: 'كل واحدة رفعت شيتها بالنتايج. اللي مارفعتش أو ماخلصتش، اسأليها ليه، والمتابعات اللي فاتت تتوزع النهارده.',
+            link: '/customer-service-tasks?tab=quality',
+            metric: !q
+              ? LOAD_FAILED
+              : branchSheets.length
+                ? `${shortDay(q.day)}: ${branchSheets
+                    .map((b) => `${b.branch.replace('فرع ', '')} ${n(b.done)} من ${n(b.tasks)}`)
+                    .join(' · ')}${idle.length ? ` · مارفعتش: ${idle.join('، ')}` : ''}`
+                : 'مفيش شيتات',
+            auto: !!q && branchSheets.length > 0 && branchSheets.every((b) => b.done >= b.tasks),
+            urgent: !q || idle.length > 0,
+          },
+        ]),
     {
       key: 'leave_cover',
       slot: 'open',
@@ -146,11 +191,29 @@ export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
       auto: live.cameraLoaded && live.cameraPending === 0,
       urgent: !live.cameraLoaded || live.cameraExpiringToday > 0,
     },
+    ...(q === undefined
+      ? []
+      : [
+          {
+            key: 'quality_sample',
+            slot: 'quality' as const,
+            title: 'مراجعة جودة عينة الفريق',
+            todo: '١٠ متابعات من كل فرع من شغل آخر يوم، البرنامج بيختارهم. قيّمي كل واحدة واكتبي كان ممكن تبقى أحسن إزاي.',
+            link: '/customer-service-tasks?tab=quality',
+            metric: !q
+              ? LOAD_FAILED
+              : q.samples
+                ? `اتراجع ${n(q.samples - q.pending)} من ${n(q.samples)}`
+                : 'مفيش عينة النهارده',
+            auto: !!q && q.pending === 0,
+            urgent: !q,
+          },
+        ]),
     {
       key: 'chat_sample',
       slot: 'quality',
       title: 'متابعة المحادثات',
-      todo: 'المحادثات بتتصدّر وبتوصل للتطبيق، وعينة المحادثات اتراجعت.',
+      todo: 'الفريق بيصدّر المحادثات وبتوصل للتطبيق، وعينة المحادثات اتراجعت.',
       link: '/customer-service-tasks?tab=conversations',
       metric: teamLoaded
         ? `${n(exportsToday)} محادثة اتصدّرت النهارده${live.conversationsToReview ? ` · ${n(live.conversationsToReview)} عينة مستنية` : ''}`

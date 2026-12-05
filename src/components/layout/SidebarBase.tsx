@@ -191,17 +191,6 @@ export const PHARMACIST_GROUPS: NavGroup[] = [
     { path: '/stagnant-medicines', icon: Package, label: 'الرواكد', permission: 'view_stagnant_medicines' },
     { path: '/incentive-medicines', icon: Sparkles, label: 'أصناف الحافز', permission: 'view_incentive_medicines' },
   ]},
-  // دكتورة مسئولة عن خدمة العملاء (د علياء، صاحب الصيدلية 2026-12-03): الجروب ده بيظهر بمفتاح إدارة المهام بس،
-  // فباقي الدكاترة مابيشوفوهوش. مفيش فيه مشتريات.
-  { title: 'إدارة خدمة العملاء', icon: HeadphonesIcon, items: [
-    { path: '/customer-service-tasks?tab=lead', icon: ClipboardCheck, label: 'التشيك ليست اليومية', permission: 'customer_service_daily_tasks_manage' },
-    { path: '/customer-service-tasks?tab=team', icon: Users, label: 'الفريق وتوزيع المهام', permission: 'customer_service_daily_tasks_manage' },
-    { path: '/customer-service-tasks?tab=conversations', icon: MessageCircle, label: 'محادثات العملاء', permission: 'customer_service_daily_tasks_manage' },
-    { path: '/weekly-reviews', icon: Star, label: 'مراجعة المبيعات بالكاميرا', permission: 'evaluation_camera_reviews' },
-    // طلبات العملاء بقت من الجروبات (customer_requests واقفة من 18/11)، فاللينك بيفتح تبويب الجروبات.
-    { path: '/customer-service-tasks?tab=groups', icon: PackageSearch, label: 'طلبات العملاء (الجروبات)', permission: 'customer_service_daily_tasks_manage' },
-    { path: '/customer-service-report', icon: BarChart3, label: 'تقرير خدمة العملاء', permission: 'customer_service_daily_tasks_manage' },
-  ]},
   { title: 'أدائي وحافزي', icon: Star, items: [
     { path: '/points', icon: Star, label: 'نقاطي وحافزي', permission: 'view_points' },
     { path: '/monthly-report-360', icon: BarChart3, label: 'تقريري الشهري 360°', permission: 'view_doctor_dashboard' },
@@ -221,6 +210,30 @@ export const BRANCH_MANAGER_GROUPS: NavGroup[] = [
   { title: 'يومي', icon: LayoutDashboard, items: managerItems('/', '/customer-service', '/reviews') },
   { title: 'فريقي', icon: Users, items: managerItems('/attendance-report', '/time-off') },
   { title: 'الفرع', icon: Store, items: managerItems('/shortages', '/stagnant-medicines', '/medicine-expiry', '/monthly-report-360') },
+];
+
+// مسئولة خدمة العملاء (د علياء، صاحب الصيدلية 2026-12-05): صيدلانية بتحضر الفرع يومين والباقي على نظام خدمة العملاء.
+// بتفتح على التشيك ليست، وصفحات الفرع تحت في جروب لوحده. الرواكد وأصناف الحافز ونقاطي و٣٦٠ والاعتراضات مستخبيين
+// (مش ممسوحين) لأن حافزها هيتحسب على نتايج خدمة العملاء مش تقييم الدكاترة.
+const CS_LEAD_KEY = 'customer_service_daily_tasks_manage';
+export const CS_LEAD_GROUPS: NavGroup[] = [
+  { title: 'خدمة العملاء', icon: HeadphonesIcon, items: [
+    { path: '/customer-service-tasks?tab=lead', icon: ClipboardCheck, label: 'التشيك ليست اليومية', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=quality', icon: ClipboardCheck, label: 'مراجعة جودة الفريق', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=mine', icon: FileSpreadsheet, label: 'شيت المهام', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=groups', icon: PackageSearch, label: 'طلبات العملاء (الجروبات)', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=team', icon: Users, label: 'الفريق والمتابعة', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=incubation', icon: Sparkles, label: 'حضانة العملاء', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=conversations', icon: MessageCircle, label: 'محادثات العملاء', permission: CS_LEAD_KEY },
+    { path: '/weekly-reviews', icon: Star, label: 'مراجعة المبيعات بالكاميرا', permission: 'evaluation_camera_reviews' },
+    { path: '/customer-service-report', icon: BarChart3, label: 'تقرير خدمة العملاء', permission: CS_LEAD_KEY },
+  ]},
+  { title: 'أيام الفرع', icon: UserCheck, items: [
+    { path: '/doctor-dashboard', icon: LayoutDashboard, label: 'لوحة الدكتور', permission: 'view_doctor_dashboard' },
+    { path: '/doctor-dashboard?tab=followups', icon: HeadphonesIcon, label: 'متابعاتي المطلوبة', permission: 'view_doctor_dashboard' },
+    { path: '/customers', icon: Users, label: 'بحث العملاء', permission: 'view_customers' },
+    { path: '/schedule', icon: Calendar, label: 'الجدول والشيفتات', permission: 'view_schedule' },
+  ]},
 ];
 
 // Top management works from a short menu too, but runs the whole application: everything else stays one click
@@ -275,7 +288,8 @@ const MANAGEMENT_ROLES = ['general_manager', 'executive_manager', 'branches_mana
 
 // The menu a role opens on, and the pages kept behind "كل الصفحات".
 // `open` names the groups that start unfolded (all of the main menu when it is absent).
-export function menuGroupsFor(role: string, pharmacistView: boolean): { main: NavGroup[]; more: NavGroup[]; short: boolean; open?: string[] } {
+export function menuGroupsFor(role: string, pharmacistView: boolean, csLead = false): { main: NavGroup[]; more: NavGroup[]; short: boolean; open?: string[] } {
+  if (pharmacistView && csLead) return { main: CS_LEAD_GROUPS, more: [], short: true };
   if (pharmacistView) return { main: PHARMACIST_GROUPS, more: [], short: true };
   if (role === 'branch_manager') return { main: BRANCH_MANAGER_GROUPS, more: [], short: true };
   const main = MANAGEMENT_ROLES.includes(role) ? MANAGEMENT_GROUPS : ROLE_GROUPS[role];
@@ -364,7 +378,7 @@ export default function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose
       .filter((group) => group.title !== 'التوصيل' || ENABLE_INTERNAL_DELIVERY_MODULE)
       .map((group) => ({ ...group, items: group.items.filter(canAccess) }))
       .filter((group) => group.items.length);
-    const menu = menuGroupsFor(role, pharmacistView);
+    const menu = menuGroupsFor(role, pharmacistView, pharmacistView && checkPermission(CS_LEAD_KEY));
     return { mainGroups: visible(menu.main), moreGroups: visible(menu.more), shortMenu: menu.short, openGroups: menu.open };
   }, [checkPermission, pharmacistView, privileged, role, user?.id]);
   const groups = useMemo(() => [...mainGroups, ...moreGroups], [mainGroups, moreGroups]);

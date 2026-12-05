@@ -225,6 +225,9 @@ function ProtectedRoute({ children, permission }: { children: ReactNode; permiss
   // تنفيذية بتتجاب أصلًا لدور مش مسموح له بيها.
   if (location.pathname === '/') {
     if (isDoctorRole(user) && !checkPermission('view_executive_dashboard')) {
+      // مسئولة خدمة العملاء (صيدلانية) بتفتح على التشيك ليست بتاعتها، مش لوحة الدكتور.
+      if (checkPermission('customer_service_daily_tasks_manage'))
+        return <Navigate to="/customer-service-tasks" replace />;
       return <Navigate to="/doctor-dashboard" replace />;
     }
     const canViewExecutive =
