@@ -149,7 +149,7 @@ export default function CustomerServiceTasks() {
         ? 'lead'
         : 'mine';
   const setTab = (next: PageTab) =>
-    setSearchParams(next === 'mine' ? {} : { tab: next }, { replace: true });
+    setSearchParams(next === (csOnly ? 'lead' : 'mine') ? {} : { tab: next }, { replace: true });
 
   const reloadSettings = useCallback(async () => {
     try {
