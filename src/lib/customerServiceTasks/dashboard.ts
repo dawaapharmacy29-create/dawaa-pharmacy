@@ -64,6 +64,17 @@ export type DashboardData = {
     checklist_days: number;
     work_days: number;
   };
+  /** Group messages per doctor in the period, and how many came with no customer code or phone. */
+  doctor_codes: DoctorCodes[];
+};
+
+export type DoctorCodes = {
+  branch: string;
+  doctor: string;
+  followups: number;
+  requests: number;
+  total: number;
+  no_code: number;
 };
 
 const num = (v: unknown) => {
@@ -105,6 +116,7 @@ export async function loadDashboard(
     incubation: (d.incubation ?? []).map((x) => numbers(x, ['branch'])),
     incubation_calls: (d.incubation_calls ?? []).map((x) => numbers(x)),
     requests: (d.requests ?? []).map((x) => numbers(x, ['branch'])),
+    doctor_codes: (d.doctor_codes ?? []).map((x) => numbers(x, ['branch', 'doctor'])),
     followups: numbers(d.followups ?? { total: 0, with_task: 0, skipped: 0, stranded: 0, done: 0 }),
     lead_work: numbers(
       d.lead_work ?? { routed: 0, reviewed: 0, samples: 0, checklist_days: 0, work_days: 0 }
