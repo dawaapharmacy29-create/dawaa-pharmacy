@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Circle, ClipboardCheck, Loader2 } from 'lucide-react';
-import { Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
+import { Panel } from '@/components/dashboard/DashboardPrimitives';
 import type { DailyTask } from '@/lib/customerServiceTasks/api';
 import {
   loadPurchaseDay,
@@ -19,36 +19,45 @@ type Count = { done: number; total: number } | null;
 
 const NEW_SOURCES = new Set(['new_customer', 'uncoded_note']);
 
+const isDone = (count?: Count) => !!count && count.done >= count.total;
+
 function Item({
   n,
   title,
   hint,
   count,
   to,
+  current,
 }: {
   n: number;
   title: string;
   hint: string;
   count?: Count;
   to?: string;
+  /** أول خطوة لسه ماخلصتش: هي بس اللي بيظهر شرحها. */
+  current?: boolean;
 }) {
-  const done = !!count && count.done >= count.total;
+  const done = isDone(count);
   const body = (
-    <div className="flex items-start gap-3 rounded-2xl border border-[var(--dawaa-theme-border)] p-3 transition hover:bg-[var(--dawaa-theme-soft)]">
+    <div
+      className={`flex items-start gap-2 rounded-xl border px-3 py-2 transition hover:bg-[var(--dawaa-theme-soft)] ${
+        current ? 'border-[var(--dawaa-theme-primary)]' : 'border-[var(--dawaa-theme-border)]'
+      } ${done ? 'opacity-60' : ''}`}
+    >
       <span className={done ? 'text-[var(--dawaa-status-success-text)]' : 'opacity-50'}>
-        {done ? <CheckCircle2 size={22} /> : <Circle size={22} />}
+        {done ? <CheckCircle2 size={18} /> : <Circle size={18} />}
       </span>
       <div className="min-w-0 flex-1">
-        <div className="font-black">
+        <div className="text-sm font-black">
           {n}. {title}
         </div>
-        <div className="text-xs opacity-70">{hint}</div>
+        {current ? <div className="mt-0.5 text-xs opacity-70">{hint}</div> : null}
       </div>
-      <span className="whitespace-nowrap text-sm font-black">
+      <span className="whitespace-nowrap text-xs font-black">
         {count === undefined ? (
-          'افتح الاستيراد'
+          'افتح'
         ) : count === null ? (
-          <Loader2 size={16} className="animate-spin" />
+          <Loader2 size={14} className="animate-spin" />
         ) : count.total ? (
           `${count.done} / ${count.total}`
         ) : (
@@ -60,7 +69,10 @@ function Item({
   return to ? <Link to={to}>{body}</Link> : body;
 }
 
-export default function MorningChecklist({ tasks, canReviewConversations }: {
+export default function MorningChecklist({
+  tasks,
+  canReviewConversations,
+}: {
   tasks: DailyTask[] | null;
   canReviewConversations?: boolean;
 }) {
@@ -96,59 +108,77 @@ export default function MorningChecklist({ tasks, canReviewConversations }: {
   const count = (list: DailyTask[] | null): Count =>
     list ? { done: list.filter((t) => t.result).length, total: list.length } : null;
 
+  const steps = [files, purchases, transfers, count(newOnes), count(others)];
+  const doneSteps = steps.filter((c) => isDone(c)).length;
+  // البنود "مفيش" (صفر من صفر) بتتحسب خلصت؛ لو لسه بتحمل مانعلّمش حاجة إنها الحالية.
+  const current = steps.some((c) => c === null) ? -1 : steps.findIndex((c) => !isDone(c));
+
   return (
     <Panel>
-      <SectionTitle
-        icon={<ClipboardCheck size={18} />}
-        title="التشيك ليست اليومية"
-        subtitle="تابعي تقدّم مهام اليوم وافتحي خطوة تصدير المحادثات من نفس القائمة"
-      />
-      <div className="mt-3 grid gap-2 lg:grid-cols-2">
-        <Item
-          n={0}
-          title="ارفعي ملفات الصبح الأول"
-          hint="المبيعات وأصنافها والعملاء والمشتريات. بعدها دوسي «جهّز مهام النهارده» عشان كل حاجة تظهر صح"
-          count={files}
-          to="/customer-service-tasks?tab=files"
-        />
-        <Item
-          n={1}
-          title="راجعي فواتير مشتريات امبارح"
-          hint="من ٩ الصبح امبارح لـ ٩ الصبح النهارده لفرعك: اعتماد أو تعديل أو فيها مشكلة"
-          count={purchases}
-          to="/customer-service-tasks?tab=purchases"
-        />
-        <Item
-          n={2}
-          title="راجعي التحويلات بين الفرعين"
-          hint="كل شراء من الفرع التاني قصاد فاتورة البيع بتاعته: الأصناف والكميات"
-          count={transfers}
-          to="/customer-service-tasks?tab=transfers"
-        />
-        <Item
-          n={3}
-          title="كوّدي العملاء الجدد وابعتيلهم الترحيب"
-          hint="في الشيت الأول «العملاء الجداد»: كود بي كونكت ← التليفون ← رسالة الترحيب. اللي ناقصه خطوة بيرجع بكرة"
-          count={count(newOnes)}
-        />
-        <Item
-          n={4}
-          title="كمّلي باقي مهام الشيت"
-          hint="المتابعات والطلبات والمنتظمين واللي قلّلوا. ارفعي شيت النتائج بعد الشغل"
-          count={count(others)}
-        />
-        {canReviewConversations ? (
+      <details open={doneSteps < steps.length} className="group">
+        <summary className="flex cursor-pointer select-none list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+          <ClipboardCheck size={18} className="text-[var(--dawaa-theme-primary)]" />
+          <span className="text-base font-black">خطوات الصبح</span>
+          <span className="rounded-full bg-[var(--dawaa-status-success-bg)] px-2 py-0.5 text-xs font-black text-[var(--dawaa-status-success-text)]">
+            {doneSteps.toLocaleString('ar-EG')} من {steps.length.toLocaleString('ar-EG')}
+          </span>
+          <span className="mr-auto text-xs font-black text-[var(--dawaa-theme-muted)]">
+            <span className="group-open:hidden">افتح ▾</span>
+            <span className="hidden group-open:inline">اقفل ▴</span>
+          </span>
+        </summary>
+        <div className="mt-3 grid gap-1.5 lg:grid-cols-2">
           <Item
-            n={5}
-            title="صدّري محادثات العملاء وراجعي التحليل"
-            hint="صدّري المحادثات من واتساب، اربطي فولدر التصدير وافحصي الملفات. حالة كل ملف تظهر في شاشة الاستيراد."
-            to="/customer-service-tasks?tab=conversations"
+            n={0}
+            current={current === 0}
+            title="ارفعي ملفات الصبح الأول"
+            hint="المبيعات وأصنافها والعملاء والمشتريات. بعدها دوسي «جهّز مهام النهارده» عشان كل حاجة تظهر صح"
+            count={files}
+            to="/customer-service-tasks?tab=files"
           />
+          <Item
+            n={1}
+            current={current === 1}
+            title="راجعي فواتير مشتريات امبارح"
+            hint="من ٩ الصبح امبارح لـ ٩ الصبح النهارده لفرعك: اعتماد أو تعديل أو فيها مشكلة"
+            count={purchases}
+            to="/customer-service-tasks?tab=purchases"
+          />
+          <Item
+            n={2}
+            current={current === 2}
+            title="راجعي التحويلات بين الفرعين"
+            hint="كل شراء من الفرع التاني قصاد فاتورة البيع بتاعته: الأصناف والكميات"
+            count={transfers}
+            to="/customer-service-tasks?tab=transfers"
+          />
+          <Item
+            n={3}
+            current={current === 3}
+            title="كوّدي العملاء الجدد وابعتيلهم الترحيب"
+            hint="في الشيت الأول «العملاء الجداد»: كود بي كونكت ← التليفون ← رسالة الترحيب. اللي ناقصه خطوة بيرجع بكرة"
+            count={count(newOnes)}
+          />
+          <Item
+            n={4}
+            current={current === 4}
+            title="كمّلي باقي مهام الشيت"
+            hint="المتابعات والطلبات والمنتظمين واللي قلّلوا. ارفعي شيت النتائج بعد الشغل"
+            count={count(others)}
+          />
+          {canReviewConversations ? (
+            <Item
+              n={5}
+              title="صدّري محادثات العملاء وراجعي التحليل"
+              hint="صدّري المحادثات من واتساب، اربطي فولدر التصدير وافحصي الملفات. حالة كل ملف تظهر في شاشة الاستيراد."
+              to="/customer-service-tasks?tab=conversations"
+            />
+          ) : null}
+        </div>
+        {error ? (
+          <p className="mt-2 text-xs text-[var(--dawaa-status-danger-text)]">{error}</p>
         ) : null}
-      </div>
-      {error ? (
-        <p className="mt-2 text-xs text-[var(--dawaa-status-danger-text)]">{error}</p>
-      ) : null}
+      </details>
     </Panel>
   );
 }

@@ -198,7 +198,8 @@ export const PHARMACIST_GROUPS: NavGroup[] = [
     { path: '/customer-service-tasks?tab=team', icon: Users, label: 'الفريق وتوزيع المهام', permission: 'customer_service_daily_tasks_manage' },
     { path: '/customer-service-tasks?tab=conversations', icon: MessageCircle, label: 'محادثات العملاء', permission: 'customer_service_daily_tasks_manage' },
     { path: '/weekly-reviews', icon: Star, label: 'مراجعة المبيعات بالكاميرا', permission: 'evaluation_camera_reviews' },
-    { path: '/customer-requests', icon: PackageSearch, label: 'طلبات العملاء', permission: 'customer_service_daily_tasks_manage' },
+    // طلبات العملاء بقت من الجروبات (customer_requests واقفة من 18/11)، فاللينك بيفتح تبويب الجروبات.
+    { path: '/customer-service-tasks?tab=groups', icon: PackageSearch, label: 'طلبات العملاء (الجروبات)', permission: 'customer_service_daily_tasks_manage' },
     { path: '/customer-service-report', icon: BarChart3, label: 'تقرير خدمة العملاء', permission: 'customer_service_daily_tasks_manage' },
   ]},
   { title: 'أدائي وحافزي', icon: Star, items: [

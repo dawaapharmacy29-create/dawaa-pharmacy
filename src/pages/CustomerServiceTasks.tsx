@@ -555,12 +555,12 @@ function SheetTab({
             onChange={(e) => void pickFile(e.target.files?.[0])}
           />
         </div>
-        <p className="mt-2 text-xs opacity-70">
+        <CsHint className="mt-2">
           الحد الحالي للاطمئنان بعد الفاتورة:{' '}
           {Number(settings.big_invoice_min).toLocaleString('ar-EG')} ج · أقصى مهام للواحد في اليوم:{' '}
           {settings.daily_cap}. فواتير امبارح بتترفع حوالي الضهر، فلو دوست «جهّز» بدري ممكن تدوس
           تاني بعد الرفع ويزوّد الجديد بس.
-        </p>
+        </CsHint>
       </Panel>
 
       {pending ? (
