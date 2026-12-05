@@ -220,6 +220,7 @@ export const CS_LEAD_GROUPS: NavGroup[] = [
   { title: 'خدمة العملاء', icon: HeadphonesIcon, items: [
     { path: '/customer-service-tasks?tab=lead', icon: ClipboardCheck, label: 'التشيك ليست اليومية', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=quality', icon: ClipboardCheck, label: 'مراجعة جودة الفريق', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=route', icon: PackageSearch, label: 'توجيه الجروبات والطلبات', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=mine', icon: FileSpreadsheet, label: 'شيت المهام', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=groups', icon: PackageSearch, label: 'طلبات العملاء (الجروبات)', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=team', icon: Users, label: 'الفريق والمتابعة', permission: CS_LEAD_KEY },

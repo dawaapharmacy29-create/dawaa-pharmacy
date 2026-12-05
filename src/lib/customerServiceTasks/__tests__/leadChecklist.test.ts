@@ -151,6 +151,18 @@ describe('customer service lead checklist', () => {
     expect(failed.quality_sample.auto).toBe(false);
   });
 
+  it('counts the stranded group follow-ups and the stuck requests', () => {
+    expect(byKey(base).groups.metric).toBeNull();
+    const items = byKey({ ...base, routing: { needsCustomer: 12, stuckRequests: 160 } });
+    expect(items.groups.metric).toContain('١٢');
+    expect(items.groups.urgent).toBe(true);
+    expect(items.customer_requests.metric).toContain('١٦٠');
+    expect(byKey({ ...base, routing: { needsCustomer: 0, stuckRequests: 0 } }).groups.auto).toBe(
+      true
+    );
+    expect(byKey({ ...base, routing: null }).groups.metric).toBe(LOAD_FAILED);
+  });
+
   it('reminds of the camera draws on Wednesday and Saturday only', () => {
     expect(weeklyReminder('2026-12-02')).toContain('الأربع');
     expect(weeklyReminder('2026-12-05')).toContain('السبت');

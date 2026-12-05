@@ -18,6 +18,7 @@ import {
   type ReviewSample,
 } from '@/lib/evaluationLab/reviewSamples';
 import { loadQuality, type QualityData } from '@/lib/customerServiceTasks/quality';
+import { loadRouting, needsDecision } from '@/lib/customerServiceTasks/routing';
 import CsHint from '@/components/customerService/CsHint';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -48,6 +49,9 @@ export default function CsLeadChecklist({
   const [firstLoad, setFirstLoad] = useState(true);
   const [ticks, setTicks] = useState<LeadTicks | null>(null);
   const [quality, setQuality] = useState<QualityData | null>(null);
+  const [routing, setRouting] = useState<{ needsCustomer: number; stuckRequests: number } | null>(
+    null
+  );
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [note, setNote] = useState('');
@@ -55,12 +59,21 @@ export default function CsLeadChecklist({
   const load = useCallback(async () => {
     setLoading(true);
     // كل جزء لوحده: لو حاجة وقعت الباقي يفضل ظاهر.
-    const [ov, sm, tk, ql] = await Promise.allSettled([
+    const [ov, sm, tk, ql, rt] = await Promise.allSettled([
       loadOverview(today, today),
       canCamera ? listReviewSamples(cycleStartOf(today)) : Promise.resolve([] as ReviewSample[]),
       loadLeadTicks(today),
       loadQuality(null),
+      loadRouting(1),
     ]);
+    setRouting(
+      rt.status === 'fulfilled'
+        ? {
+            needsCustomer: needsDecision(rt.value.followups).length,
+            stuckRequests: rt.value.requests.reduce((s, r) => s + r.stuck, 0),
+          }
+        : null
+    );
     setQuality(ql.status === 'fulfilled' ? ql.value : null);
     setOverview(ov.status === 'fulfilled' ? ov.value : null);
     setSamples(
@@ -109,6 +122,7 @@ export default function CsLeadChecklist({
           : firstLoad
             ? undefined
             : null,
+        routing: routing ?? (firstLoad ? undefined : null),
         myTasks:
           overview && settings.lead_staff_account_id === settings.me
             ? (() => {
@@ -122,6 +136,7 @@ export default function CsLeadChecklist({
   }, [
     samples,
     quality,
+    routing,
     firstLoad,
     settings.members,
     settings.lead_staff_account_id,
