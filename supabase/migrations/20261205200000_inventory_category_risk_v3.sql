@@ -74,7 +74,7 @@ begin
       from stock s left join movement m on m.code=s.code left join history h on h.code=s.code left join assigned a on a.code=s.code
     ), signals as (
       select c.*,case when nullif(btrim(pack_base),'') is null then 1 else count(*) over(partition by pack_base) end similar_count,
-        row_number() over(partition by zone order by invoices30 desc,sold30 desc,code) movement_rank,
+        row_number() over(partition by zone order by (invoices30>0 and sold30>0) desc,invoices30 desc,sold30 desc,code) movement_rank,
         count(*) filter(where invoices30>0 and sold30>0) over(partition by zone) moving_count
       from categorized c
     ), ranked as (
@@ -118,12 +118,15 @@ begin
       from grouped g where not exists(select 1 from coverage_chosen c where c.route=g.route and c.block=g.block)
     ), risk_grouped as (
       select r.*, ((risk_rn-1)/p_items_per_counter)::integer risk_block from risk_candidates r
+    ), risk_history as (
+      select i.zone,max(p.plan_day) last_risk_plan from public.inventory_daily_plan_items i join public.inventory_daily_plans p on p.id=i.plan_id
+      where p.branch=v_branch and p.plan_day<v_day and i.reasons ? 'مسار تدقيق المخاطر' group by i.zone
     ), risk_stats as (
       select zone route,risk_block block,count(*) n,count(*) filter(where fast and review_due) due_fast,count(*) filter(where differences>0 and review_due) due_diff,
         max(invoices30) filter(where fast and review_due) peak_invoices,avg(priority) priority,min(last_assigned) first_assigned
       from risk_grouped group by zone,risk_block
     ), risk_rank as (
-      select b.*,row_number() over(order by (n=p_items_per_counter) desc,(due_fast>0 or due_diff>0) desc,(route<>'أصناف أخرى - مراجعة النوع') desc,due_diff desc,due_fast desc,peak_invoices desc nulls last,priority desc,first_assigned nulls first,route,block) rn from risk_stats b
+      select b.*,row_number() over(order by (due_fast>0 or due_diff>0) desc,(route<>'أصناف أخرى - مراجعة النوع') desc,(block=0) desc,h.last_risk_plan nulls first,due_diff desc,peak_invoices desc nulls last,due_fast desc,(n=p_items_per_counter) desc,priority desc,first_assigned nulls first,route,block) rn from risk_stats b left join risk_history h on h.zone=b.route
     ), chosen_rows as (
       select g.*,c.slot,c.lane from grouped g join coverage_chosen c on c.route=g.route and c.block=g.block
       union all
@@ -141,7 +144,7 @@ begin
       'unmapped_count',(select count(*) from signals where zone='أصناف أخرى - مراجعة النوع'),
       'rows',coalesce(jsonb_agg(jsonb_build_object('slot',g.slot,'code',g.code,'name',g.name,
       'zone',g.zone,'location',g.location,'lane',g.lane,'route_verified',false,
-      'reasons',array_remove(array[case when g.lane='risk' then 'مسار تدقيق المخاطر' else 'تغطية دورية' end,case when g.zone='أصناف أخرى - مراجعة النوع' then 'مراجعة نوع الصنف' end,case when g.fast then 'سريع الحركة داخل النوع' end,case when g.fast and g.review_due then 'أولوية إعادة جرد أسبوعية' end,
+      'reasons',array_remove(array[case when g.lane='risk' then 'مسار تدقيق المخاطر' else 'تغطية دورية' end,case when g.zone='أصناف أخرى - مراجعة النوع' then 'مراجعة نوع الصنف' end,case when g.fast then 'سريع الحركة داخل النوع' end,case when g.fast and g.review_due then 'أولوية مراجعة بعد 7 أيام من آخر تكليف' end,
         case when g.differences>0 then 'فروق مؤكدة سابقة' end,
         case when g.similar_count>1 then 'تشابه اسم أو عبوة - تحقق' end,
         case when g.expiry<=v_day+90 or g.missing_expiry then 'مراجعة الصلاحية' end],null))
