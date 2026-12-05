@@ -197,8 +197,8 @@ function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string 
     try {
       const XLSX = await import('xlsx');
       const sheet = XLSX.utils.aoa_to_sheet([
-        ['كود الصنف', 'اسم الصنف', 'القسم المقترح', 'المكان المسجل', 'سبب الاختيار', 'المساعد', 'الفرع', 'يوم الخطة', 'تاريخ مصدر الرصيد','الجزء'],
-        ...rows.map((r,i) => [r.code, r.name, r.zone, r.location || 'غير مسجل - تحقق', r.reasons.join('، '), staff.name || '', branch, plan.plan_day, plan.snapshot_day || '',Math.floor(i/10)+1]),
+        ['كود الصنف', 'اسم الصنف', 'نوع الصنف', 'سبب الاختيار', 'المساعد', 'الفرع', 'يوم الخطة', 'تاريخ مصدر الرصيد','الجزء'],
+        ...rows.map((r,i) => [r.code, r.name, r.zone, r.reasons.join('، '), staff.name || '', branch, plan.plan_day, plan.snapshot_day || '',Math.floor(i/10)+1]),
       ]);
       sheet['!cols'] = [{wch:14},{wch:42},{wch:28},{wch:28},{wch:48},{wch:24},{wch:20},{wch:15},{wch:18},{wch:8}];
       const wb = XLSX.utils.book_new();
@@ -212,7 +212,7 @@ function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string 
   if (saved.data?.length) return null;
   return (
     <Panel className="p-5">
-      <SectionTitle title="جرد اليوم الذكي · B-Connect" subtitle="قائمة مقترحة من آخر ملف رصيد للمخزن الرئيسي فقط، مقسمة إلى مجموعات متجاورة قدر الإمكان. الجرد الفعلي على برنامج الصيدلية." />
+      <SectionTitle title="جرد اليوم الذكي · B-Connect" subtitle="قائمة مقترحة من آخر ملف رصيد للمخزن الرئيسي فقط، مقسمة إلى مجموعات من نفس نوع الصنف مرتبة بالاسم. الجرد الفعلي على برنامج الصيدلية." />
       {counters.isLoading?<p className="dawaa-caption">جاري تحميل مسؤولي الجرد...</p>:counters.isError?<p role="alert">تعذر تحميل قائمة مسؤولي الجرد.</p>:<p className="dawaa-caption text-sm">{availableCount} حساب جرد نشط ومسموح بالدخول (اختار الحاضرين فعليًا، النشاط لا يعني الحضور).</p>}
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-xs font-bold">
@@ -230,15 +230,15 @@ function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string 
         <p className="dawaa-caption text-sm">مصدر الرصيد: {plan.snapshot_day || 'غير متاح'} · يوم الخطة: {plan.plan_day} · {plan.rows.length} صنف</p>
         {plan.total_codes!==undefined?<div className="grid grid-cols-2 gap-2 text-sm"><p>إجمالي أصناف الرصيد: {plan.total_codes}</p><p>بدون جرد معتمد في السجل الحالي: {plan.never_counted}</p><p>جرد معتمد بالنظام السابق آخر 60 يومًا: {plan.counted_60d}</p><p>تكليف آخر 7 أيام (ليس إنجازًا): {plan.recently_assigned}</p></div>:null}
         {plan.carried ? <p className="text-sm font-bold">تنبيه: الرصيد من يوم سابق؛ القائمة للتخطيط فقط وليست إثباتًا للكمية الحالية.</p> : null}
-        {plan.unmapped_count ? <p className="text-xs font-bold">{plan.unmapped_count.toLocaleString('ar-EG')} صنف غير مصنف ولا مكان مسجل له: يحتاج تحديد مكانه قبل إدراجه في مسار الأرفف.</p> : null}
+        {plan.unmapped_count ? <p className="text-xs font-bold">{plan.unmapped_count.toLocaleString('ar-EG')} صنف لم يتحدد نوعه تلقائيًا: يدخل ضمن مجموعة الأصناف الأخرى ولا يُستبعد من الجرد.</p> : null}
         {!plan.rows.length ? <EmptyState label="لا يوجد رصيد جاهز للتخطيط لهذا الفرع" /> : null}
-        <p className="dawaa-caption text-xs">المكان المسجل له الأولوية. عند غيابه، التقسيم حسب الشكل الدوائي المستنتج والاسم، ويجب تأكيد مكانه الفعلي. بعد اختيار الأسماء اضغط توزيع جرد اليوم. لا يحتسب إنجاز إلا بدليل الجرد.</p>
+        <p className="dawaa-caption text-xs">التقسيم حسب نوع الصنف المستنتج وترتيب الاسم. لا يلزم تسجيل مكان أو رقم رف. بعد اختيار الأسماء اضغط توزيع جرد اليوم. لا يحتسب إنجاز إلا بدليل الجرد.</p>
         {slots.map(slot => {
           const rows = plan.rows.filter(r => r.slot === slot);
           return <div key={slot} className="space-y-2 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
             <div className="flex flex-wrap items-center gap-2">
               <strong>مجموعة {slot} · {rows.length} صنف</strong>
-              <span className="dawaa-caption">{rows[0]?.location || rows[0]?.zone} · {rows[0]?.name} — {rows[rows.length-1]?.name}</span>
+              <span className="dawaa-caption">{rows[0]?.zone} · {rows[0]?.name} — {rows[rows.length-1]?.name}</span>
             </div>
             <div className="flex flex-wrap gap-2">
               <select aria-label={'المساعد للمجموعة '+slot} className={inputClass} value={selected[slot] || ''} onChange={e => setSelected(prev => ({...prev,[slot]:e.target.value}))}>
@@ -288,7 +288,7 @@ function DailyAssignedTasks({branch,actor}:{branch?:string;actor:string}) {
       overview['!cols']=[{wch:26},{wch:24},{wch:16},{wch:15},{wch:15}];
       XLSX.utils.book_append_sheet(wb,overview,'ملخص اليوم');
       for(const [i,g] of [...staffGroups.values()].entries()){
-        const sheet=XLSX.utils.aoa_to_sheet([['الجزء','الترتيب','كود الصنف','اسم الصنف','القسم','المكان المسجل','الموظف','الفرع','تاريخ التكليف'],...g.map(r=>[Math.ceil(r.position/10),r.position,r.code,r.name,r.zone,r.location||'غير مؤكد',r.staff_name,r.branch,r.plan_day])]);
+        const sheet=XLSX.utils.aoa_to_sheet([['الجزء','الترتيب','كود الصنف','اسم الصنف','نوع الصنف','الموظف','الفرع','تاريخ التكليف'],...g.map(r=>[Math.ceil(r.position/10),r.position,r.code,r.name,r.zone,r.staff_name,r.branch,r.plan_day])]);
         sheet['!cols']=[{wch:10},{wch:10},{wch:16},{wch:42},{wch:25},{wch:24},{wch:25},{wch:20},{wch:16}];
         XLSX.utils.book_append_sheet(wb,sheet,'مجموعة '+(i+1));
       }
@@ -300,19 +300,19 @@ function DailyAssignedTasks({branch,actor}:{branch?:string;actor:string}) {
     try {
       const XLSX=await import('xlsx');
       const wb=XLSX.utils.book_new();
-      const sheet=XLSX.utils.aoa_to_sheet([['كود الصنف','اسم الصنف','القسم','المكان المسجل','الموظف','الفرع','التاريخ','رقم الجزء'],...rows.map(r=>[r.code,r.name,r.zone,r.location||'',r.staff_name,r.branch,r.plan_day,Math.ceil(r.position/10)])]);
+      const sheet=XLSX.utils.aoa_to_sheet([['كود الصنف','اسم الصنف','نوع الصنف','الموظف','الفرع','التاريخ','رقم الجزء'],...rows.map(r=>[r.code,r.name,r.zone,r.staff_name,r.branch,r.plan_day,Math.ceil(r.position/10)])]);
       sheet['!cols']=[{wch:16},{wch:42},{wch:25},{wch:24},{wch:25},{wch:20},{wch:16},{wch:12}];
       XLSX.utils.book_append_sheet(wb,sheet,'الأصناف المطلوبة');
       XLSX.writeFile(wb,'جرد-'+rows[0].plan_day+'-'+rows[0].staff_name+'-جزء-'+Math.ceil(rows[0].position/10)+'.xlsx');
     } catch {toast.error('تعذر تحميل القائمة');}
   };
   return <Panel className="p-5 space-y-3">
-    <SectionTitle title={branch?'قوائم جرد اليوم':'جردي اليوم'} subtitle="جرد الأصناف على B-Connect. كل جزء حتى 10 أصناف متجاورة قدر الإمكان. القائمة تكليف فقط. رفع واعتماد نتائج B-Connect الجديدة لسه غير مفعّل في المرحلة دي." />
+    <SectionTitle title={branch?'قوائم جرد اليوم':'جردي اليوم'} subtitle="جرد الأصناف على B-Connect. كل جزء حتى 10 أصناف من نفس النوع مرتبة بالاسم. القائمة تكليف فقط. رفع واعتماد نتائج B-Connect الجديدة لسه غير مفعّل في المرحلة دي." />
     {tasks.isLoading?<Loader2 className="h-5 w-5 animate-spin"/>:tasks.isError?<EmptyState label="تعذر تحميل مهام الجرد" error onRetry={()=>tasks.refetch()}/>:!tasks.data?.length?<EmptyState label="لا توجد قائمة جرد مسندة اليوم"/>:<>
       <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold">{tasks.data.length} صنف مطلوب · {grouped.length} جزء</p><button type="button" className={buttonClass} onClick={()=>void exportDay()}>{branch?'تحميل جميع قوائم الفرع Excel':'تحميل قائمة اليوم كاملة Excel'}</button></div>
       {grouped.map(([key,rows])=><div key={key} className="space-y-2 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div><strong>{branch?rows[0].staff_name+' · ':''}الجزء {Math.ceil(rows[0].position/10)} · {rows.length} صنف</strong><p className="dawaa-caption text-xs">{rows[0].branch} · {rows[0].location||rows[0].zone}</p></div>
+          <div><strong>{branch?rows[0].staff_name+' · ':''}الجزء {Math.ceil(rows[0].position/10)} · {rows.length} صنف</strong><p className="dawaa-caption text-xs">{rows[0].branch} · {rows[0].zone}</p></div>
           <div className="flex gap-2"><button type="button" className={buttonClass} onClick={()=>setOpened(opened===key?null:key)}>{opened===key?'إخفاء':'عرض الأصناف'}</button><button type="button" className={buttonClass} onClick={()=>void exportPart(rows)}>تحميل Excel</button></div>
         </div>
 
