@@ -31,6 +31,14 @@ import { buildEmployeePayrollStatementPdf } from '@/lib/payroll/employeePayrollS
 const surface = { background: 'var(--dawaa-theme-surface)', borderColor: 'var(--dawaa-theme-border)' };
 const surfaceSoft = { background: 'var(--dawaa-theme-bg-soft)', borderColor: 'var(--dawaa-theme-border)' };
 const mutedText = { color: 'var(--dawaa-theme-muted)' };
+const READINESS_REASON_LABELS: Record<string, string> = {
+  no_biometric_events: 'مفيش بصمات في الدورة',
+  manual_review_events: 'فيه بصمات محتاجة مراجعة',
+  rejected_events: 'فيه بصمات مرفوضة',
+  no_complete_checkin_checkout_pairs: 'مفيش شيفت كامل (دخول وخروج)',
+  unpaired_accepted_punches: 'فيه بصمات من غير زوجها',
+  flexible_days_pending_review: 'جوكر: فيه أيام لسه محتاجة قرار',
+};
 
 type WorkspaceTab = 'overview' | 'compensation' | 'adjustments' | 'incentives' | 'history';
 type StaffRow = { id: string; staffId: string; username: string; name: string; branch: string; role: string; active: boolean };
@@ -512,7 +520,7 @@ export default function PayrollManagementV2() {
                         <div className="rounded-xl border p-3" style={surfaceSoft}><div className="text-[10px] font-bold" style={mutedText}>بصمات تحتاج مراجعة</div><div className="mt-1 text-lg font-black text-white">{attendanceReadiness.manualReviewPunches + attendanceReadiness.unpairedAcceptedPunches}</div></div>
                       </div>
                       <div className="mt-2 text-[11px] font-bold" style={mutedText}>ساعات البصمة هنا للمراجعة فقط؛ لا تدخل تلقائيًا في معادلة الأساسي ولا تُنسخ إلى قيمة الساعة الشهرية أو ساعات الدوام.</div>
-                      {attendanceReadiness.reasons.length ? <div className="mt-2 flex items-start gap-2 text-[11px] text-amber-200"><AlertTriangle size={14} className="mt-0.5 shrink-0" /><span>{attendanceReadiness.reasons.join(' · ')}</span></div> : null}
+                      {attendanceReadiness.reasons.length ? <div className="mt-2 flex items-start gap-2 text-[11px] text-amber-200"><AlertTriangle size={14} className="mt-0.5 shrink-0" /><span>{attendanceReadiness.reasons.map((reason) => READINESS_REASON_LABELS[reason] || reason).join(' · ')}</span></div> : null}
                     </>
                   ) : attendanceState === 'loaded' ? <div className="mt-3 text-xs" style={mutedText}>لا توجد بيانات جاهزية بصمة لهذه الدورة.</div> : null}
                 </div>
