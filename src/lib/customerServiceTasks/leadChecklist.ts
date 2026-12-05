@@ -36,6 +36,8 @@ export type LeadLive = {
     samples: number;
     pending: number;
   } | null;
+  /** Group follow-ups with no customer (no task yet) and requests stuck past 3 days; undefined = not asked for. */
+  routing?: { needsCustomer: number; stuckRequests: number } | null;
 };
 
 export type LeadItemState = {
@@ -87,6 +89,7 @@ export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
       })
     : [];
   const idle = branchSheets.flatMap((b) => b.idle);
+  const rt = live.routing;
 
   return [
     {
@@ -144,23 +147,37 @@ export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
       urgent: false,
     },
     {
-      key: 'customer_requests',
-      slot: 'open',
-      title: 'طلبات العملاء المفتوحة',
-      todo: 'طلبات الجروبات: كل طلب مفتوح ليه مسئول. اللي مااشتراش بعد ٣ أيام بيدخل الشيت يتسأل الطلب وصله ولا لأ.',
-      link: '/customer-service-tasks?tab=groups',
-      metric: null,
-      auto: false,
-      urgent: false,
-    },
-    {
       key: 'groups',
       slot: 'open',
-      title: 'الجروبات',
-      todo: 'طلبات الجروب اتسجلت باسم الدكتور الصح، ومفيش طلب من غير رد.',
-      link: '/customer-service-tasks?tab=groups',
-      metric: null,
-      auto: false,
+      title: 'توجيه متابعات الجروب',
+      todo: 'كل متابعة كتبها دكتور في الجروب تروح لحد: لهاجر أو لهبه أو ليكي، أو تتشال بسبب. اللي من غير عميل اختاري عميلها.',
+      link: '/customer-service-tasks?tab=route',
+      metric:
+        rt === undefined
+          ? null
+          : !rt
+            ? LOAD_FAILED
+            : rt.needsCustomer
+              ? `${n(rt.needsCustomer)} متابعة من غير عميل ومش في أي شيت`
+              : 'كل المتابعات ليها مسئول',
+      auto: !!rt && rt.needsCustomer === 0,
+      urgent: !!rt && rt.needsCustomer > 0,
+    },
+    {
+      key: 'customer_requests',
+      slot: 'open',
+      title: 'طلبات العملاء: لسه ليه؟',
+      todo: 'الطلب اللي العميل مااشتراش بعد ٣ أيام بيدخل الشيت يتسأل. شوفي اللي لسه ومفيش سبب، واتأكدي إنه هيتسأل.',
+      link: '/customer-service-tasks?tab=route',
+      metric:
+        rt === undefined
+          ? null
+          : !rt
+            ? LOAD_FAILED
+            : rt.stuckRequests
+              ? `${n(rt.stuckRequests)} طلب لسه ومفيش سبب`
+              : 'مفيش طلبات متعلقة',
+      auto: !!rt && rt.stuckRequests === 0,
       urgent: false,
     },
     ...(live.myTasks && live.myTasks.tasks > 0

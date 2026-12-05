@@ -49,6 +49,7 @@ import DoctorEntryErrorsTab from '@/components/customerService/DoctorEntryErrors
 import CsLeadChecklist from '@/components/customerService/CsLeadChecklist';
 import IncubationTab from '@/components/customerService/IncubationTab';
 import QualityTab from '@/components/customerService/QualityTab';
+import RoutingTab from '@/components/customerService/RoutingTab';
 import { loadQuality, type QualityTeamRow } from '@/lib/customerServiceTasks/quality';
 import CsHint, { CsFold } from '@/components/customerService/CsHint';
 import { buildUncodedNoteTasks } from '@/lib/customerServiceTasks/morning';
@@ -70,7 +71,8 @@ type PageTab =
   | 'errors'
   | 'conversations'
   | 'incubation'
-  | 'quality';
+  | 'quality'
+  | 'route';
 const PAGE_TABS: PageTab[] = [
   'mine',
   'lead',
@@ -84,6 +86,7 @@ const PAGE_TABS: PageTab[] = [
   'conversations',
   'incubation',
   'quality',
+  'route',
 ];
 
 function cycleStart(today: string): string {
@@ -187,6 +190,7 @@ export default function CustomerServiceTasks() {
       ? [
           { key: 'lead', label: 'التشيك ليست' },
           { key: 'quality', label: 'مراجعة الجودة' },
+          { key: 'route', label: 'توجيه الجروبات' },
         ]
       : []),
     ...(csOnly ? [] : [{ key: 'files', label: 'ملفات الصبح' }]),
@@ -265,6 +269,8 @@ export default function CustomerServiceTasks() {
         <CustomerConversationsTab />
       ) : tab === 'errors' && isTopManager ? (
         <DoctorEntryErrorsTab today={today} />
+      ) : tab === 'route' && settings.can_manage ? (
+        <RoutingTab />
       ) : tab === 'quality' && settings.can_manage ? (
         <QualityTab today={today} />
       ) : tab === 'incubation' && settings.can_manage ? (
