@@ -75,8 +75,8 @@ export default function InventoryCounts() {
       <Panel className="p-5">
         <SectionTitle
           icon={<ClipboardList className="h-5 w-5" />}
-          title="الجرد الأسبوعي للفرع"
-          subtitle="أصناف الأسبوع ورصيدها من برنامج الصيدلية · المساعدين يجردوا · مدير الفرع يراجع الفروقات ويعتمد"
+          title="الجرد والرص · إدارة المخزون"
+          subtitle="قوائم الجرد اليومية من آخر رصيد فعلي · الجرد الأسبوعي السابق متاح أسفل الصفحة"
         />
         {allBranches ? (
           <select
@@ -158,7 +158,7 @@ type DailyProposal = { source_upload_id?:string; total_codes?:number; never_coun
 /** Read-only proposal: no stock adjustments or employee completion until B-Connect evidence is imported. */
 function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string }) {
   const queryClient = useQueryClient();
-  const [counterCount, setCounterCount] = useState(normalizeBranchName(branch) === normalizeBranchName('فرع شكري') ? 5 : 3);
+  const [requestedCounterCount, setCounterCount] = useState(normalizeBranchName(branch) === normalizeBranchName('فرع شكري') ? 5 : 3);
   const [itemsPerCounter,setItemsPerCounter]=useState(normalizeBranchName(branch) === normalizeBranchName('فرع شكري') ? 30 : 50);
   const maxCounters = normalizeBranchName(branch) === normalizeBranchName('فرع شكري') ? 5 : 3;
   const [selected, setSelected] = useState<Record<number, string>>({});
@@ -167,6 +167,8 @@ function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string 
   const counters = useQuery({ queryKey: ['inventory-counters',actor], queryFn: listInventoryCounters });
   const eligible = (counters.data || []).filter(c => c.active && c.can_login &&
     c.branch_scope !== 'ALL' && normalizeBranchName(COUNTER_SCOPE_LABELS[c.branch_scope]) === normalizeBranchName(branch));
+  const availableCount=Math.min(maxCounters,eligible.length);
+  const counterCount=Math.min(requestedCounterCount,availableCount);
   const generate = useMutation({
     mutationFn: async () => {
       const { data, error } = await supabase.rpc('dawaa_daily_inventory_proposal_v3', { p_branch: branch, p_counters: counterCount,p_items_per_counter:itemsPerCounter });
@@ -180,7 +182,7 @@ function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string 
   const saved = useQuery({ queryKey: ['daily-inventory-tasks',actor,branch], queryFn: ()=>fetchDailyTasks(branch), staleTime: 0 });
   const publish = useMutation({
     mutationFn: async () => {
-      if (!plan || !plan.source_upload_id || slots.some(s=>!selected[s])) throw new Error('اختار مسؤول لكل مجموعة');
+      if (!plan || !plan.source_upload_id || slots.length!==counterCount || slots.some(s=>!selected[s]||!eligible.some(c=>c.staff_account_id===selected[s]))) throw new Error('اختار مسؤول لكل مجموعة');
       const { error } = await supabase.rpc('dawaa_save_daily_inventory_plan_v3', { p_branch:branch,p_assignees:slots.map(s=>selected[s]),p_preview_codes:plan.rows.map(r=>r.code),p_items_per_counter:itemsPerCounter,p_snapshot_day:plan.snapshot_day,p_source_upload_id:plan.source_upload_id,p_plan_day:plan.plan_day });
       if (error) throw error;
     },
@@ -211,14 +213,15 @@ function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string 
   return (
     <Panel className="p-5">
       <SectionTitle title="جرد اليوم الذكي · B-Connect" subtitle="قائمة مقترحة من آخر ملف رصيد للمخزن الرئيسي فقط، مقسمة إلى مجموعات متجاورة قدر الإمكان. الجرد الفعلي على برنامج الصيدلية." />
+      {counters.isLoading?<p className="dawaa-caption">جاري تحميل مسؤولي الجرد...</p>:counters.isError?<p role="alert">تعذر تحميل قائمة مسؤولي الجرد.</p>:<p className="dawaa-caption text-sm">{availableCount} حساب جرد نشط ومسموح بالدخول (اختار الحاضرين فعليًا، النشاط لا يعني الحضور).</p>}
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-xs font-bold">
           <span className="block">عدد المساعدين المتاحين</span>
-          <select className={inputClass} value={counterCount} onChange={e => { setCounterCount(Number(e.target.value)); setPlan(null); setSelected({}); }} disabled={generate.isPending||publish.isPending}>
-            {Array.from({length:maxCounters}, (_,i)=>i+1).map(n => <option key={n} value={n}>{n} · حتى {n*itemsPerCounter} صنف</option>)}
+          <select className={inputClass} value={counterCount} onChange={e => { setCounterCount(Number(e.target.value)); setPlan(null); setSelected({}); }} disabled={generate.isPending||publish.isPending||availableCount===0}>
+            {Array.from({length:availableCount}, (_,i)=>i+1).map(n => <option key={n} value={n}>{n} · حتى {n*itemsPerCounter} صنف</option>)}
           </select>
         </label>
-        <label className="space-y-1 text-xs font-bold"><span className="block">عدد الأصناف لكل مساعد</span><select className={inputClass} value={itemsPerCounter} disabled={generate.isPending||publish.isPending} onChange={e=>{setItemsPerCounter(Number(e.target.value));setPlan(null);setSelected({});}}><option value={30}>30 صنفًا</option><option value={50}>50 صنفًا</option></select></label>
+        <label className="space-y-1 text-xs font-bold"><span className="block">عدد الأصناف لكل مساعد</span><select className={inputClass} value={itemsPerCounter} disabled={generate.isPending||publish.isPending||availableCount===0} onChange={e=>{setItemsPerCounter(Number(e.target.value));setPlan(null);setSelected({});}}><option value={30}>30 صنفًا</option><option value={50}>50 صنفًا</option></select></label>
         <button type="button" className={buttonClass} onClick={() => generate.mutate()} disabled={generate.isPending}>
           {generate.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null} اقتراح قوائم اليوم
         </button>
