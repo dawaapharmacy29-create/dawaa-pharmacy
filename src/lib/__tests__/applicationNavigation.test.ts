@@ -101,6 +101,7 @@ describe('customer service lead menu (د علياء)', () => {
     expect(paths).toContain('/weekly-reviews');
     expect(paths).toContain('/customer-service-tasks?tab=incubation');
     expect(paths).toContain('/customer-service-tasks?tab=quality');
+    expect(paths).toContain('/customer-service-tasks?tab=route');
     for (const hidden of ['/stagnant-medicines', '/incentive-medicines', '/points', '/monthly-report-360'])
       expect(paths).not.toContain(hidden);
   });
