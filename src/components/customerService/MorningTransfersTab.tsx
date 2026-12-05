@@ -66,7 +66,7 @@ const VIEWS: Array<{ key: View; label: string }> = [
 
 type Editing =
   | { kind: 'pair'; purchase: TransferPurchase; sale: TransferSale }
-  | { kind: 'purchase'; purchase: TransferPurchase }
+  | { kind: 'purchase'; purchase: TransferPurchase; sale?: TransferSale }
   | { kind: 'sale'; sale: TransferSale }
   | null;
 
@@ -392,7 +392,7 @@ export default function MorningTransfersTab({ initialBranch = null, initialDay =
                 busy={busy === p.purchase.serial}
                 onConfirm={() => void confirm(p)}
                 onProblem={p.rest.length ? undefined : () => setEditing({ kind: 'pair', purchase: p.purchase, sale: p.sale })}
-                onUnlink={p.rest.length || p.sale.parts ? undefined : () => setEditing({ kind: 'purchase', purchase: p.purchase })}
+                onUnlink={p.rest.length || p.sale.parts ? undefined : () => setEditing({ kind: 'purchase', purchase: p.purchase, sale: p.sale })}
               />
             ))}
           </div>
@@ -524,7 +524,10 @@ function PairCard({
   onUnlink?: () => void;
 }) {
   const all = pairPurchases(p);
-  const edge = saved
+  const matchesAfterReview = saved && p.purchase.check?.status === 'problem' && hasDetails && !issues.length;
+  const edge = matchesAfterReview
+    ? 'border-r-[var(--dawaa-status-warning-text)]'
+    : saved
     ? p.purchase.check?.status === 'ok'
       ? 'border-r-[var(--dawaa-status-success-text)]'
       : 'border-r-[var(--dawaa-status-danger-text)]'
@@ -542,7 +545,7 @@ function PairCard({
             {x.label}
           </span>
         ))}
-        {!issues.length && hasDetails ? (
+        {!issues.length && hasDetails && !matchesAfterReview ? (
           <span className="rounded-full bg-[var(--dawaa-theme-soft)] px-2 py-0.5 font-black text-[var(--dawaa-status-success-text)]">
             مطابق
           </span>
@@ -554,14 +557,16 @@ function PairCard({
         {saved ? (
           <span
             className={
-              p.purchase.check!.status === 'ok'
-                ? 'font-black text-[var(--dawaa-status-success-text)]'
-                : 'font-black text-[var(--dawaa-status-danger-text)]'
+              matchesAfterReview
+                ? 'font-black text-[var(--dawaa-status-warning-text)]'
+                : p.purchase.check!.status === 'ok'
+                  ? 'font-black text-[var(--dawaa-status-success-text)]'
+                  : 'font-black text-[var(--dawaa-status-danger-text)]'
             }
           >
             {p.purchase.check!.status === 'ok'
               ? 'معتمد'
-              : `مشكلة مفتوحة: ${p.purchase.check!.problems.map(problemLabel).join('، ')}`}{' '}
+              : `${matchesAfterReview ? 'المطابقة الحالية سليمة، راجعي القرار السابق' : 'مشكلة مفتوحة'}: ${p.purchase.check!.problems.map(problemLabel).join('، ')}`}{' '}
             · {p.purchase.check!.by}
           </span>
         ) : null}
@@ -683,7 +688,7 @@ function TransferForm({
       ? (parts?.[0].invoice ?? editing.sale.invoice)
       : editing.kind === 'sale'
         ? editing.sale.invoice
-        : '';
+        : (editing.sale?.invoice ?? purchase?.check?.sale_invoice ?? '');
   const existing = purchase?.check ?? (editing.kind === 'sale' ? editing.sale.check : null);
   const [sale, setSale] = useState(initialSale);
   const [problems, setProblems] = useState<string[]>(
@@ -692,7 +697,11 @@ function TransferForm({
   const [note, setNote] = useState(existing?.note ?? '');
   const [saving, setSaving] = useState(false);
   const linking = editing.kind === 'purchase';
-  const candidate = linking ? salesOnly.find((item) => item.invoice === sale.trim()) : undefined;
+  const saleNumber = sale.trim().replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15));
+  const currentSale = editing.kind === 'sale' ? undefined : editing.sale;
+  const availableSales = currentSale && !currentSale.parts ? [currentSale, ...salesOnly] : salesOnly;
+  const candidate = availableSales.find((item) => item.invoice === saleNumber);
+  const saleUnavailable = editing.kind !== 'sale' && !parts && Boolean(saleNumber) && !candidate;
   const canCompare = Boolean(purchase?.lines.length && candidate?.items.length);
   const differences = purchase && candidate && canCompare
     ? transferIssues({ purchase, sale: candidate, rest: [], how: 'number' })
@@ -704,10 +713,10 @@ function TransferForm({
       toast.error('اختاري نوع المشكلة');
       return;
     }
-    if (status === 'ok' && !canApproveLink) return;
+    if (saving || saleUnavailable || (status === 'ok' && !canApproveLink)) return;
     setSaving(true);
     try {
-      const saleInvoice = editing.kind === 'sale' ? editing.sale.invoice : sale.trim() || null;
+      const saleInvoice = editing.kind === 'sale' ? editing.sale.invoice : saleNumber || null;
       const saved = {
         status,
         problems: status === 'ok' ? [] : problems,
@@ -767,7 +776,7 @@ function TransferForm({
             list="cs-transfer-open-sales"
           />
           <datalist id="cs-transfer-open-sales">
-            {salesOnly.map((s) => (
+            {availableSales.map((s) => (
               <option key={s.invoice} value={s.invoice}>
                 {money(s.net)} ج · {s.lines} صنف
               </option>
@@ -775,7 +784,7 @@ function TransferForm({
           </datalist>
         </label>
       ) : null}
-      {linking && sale.trim() ? (
+      {(linking || saleUnavailable) && saleNumber ? (
         <p className="text-xs font-bold" role="status">
           {!candidate ? 'فاتورة البيع مش ظاهرة ضمن الفواتير المتاحة للربط.'
             : !canCompare ? 'تفاصيل الأصناف ناقصة، والمطابقة لسه محتاجة مراجعة.'
@@ -814,7 +823,7 @@ function TransferForm({
               ? 'btn-secondary inline-flex items-center gap-1'
               : 'btn-primary inline-flex items-center gap-1'
           }
-          disabled={saving}
+          disabled={saving || saleUnavailable}
           onClick={() => void save('problem')}
         >
           {saving ? <Loader2 size={16} className="animate-spin" /> : <TriangleAlert size={16} />}{' '}
