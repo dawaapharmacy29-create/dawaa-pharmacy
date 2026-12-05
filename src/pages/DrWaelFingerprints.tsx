@@ -2028,7 +2028,7 @@ function leaveError(text: string): string {
     return 'مرتبات الشهر ده اتقفلت؛ الرجوع في القرار من الموارد البشرية';
   if (text.includes('later_lifecycle_change_exists'))
     return 'فيه قرار متسجل للموظف ده بعد اليوم ده؛ راجعه من الموارد البشرية';
-  if (text.includes('invalid_return_day')) return 'يوم الرجوع لازم يكون من آخر شهرين لحد النهارده';
+  if (text.includes('invalid_return_day')) return 'يوم الرجوع لازم يكون بعد آخر يوم شغل، ومن آخر شهرين لحد النهارده';
   if (text.includes('invalid_last_day')) return 'آخر يوم لازم يكون من آخر 4 شهور لحد شهرين قدام';
   if (text.includes('requester_cannot_approve_own'))
     return 'لازم المدير التاني هو اللي يعتمد الأرشفة';
@@ -2181,10 +2181,15 @@ function RecentEndEmploymentsPanel({
   const shown = rows.filter((row) => inBranch(row.branch));
   if (!shown.length && !message) return null;
   const today = cairoDayOf(new Date().toISOString()) ?? '';
+  const dayAfter = (day: string) => {
+    const d = new Date(day + 'T12:00:00Z');
+    d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString().slice(0, 10);
+  };
   const startReturn = (row: RecentEndEmployment) => {
     setAsking(null);
     setReturning(row.change_id);
-    setReturnFrom(today);
+    setReturnFrom(row.returned_from || today);
     setOpenLogin(true);
   };
   const back = async (row: RecentEndEmployment) => {
@@ -2243,6 +2248,11 @@ function RecentEndEmploymentsPanel({
                 {row.last_day}
                 {row.days_closed ? ` · اتقفل ${row.days_closed} يوم` : ''}
               </p>
+              {row.returned_from ? (
+                <p className="font-bold text-emerald-700 dark:text-emerald-300">
+                  رجع للشغل من {row.returned_from}
+                </p>
+              ) : null}
               {left.length ? (
                 <ul className="list-inside list-disc">
                   {left.map((line) => (
@@ -2298,7 +2308,7 @@ function RecentEndEmploymentsPanel({
                     <input
                       type="date"
                       value={returnFrom}
-                      min={row.last_day}
+                      min={dayAfter(row.last_day)}
                       max={today}
                       onChange={(e) => setReturnFrom(e.target.value)}
                       className="rounded-lg border px-2 py-1 text-xs text-gray-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
@@ -2313,7 +2323,9 @@ function RecentEndEmploymentsPanel({
                     <span>افتح دخوله على التطبيق كمان</span>
                   </label>
                   <p className={MUTED}>
-                    هيرجع نشط من اليوم ده، وبصماته من اليوم ده هتتحسب له.
+                    {row.returned_from
+                      ? 'يوم الرجوع هيتغير لليوم ده، وبصماته من اليوم ده هتتحسب له.'
+                      : 'هيرجع نشط من اليوم ده، وبصماته من اليوم ده هتتحسب له.'}
                   </p>
                   <div className="flex gap-2">
                     <button
@@ -2322,7 +2334,11 @@ function RecentEndEmploymentsPanel({
                       onClick={() => void back(row)}
                       className="rounded-lg bg-emerald-600 px-3 py-1.5 font-bold text-white disabled:opacity-50"
                     >
-                      {busy === row.change_id ? 'جارٍ الحفظ…' : 'تأكيد الرجوع للشغل'}
+                      {busy === row.change_id
+                        ? 'جارٍ الحفظ…'
+                        : row.returned_from
+                          ? 'تأكيد يوم الرجوع'
+                          : 'تأكيد الرجوع للشغل'}
                     </button>
                     <button
                       type="button"
@@ -2341,7 +2357,7 @@ function RecentEndEmploymentsPanel({
                   onClick={() => startReturn(row)}
                   className={`rounded-lg px-3 py-1.5 font-bold ${IDLE}`}
                 >
-                  رجع للشغل
+                  {row.returned_from ? 'غيّر يوم الرجوع' : 'رجع للشغل'}
                 </button>
               )}
             </div>

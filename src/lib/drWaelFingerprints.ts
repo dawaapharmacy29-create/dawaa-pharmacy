@@ -823,6 +823,8 @@ export interface RecentEndEmployment extends EndEmploymentLeft {
   can_undo: boolean;
   /** The last day has passed, so «رجع للشغل» can bring the person back. */
   can_return: boolean;
+  /** Back already through «رجع للشغل» (last 30 days) from this day; it can still move earlier. */
+  returned_from?: string | null;
 }
 
 export async function previewEndEmployment(
@@ -856,6 +858,8 @@ export async function undoEndEmployment(
 export interface ReturnToWorkResult {
   already?: boolean;
   from: string;
+  /** The return day this one replaced, when an earlier day was chosen for someone back already. */
+  moved_from?: string | null;
   punches_linked?: number;
   days_reopened?: number;
   logins_opened?: number;
@@ -881,7 +885,9 @@ export async function returnToWork(
 export function returnToWorkText(name: string, result: ReturnToWorkResult): string {
   if (result.already) return `${name}: راجع للشغل من ${result.from} بالفعل ومفيش حاجة اتغيرت`;
   return (
-    `${name}: رجع للشغل من ${result.from}` +
+    (result.moved_from
+      ? `${name}: يوم الرجوع بقى ${result.from} بدل ${result.moved_from}`
+      : `${name}: رجع للشغل من ${result.from}`) +
     (result.punches_linked ? ` · اتربطت ${result.punches_linked} بصمة` : '') +
     (result.days_reopened ? ` · اترجع ${result.days_reopened} يوم للحساب` : '') +
     (result.has_login ? '' : ' · الدخول على التطبيق لسه مقفول') +
