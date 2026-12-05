@@ -265,6 +265,7 @@ export default function CustomerServiceTasks() {
           today={today}
           settings={settings}
           canReviewConversations={checkPermission('view_reviews')}
+          csOnly={csOnly}
         />
       )}
     </div>
@@ -300,10 +301,12 @@ function SheetTab({
   today,
   settings,
   canReviewConversations,
+  csOnly,
 }: {
   today: string;
   settings: TaskSettings;
   canReviewConversations: boolean;
+  csOnly: boolean;
 }) {
   const members = settings.members.filter((m) => m.staff_account_id);
   const isMember = members.some((m) => m.staff_account_id === settings.me);
@@ -480,7 +483,11 @@ function SheetTab({
   return (
     <div className="space-y-4">
       {who === settings.me ? (
-        <MorningChecklist tasks={tasks} canReviewConversations={canReviewConversations} />
+        <MorningChecklist
+          tasks={tasks}
+          canReviewConversations={canReviewConversations}
+          withPurchases={!csOnly}
+        />
       ) : null}
       <Panel>
         <SectionTitle
