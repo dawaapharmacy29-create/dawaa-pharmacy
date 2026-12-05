@@ -164,6 +164,7 @@ export default function LeadDashboardTab() {
 
       <PeopleTable data={data} />
       <DaysStrip data={data} />
+      <DoctorCodesPanel data={data} />
       <Incubation data={data} />
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -457,6 +458,70 @@ function Incubation({ data }: { data: DashboardData }) {
             </div>
           );
         })}
+      </div>
+    </Panel>
+  );
+}
+
+// القاعدة: كود العميل أو رقمه في أول سطر من أي رسالة في الجروبين. الرسالة اللي من غيره محدش بيكلم عميلها.
+function DoctorCodesPanel({ data }: { data: DashboardData }) {
+  const rows = data.doctor_codes;
+  if (!rows.length) return null;
+  const total = rows.reduce((s, r) => s + r.total, 0);
+  const noCode = rows.reduce((s, r) => s + r.no_code, 0);
+  return (
+    <Panel>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-base font-black">رسايل الجروبات من غير كود عميل</h3>
+        <span
+          className={`text-xs font-bold ${noCode ? 'text-[var(--dawaa-status-danger-text)]' : muted}`}
+        >
+          {n(noCode)} من {n(total)} رسالة
+        </span>
+      </div>
+      <CsHint className="mt-1">
+        القاعدة: الدكتور يكتب كود العميل أو رقمه في أول سطر من أي رسالة في جروب الطلبات أو
+        المتابعات. الرسالة اللي من غيره مابتبقاش مهمة ومحدش بيكلم العميل، والدكتور مابياخدش عليها
+        كريديت. الاسم زي ما هو في الواتساب لو البرنامج ماعرفش الدكتور.
+      </CsHint>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[480px] text-sm">
+          <thead>
+            <tr className={`text-right text-[11px] font-black ${muted}`}>
+              <th className="p-1.5">الدكتور</th>
+              <th className="p-1.5">الفرع</th>
+              <th className="p-1.5">رسايل</th>
+              <th className="p-1.5">من غير كود</th>
+              <th className="p-1.5">بكود</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const withCode = pct(r.total - r.no_code, r.total);
+              return (
+                <tr
+                  key={`${r.branch}:${r.doctor}`}
+                  className="border-t border-[var(--dawaa-theme-border)]"
+                >
+                  <td className="p-1.5 font-black">{r.doctor}</td>
+                  <td className="p-1.5">{r.branch.replace('فرع ', '')}</td>
+                  <td className="p-1.5">
+                    {n(r.total)}
+                    <span className={`mr-1 text-[11px] ${muted}`}>
+                      ({n(r.followups)} متابعة · {n(r.requests)} طلب)
+                    </span>
+                  </td>
+                  <td
+                    className={`p-1.5 font-black ${r.no_code ? 'text-[var(--dawaa-status-danger-text)]' : ''}`}
+                  >
+                    {n(r.no_code)}
+                  </td>
+                  <td className={`p-1.5 font-black ${tone(withCode, 90, 50)}`}>{p(withCode)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </Panel>
   );
