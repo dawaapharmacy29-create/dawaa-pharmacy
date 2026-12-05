@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, RefreshCw, Save, Sprout } from 'lucide-react';
 import { toast } from 'sonner';
-import { Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
+import { Panel } from '@/components/dashboard/DashboardPrimitives';
+import CsHint, { CsFold } from '@/components/customerService/CsHint';
 import {
   SEGMENT_LABELS,
   STAGE_LABELS,
@@ -42,6 +43,7 @@ export default function IncubationTab() {
   const [branch, setBranch] = useState('');
   const [arm, setArm] = useState<'incubate' | 'control' | ''>('incubate');
   const [busyId, setBusyId] = useState('');
+  const [limit, setLimit] = useState(30);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -152,17 +154,17 @@ export default function IncubationTab() {
     (m) => (!branch || m.branch === branch) && (!arm || m.arm === arm)
   );
 
+  const allStarted = BRANCHES.every((b) => started.has(b));
+  const shown = members.slice(0, limit);
+
   return (
     <div className="space-y-4" dir="rtl">
       <Panel>
-        <div className="flex flex-wrap items-start gap-2">
-          <SectionTitle
-            icon={<Sprout size={18} />}
-            title="حضانة العملاء"
-            subtitle="كل شهر كل فرع بياخد دفعة من العملاء اللي بيقلّوا أو بطّلوا (فئة A و B). نشتغل على أغلبهم ٣ شهور بعرض يناسب هو بيشتري إيه، وجزء بنسيبه من غير تواصل عشان نعرف الفرق الحقيقي اللي عملته المكالمات."
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <Sprout size={18} className="text-[var(--dawaa-theme-primary)]" />
+          <h2 className="text-lg font-black">حضانة العملاء</h2>
           <button
-            className="btn-secondary mr-auto"
+            className="btn-secondary mr-auto px-3 py-1.5"
             onClick={() => void load()}
             disabled={loading}
             aria-label="تحديث"
@@ -170,137 +172,137 @@ export default function IncubationTab() {
             {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
           </button>
         </div>
-        <div className="mt-3 flex flex-wrap items-end gap-3 text-sm">
-          <label>
-            نشتغل على
-            <input
-              className="input-field mt-1 w-24"
-              type="number"
-              min={10}
-              max={200}
-              value={size}
-              onChange={(e) => setSize(e.target.value)}
-            />
-          </label>
-          <label>
-            مجموعة ضابطة
-            <input
-              className="input-field mt-1 w-24"
-              type="number"
-              min={0}
-              max={100}
-              value={control}
-              onChange={(e) => setControl(e.target.value)}
-            />
-          </label>
-          {BRANCHES.map((b) =>
-            started.has(b) ? (
-              <span
-                key={b}
-                className="rounded-lg bg-[var(--dawaa-status-success-bg)] px-3 py-2 text-xs font-black text-[var(--dawaa-status-success-text)]"
-              >
-                دفعة {b} للشهر ده اتعملت
-              </span>
-            ) : (
-              <button
-                key={b}
-                className="btn-primary inline-flex items-center gap-1"
-                disabled={!!starting}
-                onClick={() => void start(b)}
-              >
-                {starting === b ? <Loader2 size={16} className="animate-spin" /> : null}
-                ابدأ دفعة {b}
-              </button>
-            )
-          )}
-        </div>
-        <p className="mt-2 text-xs opacity-70">
-          بيتختاروا من ملفات العملاء: ٤٠٪ غايبين من ٢ لـ ٤ شهور، ٣٥٪ بيقلّوا، و٢٥٪ بطّلوا من أقل من
-          سنة، الأعلى قيمة الأول. اللي دخل دفعة في آخر ٣ شهور مابيدخلش تاني. مكالمات الحضانة بتنزل
-          في الشيت (لحد ١٠ في اليوم لكل فرع): العرض أول مرة، وبعد ٣٠ و٦٠ يوم لو لسه مااشتراش. العميل
-          المهم بيروح لمسئولة خدمة العملاء.
-        </p>
+        {allStarted ? (
+          <div className="mt-2 text-sm font-black text-[var(--dawaa-status-success-text)]">
+            دفعة الشهر ده اتعملت للفرعين ✓
+          </div>
+        ) : (
+          <div className="mt-3 flex flex-wrap items-end gap-3 text-sm">
+            <label>
+              نشتغل على
+              <input
+                className="input-field mt-1 w-24"
+                type="number"
+                min={10}
+                max={200}
+                value={size}
+                onChange={(e) => setSize(e.target.value)}
+              />
+            </label>
+            <label>
+              مجموعة ضابطة
+              <input
+                className="input-field mt-1 w-24"
+                type="number"
+                min={0}
+                max={100}
+                value={control}
+                onChange={(e) => setControl(e.target.value)}
+              />
+            </label>
+            {BRANCHES.map((b) =>
+              started.has(b) ? (
+                <span
+                  key={b}
+                  className="rounded-lg bg-[var(--dawaa-status-success-bg)] px-3 py-2 text-xs font-black text-[var(--dawaa-status-success-text)]"
+                >
+                  دفعة {b} اتعملت
+                </span>
+              ) : (
+                <button
+                  key={b}
+                  className="btn-primary inline-flex items-center gap-1"
+                  disabled={!!starting}
+                  onClick={() => void start(b)}
+                >
+                  {starting === b ? <Loader2 size={16} className="animate-spin" /> : null}
+                  ابدأ دفعة {b}
+                </button>
+              )
+            )}
+          </div>
+        )}
+        <CsHint className="mt-2">
+          كل شهر كل فرع بياخد دفعة من العملاء اللي بيقلّوا أو بطّلوا (فئة A و B). نشتغل على أغلبهم ٣
+          شهور بعرض يناسب هو بيشتري إيه، وجزء بنسيبه من غير تواصل (مجموعة ضابطة) عشان نعرف الفرق
+          الحقيقي اللي عملته المكالمات. بيتختاروا: ٤٠٪ غايبين من ٢ لـ ٤ شهور، ٣٥٪ بيقلّوا، و٢٥٪
+          بطّلوا من أقل من سنة، الأعلى قيمة الأول. مكالماتهم بتنزل في الشيت (لحد ١٠ في اليوم لكل
+          فرع): العرض أول مرة، وبعد ٣٠ و٦٠ يوم لو لسه مااشتراش. العميل المهم بيروح لمسئولة خدمة
+          العملاء.
+        </CsHint>
       </Panel>
 
       {months.length ? (
-        <Panel>
-          <SectionTitle
-            title="النتيجة"
-            subtitle="المجموعة الضابطة مابنكلمهاش: الفرق بينها وبين اللي اشتغلنا عليهم هو اللي عملته الحضانة فعلًا"
-          />
-          <div className="mt-3 grid gap-3 lg:grid-cols-2">
-            {months.flatMap((month) =>
-              BRANCHES.map((b) => {
-                const inc = data.cohorts.find(
-                  (c) => c.cohort_month === month && c.branch === b && c.arm === 'incubate'
-                );
-                const ctl = data.cohorts.find(
-                  (c) => c.cohort_month === month && c.branch === b && c.arm === 'control'
-                );
-                if (!inc && !ctl) return null;
-                const lift = cohortLift(inc, ctl);
-                return (
-                  <div
-                    key={`${month}-${b}`}
-                    className="rounded-xl border border-[var(--dawaa-theme-border)] p-3 text-xs font-bold"
-                  >
-                    <div className="mb-2 text-sm font-black">
-                      {b} · دفعة {month.slice(0, 7)} · يوم {n(inc?.days_in ?? ctl?.days_in ?? 0)} من
-                      ٩٠
-                    </div>
-                    <table className="w-full">
-                      <thead>
-                        <tr className="text-right opacity-70">
-                          <th className="p-1" />
-                          <th className="p-1">العدد</th>
-                          <th className="p-1">رجع اشترى</th>
-                          <th className="p-1">رجع مرتين+</th>
-                          <th className="p-1">متوسط ٣٠ يوم</th>
-                          <th className="p-1">متوسط ٩٠ يوم</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {[
-                          ['اشتغلنا عليهم', inc],
-                          ['مجموعة ضابطة', ctl],
-                        ].map(([label, c]) =>
-                          c && typeof c !== 'string' ? (
-                            <tr
-                              key={label as string}
-                              className="border-t border-[var(--dawaa-theme-border)]"
-                            >
-                              <td className="p-1">{label as string}</td>
-                              <td className="p-1">{n(c.members)}</td>
-                              <td className="p-1">
-                                {n(c.returned)} ({pct(c.members ? c.returned / c.members : null)})
-                              </td>
-                              <td className="p-1">{n(c.returned_twice)}</td>
-                              <td className="p-1">{n(c.spend_30)} ج</td>
-                              <td className="p-1">{n(c.spend_90)} ج</td>
-                            </tr>
-                          ) : null
-                        )}
-                      </tbody>
-                    </table>
-                    {inc ? (
-                      <div className="mt-2 opacity-80">
-                        اتكلمنا مع {n(inc.reached)} من {n(inc.members)} · شهرهم العادي قبل ما يقلّوا{' '}
-                        {n(inc.baseline_month)} ج
-                        {lift.extraReturned != null
-                          ? ` · رجّعنا ${n(Math.max(0, lift.extraReturned))} عميل زيادة عن الضابطة`
-                          : ''}
-                        {lift.extraPerMember != null
-                          ? ` · ${lift.extraPerMember >= 0 ? 'زيادة' : 'نقص'} ${n(Math.abs(lift.extraPerMember))} ج للعميل`
-                          : ''}
-                      </div>
-                    ) : null}
+        <div className="grid gap-3 lg:grid-cols-2">
+          {months.flatMap((month) =>
+            BRANCHES.map((b) => {
+              const inc = data.cohorts.find(
+                (c) => c.cohort_month === month && c.branch === b && c.arm === 'incubate'
+              );
+              const ctl = data.cohorts.find(
+                (c) => c.cohort_month === month && c.branch === b && c.arm === 'control'
+              );
+              if (!inc && !ctl) return null;
+              const lift = cohortLift(inc, ctl);
+              const day = inc?.days_in ?? ctl?.days_in ?? 0;
+              return (
+                <Panel key={`${month}-${b}`}>
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-base font-black">{b}</span>
+                    <span className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
+                      دفعة {month.slice(0, 7)}
+                    </span>
+                    <span className="mr-auto text-xs font-black">يوم {n(day)} من ٩٠</span>
                   </div>
-                );
-              })
-            )}
-          </div>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--dawaa-theme-surface-2)]">
+                    <div
+                      className="h-full rounded-full bg-[var(--dawaa-theme-primary)]"
+                      style={{ width: `${Math.min(100, Math.round((day / 90) * 100))}%` }}
+                    />
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        ['اشتغلنا عليهم', inc],
+                        ['الضابطة (مابنكلمهاش)', ctl],
+                      ] as const
+                    ).map(([label, c]) => (
+                      <div
+                        key={label}
+                        className="rounded-xl bg-[var(--dawaa-theme-surface-2)] p-3 text-center"
+                      >
+                        <div className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
+                          {label}
+                        </div>
+                        <div className="mt-1 text-2xl font-black">
+                          {pct(c && c.members ? c.returned / c.members : null)}
+                        </div>
+                        <div className="text-xs font-bold">
+                          رجع {n(c?.returned ?? 0)} من {n(c?.members ?? 0)}
+                        </div>
+                        <div className="mt-1 text-[11px] font-bold text-[var(--dawaa-theme-muted)]">
+                          متوسط ٣٠ يوم {n(c?.spend_30 ?? 0)} ج · ٩٠ يوم {n(c?.spend_90 ?? 0)} ج
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {inc ? (
+                    <div className="mt-2 text-xs font-bold">
+                      اتكلمنا مع {n(inc.reached)} من {n(inc.members)}
+                      {lift.extraReturned != null
+                        ? ` · رجّعنا ${n(Math.max(0, lift.extraReturned))} زيادة عن الضابطة`
+                        : ''}
+                      <span className="block text-[var(--dawaa-theme-muted)]">
+                        شهرهم العادي قبل ما يقلّوا {n(inc.baseline_month)} ج
+                      </span>
+                    </div>
+                  ) : null}
+                </Panel>
+              );
+            })
+          )}
           {data.reasons.length ? (
-            <div className="mt-3 text-xs font-bold">
+            <div className="text-xs font-bold lg:col-span-2">
               <span className="font-black">ليه قلّوا أو بطّلوا (من المكالمات): </span>
               {data.reasons
                 .map(
@@ -310,15 +312,15 @@ export default function IncubationTab() {
                 .join(' · ')}
             </div>
           ) : null}
-        </Panel>
+        </div>
       ) : null}
 
-      <Panel>
-        <SectionTitle
-          title="العروض حسب نوع العميل"
-          subtitle="النوع بيتحدد من اللي اشتراه في السنة: علاج بيتكرر، أدوات أطفال، تجميل… العرض بيتكتب للعميل في مكالمته، والفرع بيطبقه على الفاتورة. التعديل بيمشي على الدفعات الجاية."
-        />
-        <div className="mt-3 space-y-2">
+      <CsFold title="العروض حسب نوع العميل" meta={`${n(offers.length)} أنواع`}>
+        <CsHint className="mb-2">
+          النوع بيتحدد من اللي اشتراه في السنة: علاج بيتكرر، أدوات أطفال، تجميل… العرض بيتكتب للعميل
+          في مكالمته، والفرع بيطبقه على الفاتورة. التعديل بيمشي على الدفعات الجاية.
+        </CsHint>
+        <div className="space-y-2">
           {offers.map((o, i) => (
             <div
               key={o.segment}
@@ -377,17 +379,21 @@ export default function IncubationTab() {
           {savingOffers ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} احفظ
           العروض
         </button>
-      </Panel>
+      </CsFold>
 
       {data.members.length ? (
         <Panel>
           <div className="flex flex-wrap items-center gap-2">
-            <SectionTitle
-              title={`عملاء دفعة ${data.members[0].cohort_month.slice(0, 7)}`}
-              subtitle="بيتحدّث كل ليلة من المبيعات ومن نتايج الشيت"
-            />
+            <h3 className="text-base font-black">
+              عملاء دفعة {data.members[0].cohort_month.slice(0, 7)}
+            </h3>
+            <span className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
+              {n(members.length)} عميل · بيتحدّث كل ليلة
+            </span>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2">
             <select
-              className="input-field mr-auto w-auto"
+              className="input-field w-auto py-1.5"
               value={branch}
               onChange={(e) => setBranch(e.target.value)}
             >
@@ -397,7 +403,7 @@ export default function IncubationTab() {
               ))}
             </select>
             <select
-              className="input-field w-auto"
+              className="input-field w-auto py-1.5"
               value={arm}
               onChange={(e) => setArm(e.target.value as typeof arm)}
             >
@@ -406,83 +412,96 @@ export default function IncubationTab() {
               <option value="">الكل</option>
             </select>
           </div>
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-right opacity-70">
-                  <th className="p-2">العميل</th>
-                  <th className="p-2">دخل وهو</th>
-                  <th className="p-2">النوع والعرض</th>
-                  <th className="p-2">المكالمات</th>
-                  <th className="p-2">من ساعة ما دخل</th>
-                  <th className="p-2">الحالة</th>
-                </tr>
-              </thead>
-              <tbody>
-                {members.slice(0, 300).map((m) => (
-                  <tr key={m.id} className="border-t border-[var(--dawaa-theme-border)] align-top">
-                    <td className="p-2">
-                      <span className="font-bold">{m.name ?? m.code}</span>
-                      <span className="block text-xs opacity-60">
-                        {m.code} · {m.branch.replace('فرع ', '')} · فئة {m.tier}
-                      </span>
-                    </td>
-                    <td className="p-2 text-xs">
-                      {STAGE_LABELS[m.entry_stage] ?? m.entry_stage}
-                      <span className="block opacity-60">شهره العادي {n(m.baseline_month)} ج</span>
-                    </td>
-                    <td className="p-2 text-xs">
-                      <span className="font-bold">{SEGMENT_LABELS[m.segment] ?? m.segment}</span>
-                      {m.arm === 'incubate' ? (
-                        <span className="block">{m.offer_text}</span>
-                      ) : (
-                        <span className="block opacity-60">ضابطة: مابنكلمهوش</span>
-                      )}
-                      {m.top_items ? (
-                        <span className="block opacity-60">كان بياخد: {m.top_items}</span>
-                      ) : null}
-                    </td>
-                    <td className="p-2 text-xs">
-                      {m.arm === 'incubate'
-                        ? `${n(m.answered_calls)} رد من ${n(m.attempts)} محاولة`
-                        : '—'}
-                      {m.leave_reason ? (
-                        <span className="block font-bold">
-                          السبب: {choiceLabel(REASON_CHOICES, m.leave_reason) ?? m.leave_reason}
-                        </span>
-                      ) : null}
-                      {m.leave_note ? (
-                        <span className="block opacity-70">{m.leave_note}</span>
-                      ) : null}
-                    </td>
-                    <td className="p-2 text-xs">
-                      {m.first_buy_after ? (
-                        <span className="text-[var(--dawaa-status-success-text)]">
-                          رجع يوم {m.first_buy_after} · {n(m.visits_after)} مرة · {n(m.spend_90)} ج
-                        </span>
-                      ) : (
-                        <span className="opacity-60">لسه مارجعش</span>
-                      )}
-                    </td>
-                    <td className="p-2 text-xs">
-                      {STATUS_LABELS[m.status]}
-                      {m.status === 'active' || m.status === 'removed' ? (
-                        <button
-                          className="mt-1 block text-[11px] font-bold underline opacity-70"
-                          disabled={busyId === m.id}
-                          onClick={() => void toggle(m)}
-                        >
-                          {m.status === 'removed' ? 'رجّعه' : 'شيله من الحضانة'}
-                        </button>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="mt-3 grid gap-2 lg:grid-cols-2">
+            {shown.map((m) => (
+              <MemberCard key={m.id} m={m} busy={busyId === m.id} onToggle={() => void toggle(m)} />
+            ))}
           </div>
+          {members.length > shown.length ? (
+            <button className="btn-secondary mt-3 w-full" onClick={() => setLimit(limit + 30)}>
+              اعرض كمان ({n(members.length - shown.length)} فاضلين)
+            </button>
+          ) : null}
         </Panel>
       ) : null}
+    </div>
+  );
+}
+
+const chip = 'rounded-full bg-[var(--dawaa-theme-surface-2)] px-2 py-0.5 text-[11px] font-black';
+
+/** عميل واحد في الدفعة: مين، دخل إزاي، عرضه، المكالمات، ورجع ولا لأ. */
+function MemberCard({
+  m,
+  busy,
+  onToggle,
+}: {
+  m: IncubationMember;
+  busy: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div
+      className={`rounded-xl border p-3 text-xs font-bold ${
+        m.first_buy_after
+          ? 'border-[var(--dawaa-status-success-border)]'
+          : 'border-[var(--dawaa-theme-border)]'
+      } ${m.status === 'removed' ? 'opacity-50' : ''}`}
+    >
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-black">{m.name ?? m.code}</div>
+          <div className="text-[var(--dawaa-theme-muted)]">
+            {m.code} · {m.branch.replace('فرع ', '')} · شهره العادي {n(m.baseline_month)} ج
+          </div>
+        </div>
+        <span className={chip}>فئة {m.tier}</span>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1">
+        <span className={chip}>{STAGE_LABELS[m.entry_stage] ?? m.entry_stage}</span>
+        <span className={chip}>{SEGMENT_LABELS[m.segment] ?? m.segment}</span>
+      </div>
+      <div className="mt-2">
+        {m.arm === 'incubate' ? (
+          m.offer_text
+        ) : (
+          <span className="text-[var(--dawaa-theme-muted)]">ضابطة: مابنكلمهوش</span>
+        )}
+      </div>
+      {m.top_items ? (
+        <div className="mt-1 truncate text-[var(--dawaa-theme-muted)]" title={m.top_items}>
+          كان بياخد: {m.top_items}
+        </div>
+      ) : null}
+      {m.leave_reason || m.leave_note ? (
+        <div className="mt-1">
+          {m.leave_reason
+            ? `السبب: ${choiceLabel(REASON_CHOICES, m.leave_reason) ?? m.leave_reason}`
+            : ''}
+          {m.leave_note ? ` · ${m.leave_note}` : ''}
+        </div>
+      ) : null}
+      <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-[var(--dawaa-theme-border)] pt-2">
+        {m.arm === 'incubate' ? (
+          <span>
+            {n(m.answered_calls)} رد من {n(m.attempts)} محاولة
+          </span>
+        ) : null}
+        {m.first_buy_after ? (
+          <span className="text-[var(--dawaa-status-success-text)]">
+            رجع {m.first_buy_after.slice(5).split('-').reverse().join('/')} · {n(m.visits_after)}{' '}
+            مرة · {n(m.spend_90)} ج
+          </span>
+        ) : (
+          <span className="text-[var(--dawaa-theme-muted)]">لسه مارجعش</span>
+        )}
+        <span className="mr-auto">{STATUS_LABELS[m.status]}</span>
+        {m.status === 'active' || m.status === 'removed' ? (
+          <button className="underline opacity-70" disabled={busy} onClick={onToggle}>
+            {m.status === 'removed' ? 'رجّعه' : 'شيله'}
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Download, FileSpreadsheet, Loader2, RefreshCw, Save, Upload, Users } from 'lucide-react';
+import { Download, FileSpreadsheet, Loader2, RefreshCw, Save, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   EmptyState,
@@ -48,6 +48,7 @@ import MorningTransfersTab from '@/components/customerService/MorningTransfersTa
 import DoctorEntryErrorsTab from '@/components/customerService/DoctorEntryErrorsTab';
 import CsLeadChecklist from '@/components/customerService/CsLeadChecklist';
 import IncubationTab from '@/components/customerService/IncubationTab';
+import CsHint, { CsFold } from '@/components/customerService/CsHint';
 import { buildUncodedNoteTasks } from '@/lib/customerServiceTasks/morning';
 import { useAuth } from '@/hooks/useAuth';
 import { normalizeRole } from '@/lib/core/permissionSystem';
@@ -176,99 +177,58 @@ export default function CustomerServiceTasks() {
       </div>
     );
 
+  // الأهم الأول: التشيك ليست والشيت والجروبات، والباقي بعدهم في نفس السطر.
+  const pageTabs: Array<{ key: string; label: string; href?: string }> = [
+    ...(settings.can_manage ? [{ key: 'lead', label: 'التشيك ليست' }] : []),
+    ...(csOnly ? [] : [{ key: 'files', label: 'ملفات الصبح' }]),
+    { key: 'mine', label: csOnly && settings.can_manage ? 'شيت المهام' : 'الشيت' },
+    { key: 'groups', label: 'الجروبات' },
+    ...(csOnly
+      ? []
+      : [
+          { key: 'purchases', label: 'فواتير امبارح' },
+          { key: 'transfers', label: 'التحويلات' },
+        ]),
+    ...(settings.can_manage
+      ? [
+          { key: 'team', label: 'الفريق والمتابعة' },
+          { key: 'incubation', label: 'الحضانة' },
+        ]
+      : []),
+    ...(checkPermission('view_reviews') ? [{ key: 'conversations', label: 'محادثات العملاء' }] : []),
+    { key: 'competition', label: 'المسابقة والكريديت' },
+    ...(isTopManager ? [{ key: 'errors', label: 'أخطاء التسجيل' }] : []),
+    ...(settings.can_manage
+      ? [{ key: 'report', label: 'تقرير خدمة العملاء', href: '/customer-service-report' }]
+      : []),
+  ];
+
   return (
     <div className="space-y-4 p-4" dir="rtl">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-black">مهام خدمة العملاء اليومية</h1>
-        <div className="mr-auto flex flex-wrap gap-2">
-          {settings.can_manage ? (
-            <button
-              className={tab === 'lead' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setTab('lead')}
-            >
-              التشيك ليست
-            </button>
-          ) : null}
-          {csOnly ? null : (
-            <button
-              className={tab === 'files' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setTab('files')}
-            >
-              ملفات الصبح
-            </button>
+      <div className="space-y-2">
+        <h1 className="text-lg font-black">مهام خدمة العملاء اليومية</h1>
+        {/* سطر واحد بيتسحب بالصباع بدل ٣ سطور زراير */}
+        <nav className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {pageTabs.map((t) =>
+            t.href ? (
+              <Link
+                key={t.key}
+                to={t.href}
+                className="btn-secondary shrink-0 whitespace-nowrap rounded-full px-4 py-1.5"
+              >
+                {t.label}
+              </Link>
+            ) : (
+              <button
+                key={t.key}
+                className={`${tab === t.key ? 'btn-primary' : 'btn-secondary'} shrink-0 whitespace-nowrap rounded-full px-4 py-1.5`}
+                onClick={() => setTab(t.key as PageTab)}
+              >
+                {t.label}
+              </button>
+            )
           )}
-          <button
-            className={tab === 'mine' ? 'btn-primary' : 'btn-secondary'}
-            onClick={() => setTab('mine')}
-          >
-            {csOnly && settings.can_manage ? 'شيت المهام' : 'الشيت'}
-          </button>
-          {csOnly ? null : (
-            <button
-              className={tab === 'purchases' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setTab('purchases')}
-            >
-              فواتير امبارح
-            </button>
-          )}
-          {csOnly ? null : (
-            <button
-              className={tab === 'transfers' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setTab('transfers')}
-            >
-              التحويلات
-            </button>
-          )}
-          <button
-            className={tab === 'groups' ? 'btn-primary' : 'btn-secondary'}
-            onClick={() => setTab('groups')}
-          >
-            الجروبات
-          </button>
-          {isTopManager ? (
-            <button
-              className={tab === 'errors' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setTab('errors')}
-            >
-              أخطاء التسجيل
-            </button>
-          ) : null}
-          {settings.can_manage ? (
-            <Link className="btn-secondary" to="/customer-service-report">
-              تقرير خدمة العملاء
-            </Link>
-          ) : null}
-          {settings.can_manage ? (
-            <button
-              className={tab === 'team' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setTab('team')}
-            >
-              الفريق والمتابعة
-            </button>
-          ) : null}
-          {settings.can_manage ? (
-            <button
-              className={tab === 'incubation' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setTab('incubation')}
-            >
-              الحضانة
-            </button>
-          ) : null}
-          {checkPermission('view_reviews') ? (
-            <button
-              className={tab === 'conversations' ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => setTab('conversations')}
-            >
-              محادثات العملاء
-            </button>
-          ) : null}
-          <button
-            className={tab === 'competition' ? 'btn-primary' : 'btn-secondary'}
-            onClick={() => setTab('competition')}
-          >
-            المسابقة والكريديت
-          </button>
-        </div>
+        </nav>
       </div>
       {tab === 'lead' && settings.can_manage ? (
         <CsLeadChecklist today={today} settings={settings} />
@@ -836,11 +796,166 @@ function TeamTab({
   return (
     <div className="space-y-4">
       <Panel>
-        <SectionTitle
-          icon={<Users size={18} />}
-          title="الفريق والإعدادات"
-          subtitle="كل واحدة شغالة على فرع الشهر ده، والفروع بتتبدّل أول كل شهر لوحدها"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <SectionTitle title="الشغل اتعمل إزاي" subtitle={`من ${from} لحد النهارده`} />
+          <input
+            className="input-field mr-auto w-auto"
+            type="date"
+            value={from}
+            max={today}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+        </div>
+        {overviewError ? (
+          <LoadError message={overviewError} onRetry={() => void loadOv()} />
+        ) : !overview ? (
+          <div className="flex justify-center p-6">
+            <Loader2 className="animate-spin" />
+          </div>
+        ) : (
+          <div className="mt-3 space-y-4">
+            <details className="group mt-3 rounded-lg border border-[var(--dawaa-theme-border)]">
+              <summary className="cursor-pointer p-3 font-semibold">
+                <span className="group-open:hidden">عرض</span>
+                <span className="hidden group-open:inline">إخفاء</span> تفاصيل أداء الفريق (
+                {overview.members.length})
+              </summary>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-right opacity-70">
+                      <th className="p-2">الاسم</th>
+                      <th className="p-2">مهام</th>
+                      <th className="p-2">اتعملت</th>
+                      <th className="p-2">رد</th>
+                      <th className="p-2">مردش</th>
+                      <th className="p-2">هيشتري / أوردر</th>
+                      <th className="p-2">شكاوى</th>
+                      <th className="p-2">اشترى خلال أسبوع</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {overview.members.map((m) => (
+                      <tr
+                        key={m.staff_account_id ?? m.name}
+                        className="border-t border-[var(--dawaa-theme-border)]"
+                      >
+                        <td className="p-2 font-bold">{m.name}</td>
+                        <td className="p-2">{m.tasks}</td>
+                        <td className="p-2">
+                          {m.done} {m.tasks ? `(${Math.round((m.done / m.tasks) * 100)}%)` : ''}
+                        </td>
+                        <td className="p-2">
+                          {m.reached ?? 0}{' '}
+                          {m.done ? `(${Math.round(((m.reached ?? 0) / m.done) * 100)}%)` : ''}
+                        </td>
+                        <td className="p-2">{m.no_answer}</td>
+                        <td className="p-2">{m.will_buy ?? 0}</td>
+                        <td className="p-2">{m.complaints}</td>
+                        <td className="p-2">{m.bought_after}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {overview.by_source.map((s) => (
+                <SourceStat
+                  key={s.source}
+                  label={sourceLabel(s.source)}
+                  tasks={s.tasks}
+                  done={s.done}
+                  reached={s.reached}
+                />
+              ))}
+            </div>
+            {overview.outcomes?.length || overview.reasons?.length ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1 font-bold">العملا قالوا إيه</div>
+                  {(overview.outcomes ?? []).map((o) => (
+                    <div key={o.outcome} className="flex justify-between text-sm">
+                      <span>{choiceLabel(OUTCOME_CHOICES, o.outcome) ?? o.outcome}</span>
+                      <b>{o.n}</b>
+                    </div>
+                  ))}
+                </div>
+                <div>
+                  <div className="mb-1 font-bold">الأسباب (حسب نوع المكالمة)</div>
+                  {(overview.reasons ?? []).map((x) => (
+                    <div
+                      key={`${x.reason_code}-${x.source}`}
+                      className="flex justify-between text-sm"
+                    >
+                      <span>
+                        {choiceLabel(REASON_CHOICES, x.reason_code) ?? x.reason_code} ·{' '}
+                        <span className="opacity-70">{sourceLabel(x.source)}</span>
+                      </span>
+                      <b>{x.n}</b>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {overview.complaints.length ? (
+              <div>
+                <div className="mb-1 font-bold">الشكاوى</div>
+                <ul className="space-y-1 text-sm">
+                  {overview.complaints.map((c, i) => (
+                    <li key={i}>
+                      {c.queue_date} · {c.branch.replace('فرع ', '')} · {c.customer_name} (
+                      {c.customer_code}) — {choiceLabel(REASON_CHOICES, c.reason_code) ?? ''}{' '}
+                      {c.result_note ?? (c.reason_code ? '' : 'من غير ملاحظة')} · {c.by_name}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <div className="mb-1 font-bold">المتابعات الجاية (٧ أيام)</div>
+                {overview.upcoming.length ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {overview.upcoming.map((u) => (
+                      <span key={u.day} className="rounded-full bg-[var(--dawaa-theme-surface-2)] px-2.5 py-1 text-xs font-bold">
+                        {u.day.slice(5).split('-').reverse().join('/')}: <b>{u.n}</b>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-sm opacity-60">مفيش</div>
+                )}
+              </div>
+              <div>
+                <div className="mb-1 font-bold">تصدير المحادثات (آخر ٧ أيام)</div>
+                {overview.chat_exports.length ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {overview.chat_exports.map((c) => (
+                      <span key={`${c.day}-${c.branch}`} className="rounded-full bg-[var(--dawaa-theme-surface-2)] px-2.5 py-1 text-xs font-bold">
+                        {c.day.slice(5).split('-').reverse().join('/')} ·{' '}
+                        {c.branch.replace('فرع ', '')}: <b>{c.n}</b>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-sm text-[var(--dawaa-status-warning-text)]">
+                    مفيش أي تصدير اترفع
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </Panel>
+
+      <CsFold
+        title="الفريق والإعدادات"
+        meta={members
+              .map((m) => `${m.name ?? ''} · ${(m.branch ?? 'الفرعين').replace('فرع ', '')}${m.on_leave ? ' (إجازة)' : ''}`)
+              .join('، ')}
+      >
+
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="text-sm">
             أقل فاتورة للاطمئنان (ج)
@@ -957,7 +1072,7 @@ function TeamTab({
               ضيف
             </button>
           </div>
-          <p className="text-xs opacity-70">
+          <CsHint>
             كل فرع بياخد مهامه للي شغالين عليه. لو فرع مالوش حد النهارده (إجازة)، الموجودين بيتقسم
             عليهم الفرعين لحد ما ترجع. اللي بتضيفه هنا بياخد مهام. عشان يفتح الصفحة لازم يكون معاه
             «مهام خدمة العملاء اليومية» من{' '}
@@ -965,7 +1080,7 @@ function TeamTab({
               صلاحيات الحسابات
             </Link>
             ، و«إدارة مهام خدمة العملاء» لو هيشوف الفريق كله.
-          </p>
+          </CsHint>
         </div>
         <button
           className="btn-primary mt-3 inline-flex items-center gap-1"
@@ -974,13 +1089,16 @@ function TeamTab({
         >
           {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} احفظ
         </button>
-      </Panel>
+      </CsFold>
 
-      <Panel>
-        <SectionTitle
-          title="مسئولة خدمة العملاء"
-          subtitle="بتاخد كل يوم أهم العملاء (أعلى ١٠٪ صرف) اللي بدأوا يقلّوا أو بطّلوا، والشكاوى اللي اتأجلت. مهامها مش من حصة الفريق."
-        />
+      <CsFold
+        title="مسئولة خدمة العملاء"
+        meta={`${settings.lead_name ?? 'مفيش'} · لحد ${settings.lead_daily_cap ?? 10} مهمة في اليوم`}
+      >
+        <CsHint className="mb-2">
+          بتاخد كل يوم أهم العملاء (أعلى ١٠٪ صرف) اللي بدأوا يقلّوا أو بطّلوا، والشكاوى اللي
+          اتأجلت. مهامها مش من حصة الفريق.
+        </CsHint>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="text-sm">
             المسئولة
@@ -1019,154 +1137,42 @@ function TeamTab({
         >
           {savingLead ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} احفظ
         </button>
-      </Panel>
+      </CsFold>
+    </div>
+  );
+}
 
-      <Panel>
-        <div className="flex flex-wrap items-center gap-2">
-          <SectionTitle title="الشغل اتعمل إزاي" subtitle={`من ${from} لحد النهارده`} />
-          <input
-            className="input-field mr-auto w-auto"
-            type="date"
-            value={from}
-            max={today}
-            onChange={(e) => setFrom(e.target.value)}
-          />
-        </div>
-        {overviewError ? (
-          <LoadError message={overviewError} onRetry={() => void loadOv()} />
-        ) : !overview ? (
-          <div className="flex justify-center p-6">
-            <Loader2 className="animate-spin" />
-          </div>
-        ) : (
-          <div className="mt-3 space-y-4">
-            <details className="group mt-3 rounded-lg border border-[var(--dawaa-theme-border)]">
-              <summary className="cursor-pointer p-3 font-semibold">
-                <span className="group-open:hidden">عرض</span>
-                <span className="hidden group-open:inline">إخفاء</span> تفاصيل أداء الفريق (
-                {overview.members.length})
-              </summary>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-right opacity-70">
-                      <th className="p-2">الاسم</th>
-                      <th className="p-2">مهام</th>
-                      <th className="p-2">اتعملت</th>
-                      <th className="p-2">رد</th>
-                      <th className="p-2">مردش</th>
-                      <th className="p-2">هيشتري / أوردر</th>
-                      <th className="p-2">شكاوى</th>
-                      <th className="p-2">اشترى خلال أسبوع</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {overview.members.map((m) => (
-                      <tr
-                        key={m.staff_account_id ?? m.name}
-                        className="border-t border-[var(--dawaa-theme-border)]"
-                      >
-                        <td className="p-2 font-bold">{m.name}</td>
-                        <td className="p-2">{m.tasks}</td>
-                        <td className="p-2">
-                          {m.done} {m.tasks ? `(${Math.round((m.done / m.tasks) * 100)}%)` : ''}
-                        </td>
-                        <td className="p-2">
-                          {m.reached ?? 0}{' '}
-                          {m.done ? `(${Math.round(((m.reached ?? 0) / m.done) * 100)}%)` : ''}
-                        </td>
-                        <td className="p-2">{m.no_answer}</td>
-                        <td className="p-2">{m.will_buy ?? 0}</td>
-                        <td className="p-2">{m.complaints}</td>
-                        <td className="p-2">{m.bought_after}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </details>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {overview.by_source.map((s) => (
-                <MiniBox
-                  key={s.source}
-                  label={sourceLabel(s.source)}
-                  value={`${s.done} / ${s.tasks}${s.reached != null ? ` · رد ${s.reached}` : ''}`}
-                />
-              ))}
-            </div>
-            {overview.outcomes?.length || overview.reasons?.length ? (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <div className="mb-1 font-bold">العملا قالوا إيه</div>
-                  {(overview.outcomes ?? []).map((o) => (
-                    <div key={o.outcome} className="flex justify-between text-sm">
-                      <span>{choiceLabel(OUTCOME_CHOICES, o.outcome) ?? o.outcome}</span>
-                      <b>{o.n}</b>
-                    </div>
-                  ))}
-                </div>
-                <div>
-                  <div className="mb-1 font-bold">الأسباب (حسب نوع المكالمة)</div>
-                  {(overview.reasons ?? []).map((x) => (
-                    <div
-                      key={`${x.reason_code}-${x.source}`}
-                      className="flex justify-between text-sm"
-                    >
-                      <span>
-                        {choiceLabel(REASON_CHOICES, x.reason_code) ?? x.reason_code} ·{' '}
-                        <span className="opacity-70">{sourceLabel(x.source)}</span>
-                      </span>
-                      <b>{x.n}</b>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-            {overview.complaints.length ? (
-              <div>
-                <div className="mb-1 font-bold">الشكاوى</div>
-                <ul className="space-y-1 text-sm">
-                  {overview.complaints.map((c, i) => (
-                    <li key={i}>
-                      {c.queue_date} · {c.branch.replace('فرع ', '')} · {c.customer_name} (
-                      {c.customer_code}) — {choiceLabel(REASON_CHOICES, c.reason_code) ?? ''}{' '}
-                      {c.result_note ?? (c.reason_code ? '' : 'من غير ملاحظة')} · {c.by_name}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <div className="mb-1 font-bold">المتابعات الجاية (٧ أيام)</div>
-                {overview.upcoming.length ? (
-                  overview.upcoming.map((u) => (
-                    <div key={u.day} className="text-sm">
-                      {u.day}: {u.n}
-                    </div>
-                  ))
-                ) : (
-                  <div className="text-sm opacity-60">مفيش</div>
-                )}
-              </div>
-              <div>
-                <div className="mb-1 font-bold">تصدير المحادثات (آخر ٧ أيام)</div>
-                {overview.chat_exports.length ? (
-                  overview.chat_exports.map((c) => (
-                    <div key={`${c.day}-${c.branch}`} className="text-sm">
-                      {c.day} · {c.branch}: {c.n}
-                    </div>
-                  ))
-                ) : (
-                  <div className="text-sm text-[var(--dawaa-status-warning-text)]">
-                    مفيش أي تصدير اترفع
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-      </Panel>
+/** نوع مكالمة واحد: كام مهمة، اتعمل منها كام، وكام رد. */
+function SourceStat({
+  label,
+  tasks,
+  done,
+  reached,
+}: {
+  label: string;
+  tasks: number;
+  done: number;
+  reached?: number | null;
+}) {
+  const ratio = tasks ? Math.min(1, done / tasks) : 0;
+  return (
+    <div className="rounded-xl border border-[var(--dawaa-theme-border)] p-3">
+      <div className="flex items-baseline gap-2">
+        <span className="text-sm font-black">{label}</span>
+        <span className="mr-auto text-xs font-bold text-[var(--dawaa-theme-muted)]">
+          {tasks.toLocaleString('ar-EG')} مهمة
+        </span>
+      </div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--dawaa-theme-surface-2)]">
+        <div
+          className="h-full rounded-full bg-[var(--dawaa-theme-primary)]"
+          style={{ width: `${Math.round(ratio * 100)}%` }}
+        />
+      </div>
+      <div className="mt-1 text-xs font-bold">
+        اتعمل {done.toLocaleString('ar-EG')} ({Math.round(ratio * 100).toLocaleString('ar-EG')}٪)
+        {reached != null ? ` · رد ${reached.toLocaleString('ar-EG')}` : ''}
+      </div>
     </div>
   );
 }

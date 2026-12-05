@@ -17,6 +17,7 @@ import {
   listReviewSamples,
   type ReviewSample,
 } from '@/lib/evaluationLab/reviewSamples';
+import CsHint from '@/components/customerService/CsHint';
 import { useAuth } from '@/hooks/useAuth';
 
 // تبويب «التشيك ليست» في مهام خدمة العملاء: يوم مسئولة خدمة العملاء بند بند، وجنب كل بند رقمه الحي وزرار يفتحه.
@@ -153,10 +154,10 @@ export default function CsLeadChecklist({
         <div className="flex flex-wrap items-center gap-3">
           <div>
             <h2 className="text-lg font-black">التشيك ليست اليومية لخدمة العملاء</h2>
-            <p className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
+            <CsHint>
               البند بيتعلّم لوحده لما البيانات تقول إنه خلص، والباقي علّميه بعد ما تخلصيه. المدير
-              العام بيشوف اللي اتعلّم.
-            </p>
+              العام بيشوف اللي اتعلّم. اللي خلص بيتلم تحت كل جزء.
+            </CsHint>
           </div>
           <div className="mr-auto flex items-center gap-2">
             <span className="rounded-full bg-[var(--dawaa-status-success-bg)] px-3 py-1 text-sm font-black text-[var(--dawaa-status-success-text)]">
@@ -186,6 +187,7 @@ export default function CsLeadChecklist({
 
       {LEAD_SLOTS.map((slot) => {
         const list = items.filter((item) => item.slot === slot.key);
+        const finished = list.filter(isDone);
         return (
           <section key={slot.key} className="dawaa-card p-4">
             <div className="mb-2 flex items-baseline gap-2">
@@ -197,88 +199,122 @@ export default function CsLeadChecklist({
               </span>
             </div>
             <div className="space-y-2">
-              {list.map((item) => {
-                const done = isDone(item);
-                const tick = mine.get(item.key);
-                const byOthers = others.filter((r) => r.item_key === item.key);
-                return (
-                  <div
-                    key={item.key}
-                    className={`rounded-xl border p-3 ${
-                      done
-                        ? 'border-[var(--dawaa-status-success-border)] bg-[var(--dawaa-status-success-bg)]'
-                        : item.urgent
-                          ? 'border-[var(--dawaa-status-danger-border)]'
-                          : 'border-[var(--dawaa-theme-border)]'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-start gap-3">
-                      <button
-                        type="button"
-                        className="mt-0.5 disabled:opacity-50"
-                        onClick={() => void toggle(item)}
-                        disabled={busy === item.key || (item.auto && !tick)}
-                        aria-label={tick ? 'شيلي العلامة' : 'علّمي إنها خلصت'}
-                        title={item.auto && !tick ? 'خلصت لوحدها من البيانات' : undefined}
-                      >
-                        {busy === item.key ? (
-                          <Loader2 className="h-5 w-5 animate-spin" />
-                        ) : done ? (
-                          <CheckCircle2 className="h-5 w-5 text-[var(--dawaa-status-success-text)]" />
-                        ) : (
-                          <Circle className="h-5 w-5 text-[var(--dawaa-theme-muted)]" />
-                        )}
-                      </button>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-black">{item.title}</div>
-                        <div className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
-                          {item.todo}
+              {list
+                .filter((x) => !isDone(x))
+                .map((item) => {
+                  const done = isDone(item);
+                  const tick = mine.get(item.key);
+                  const byOthers = others.filter((r) => r.item_key === item.key);
+                  return (
+                    <div
+                      key={item.key}
+                      className={`rounded-xl border p-3 ${
+                        done
+                          ? 'border-[var(--dawaa-status-success-border)] bg-[var(--dawaa-status-success-bg)]'
+                          : item.urgent
+                            ? 'border-[var(--dawaa-status-danger-border)]'
+                            : 'border-[var(--dawaa-theme-border)]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start gap-3">
+                        <button
+                          type="button"
+                          className="mt-0.5 disabled:opacity-50"
+                          onClick={() => void toggle(item)}
+                          disabled={busy === item.key || (item.auto && !tick)}
+                          aria-label={tick ? 'شيلي العلامة' : 'علّمي إنها خلصت'}
+                          title={item.auto && !tick ? 'خلصت لوحدها من البيانات' : undefined}
+                        >
+                          {busy === item.key ? (
+                            <Loader2 className="h-5 w-5 animate-spin" />
+                          ) : done ? (
+                            <CheckCircle2 className="h-5 w-5 text-[var(--dawaa-status-success-text)]" />
+                          ) : (
+                            <Circle className="h-5 w-5 text-[var(--dawaa-theme-muted)]" />
+                          )}
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-black">{item.title}</div>
+                          <div className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
+                            {item.todo}
+                          </div>
+                          {item.metric ? (
+                            <div
+                              className={`mt-1 text-xs font-black ${
+                                item.urgent && !done ? 'text-[var(--dawaa-status-danger-text)]' : ''
+                              }`}
+                            >
+                              {item.metric}
+                            </div>
+                          ) : null}
+                          {tick ? (
+                            <div className="mt-1 text-[11px] font-bold text-[var(--dawaa-status-success-text)]">
+                              علّمتيها {time(tick.done_at)}
+                            </div>
+                          ) : item.auto ? (
+                            <div className="mt-1 text-[11px] font-bold text-[var(--dawaa-status-success-text)]">
+                              خلصت لوحدها من البيانات
+                            </div>
+                          ) : null}
+                          {byOthers.map((r) => (
+                            <div key={r.staff_account_id} className="mt-1 text-[11px] font-bold">
+                              {r.name} علّمتها {time(r.done_at)}
+                              {r.note ? `: ${r.note}` : ''}
+                            </div>
+                          ))}
+                          {item.needsNote ? (
+                            <textarea
+                              className="mt-2 w-full rounded-xl border p-2 text-sm"
+                              rows={2}
+                              maxLength={500}
+                              value={note}
+                              onChange={(e) => setNote(e.target.value)}
+                              placeholder="مثال: الفريق خلّص ٩٠٪، في شكوى في الشامي محتاجة قرار في الخصم…"
+                            />
+                          ) : null}
                         </div>
-                        {item.metric ? (
-                          <div
-                            className={`mt-1 text-xs font-black ${
-                              item.urgent && !done ? 'text-[var(--dawaa-status-danger-text)]' : ''
-                            }`}
-                          >
-                            {item.metric}
-                          </div>
-                        ) : null}
-                        {tick ? (
-                          <div className="mt-1 text-[11px] font-bold text-[var(--dawaa-status-success-text)]">
-                            علّمتيها {time(tick.done_at)}
-                          </div>
-                        ) : item.auto ? (
-                          <div className="mt-1 text-[11px] font-bold text-[var(--dawaa-status-success-text)]">
-                            خلصت لوحدها من البيانات
-                          </div>
-                        ) : null}
-                        {byOthers.map((r) => (
-                          <div key={r.staff_account_id} className="mt-1 text-[11px] font-bold">
-                            {r.name} علّمتها {time(r.done_at)}
-                            {r.note ? `: ${r.note}` : ''}
-                          </div>
-                        ))}
-                        {item.needsNote ? (
-                          <textarea
-                            className="mt-2 w-full rounded-xl border p-2 text-sm"
-                            rows={2}
-                            maxLength={500}
-                            value={note}
-                            onChange={(e) => setNote(e.target.value)}
-                            placeholder="مثال: الفريق خلّص ٩٠٪، في شكوى في الشامي محتاجة قرار في الخصم…"
-                          />
+                        {item.key !== 'day_summary' ? (
+                          <Link to={item.link} className="btn-secondary text-xs">
+                            افتح
+                          </Link>
                         ) : null}
                       </div>
-                      {item.key !== 'day_summary' ? (
-                        <Link to={item.link} className="btn-secondary text-xs">
-                          افتح
-                        </Link>
-                      ) : null}
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
             </div>
+            {finished.length ? (
+              <details className="mt-2 rounded-xl bg-[var(--dawaa-status-success-bg)] px-3 py-2">
+                <summary className="cursor-pointer select-none text-xs font-black text-[var(--dawaa-status-success-text)]">
+                  {finished.length === list.length ? 'كله خلص' : 'خلص'} ✓ (
+                  {finished.length.toLocaleString('ar-EG')})
+                </summary>
+                <ul className="mt-1 space-y-1">
+                  {finished.map((item) => {
+                    const tick = mine.get(item.key);
+                    return (
+                      <li key={item.key} className="flex items-center gap-2 text-xs font-bold">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--dawaa-status-success-text)]" />
+                        <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                        <span className="text-[11px] text-[var(--dawaa-theme-muted)]">
+                          {tick ? time(tick.done_at) : 'من البيانات'}
+                        </span>
+                        {tick ? (
+                          <button
+                            type="button"
+                            className="text-[11px] underline opacity-70"
+                            disabled={busy === item.key}
+                            onClick={() => void toggle(item)}
+                          >
+                            رجّعها
+                          </button>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </details>
+            ) : null}
           </section>
         );
       })}
