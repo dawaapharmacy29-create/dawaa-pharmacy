@@ -19,6 +19,7 @@ import {
 } from '@/lib/evaluationLab/reviewSamples';
 import { loadQuality, type QualityData } from '@/lib/customerServiceTasks/quality';
 import { loadRouting, needsDecision } from '@/lib/customerServiceTasks/routing';
+import { loadOwnerNotes, unseenNotes } from '@/lib/customerServiceTasks/ownerNotes';
 import CsHint from '@/components/customerService/CsHint';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -49,6 +50,7 @@ export default function CsLeadChecklist({
   const [firstLoad, setFirstLoad] = useState(true);
   const [ticks, setTicks] = useState<LeadTicks | null>(null);
   const [quality, setQuality] = useState<QualityData | null>(null);
+  const [ownerNotes, setOwnerNotes] = useState<number | null>(null);
   const [routing, setRouting] = useState<{ needsCustomer: number; stuckRequests: number } | null>(
     null
   );
@@ -59,13 +61,15 @@ export default function CsLeadChecklist({
   const load = useCallback(async () => {
     setLoading(true);
     // كل جزء لوحده: لو حاجة وقعت الباقي يفضل ظاهر.
-    const [ov, sm, tk, ql, rt] = await Promise.allSettled([
+    const [ov, sm, tk, ql, rt, on] = await Promise.allSettled([
       loadOverview(today, today),
       canCamera ? listReviewSamples(cycleStartOf(today)) : Promise.resolve([] as ReviewSample[]),
       loadLeadTicks(today),
       loadQuality(null),
       loadRouting(1),
+      loadOwnerNotes(),
     ]);
+    setOwnerNotes(on.status === 'fulfilled' ? unseenNotes(on.value.notes) : null);
     setRouting(
       rt.status === 'fulfilled'
         ? {
@@ -123,6 +127,7 @@ export default function CsLeadChecklist({
             ? undefined
             : null,
         routing: routing ?? (firstLoad ? undefined : null),
+        ownerNotes: ownerNotes ?? (firstLoad ? undefined : null),
         myTasks:
           overview && settings.lead_staff_account_id === settings.me
             ? (() => {
@@ -137,6 +142,7 @@ export default function CsLeadChecklist({
     samples,
     quality,
     routing,
+    ownerNotes,
     firstLoad,
     settings.members,
     settings.lead_staff_account_id,
