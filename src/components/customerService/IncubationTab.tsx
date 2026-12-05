@@ -412,7 +412,7 @@ export default function IncubationTab() {
               <option value="">الكل</option>
             </select>
           </div>
-          <div className="mt-3 grid gap-2 lg:grid-cols-2">
+          <div className="mt-3 grid grid-cols-1 gap-2 lg:grid-cols-2">
             {shown.map((m) => (
               <MemberCard key={m.id} m={m} busy={busyId === m.id} onToggle={() => void toggle(m)} />
             ))}
@@ -442,7 +442,7 @@ function MemberCard({
 }) {
   return (
     <div
-      className={`rounded-xl border p-3 text-xs font-bold ${
+      className={`min-w-0 rounded-xl border p-3 text-xs font-bold ${
         m.first_buy_after
           ? 'border-[var(--dawaa-status-success-border)]'
           : 'border-[var(--dawaa-theme-border)]'

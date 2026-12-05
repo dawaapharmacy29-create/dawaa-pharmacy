@@ -859,7 +859,7 @@ function TeamTab({
                 </table>
               </div>
             </details>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               {overview.by_source.map((s) => (
                 <SourceStat
                   key={s.source}
@@ -1160,7 +1160,7 @@ function SourceStat({
       <div className="flex items-baseline gap-2">
         <span className="text-sm font-black">{label}</span>
         <span className="mr-auto text-xs font-bold text-[var(--dawaa-theme-muted)]">
-          {tasks.toLocaleString('ar-EG')} مهمة
+          {Math.round(ratio * 100).toLocaleString('ar-EG')}٪
         </span>
       </div>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--dawaa-theme-surface-2)]">
@@ -1170,7 +1170,7 @@ function SourceStat({
         />
       </div>
       <div className="mt-1 text-xs font-bold">
-        اتعمل {done.toLocaleString('ar-EG')} ({Math.round(ratio * 100).toLocaleString('ar-EG')}٪)
+        اتعمل {done.toLocaleString('ar-EG')} من {tasks.toLocaleString('ar-EG')}
         {reached != null ? ` · رد ${reached.toLocaleString('ar-EG')}` : ''}
       </div>
     </div>
