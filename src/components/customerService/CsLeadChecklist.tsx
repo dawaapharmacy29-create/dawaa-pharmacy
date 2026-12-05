@@ -17,6 +17,7 @@ import {
   listReviewSamples,
   type ReviewSample,
 } from '@/lib/evaluationLab/reviewSamples';
+import { loadQuality, type QualityData } from '@/lib/customerServiceTasks/quality';
 import CsHint from '@/components/customerService/CsHint';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -46,6 +47,7 @@ export default function CsLeadChecklist({
   const [samples, setSamples] = useState<ReviewSample[] | null>(null);
   const [firstLoad, setFirstLoad] = useState(true);
   const [ticks, setTicks] = useState<LeadTicks | null>(null);
+  const [quality, setQuality] = useState<QualityData | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [note, setNote] = useState('');
@@ -53,11 +55,13 @@ export default function CsLeadChecklist({
   const load = useCallback(async () => {
     setLoading(true);
     // كل جزء لوحده: لو حاجة وقعت الباقي يفضل ظاهر.
-    const [ov, sm, tk] = await Promise.allSettled([
+    const [ov, sm, tk, ql] = await Promise.allSettled([
       loadOverview(today, today),
       canCamera ? listReviewSamples(cycleStartOf(today)) : Promise.resolve([] as ReviewSample[]),
       loadLeadTicks(today),
+      loadQuality(null),
     ]);
+    setQuality(ql.status === 'fulfilled' ? ql.value : null);
     setOverview(ov.status === 'fulfilled' ? ov.value : null);
     setSamples(
       sm.status !== 'fulfilled'
@@ -95,6 +99,16 @@ export default function CsLeadChecklist({
         conversationsToReview: (samples ?? []).filter(
           (s) => s.kind === 'conversation' && s.status === 'to_review'
         ).length,
+        quality: quality
+          ? {
+              day: quality.day,
+              sheets: quality.sheets,
+              samples: quality.samples.length,
+              pending: quality.samples.filter((s) => s.status === 'pending').length,
+            }
+          : firstLoad
+            ? undefined
+            : null,
         myTasks:
           overview && settings.lead_staff_account_id === settings.me
             ? (() => {
@@ -107,6 +121,8 @@ export default function CsLeadChecklist({
     ).filter((item) => canCamera || item.key !== 'camera_reviews');
   }, [
     samples,
+    quality,
+    firstLoad,
     settings.members,
     settings.lead_staff_account_id,
     settings.me,

@@ -72,12 +72,9 @@ function Item({
 export default function MorningChecklist({
   tasks,
   canReviewConversations,
-  withPurchases = true,
 }: {
   tasks: DailyTask[] | null;
   canReviewConversations?: boolean;
-  /** مسئولة خدمة العملاء مالهاش دعوة بالملفات والمشتريات والتحويلات، فخطواتها بتبدأ من العملاء الجدد. */
-  withPurchases?: boolean;
 }) {
   const [purchases, setPurchases] = useState<Count>(null);
   const [transfers, setTransfers] = useState<Count>(null);
@@ -85,7 +82,6 @@ export default function MorningChecklist({
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    if (!withPurchases) return;
     // ملفات الصبح لوحدها، عشان لو فشلت ماتوقفش باقي البنود.
     loadMorningUploads()
       .then((u) => {
@@ -102,7 +98,7 @@ export default function MorningChecklist({
       setPurchases({ done: 0, total: 0 });
       setTransfers({ done: 0, total: 0 });
     }
-  }, [withPurchases]);
+  }, []);
   useEffect(() => {
     void load();
   }, [load]);
@@ -112,26 +108,10 @@ export default function MorningChecklist({
   const count = (list: DailyTask[] | null): Count =>
     list ? { done: list.filter((t) => t.result).length, total: list.length } : null;
 
-  const steps: Array<[string, Count]> = [
-    ...(withPurchases
-      ? ([
-          ['files', files],
-          ['purchases', purchases],
-          ['transfers', transfers],
-        ] as Array<[string, Count]>)
-      : []),
-    ['new', count(newOnes)],
-    ['others', count(others)],
-  ];
-  const doneSteps = steps.filter(([, c]) => isDone(c)).length;
+  const steps = [files, purchases, transfers, count(newOnes), count(others)];
+  const doneSteps = steps.filter((c) => isDone(c)).length;
   // البنود "مفيش" (صفر من صفر) بتتحسب خلصت؛ لو لسه بتحمل مانعلّمش حاجة إنها الحالية.
-  const current = steps.some(([, c]) => c === null)
-    ? ''
-    : (steps.find(([, c]) => !isDone(c))?.[0] ?? '');
-  const num = (key: string) => {
-    const i = steps.findIndex(([k]) => k === key);
-    return i < 0 ? steps.length + 1 : i + (withPurchases ? 0 : 1);
-  };
+  const current = steps.some((c) => c === null) ? -1 : steps.findIndex((c) => !isDone(c));
 
   return (
     <Panel>
@@ -148,51 +128,47 @@ export default function MorningChecklist({
           </span>
         </summary>
         <div className="mt-3 grid gap-1.5 lg:grid-cols-2">
-          {withPurchases ? (
-            <>
-              <Item
-                n={0}
-                current={current === 'files'}
-                title="ارفعي ملفات الصبح الأول"
-                hint="المبيعات وأصنافها والعملاء والمشتريات. بعدها دوسي «جهّز مهام النهارده» عشان كل حاجة تظهر صح"
-                count={files}
-                to="/customer-service-tasks?tab=files"
-              />
-              <Item
-                n={1}
-                current={current === 'purchases'}
-                title="راجعي فواتير مشتريات امبارح"
-                hint="من ٩ الصبح امبارح لـ ٩ الصبح النهارده لفرعك: اعتماد أو تعديل أو فيها مشكلة"
-                count={purchases}
-                to="/customer-service-tasks?tab=purchases"
-              />
-              <Item
-                n={2}
-                current={current === 'transfers'}
-                title="راجعي التحويلات بين الفرعين"
-                hint="كل شراء من الفرع التاني قصاد فاتورة البيع بتاعته: الأصناف والكميات"
-                count={transfers}
-                to="/customer-service-tasks?tab=transfers"
-              />
-            </>
-          ) : null}
           <Item
-            n={num('new')}
-            current={current === 'new'}
+            n={0}
+            current={current === 0}
+            title="ارفعي ملفات الصبح الأول"
+            hint="المبيعات وأصنافها والعملاء والمشتريات. بعدها دوسي «جهّز مهام النهارده» عشان كل حاجة تظهر صح"
+            count={files}
+            to="/customer-service-tasks?tab=files"
+          />
+          <Item
+            n={1}
+            current={current === 1}
+            title="راجعي فواتير مشتريات امبارح"
+            hint="من ٩ الصبح امبارح لـ ٩ الصبح النهارده لفرعك: اعتماد أو تعديل أو فيها مشكلة"
+            count={purchases}
+            to="/customer-service-tasks?tab=purchases"
+          />
+          <Item
+            n={2}
+            current={current === 2}
+            title="راجعي التحويلات بين الفرعين"
+            hint="كل شراء من الفرع التاني قصاد فاتورة البيع بتاعته: الأصناف والكميات"
+            count={transfers}
+            to="/customer-service-tasks?tab=transfers"
+          />
+          <Item
+            n={3}
+            current={current === 3}
             title="كوّدي العملاء الجدد وابعتيلهم الترحيب"
             hint="في الشيت الأول «العملاء الجداد»: كود بي كونكت ← التليفون ← رسالة الترحيب. اللي ناقصه خطوة بيرجع بكرة"
             count={count(newOnes)}
           />
           <Item
-            n={num('others')}
-            current={current === 'others'}
+            n={4}
+            current={current === 4}
             title="كمّلي باقي مهام الشيت"
             hint="المتابعات والطلبات والمنتظمين واللي قلّلوا. ارفعي شيت النتائج بعد الشغل"
             count={count(others)}
           />
           {canReviewConversations ? (
             <Item
-              n={num('new') + 2}
+              n={5}
               title="صدّري محادثات العملاء وراجعي التحليل"
               hint="صدّري المحادثات من واتساب، اربطي فولدر التصدير وافحصي الملفات. حالة كل ملف تظهر في شاشة الاستيراد."
               to="/customer-service-tasks?tab=conversations"

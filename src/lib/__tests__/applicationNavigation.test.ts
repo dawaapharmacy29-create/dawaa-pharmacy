@@ -100,6 +100,7 @@ describe('customer service lead menu (د علياء)', () => {
     const paths = visible().flatMap((group) => group.items.map((item) => item.path));
     expect(paths).toContain('/weekly-reviews');
     expect(paths).toContain('/customer-service-tasks?tab=incubation');
+    expect(paths).toContain('/customer-service-tasks?tab=quality');
     for (const hidden of ['/stagnant-medicines', '/incentive-medicines', '/points', '/monthly-report-360'])
       expect(paths).not.toContain(hidden);
   });

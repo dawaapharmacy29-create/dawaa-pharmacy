@@ -48,6 +48,8 @@ import MorningTransfersTab from '@/components/customerService/MorningTransfersTa
 import DoctorEntryErrorsTab from '@/components/customerService/DoctorEntryErrorsTab';
 import CsLeadChecklist from '@/components/customerService/CsLeadChecklist';
 import IncubationTab from '@/components/customerService/IncubationTab';
+import QualityTab from '@/components/customerService/QualityTab';
+import { loadQuality, type QualityTeamRow } from '@/lib/customerServiceTasks/quality';
 import CsHint, { CsFold } from '@/components/customerService/CsHint';
 import { buildUncodedNoteTasks } from '@/lib/customerServiceTasks/morning';
 import { useAuth } from '@/hooks/useAuth';
@@ -67,7 +69,8 @@ type PageTab =
   | 'competition'
   | 'errors'
   | 'conversations'
-  | 'incubation';
+  | 'incubation'
+  | 'quality';
 const PAGE_TABS: PageTab[] = [
   'mine',
   'lead',
@@ -80,6 +83,7 @@ const PAGE_TABS: PageTab[] = [
   'errors',
   'conversations',
   'incubation',
+  'quality',
 ];
 
 function cycleStart(today: string): string {
@@ -179,7 +183,12 @@ export default function CustomerServiceTasks() {
 
   // الأهم الأول: التشيك ليست والشيت والجروبات، والباقي بعدهم في نفس السطر.
   const pageTabs: Array<{ key: string; label: string; href?: string }> = [
-    ...(settings.can_manage ? [{ key: 'lead', label: 'التشيك ليست' }] : []),
+    ...(settings.can_manage
+      ? [
+          { key: 'lead', label: 'التشيك ليست' },
+          { key: 'quality', label: 'مراجعة الجودة' },
+        ]
+      : []),
     ...(csOnly ? [] : [{ key: 'files', label: 'ملفات الصبح' }]),
     { key: 'mine', label: csOnly && settings.can_manage ? 'شيت المهام' : 'الشيت' },
     { key: 'groups', label: 'الجروبات' },
@@ -256,6 +265,8 @@ export default function CustomerServiceTasks() {
         <CustomerConversationsTab />
       ) : tab === 'errors' && isTopManager ? (
         <DoctorEntryErrorsTab today={today} />
+      ) : tab === 'quality' && settings.can_manage ? (
+        <QualityTab today={today} />
       ) : tab === 'incubation' && settings.can_manage ? (
         <IncubationTab />
       ) : tab === 'team' && settings.can_manage ? (
@@ -482,11 +493,11 @@ function SheetTab({
 
   return (
     <div className="space-y-4">
-      {who === settings.me ? (
+      {/* مسئولة خدمة العملاء مابتكودش ولا بتبعت ترحيب ولا بتصدّر محادثات (صاحب الصيدلية 2026-12-05): ده شغل الفريق. */}
+      {who === settings.me && !csOnly ? (
         <MorningChecklist
           tasks={tasks}
           canReviewConversations={canReviewConversations}
-          withPurchases={!csOnly}
         />
       ) : null}
       <Panel>
@@ -733,8 +744,13 @@ function TeamTab({
   const [from, setFrom] = useState(cycleStart(today));
   const [overview, setOverview] = useState<Overview | null>(null);
   const [overviewError, setOverviewError] = useState('');
+  // درجة الجودة من مراجعة العينة اليومية، جنب أرقام كل واحدة (لو فشلت الأرقام التانية تفضل ظاهرة).
+  const [quality, setQuality] = useState<Map<string, QualityTeamRow>>(new Map());
 
   const loadOv = useCallback(async () => {
+    loadQuality(null, from)
+      .then((q) => setQuality(new Map(q.team.map((t) => [t.staff_account_id ?? '', t]))))
+      .catch(() => setQuality(new Map()));
     try {
       setOverviewError('');
       setOverview(await loadOverview(from, today));
@@ -839,6 +855,7 @@ function TeamTab({
                       <th className="p-2">هيشتري / أوردر</th>
                       <th className="p-2">شكاوى</th>
                       <th className="p-2">اشترى خلال أسبوع</th>
+                      <th className="p-2">الجودة</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -860,6 +877,12 @@ function TeamTab({
                         <td className="p-2">{m.will_buy ?? 0}</td>
                         <td className="p-2">{m.complaints}</td>
                         <td className="p-2">{m.bought_after}</td>
+                        <td className="p-2">
+                          {(() => {
+                            const q = quality.get(m.staff_account_id ?? '');
+                            return q?.score != null ? `${q.score} (${q.reviewed})` : '—';
+                          })()}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
