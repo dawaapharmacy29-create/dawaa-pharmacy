@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {supabase} from '@/lib/supabase';
 import {Panel,SectionTitle,KpiCard} from '@/components/dashboard/DashboardPrimitives';
-import {ClipboardList, CheckCircle2, Clock3, ChartNoAxesCombined, ArrowLeft, AlertCircle, Users} from 'lucide-react';
+import {ClipboardList, CheckCircle2, Clock3, BarChart3, ArrowLeft, AlertCircle} from 'lucide-react';
 type Roster={staff_account_id:string;name:string;hr_branch:string;account_branch:string;eligible:boolean;reason:string};
 type Line={name?:string;staff_id?:string;zone?:string;assigned:number;approved_evidence:number;pending_evidence:number;no_evidence?:number;duplicate_evidence?:number};
 type Report={roster:Roster[];assigned:number;approved_evidence:number;pending_evidence:number;no_evidence:number;duplicate_evidence:number;unmatched_codes:number;pending_documents:number;approved_documents:number;staff:Line[];zones:Line[]};
@@ -24,7 +24,7 @@ export default function InventoryManagerReport({branch,actor,mode='reports',onNa
  <KpiCard title="مطلوب جرده" value={String(d.assigned)} subtitle="أصناف التكليفات المسجلة" icon={<ClipboardList className="h-5 w-5"/>}/>
  <KpiCard title="دليل معتمد" value={String(d.approved_evidence)} subtitle="صنف/يوم مطابق للتكليف" icon={<CheckCircle2 className="h-5 w-5"/>} tone="green"/>
  <KpiCard title="بانتظار المراجعة" value={String(d.pending_evidence)} subtitle={d.pending_documents+' مستند قيد المراجعة'} icon={<Clock3 className="h-5 w-5"/>} tone="amber"/>
- <KpiCard title="تغطية التكليفات" value={coverage===null?'—':coverage+'%'} subtitle="ليست نسبة تغطية المخزون كله" icon={<ChartNoAxesCombined className="h-5 w-5"/>}/>
+ <KpiCard title="تغطية التكليفات" value={coverage===null?'—':coverage+'%'} subtitle="ليست نسبة تغطية المخزون كله" icon={<BarChart3 className="h-5 w-5"/>}/>
  </div>
  <div className="rounded-2xl border border-[var(--dawaa-theme-border)] p-4">
  <div className="flex items-center gap-2"><AlertCircle className="h-5 w-5"/><h3 className="text-lg font-black">مطلوب منك</h3></div>
