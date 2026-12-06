@@ -281,6 +281,7 @@ function DailyAssignedTasks({branch,actor}:{branch?:string;actor:string}) {
   },[tasks.data]);
   const staffGroups=useMemo(()=>{const groups=new Map<string,DailyTask[]>();for(const r of tasks.data||[]){const k=r.plan_id+':'+r.slot;if(!groups.has(k))groups.set(k,[]);groups.get(k)!.push(r);}return [...groups.values()];},[tasks.data]);
   const exportTxt=(rows:DailyTask[],part?:number)=>{if(!rows.length)return;try{const sorted=[...rows].sort((a,b)=>a.position-b.position);downloadBConnectList(sorted.map(r=>r.code),'BConnect-'+rows[0].plan_day+'-'+rows[0].branch+'-'+rows[0].staff_name+(part?'-جزء-'+part:'-كامل'));}catch(e){toast.error(e instanceof Error?e.message:'تعذر تحميل TXT');}};
+  const exportBatch=async()=>{if(!staffGroups.length)return;try{await downloadBConnectBatch(staffGroups.map(g=>({codes:[...g].sort((a,b)=>a.position-b.position).map(r=>r.code),filename:'BConnect-'+g[0].plan_day+'-'+g[0].branch+'-'+g[0].staff_name})),'BConnect-'+staffGroups[0][0].plan_day+'-'+(branch||'مهامي'));}catch(e){toast.error(e instanceof Error?e.message:'تعذر تحميل الملفات');}};
   const exportDay=async()=>{
     const rows=tasks.data||[];
     if(!rows.length)return;
@@ -312,7 +313,7 @@ function DailyAssignedTasks({branch,actor}:{branch?:string;actor:string}) {
   return <Panel className="p-5 space-y-3">
     <SectionTitle title={branch?'قوائم جرد اليوم':'جردي اليوم'} subtitle="جرد الأصناف على B-Connect. كل جزء حتى 10 أصناف من نفس النوع مرتبة بالاسم. القائمة تكليف فقط. حمّل TXT ثم استورده من PDA في مستند جرد جديد. راجع عدد الأكواد المستوردة وخانة الرصيد الجديد قبل الجرد." />
     {tasks.isLoading?<Loader2 className="h-5 w-5 animate-spin"/>:tasks.isError?<EmptyState label="تعذر تحميل مهام الجرد" error onRetry={()=>tasks.refetch()}/>:!tasks.data?.length?<EmptyState label="لا توجد قائمة جرد مسندة اليوم"/>:<>
-      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold">{tasks.data.length} صنف مطلوب · {grouped.length} جزء</p><button type="button" className={buttonClass} onClick={()=>void exportDay()}>{branch?'تحميل جميع قوائم الفرع Excel':'تحميل قائمة اليوم كاملة Excel'}</button></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold">{tasks.data.length} صنف مطلوب · {grouped.length} جزء</p><div className="flex flex-wrap gap-2">{staffGroups.length>1?<button type="button" className={buttonClass} onClick={()=>void exportBatch()}><Download className="h-4 w-4"/>تحميل جميع ملفات TXT (ZIP)</button>:null}<button type="button" className={buttonClass} onClick={()=>void exportDay()}>Excel للمراجعة</button></div></div>
       <p className="dawaa-caption text-xs">استورد TXT في مستند جديد، وتأكد من ظهور جميع الأكواد وأن الرصيد الجديد فارغ. لو فيه كود ناقص راجعه قبل إغلاق المستند.</p>
       <div className="grid gap-3 xl:grid-cols-2">{staffGroups.map(g=>{
         const first=g[0],key=first.plan_id+':'+first.slot,parts=grouped.filter(([k])=>k.startsWith(key+':'));
