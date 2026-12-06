@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Boxes, Download, FileUp, Loader2, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState, Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
@@ -25,7 +25,7 @@ import {
   type InvOrder,
   type InvRequest,
 } from '@/lib/inventory/stock';
-import { exportActionList, SPECS } from '@/lib/inventory/actionSpecs';
+import { exportActionList, matchesActionDecision, SPECS } from '@/lib/inventory/actionSpecs';
 import {
   DECISION_META,
   URGENCY_LABEL,
@@ -61,6 +61,12 @@ const TABS = {
 } as const;
 type Tab = keyof typeof TABS;
 
+const TAB_GROUPS: { label: string; tabs: Tab[] }[] = [
+  { label: 'الشراء والتوفر', tabs: ['orders', 'requests', 'items'] },
+  { label: 'الصلاحية والمخزون', tabs: ['expiry', 'expiry_store', 'dead', 'over'] },
+  { label: 'الجرد وتحليل البيع', tabs: ['count', 'moves'] },
+];
+
 const COUNT_REASON: Record<CountReason, string> = {
   fast: 'سريع الحركة',
   negative: 'رصيد بالسالب',
@@ -90,40 +96,54 @@ export default function InventoryStock() {
   const [cover, setCover] = useState(21);
   const [budgetText, setBudgetText] = useState('');
   const budget = Number(budgetText.replace(/[^\d.]/g, '')) || null;
-  const [data, setData] = useState<InventoryOverview | null | undefined>(undefined);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{
+    key: string;
+    data?: InventoryOverview | null;
+    error?: string;
+  }>();
+  const [refresh, setRefresh] = useState(0);
   const [tab, setTab] = useState<Tab>('orders');
   const [q, setQ] = useState('');
+  const requestKey = JSON.stringify([branch, budget, cover, refresh]);
+  const current = result?.key === requestKey ? result : undefined;
+  const { data, error } = current ?? {};
+  const busy = !current;
+  const reload = () => setRefresh((value) => value + 1);
 
-  const load = useCallback(async () => {
-    setBusy(true);
-    setError('');
-    try {
-      setData(await loadInventoryOverview({ branch: branch || null, budget, coverDays: cover }));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }, [branch, budget, cover]);
   useEffect(() => {
-    const t = setTimeout(() => void load(), 300);
-    return () => clearTimeout(t);
-  }, [load]);
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const next = await loadInventoryOverview({
+          branch: branch || null,
+          budget,
+          coverDays: cover,
+        });
+        if (!cancelled) setResult({ key: requestKey, data: next });
+      } catch (e) {
+        if (!cancelled)
+          setResult({ key: requestKey, error: e instanceof Error ? e.message : String(e) });
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [branch, budget, cover, requestKey]);
 
   return (
-    <div className="space-y-4 p-4" dir="rtl">
+    <div className="mx-auto max-w-[1680px] space-y-4 p-3 sm:p-5" dir="rtl">
       <Panel>
         <SectionTitle
           icon={<Boxes size={18} />}
           title="رصيد المخازن"
-          subtitle="ارفعي «رصيد الأصناف في المخازن» (أو «رصيد الأصناف») من بي كونكت كل يوم: قيمة المخزون، الطلبية، الرواكد، الإكسبير، والجرد."
+          subtitle="الشراء والتحويل والصلاحية والجرد من رصيد B-Connect ومبيعات الفروع"
         />
-        <UploadBox onDone={() => void load()} />
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+
+        <div className="mt-4 flex flex-wrap items-end gap-x-4 gap-y-3 text-sm">
           <select
             className="input-field !w-auto"
+            aria-label="الفرع"
             value={branch}
             onChange={(e) => setBranch(e.target.value)}
           >
@@ -162,11 +182,17 @@ export default function InventoryStock() {
           <button
             className="btn-secondary inline-flex items-center gap-1"
             disabled={busy}
-            onClick={() => void load()}
+            onClick={reload}
           >
             {busy ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} تحديث
           </button>
         </div>
+        <details className="mt-4 border-t border-[var(--dawaa-theme-border)] pt-3">
+          <summary className="cursor-pointer text-sm font-bold">
+            رفع ملف الرصيد من B-Connect
+          </summary>
+          <UploadBox onDone={reload} />
+        </details>
       </Panel>
 
       {error ? (
@@ -174,32 +200,47 @@ export default function InventoryStock() {
           <EmptyState label={error} />
         </Panel>
       ) : data === undefined ? (
-        <div className="flex justify-center p-10">
-          <Loader2 className="animate-spin" />
+        <div role="status" className="flex justify-center gap-2 p-10">
+          <Loader2 className="animate-spin" /> جاري تحميل رصيد المخازن
         </div>
       ) : data === null ? (
         <Panel>
-          <EmptyState label="لسه مفيش ملف رصيد اترفع. ارفعي «رصيد الأصناف في المخازن» من فوق." />
+          <EmptyState label="لسه مفيش ملف رصيد اترفع. افتح «رفع ملف الرصيد من B-Connect» لرفع أول ملف." />
         </Panel>
       ) : (
         <>
-          <Summary data={data} />
+          <SnapshotStatus data={data} branch={branch} />
           <Panel>
-            <div className="flex flex-wrap gap-1.5">
-              {(Object.keys(TABS) as Tab[]).map((t) => (
-                <button
-                  key={t}
-                  className={`rounded-full border px-3 py-1 text-xs font-black ${
-                    tab === t
-                      ? 'border-[var(--dawaa-theme-primary)] bg-[var(--dawaa-theme-primary)] text-white'
-                      : 'border-[var(--dawaa-theme-border)]'
-                  }`}
-                  onClick={() => setTab(t)}
+            <nav aria-label="أقسام رصيد المخازن" className="grid gap-3 xl:grid-cols-3">
+              {TAB_GROUPS.map((group) => (
+                <div
+                  key={group.label}
+                  className="rounded-xl border border-[var(--dawaa-theme-border)] p-3"
                 >
-                  {TABS[t]} <span className="opacity-70">{tabCount(data, t)}</span>
-                </button>
+                  <div className="mb-2 text-xs font-bold opacity-75">{group.label}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {group.tabs.map((t) => (
+                      <button
+                        key={t}
+                        aria-pressed={tab === t}
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
+                          tab === t
+                            ? 'border-[var(--dawaa-theme-primary)] bg-[var(--dawaa-theme-primary)] text-white'
+                            : 'border-[var(--dawaa-theme-border)] hover:bg-[var(--dawaa-theme-soft)]'
+                        }`}
+                        onClick={() => {
+                          setTab(t);
+                          if (t !== tab) setQ('');
+                        }}
+                      >
+                        {TABS[t]} <span className="opacity-80">{tabCount(data, t)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               ))}
-            </div>
+            </nav>
+            <h2 className="mt-5 text-lg font-black">{TABS[tab]}</h2>
             {tab === 'items' ? (
               <div className="mt-3">
                 <ItemSearch />
@@ -213,17 +254,26 @@ export default function InventoryStock() {
                   />
                   <input
                     className="input-field !pr-9"
+                    aria-label="البحث في القائمة الحالية"
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
                     placeholder="دوّري بالكود أو اسم الصنف أو الشركة أو المورد أو العميل"
                   />
                 </div>
                 <div className="mt-3">
-                  <TabBody data={data} tab={tab} q={q} branch={branch} />
+                  <TabBody key={tab} data={data} tab={tab} q={q} branch={branch} />
                 </div>
               </>
             )}
           </Panel>
+          <details className="rounded-xl border border-[var(--dawaa-theme-border)] p-4">
+            <summary className="cursor-pointer font-bold">
+              ملخص الفروع والمخازن واتجاه قيمة المخزون
+            </summary>
+            <div className="mt-4 space-y-3">
+              <Summary data={data} />
+            </div>
+          </details>
         </>
       )}
     </div>
@@ -362,6 +412,31 @@ function UploadBox({ onDone }: { onDone: () => void }) {
 
 // ---------- الملخص ----------
 
+function SnapshotStatus({ data, branch }: { data: InventoryOverview; branch: string }) {
+  const { upload } = data;
+  const stale = upload.day < cairoToday();
+  const expiryDay = upload.kind === 'batches' ? upload.day : upload.batches_day;
+  const missing = (branch ? [branch] : Object.keys(BRANCH_OWNER)).filter(
+    (name) => !data.stores.some((store) => store.branch === name && store.kind === 'main')
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-soft)] px-4 py-3 text-sm">
+      <b>ملف الرصيد: {dm(upload.day)}</b>
+      {stale && (
+        <b className="text-[var(--dawaa-status-warning-text)]">الرصيد المعروض من يوم سابق</b>
+      )}
+      <span>{expiryDay ? `ملف الصلاحية: ${dm(expiryDay)}` : 'مفيش ملف صلاحية'}</span>
+      {upload.by && <span>رفعه {upload.by}</span>}
+      {missing.length > 0 && (
+        <b className="text-[var(--dawaa-status-warning-text)]">
+          ملف الرصيد مفيهوش بيانات المخزن الرئيسي لـ {missing.map(short).join(' و')}
+        </b>
+      )}
+      {upload.file && <span className="min-w-0 break-all text-xs opacity-75">{upload.file}</span>}
+    </div>
+  );
+}
+
 function Summary({ data }: { data: InventoryOverview }) {
   const stockOf = (b: string, kind: string) =>
     data.stores.filter((s) => s.branch === b && s.kind === kind).reduce((t, s) => t + s.value, 0);
@@ -374,15 +449,6 @@ function Summary({ data }: { data: InventoryOverview }) {
 
   return (
     <>
-      <p className="px-1 text-xs opacity-70">
-        رصيد يوم {dm(data.upload.day)}
-        {data.upload.day < cairoToday() ? ' · معتمد لحد النهارده لحد ما يترفع ملف جديد' : ''}
-        {data.upload.by ? ` · رفعه ${data.upload.by}` : ''}
-        {data.upload.kind === 'summary' && data.upload.batches_day
-          ? ` · الصلاحية من ملف ${dm(data.upload.batches_day)}`
-          : ''}
-        {' · '}البيع من فواتير الأصناف آخر ٩٠ يوم (من غير التحويلات)
-      </p>
       <div className="grid gap-4 lg:grid-cols-2">
         {data.branches.map((b) => {
           const dailyCogs = b.cogs_30 / 30;
@@ -419,7 +485,7 @@ function Summary({ data }: { data: InventoryOverview }) {
                 <Stat
                   label="أصناف عليها رصيد"
                   value={n(b.items)}
-                  sub={`${n(b.out_of_stock)} صنف بيتباع وخلص`}
+                  sub={`${n(b.out_of_stock)} نفد · ${n(b.negative)} بالسالب`}
                 />
                 <Stat
                   label="رواكد (٩٠ يوم)"
@@ -625,12 +691,12 @@ function DataTable<T>({
       {shown.length === 0 ? (
         <EmptyState label={q ? 'مفيش حاجة بالبحث ده' : 'مفيش حاجة هنا'} />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-[var(--dawaa-theme-border)]">
+        <div className="max-h-[68vh] overflow-auto rounded-xl border border-[var(--dawaa-theme-border)]">
           <table className="w-full text-sm">
-            <thead className="bg-[var(--dawaa-theme-soft)] text-xs">
+            <thead className="sticky top-0 z-10 bg-[var(--dawaa-theme-soft)] text-xs">
               <tr className="text-right">
                 {cols.map((c) => (
-                  <th key={c.header} className="p-2 whitespace-nowrap">
+                  <th key={c.header} scope="col" className="px-3 py-2.5 whitespace-nowrap">
                     {c.header}
                   </th>
                 ))}
@@ -640,10 +706,10 @@ function DataTable<T>({
               {shown.slice(0, limit).map((r, i) => (
                 <tr
                   key={i}
-                  className={`border-t border-[var(--dawaa-theme-border)] align-top ${rowTone?.(r) ?? ''}`}
+                  className={`border-t border-[var(--dawaa-theme-border)] align-middle hover:bg-[var(--dawaa-theme-soft)] ${rowTone?.(r) ?? ''}`}
                 >
                   {cols.map((c) => (
-                    <td key={c.header} className="p-2">
+                    <td key={c.header} className="px-3 py-2.5 tabular-nums">
                       {c.cell(r)}
                     </td>
                   ))}
@@ -744,6 +810,7 @@ function ActionTable<L extends ActionList>({
     v: listCache.get(key),
   }));
   const loaded = state.key === key ? state.v : listCache.get(key);
+  const [detailError, setDetailError] = useState(false);
   useEffect(() => {
     if (listCache.has(key)) {
       setState({ key, v: listCache.get(key) });
@@ -751,14 +818,18 @@ function ActionTable<L extends ActionList>({
     }
     let off = false;
     setState({ key, v: undefined });
+    setDetailError(false);
     loadActionList(list, branch || null, 400)
       .then((res) => {
         const v = res as LoadedList | null;
-        listCache.set(key, v);
+        if (v && !off) listCache.set(key, v);
         if (!off) setState({ key, v });
       })
       .catch(() => {
-        if (!off) setState({ key, v: null });
+        if (!off) {
+          setDetailError(true);
+          setState({ key, v: null });
+        }
       });
     return () => {
       off = true;
@@ -789,10 +860,7 @@ function ActionTable<L extends ActionList>({
   }, [decided, spec]);
   const urgent = decided.filter((x) => x.d.urgency === 1).length;
   const shownRows = useMemo(
-    () =>
-      pick
-        ? decided.filter((x) => (pick === 'urgent' ? x.d.urgency === 1 : x.d.key === pick))
-        : decided,
+    () => (pick ? decided.filter((x) => matchesActionDecision(x.d, pick)) : decided),
     [decided, pick]
   );
   const chip = (key: DecisionKey | 'urgent' | null, label: ReactNode) => (
@@ -839,6 +907,14 @@ function ActionTable<L extends ActionList>({
           <>
             {note} <Loader2 size={12} className="inline animate-spin" /> بيحمّل آخر بيع والصلاحية…
           </>
+        ) : loaded === null ? (
+          <>
+            {note}{' '}
+            <b className={TONE_TEXT.warning}>
+              {detailError ? 'تعذّر تحميل التفاصيل الكاملة.' : 'التفاصيل الكاملة غير متاحة حاليًا.'}{' '}
+              الظاهر من ملخص الرصيد.
+            </b>
+          </>
         ) : (
           note
         )
@@ -854,6 +930,7 @@ function ActionTable<L extends ActionList>({
           day: data.upload.day,
           q,
           fallbackRows: baseRows,
+          decisionFilter: pick,
           salesSince: since,
         });
         toast.success(
@@ -882,6 +959,157 @@ const branchCol = <T extends { branch: string }>(): Column<T> => ({
   width: 10,
 });
 
+const ORDER_FILTERS = {
+  all: { label: 'الكل', match: () => true },
+  out: { label: 'نفد الرصيد', match: (r: InvOrder) => r.out },
+  requests: { label: 'عليه طلب عميل', match: (r: InvOrder) => r.requests > 0 },
+  transfer: { label: 'متاح للتحويل', match: (r: InvOrder) => r.transfer_qty > 0 },
+  buy: { label: 'يحتاج شراء', match: (r: InvOrder) => r.buy_qty > 0 },
+  over: { label: 'خارج الميزانية', match: (r: InvOrder) => r.buy_qty > 0 && !r.in_budget },
+  unpriced: { label: 'تكلفة تحتاج مراجعة', match: (r: InvOrder) => r.buy_qty > 0 && r.cost <= 0 },
+};
+
+function OrdersTable({ data, q }: { data: InventoryOverview; q: string }) {
+  const [filter, setFilter] = useState<keyof typeof ORDER_FILTERS>('all');
+  const rows = data.orders;
+  const filtered = rows.filter(ORDER_FILTERS[filter].match);
+  const previewLimitReached = rows.length >= 700;
+
+  return (
+    <>
+      <div className="mb-4 grid gap-3 lg:grid-cols-2">
+        {data.order_totals.map((order) => (
+          <section
+            key={order.branch}
+            className="rounded-xl border border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-soft)] p-3"
+          >
+            <h3 className="mb-2 font-black">{order.branch}</h3>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <Stat
+                label="الشراء المقترح"
+                value={money(order.cost)}
+                sub={`${n(order.lines)} صنف شراء`}
+              />
+              <Stat
+                label={data.budget == null ? 'تغطية الطلبية' : 'شراء في الميزانية'}
+                value={
+                  data.budget == null ? `${n(data.cover_days)} يوم` : money(order.in_budget_cost)
+                }
+                sub={
+                  data.budget == null
+                    ? undefined
+                    : `${n(order.lines - order.in_budget_lines)} صنف خارج الميزانية`
+                }
+              />
+              <Stat
+                label="متاح من الفرع التاني"
+                value={n(order.transfer_lines)}
+                sub="صنف له كمية تحويل"
+              />
+            </div>
+          </section>
+        ))}
+      </div>
+      <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="فلترة قرارات الطلبية">
+        {(Object.keys(ORDER_FILTERS) as (keyof typeof ORDER_FILTERS)[]).map((key) => (
+          <button
+            key={key}
+            aria-pressed={filter === key}
+            onClick={() => setFilter(key)}
+            className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${
+              filter === key
+                ? 'border-[var(--dawaa-theme-primary)] bg-[var(--dawaa-theme-primary)] text-white'
+                : 'border-[var(--dawaa-theme-border)] hover:bg-[var(--dawaa-theme-soft)]'
+            }`}
+          >
+            {ORDER_FILTERS[key].label} · {n(rows.filter(ORDER_FILTERS[key].match).length)}
+          </button>
+        ))}
+      </div>
+      <DataTable<InvOrder>
+        key={filter}
+        rows={filtered}
+        q={q}
+        exportName="الطلبية المقترحة"
+        text={(r) => `${r.code} ${r.name} ${r.company ?? ''} ${r.branch}`}
+        note={
+          previewLimitReached
+            ? 'الجدول والبحث والإكسيل على أول ٧٠٠ سطر حسب الأولوية. إجماليات الفروع تشمل الطلبية كلها.'
+            : `التغطية ${n(data.cover_days)} يوم. تكاليف الشراء تقديرية.`
+        }
+        cols={[
+          {
+            header: 'الصنف',
+            cell: (r) => <div className="min-w-44">{item(r.code, r.name, r.company)}</div>,
+            excel: (r) => r.name,
+            width: 34,
+          },
+          branchCol(),
+          { header: 'الكود', cell: (r) => <bdi>{r.code}</bdi>, excel: (r) => r.code, width: 9 },
+          {
+            header: 'الرصيد',
+            cell: (r) => (
+              <>
+                <b className={r.out ? TONE_TEXT.danger : ''}>{n(r.qty, 2)}</b>
+                {r.out && (
+                  <span className={`block text-xs ${TONE_TEXT.danger}`}>
+                    {r.qty < 0 ? 'سالب' : 'نفد'}
+                  </span>
+                )}
+              </>
+            ),
+            excel: (r) => r.qty,
+          },
+          {
+            header: 'التحويل',
+            cell: (r) =>
+              r.transfer_qty > 0 ? <b className={TONE_TEXT.info}>{n(r.transfer_qty)}</b> : '—',
+            excel: (r) => r.transfer_qty,
+          },
+          {
+            header: 'الشراء',
+            cell: (r) => (r.buy_qty > 0 ? <b>{n(r.buy_qty)}</b> : '—'),
+            excel: (r) => r.buy_qty,
+          },
+          {
+            header: 'التكلفة التقديرية',
+            cell: (r) => {
+              if (!r.buy_qty) return '—';
+              if (r.cost <= 0) return <b className={TONE_TEXT.warning}>راجع التكلفة</b>;
+              return <b className="whitespace-nowrap">{money(r.buy_cost)}</b>;
+            },
+            excel: (r) => (r.buy_qty > 0 && r.cost > 0 ? r.buy_cost : null),
+          },
+          {
+            header: 'الميزانية',
+            cell: (r) => {
+              if (data.budget == null || !r.buy_qty) return '—';
+              if (r.cost <= 0) return <span className={TONE_TEXT.warning}>التكلفة غير متاحة</span>;
+              return r.in_budget ? (
+                'داخل الميزانية'
+              ) : (
+                <b className={TONE_TEXT.danger}>خارج الميزانية</b>
+              );
+            },
+            excel: (r) => {
+              if (data.budget == null || !r.buy_qty) return null;
+              if (r.cost <= 0) return 'التكلفة غير متاحة';
+              return r.in_budget ? 'داخل الميزانية' : 'خارج الميزانية';
+            },
+          },
+          { header: 'معدل البيع / شهر', cell: (r) => n(r.rate30, 1), excel: (r) => r.rate30 },
+          { header: 'فواتير ٩٠ يوم', cell: (r) => n(r.n90), excel: (r) => r.n90 },
+          {
+            header: 'طلبات عملاء',
+            cell: (r) => (r.requests ? <b className={TONE_TEXT.info}>{n(r.requests)}</b> : '—'),
+            excel: (r) => r.requests,
+          },
+        ]}
+      />
+    </>
+  );
+}
+
 function TabBody({
   data,
   tab,
@@ -893,79 +1121,7 @@ function TabBody({
   q: string;
   branch: string;
 }) {
-  if (tab === 'orders') {
-    const rows = data.orders.filter((o) => o.buy_qty > 0 || o.transfer_qty > 0);
-    return (
-      <DataTable<InvOrder>
-        rows={rows}
-        q={q}
-        exportName="الطلبية المقترحة"
-        text={(r) => `${r.code} ${r.name} ${r.company ?? ''}`}
-        note={`الكمية تكفي ${data.cover_days} يوم على معدل البيع. الأول: اللي خلص، وعليه طلبات عملاء، والأكتر حركة. الأحمر برّه الميزانية.`}
-        rowTone={(r) => (r.in_budget ? '' : 'opacity-50')}
-        cols={[
-          branchCol(),
-          {
-            header: 'الصنف',
-            cell: (r) => item(r.code, r.name, r.company),
-            excel: (r) => r.name,
-            width: 34,
-          },
-          { header: 'الكود', cell: (r) => r.code, excel: (r) => r.code, width: 9 },
-          {
-            header: 'الرصيد',
-            cell: (r) => (
-              <b className={r.out ? 'text-[var(--dawaa-status-danger-text)]' : ''}>{n(r.qty, 1)}</b>
-            ),
-            excel: (r) => r.qty,
-            width: 9,
-          },
-          {
-            header: 'بيتباع في الشهر',
-            cell: (r) => n(r.rate30, 1),
-            excel: (r) => r.rate30,
-            width: 10,
-          },
-          { header: 'فواتير ٩٠ يوم', cell: (r) => n(r.n90), excel: (r) => r.n90, width: 10 },
-          {
-            header: 'طلبات عملاء',
-            cell: (r) => (r.requests ? <b>{n(r.requests)}</b> : '—'),
-            excel: (r) => r.requests,
-            width: 9,
-          },
-          {
-            header: 'تحويل من الفرع التاني',
-            cell: (r) =>
-              r.transfer_qty ? (
-                <b className="text-[var(--dawaa-status-info-text)]">{n(r.transfer_qty)}</b>
-              ) : (
-                '—'
-              ),
-            excel: (r) => r.transfer_qty,
-            width: 12,
-          },
-          {
-            header: 'نشتري',
-            cell: (r) => <b>{n(r.buy_qty)}</b>,
-            excel: (r) => r.buy_qty,
-            width: 8,
-          },
-          {
-            header: 'التكلفة',
-            cell: (r) => money(r.buy_cost),
-            excel: (r) => r.buy_cost,
-            width: 10,
-          },
-          {
-            header: 'في الميزانية',
-            cell: (r) => (r.in_budget ? '✓' : 'لأ'),
-            excel: (r) => (r.in_budget ? 'أيوه' : 'لأ'),
-            width: 9,
-          },
-        ]}
-      />
-    );
-  }
+  if (tab === 'orders') return <OrdersTable data={data} q={q} />;
   if (tab === 'requests') {
     return (
       <DataTable<InvRequest>
