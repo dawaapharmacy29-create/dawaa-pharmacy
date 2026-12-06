@@ -194,8 +194,17 @@ export default function CustomerServiceTasks() {
       </div>
     );
 
+  // مسئولة خدمة العملاء (د علياء): ٥ تبويبات بس (صاحب الصيدلية 2026-12-06 «ابسط كتير»). الباقي مستخبي مش ممسوح،
+  // وبيتفتح من «صفحات تانية» تحت لوحة الفريق.
+  const leadTabs: Array<{ key: string; label: string; href?: string }> = [
+    { key: 'lead', label: 'النهارده' },
+    { key: 'route', label: 'الجروبات' },
+    { key: 'quality', label: 'الجودة' },
+    { key: 'board', label: 'الفريق' },
+    { key: 'mine', label: 'مكالماتي' },
+  ];
   // الأهم الأول: التشيك ليست والشيت والجروبات، والباقي بعدهم في نفس السطر.
-  const pageTabs: Array<{ key: string; label: string; href?: string }> = [
+  const allTabs: Array<{ key: string; label: string; href?: string }> = [
     ...(settings.can_manage
       ? [
           { key: 'lead', label: 'التشيك ليست' },
@@ -226,6 +235,7 @@ export default function CustomerServiceTasks() {
       ? [{ key: 'report', label: 'تقرير خدمة العملاء', href: '/customer-service-report' }]
       : []),
   ];
+  const pageTabs = csOnly && settings.can_manage ? leadTabs : allTabs;
 
   return (
     <div className="space-y-4 p-4" dir="rtl">

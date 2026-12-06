@@ -172,7 +172,34 @@ export default function LeadDashboardTab() {
         <LeadWork data={data} />
       </div>
       <DailyReportPanel />
+      <MorePages />
     </div>
+  );
+}
+
+// الصفحات اللي اتشالت من تبويباتها (مش اتمسحت): وقت الحاجة بس.
+const MORE_PAGES: Array<[string, string]> = [
+  ['/customer-service-tasks?tab=team', 'إعدادات الفريق والتوزيع'],
+  ['/customer-service-tasks?tab=incubation', 'الحضانة بالتفصيل'],
+  ['/customer-service-tasks?tab=groups', 'ملفات الجروبات وحالة الطلبات'],
+  ['/customer-service-tasks?tab=conversations', 'محادثات العملاء'],
+  ['/customer-service-tasks?tab=competition', 'المسابقة والكريديت'],
+  ['/customer-service-report', 'تقرير خدمة العملاء'],
+];
+function MorePages() {
+  return (
+    <Panel>
+      <details>
+        <summary className={`cursor-pointer text-sm font-black ${muted}`}>صفحات تانية</summary>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {MORE_PAGES.map(([to, label]) => (
+            <Link key={to} to={to} className="btn-secondary rounded-full px-3 py-1 text-xs">
+              {label}
+            </Link>
+          ))}
+        </div>
+      </details>
+    </Panel>
   );
 }
 

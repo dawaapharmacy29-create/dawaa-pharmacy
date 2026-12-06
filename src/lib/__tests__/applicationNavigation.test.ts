@@ -99,10 +99,13 @@ describe('customer service lead menu (د علياء)', () => {
   it('shows the camera review and hides the doctor incentive pages', () => {
     const paths = visible().flatMap((group) => group.items.map((item) => item.path));
     expect(paths).toContain('/weekly-reviews');
-    expect(paths).toContain('/customer-service-tasks?tab=incubation');
     expect(paths).toContain('/customer-service-tasks?tab=quality');
     expect(paths).toContain('/customer-service-tasks?tab=route');
     expect(paths).toContain('/customer-service-tasks?tab=board');
+    expect(paths).toContain('/customer-service-tasks?tab=mine');
+    // Simple menu (owner 2026-12-06): the rest opens from «صفحات تانية» on her board.
+    for (const hidden of ['/customer-service-tasks?tab=incubation', '/customer-service-tasks?tab=conversations', '/customer-service-report'])
+      expect(paths).not.toContain(hidden);
     for (const hidden of ['/stagnant-medicines', '/incentive-medicines', '/points', '/monthly-report-360'])
       expect(paths).not.toContain(hidden);
   });
