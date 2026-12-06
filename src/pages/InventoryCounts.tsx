@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ClipboardList, FileSpreadsheet, Loader2 } from 'lucide-react';
+import { ClipboardList, FileSpreadsheet, Loader2, LayoutDashboard, ListChecks, Upload, Users, Archive, Layers, ArrowUpLeft, Download, ChevronDown, CalendarDays } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import {downloadBConnectList} from '@/lib/inventory/bconnectList';
@@ -47,67 +48,52 @@ const buttonClass =
 
 type ReviewDraft = { result: ReviewResult; qty: string; reason: string };
 
+type WorkspaceView = 'today' | 'plan' | 'review' | 'reports' | 'archive';
+
 export default function InventoryCounts() {
   const { user, checkPermission } = useAuth();
   const allBranches = canSeeAllBranches(user?.role);
-  const ownBranch = BRANCHES.find((b) => normalizeBranchName(b) === normalizeBranchName(user?.branch || '')) || null;
-  const [pickedBranch, setPickedBranch] = useState<string>(BRANCHES.find(b=>normalizeBranchName(b)===normalizeBranchName('فرع شكري'))||BRANCHES[0]);
-  const branch = allBranches ? pickedBranch : ownBranch;
-  // Planning and review: inventory managers, the branch manager and top management (enforced again by the RPCs).
-  const canManage = checkPermission('manage_inventory') || isBranchManagerRole(user?.role) || allBranches;
-  const [openId, setOpenId] = useState<string | null>(null);
+  const ownBranch = BRANCHES.find(b => normalizeBranchName(b) === normalizeBranchName(user?.branch || '')) || null;
+  const [pickedBranch,setPickedBranch]=useState<string>(BRANCHES.find(b=>normalizeBranchName(b)===normalizeBranchName('فرع شكري'))||BRANCHES[0]);
+  const branch=allBranches?pickedBranch:ownBranch;
+  const canManage=checkPermission('manage_inventory')||isBranchManagerRole(user?.role)||allBranches;
   const actor=String(user?.id||'');
   const retail=!!branch&&['فرع شكري','فرع الشامي'].some(b=>normalizeBranchName(b)===normalizeBranchName(branch));
-
-  const sessions = useQuery({
-    queryKey: ['weekly-inventory-sessions', branch],
-    queryFn: () => listWeeklyCountSessions(branch),
-    enabled: Boolean(branch),
-  });
-
-  if (!branch) {
-    return (
-      <div className="p-6">
-        {actor?<DailyAssignedTasks actor={actor}/>:<EmptyState label="حسابك مش مربوط بفرع، كلم الإدارة." />}
+  const manager=!!actor&&canManage&&retail;
+  const [view,setView]=useState<WorkspaceView>('today');
+  const [openId,setOpenId]=useState<string|null>(null);
+  const activeView:WorkspaceView=manager?view:view==='archive'?'archive':'today';
+  const sessions=useQuery({queryKey:['weekly-inventory-sessions',actor,branch],queryFn:()=>listWeeklyCountSessions(branch),enabled:!!branch&&activeView==='archive'});
+  const nav=manager?[
+    {key:'today' as const,label:'نظرة اليوم',icon:LayoutDashboard},
+    {key:'plan' as const,label:'التكليفات والجرد',icon:ListChecks},
+    {key:'review' as const,label:'النتائج والاعتماد',icon:Upload},
+    {key:'reports' as const,label:'الفريق والتقارير',icon:Users},
+  ]:[{key:'today' as const,label:'مهامي اليوم',icon:ListChecks}];
+  return <div dir="rtl" className="mx-auto max-w-[1440px] space-y-4 p-3 md:p-6">
+    <Panel className="overflow-hidden p-4 md:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3"><div className="dawaa-icon-tile p-3"><ClipboardList className="h-7 w-7"/></div><div><p className="dawaa-caption text-xs font-bold">صيدليات دواء / إدارة المخزون</p><h1 className="dawaa-title text-2xl md:text-3xl">{manager?'مركز الجرد والرص':'مهامي في الجرد والرص'}</h1><p className="dawaa-caption mt-1 text-sm">{manager?'خطط، وزّع، راجع النتائج، واتخذ القرار.':'نفّذ تكليفك في B-Connect وراجع العدد قبل التسليم.'}</p></div></div>
+        <div className="flex flex-wrap items-center gap-2"><span className="inline-flex items-center gap-1 text-xs dawaa-caption"><CalendarDays className="h-4 w-4"/>{today()}</span>{allBranches?<select aria-label="اختيار الفرع" className={inputClass} value={pickedBranch} onChange={e=>{setPickedBranch(e.target.value);setOpenId(null);setView('today');}}>{BRANCHES.map(b=><option key={b} value={b}>{b}</option>)}</select>:branch?<span className="dawaa-badge dawaa-badge--info">{branch}</span>:null}</div>
       </div>
-    );
-  }
-
-  return (
-    <div dir="rtl" className="space-y-4 p-4 md:p-6">
-      <Panel className="p-5">
-        <SectionTitle
-          icon={<ClipboardList className="h-5 w-5" />}
-          title="الجرد والرص · إدارة المخزون"
-          subtitle="قوائم الجرد اليومية من آخر رصيد فعلي · الجرد الأسبوعي السابق متاح أسفل الصفحة"
-        />
-        {allBranches ? (
-          <select
-            className={inputClass}
-            value={pickedBranch}
-            onChange={(e) => {
-              setPickedBranch(e.target.value);
-              setOpenId(null);
-            }}
-          >
-            {BRANCHES.map((b) => (
-              <option key={b} value={b}>
-                {b}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <span className="dawaa-badge dawaa-badge--info">{branch}</span>
-        )}
-      </Panel>
-
-      {actor&&canManage&&retail?<InventoryManagerReport key={actor+branch} branch={branch} actor={actor}/>:null}
-      {actor&&canManage&&retail?<><DailyInventoryProposal key={actor+branch} branch={branch} actor={actor}/><DailyAssignedTasks key={actor+branch} branch={branch} actor={actor}/></>:actor?<DailyAssignedTasks key={actor} actor={actor}/>:null}
-      {actor&&canManage&&retail?<NativeCountReview key={actor+branch} branch={branch} actor={actor}/>:null}
-      {canManage ? <details className="rounded-xl border border-[var(--dawaa-theme-border)] p-3"><summary className="cursor-pointer text-sm font-bold">النظام الأسبوعي السابق (اختياري)</summary><PlanWeek branch={branch} onCreated={(id) => setOpenId(id)} /></details> : null}
-
-      {canManage && !retail ? <CountersList /> : null}
-
+      <nav aria-label="أقسام الجرد" className="mt-5 flex flex-wrap gap-2 border-t border-[var(--dawaa-theme-border)] pt-3">
+        {nav.map(({key,label,icon:Icon})=><button type="button" aria-current={activeView===key?'page':undefined} key={key} onClick={()=>setView(key)} className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-bold transition-colors ${activeView===key?'border-[var(--dawaa-theme-accent-border)] bg-[var(--dawaa-theme-soft)] text-[var(--dawaa-theme-heading)]':'border-transparent text-[var(--dawaa-theme-muted)] hover:bg-[var(--dawaa-theme-soft)]'}`}><Icon className="h-4 w-4"/>{label}</button>)}
+        <Link to={canManage?'/shelf-organization':'/pharmacy-zone-tasks'} className={buttonClass}><Layers className="h-4 w-4"/>الرص والأرفف<ArrowUpLeft className="h-3 w-3"/></Link>
+        {branch?<button type="button" aria-current={activeView==='archive'?'page':undefined} onClick={()=>setView('archive')} className={buttonClass}><Archive className="h-4 w-4"/>الجرد الأسبوعي السابق</button>:null}
+      </nav>
+    </Panel>
+    {manager&&branch?<div key={actor+branch} className="space-y-4">
+      {activeView==='today'?<InventoryManagerReport branch={branch} actor={actor} mode="today" onNavigate={setView}/>:null}
+      <div hidden={activeView!=='plan'} className="space-y-4">
+        <DailyInventoryProposal branch={branch} actor={actor}/>
+        <DailyAssignedTasks branch={branch} actor={actor}/>
+      </div>
+      <div hidden={activeView!=='review'}><NativeCountReview branch={branch} actor={actor}/></div>
+      {activeView==='reports'?<InventoryManagerReport branch={branch} actor={actor} mode="reports"/>:null}
+    </div>:actor&&activeView==='today'?<DailyAssignedTasks key={actor} actor={actor}/>:null}
+    {activeView==='archive'&&branch?<div className="space-y-4">
+      {canManage?<details className="rounded-xl border border-[var(--dawaa-theme-border)] p-3"><summary className="cursor-pointer text-sm font-bold">إنشاء جرد أسبوعي بالطريقة السابقة</summary><PlanWeek branch={branch} onCreated={setOpenId}/></details>:null}
+      {canManage&&!retail?<CountersList/>:null}
       <Panel className="p-5">
         <SectionTitle title="جرد الأسابيع" subtitle="اضغط على الأسبوع عشان تفتح أصنافه" />
         {sessions.isLoading ? <Loader2 className="mx-auto h-6 w-6 animate-spin" /> : null}
@@ -131,8 +117,9 @@ export default function InventoryCounts() {
           ))}
         </div>
       </Panel>
-    </div>
-  );
+
+    </div>:null}
+  </div>;
 }
 
 /** The named inventory counters: only they count (enforced by the database). */
@@ -238,9 +225,9 @@ function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string 
   if (saved.data?.length) return null;
   return (
     <Panel className="p-5">
-      <SectionTitle title="جرد اليوم الذكي · B-Connect" subtitle="قائمة مقترحة من آخر ملف رصيد للمخزن الرئيسي فقط، مقسمة إلى مجموعات من نفس نوع الصنف مرتبة بالاسم. الجرد الفعلي على برنامج الصيدلية." />
+      <SectionTitle title="جرد اليوم الذكي · B-Connect" subtitle="١. اختر الحاضرين · ٢. اقترح القوائم · ٣. راجع ووزّع" />
       {counters.isLoading?<p className="dawaa-caption">جاري تحميل مسؤولي الجرد...</p>:counters.isError?<p role="alert">تعذر تحميل قائمة مسؤولي الجرد.</p>:<p className="dawaa-caption text-sm">{availableCount} حساب جرد نشط ومسموح بالدخول (اختار الحاضرين فعليًا، النشاط لا يعني الحضور).</p>}
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
         <label className="space-y-1 text-xs font-bold">
           <span className="block">عدد المساعدين المتاحين</span>
           <select className={inputClass} value={counterCount} onChange={e => { setCounterCount(Number(e.target.value)); setPlan(null); setSelected({}); }} disabled={generate.isPending||publish.isPending||availableCount===0}>
@@ -338,15 +325,19 @@ function DailyAssignedTasks({branch,actor}:{branch?:string;actor:string}) {
     <SectionTitle title={branch?'قوائم جرد اليوم':'جردي اليوم'} subtitle="جرد الأصناف على B-Connect. كل جزء حتى 10 أصناف من نفس النوع مرتبة بالاسم. القائمة تكليف فقط. حمّل TXT ثم استورده من PDA في مستند جرد جديد. راجع عدد الأكواد المستوردة وخانة الرصيد الجديد قبل الجرد." />
     {tasks.isLoading?<Loader2 className="h-5 w-5 animate-spin"/>:tasks.isError?<EmptyState label="تعذر تحميل مهام الجرد" error onRetry={()=>tasks.refetch()}/>:!tasks.data?.length?<EmptyState label="لا توجد قائمة جرد مسندة اليوم"/>:<>
       <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold">{tasks.data.length} صنف مطلوب · {grouped.length} جزء</p><button type="button" className={buttonClass} onClick={()=>void exportDay()}>{branch?'تحميل جميع قوائم الفرع Excel':'تحميل قائمة اليوم كاملة Excel'}</button></div>
-      <div className="rounded-xl border border-[var(--dawaa-theme-border)] p-3 space-y-2"><strong>ملف B-Connect لكل مساعد</strong><p className="dawaa-caption text-xs">لا يتضمن كمية جرد أو صلاحية. لا تعتمد المستند إذا كان عدد الأصناف المستوردة أقل من القائمة قبل مراجعة الأصناف الناقصة.</p>{staffGroups.map(g=><div key={g[0].plan_id+':'+g[0].slot} className="flex flex-wrap items-center justify-between gap-2"><span>{g[0].staff_name} · {g.length} صنف</span><button type="button" className={buttonClass} onClick={()=>exportTxt(g)}>تحميل TXT كامل</button></div>)}</div>
-      {grouped.map(([key,rows])=><div key={key} className="space-y-2 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div><strong>{branch?rows[0].staff_name+' · ':''}الجزء {Math.ceil(rows[0].position/10)} · {rows.length} صنف</strong><p className="dawaa-caption text-xs">{rows[0].branch} · {rows[0].zone}</p></div>
-          <div className="flex gap-2"><button type="button" className={buttonClass} onClick={()=>setOpened(opened===key?null:key)}>{opened===key?'إخفاء':'عرض الأصناف'}</button><button type="button" className={buttonClass} onClick={()=>void exportPart(rows)}>Excel</button><button type="button" className={buttonClass} onClick={()=>exportTxt(rows,Math.ceil(rows[0].position/10))}>TXT لـ B-Connect</button></div>
-        </div>
-
-        {opened===key?<div className="space-y-1">{rows.map(r=><div key={r.code} className="flex justify-between gap-2 text-sm"><span>{r.name}</span><span dir="ltr">{r.code}</span></div>)}</div>:null}
-      </div>)}
+      <p className="dawaa-caption text-xs">استورد TXT في مستند جديد، وتأكد من ظهور جميع الأكواد وأن الرصيد الجديد فارغ. لو فيه كود ناقص راجعه قبل إغلاق المستند.</p>
+      <div className="grid gap-3 xl:grid-cols-2">{staffGroups.map(g=>{
+        const first=g[0],key=first.plan_id+':'+first.slot,parts=grouped.filter(([k])=>k.startsWith(key+':'));
+        return <div key={key} className="min-w-0 rounded-2xl border border-[var(--dawaa-theme-border)] p-4 space-y-3">
+          <div className="flex items-start justify-between gap-2"><div><h3 className="text-lg font-black">{first.staff_name}</h3><p className="dawaa-caption text-xs">{first.branch} · {first.zone}</p></div><span className="dawaa-badge dawaa-badge--info">{g.length} صنف</span></div>
+          <button type="button" className={buttonClass+' w-full justify-center bg-[var(--dawaa-theme-soft)]'} onClick={()=>exportTxt(g)}><Download className="h-4 w-4"/>تحميل TXT كامل — {g.length} صنف</button>
+          <details><summary className="flex cursor-pointer items-center justify-between text-sm font-bold">التحميل بالأجزاء ({parts.length})<ChevronDown className="h-4 w-4"/></summary>
+          <div className="mt-3 space-y-2">{parts.map(([partKey,rows])=><div key={partKey} className="rounded-lg border border-[var(--dawaa-theme-border)] p-2">
+            <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-bold">الجزء {Math.ceil(rows[0].position/10)} · {rows.length}</span><div className="flex flex-wrap gap-1"><button type="button" className={buttonClass} onClick={()=>exportTxt(rows,Math.ceil(rows[0].position/10))}>TXT</button><button type="button" className={buttonClass} onClick={()=>void exportPart(rows)}>Excel</button><button type="button" className={buttonClass} onClick={()=>setOpened(opened===partKey?null:partKey)}>{opened===partKey?'إخفاء':'عرض'}</button></div></div>
+            {opened===partKey?<div className="mt-2 space-y-1">{rows.map(r=><div key={r.code} className="flex justify-between gap-2 text-sm"><span>{r.name}</span><span dir="ltr">{r.code}</span></div>)}</div>:null}
+          </div>)}</div></details>
+        </div>;
+      })}</div>
     </>}
   </Panel>;
 }
