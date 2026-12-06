@@ -4,11 +4,9 @@ import { CheckCircle2, Circle, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { loadOverview, type Overview, type TaskSettings } from '@/lib/customerServiceTasks/api';
 import {
-  LEAD_SLOTS,
   leadChecklist,
   loadLeadTicks,
   markLeadItem,
-  weeklyReminder,
   type LeadItemState,
   type LeadTicks,
 } from '@/lib/customerServiceTasks/leadChecklist';
@@ -20,10 +18,9 @@ import {
 import { loadQuality, type QualityData } from '@/lib/customerServiceTasks/quality';
 import { loadRouting, needsDecision } from '@/lib/customerServiceTasks/routing';
 import { loadOwnerNotes, unseenNotes } from '@/lib/customerServiceTasks/ownerNotes';
-import CsHint from '@/components/customerService/CsHint';
 import { useAuth } from '@/hooks/useAuth';
 
-// تبويب «التشيك ليست» في مهام خدمة العملاء: يوم مسئولة خدمة العملاء بند بند، وجنب كل بند رقمه الحي وزرار يفتحه.
+// تبويب «النهارده» لمسئولة خدمة العملاء: ٣ حاجات كل يوم، وجنب كل واحدة رقمها الحي وزرار يفتحها. اللي خلص بيتلم تحت.
 
 const time = (iso: string) =>
   new Intl.DateTimeFormat('ar-EG', {
@@ -56,7 +53,6 @@ export default function CsLeadChecklist({
   );
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
-  const [note, setNote] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -87,14 +83,8 @@ export default function CsLeadChecklist({
           ? sm.value
           : sm.value.filter((s) => s.staffId !== myStaffId)
     );
-    if (tk.status === 'fulfilled') {
-      setTicks(tk.value);
-      setNote(
-        tk.value.rows.find(
-          (r) => r.item_key === 'day_summary' && r.staff_account_id === tk.value.me
-        )?.note ?? ''
-      );
-    } else toast.error(tk.reason instanceof Error ? tk.reason.message : 'تعذر تحميل التشيك ليست');
+    if (tk.status === 'fulfilled') setTicks(tk.value);
+    else toast.error(tk.reason instanceof Error ? tk.reason.message : 'تعذر تحميل التشيك ليست');
     setLoading(false);
     setFirstLoad(false);
   }, [today, canCamera, isOwner, myStaffId]);
@@ -159,17 +149,12 @@ export default function CsLeadChecklist({
   const others = (ticks?.rows ?? []).filter((r) => r.staff_account_id !== me);
   const isDone = (item: LeadItemState) => item.auto || mine.has(item.key);
   const doneCount = items.filter(isDone).length;
-  const reminder = weeklyReminder(today);
 
   const toggle = async (item: LeadItemState) => {
     const ticked = mine.has(item.key);
-    if (!ticked && item.needsNote && !note.trim()) {
-      toast.error('اكتبي الملخص الأول');
-      return;
-    }
     setBusy(item.key);
     try {
-      await markLeadItem(item.key, !ticked, item.needsNote ? note.trim() : null);
+      await markLeadItem(item.key, !ticked, null);
       setTicks(await loadLeadTicks(today));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'تعذر الحفظ');
@@ -185,176 +170,114 @@ export default function CsLeadChecklist({
       </div>
     );
 
+  const open = items.filter((x) => !isDone(x));
+  const finished = items.filter(isDone);
   return (
-    <div className="space-y-4" dir="rtl">
-      <section className="dawaa-card p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <div>
-            <h2 className="text-lg font-black">التشيك ليست اليومية لخدمة العملاء</h2>
-            <CsHint>
-              البند بيتعلّم لوحده لما البيانات تقول إنه خلص، والباقي علّميه بعد ما تخلصيه. المدير
-              العام بيشوف اللي اتعلّم. اللي خلص بيتلم تحت كل جزء.
-            </CsHint>
-          </div>
-          <div className="mr-auto flex items-center gap-2">
-            <span className="rounded-full bg-[var(--dawaa-status-success-bg)] px-3 py-1 text-sm font-black text-[var(--dawaa-status-success-text)]">
-              {doneCount.toLocaleString('ar-EG')} من {items.length.toLocaleString('ar-EG')}
-            </span>
+    <div className="space-y-3" dir="rtl">
+      <div className="flex items-center gap-2">
+        <h2 className="text-lg font-black">شغل النهارده</h2>
+        <span className="rounded-full bg-[var(--dawaa-status-success-bg)] px-3 py-1 text-sm font-black text-[var(--dawaa-status-success-text)]">
+          {doneCount.toLocaleString('ar-EG')} من {items.length.toLocaleString('ar-EG')}
+        </span>
+        <button
+          type="button"
+          className="btn-secondary mr-auto"
+          onClick={() => void load()}
+          disabled={loading}
+          aria-label="تحديث"
+        >
+          {loading ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <RefreshCw className="h-4 w-4" />
+          )}
+        </button>
+      </div>
+
+      {open.length === 0 ? (
+        <div className="dawaa-card p-4 text-center text-sm font-black text-[var(--dawaa-status-success-text)]">
+          كله خلص النهارده ✓
+        </div>
+      ) : null}
+      {open.map((item) => {
+        const tick = mine.get(item.key);
+        const byOthers = others.filter((r) => r.item_key === item.key);
+        return (
+          <div
+            key={item.key}
+            className={`dawaa-card flex items-start gap-3 p-4 ${item.urgent ? 'border-[var(--dawaa-status-danger-border)]' : ''}`}
+          >
             <button
               type="button"
-              className="btn-secondary"
-              onClick={() => void load()}
-              disabled={loading}
-              aria-label="تحديث"
+              className="mt-0.5 disabled:opacity-50"
+              onClick={() => void toggle(item)}
+              disabled={busy === item.key}
+              aria-label="علّمي إنها خلصت"
             >
-              {loading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+              {busy === item.key ? (
+                <Loader2 className="h-6 w-6 animate-spin" />
               ) : (
-                <RefreshCw className="h-4 w-4" />
+                <Circle className="h-6 w-6 text-[var(--dawaa-theme-muted)]" />
               )}
             </button>
-          </div>
-        </div>
-        {reminder ? (
-          <div className="mt-3 rounded-xl border border-[var(--dawaa-status-warning-border)] bg-[var(--dawaa-status-warning-bg)] p-2 text-xs font-black text-[var(--dawaa-status-warning-text)]">
-            {reminder}
-          </div>
-        ) : null}
-      </section>
-
-      {LEAD_SLOTS.map((slot) => {
-        const list = items.filter((item) => item.slot === slot.key);
-        const finished = list.filter(isDone);
-        return (
-          <section key={slot.key} className="dawaa-card p-4">
-            <div className="mb-2 flex items-baseline gap-2">
-              <h3 className="text-base font-black">{slot.title}</h3>
-              <span className="text-xs font-bold text-[var(--dawaa-theme-muted)]">{slot.hint}</span>
-              <span className="mr-auto text-xs font-black text-[var(--dawaa-theme-muted)]">
-                {list.filter(isDone).length.toLocaleString('ar-EG')}/
-                {list.length.toLocaleString('ar-EG')}
-              </span>
-            </div>
-            <div className="space-y-2">
-              {list
-                .filter((x) => !isDone(x))
-                .map((item) => {
-                  const done = isDone(item);
-                  const tick = mine.get(item.key);
-                  const byOthers = others.filter((r) => r.item_key === item.key);
-                  return (
-                    <div
-                      key={item.key}
-                      className={`rounded-xl border p-3 ${
-                        done
-                          ? 'border-[var(--dawaa-status-success-border)] bg-[var(--dawaa-status-success-bg)]'
-                          : item.urgent
-                            ? 'border-[var(--dawaa-status-danger-border)]'
-                            : 'border-[var(--dawaa-theme-border)]'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-start gap-3">
-                        <button
-                          type="button"
-                          className="mt-0.5 disabled:opacity-50"
-                          onClick={() => void toggle(item)}
-                          disabled={busy === item.key || (item.auto && !tick)}
-                          aria-label={tick ? 'شيلي العلامة' : 'علّمي إنها خلصت'}
-                          title={item.auto && !tick ? 'خلصت لوحدها من البيانات' : undefined}
-                        >
-                          {busy === item.key ? (
-                            <Loader2 className="h-5 w-5 animate-spin" />
-                          ) : done ? (
-                            <CheckCircle2 className="h-5 w-5 text-[var(--dawaa-status-success-text)]" />
-                          ) : (
-                            <Circle className="h-5 w-5 text-[var(--dawaa-theme-muted)]" />
-                          )}
-                        </button>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm font-black">{item.title}</div>
-                          <div className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
-                            {item.todo}
-                          </div>
-                          {item.metric ? (
-                            <div
-                              className={`mt-1 text-xs font-black ${
-                                item.urgent && !done ? 'text-[var(--dawaa-status-danger-text)]' : ''
-                              }`}
-                            >
-                              {item.metric}
-                            </div>
-                          ) : null}
-                          {tick ? (
-                            <div className="mt-1 text-[11px] font-bold text-[var(--dawaa-status-success-text)]">
-                              علّمتيها {time(tick.done_at)}
-                            </div>
-                          ) : item.auto ? (
-                            <div className="mt-1 text-[11px] font-bold text-[var(--dawaa-status-success-text)]">
-                              خلصت لوحدها من البيانات
-                            </div>
-                          ) : null}
-                          {byOthers.map((r) => (
-                            <div key={r.staff_account_id} className="mt-1 text-[11px] font-bold">
-                              {r.name} علّمتها {time(r.done_at)}
-                              {r.note ? `: ${r.note}` : ''}
-                            </div>
-                          ))}
-                          {item.needsNote ? (
-                            <textarea
-                              className="mt-2 w-full rounded-xl border p-2 text-sm"
-                              rows={2}
-                              maxLength={500}
-                              value={note}
-                              onChange={(e) => setNote(e.target.value)}
-                              placeholder="مثال: الفريق خلّص ٩٠٪، في شكوى في الشامي محتاجة قرار في الخصم…"
-                            />
-                          ) : null}
-                        </div>
-                        {item.key !== 'day_summary' ? (
-                          <Link to={item.link} className="btn-secondary text-xs">
-                            افتح
-                          </Link>
-                        ) : null}
-                      </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-base font-black">{item.title}</div>
+              {item.metric ? (
+                <div
+                  className={`mt-1 whitespace-pre-line text-sm font-black ${item.urgent ? 'text-[var(--dawaa-status-danger-text)]' : ''}`}
+                >
+                  {item.metric}
+                </div>
+              ) : null}
+              <div className="mt-1 text-xs font-bold text-[var(--dawaa-theme-muted)]">
+                {item.todo}
+              </div>
+              {tick
+                ? null
+                : byOthers.map((r) => (
+                    <div key={r.staff_account_id} className="mt-1 text-[11px] font-bold">
+                      {r.name} علّمتها {time(r.done_at)}
                     </div>
-                  );
-                })}
+                  ))}
             </div>
-            {finished.length ? (
-              <details className="mt-2 rounded-xl bg-[var(--dawaa-status-success-bg)] px-3 py-2">
-                <summary className="cursor-pointer select-none text-xs font-black text-[var(--dawaa-status-success-text)]">
-                  {finished.length === list.length ? 'كله خلص' : 'خلص'} ✓ (
-                  {finished.length.toLocaleString('ar-EG')})
-                </summary>
-                <ul className="mt-1 space-y-1">
-                  {finished.map((item) => {
-                    const tick = mine.get(item.key);
-                    return (
-                      <li key={item.key} className="flex items-center gap-2 text-xs font-bold">
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--dawaa-status-success-text)]" />
-                        <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                        <span className="text-[11px] text-[var(--dawaa-theme-muted)]">
-                          {tick ? time(tick.done_at) : 'من البيانات'}
-                        </span>
-                        {tick ? (
-                          <button
-                            type="button"
-                            className="text-[11px] underline opacity-70"
-                            disabled={busy === item.key}
-                            onClick={() => void toggle(item)}
-                          >
-                            رجّعها
-                          </button>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </details>
-            ) : null}
-          </section>
+            <Link to={item.link} className="btn-primary shrink-0 text-sm">
+              افتح
+            </Link>
+          </div>
         );
       })}
+
+      {finished.length ? (
+        <details className="rounded-xl bg-[var(--dawaa-status-success-bg)] px-3 py-2">
+          <summary className="cursor-pointer select-none text-xs font-black text-[var(--dawaa-status-success-text)]">
+            خلص ✓ ({finished.length.toLocaleString('ar-EG')})
+          </summary>
+          <ul className="mt-1 space-y-1">
+            {finished.map((item) => {
+              const tick = mine.get(item.key);
+              return (
+                <li key={item.key} className="flex items-center gap-2 text-xs font-bold">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--dawaa-status-success-text)]" />
+                  <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                  <span className="text-[11px] text-[var(--dawaa-theme-muted)]">
+                    {tick ? time(tick.done_at) : 'من البيانات'}
+                  </span>
+                  {tick ? (
+                    <button
+                      type="button"
+                      className="text-[11px] underline opacity-70"
+                      disabled={busy === item.key}
+                      onClick={() => void toggle(item)}
+                    >
+                      رجّعها
+                    </button>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      ) : null}
     </div>
   );
 }
