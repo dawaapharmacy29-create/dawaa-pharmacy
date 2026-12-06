@@ -17,3 +17,17 @@ export function downloadBConnectList(codes:readonly string[],filename:string){
   document.body.appendChild(link);link.click();link.remove();
   window.setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+
+// Separate TXT per assistant; never combine different people's assignments into one count file.
+export async function downloadBConnectBatch(groups:readonly {codes:readonly string[];filename:string}[],batchName:string){
+  if(!groups.length)throw new Error('لا توجد قوائم للتحميل');
+  if(groups.length===1){downloadBConnectList(groups[0].codes,groups[0].filename);return;}
+  const {zipSync,strToU8}=await import('fflate');
+  const files:Record<string,Uint8Array>=Object.create(null);
+  groups.forEach((g,i)=>{const name=(i+1)+'-'+g.filename.replace(/[\\/:*?"<>|]/g,'-')+'.txt';files[name]=strToU8(buildBConnectList(g.codes));});
+  const bytes=zipSync(files,{level:0});
+  const url=URL.createObjectURL(new Blob([new Uint8Array(bytes).buffer],{type:'application/zip'}));
+  const link=document.createElement('a');link.href=url;link.download=batchName.replace(/[\\/:*?"<>|]/g,'-')+'.zip';
+  document.body.appendChild(link);link.click();link.remove();
+  window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
