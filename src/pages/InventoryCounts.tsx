@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClipboardList, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
+import {downloadBConnectList} from '@/lib/inventory/bconnectList';
+import NativeCountReview from '@/components/inventory/NativeCountReview';
 import { EmptyState, Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
 import { isBranchManagerRole, useAuth } from '@/hooks/useAuth';
 import { normalizeBranchName } from '@/lib/branch';
@@ -99,6 +101,7 @@ export default function InventoryCounts() {
       </Panel>
 
       {actor&&canManage&&retail?<><DailyInventoryProposal key={actor+branch} branch={branch} actor={actor}/><DailyAssignedTasks key={actor+branch} branch={branch} actor={actor}/></>:actor?<DailyAssignedTasks key={actor} actor={actor}/>:null}
+      {actor&&canManage&&retail?<NativeCountReview key={actor+branch} branch={branch} actor={actor}/>:null}
       {canManage ? <PlanWeek branch={branch} onCreated={(id) => setOpenId(id)} /> : null}
 
       {canManage ? <CountersList /> : null}
@@ -222,7 +225,7 @@ function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string 
           </select>
         </label>
         <label className="space-y-1 text-xs font-bold"><span className="block">عدد الأصناف لكل مساعد</span><select className={inputClass} value={itemsPerCounter} disabled={generate.isPending||publish.isPending||availableCount===0} onChange={e=>{setItemsPerCounter(Number(e.target.value));setPlan(null);setSelected({});}}><option value={30}>30 صنفًا</option><option value={50}>50 صنفًا</option></select></label>
-        <button type="button" className={buttonClass} onClick={() => generate.mutate()} disabled={generate.isPending}>
+        <button type="button" className={buttonClass} onClick={() => generate.mutate()} disabled={generate.isPending||publish.isPending||availableCount===0}>
           {generate.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null} اقتراح قوائم اليوم
         </button>
       </div>
@@ -276,6 +279,8 @@ function DailyAssignedTasks({branch,actor}:{branch?:string;actor:string}) {
     }
     return [...groups.entries()];
   },[tasks.data]);
+  const staffGroups=useMemo(()=>{const groups=new Map<string,DailyTask[]>();for(const r of tasks.data||[]){const k=r.plan_id+':'+r.slot;if(!groups.has(k))groups.set(k,[]);groups.get(k)!.push(r);}return [...groups.values()];},[tasks.data]);
+  const exportTxt=(rows:DailyTask[],part?:number)=>{if(!rows.length)return;try{const sorted=[...rows].sort((a,b)=>a.position-b.position);downloadBConnectList(sorted.map(r=>r.code),'BConnect-'+rows[0].plan_day+'-'+rows[0].branch+'-'+rows[0].staff_name+(part?'-جزء-'+part:'-كامل'));}catch(e){toast.error(e instanceof Error?e.message:'تعذر تحميل TXT');}};
   const exportDay=async()=>{
     const rows=tasks.data||[];
     if(!rows.length)return;
@@ -307,13 +312,14 @@ function DailyAssignedTasks({branch,actor}:{branch?:string;actor:string}) {
     } catch {toast.error('تعذر تحميل القائمة');}
   };
   return <Panel className="p-5 space-y-3">
-    <SectionTitle title={branch?'قوائم جرد اليوم':'جردي اليوم'} subtitle="جرد الأصناف على B-Connect. كل جزء حتى 10 أصناف من نفس النوع مرتبة بالاسم. القائمة تكليف فقط. رفع واعتماد نتائج B-Connect الجديدة لسه غير مفعّل في المرحلة دي." />
+    <SectionTitle title={branch?'قوائم جرد اليوم':'جردي اليوم'} subtitle="جرد الأصناف على B-Connect. كل جزء حتى 10 أصناف من نفس النوع مرتبة بالاسم. القائمة تكليف فقط. حمّل TXT ثم استورده من PDA في مستند جرد جديد. راجع عدد الأكواد المستوردة وخانة الرصيد الجديد قبل الجرد." />
     {tasks.isLoading?<Loader2 className="h-5 w-5 animate-spin"/>:tasks.isError?<EmptyState label="تعذر تحميل مهام الجرد" error onRetry={()=>tasks.refetch()}/>:!tasks.data?.length?<EmptyState label="لا توجد قائمة جرد مسندة اليوم"/>:<>
       <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold">{tasks.data.length} صنف مطلوب · {grouped.length} جزء</p><button type="button" className={buttonClass} onClick={()=>void exportDay()}>{branch?'تحميل جميع قوائم الفرع Excel':'تحميل قائمة اليوم كاملة Excel'}</button></div>
+      <div className="rounded-xl border border-[var(--dawaa-theme-border)] p-3 space-y-2"><strong>ملف B-Connect لكل مساعد</strong><p className="dawaa-caption text-xs">لا يتضمن كمية جرد أو صلاحية. لا تعتمد المستند إذا كان عدد الأصناف المستوردة أقل من القائمة قبل مراجعة الأصناف الناقصة.</p>{staffGroups.map(g=><div key={g[0].plan_id+':'+g[0].slot} className="flex flex-wrap items-center justify-between gap-2"><span>{g[0].staff_name} · {g.length} صنف</span><button type="button" className={buttonClass} onClick={()=>exportTxt(g)}>تحميل TXT كامل</button></div>)}</div>
       {grouped.map(([key,rows])=><div key={key} className="space-y-2 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><strong>{branch?rows[0].staff_name+' · ':''}الجزء {Math.ceil(rows[0].position/10)} · {rows.length} صنف</strong><p className="dawaa-caption text-xs">{rows[0].branch} · {rows[0].zone}</p></div>
-          <div className="flex gap-2"><button type="button" className={buttonClass} onClick={()=>setOpened(opened===key?null:key)}>{opened===key?'إخفاء':'عرض الأصناف'}</button><button type="button" className={buttonClass} onClick={()=>void exportPart(rows)}>تحميل Excel</button></div>
+          <div className="flex gap-2"><button type="button" className={buttonClass} onClick={()=>setOpened(opened===key?null:key)}>{opened===key?'إخفاء':'عرض الأصناف'}</button><button type="button" className={buttonClass} onClick={()=>void exportPart(rows)}>Excel</button><button type="button" className={buttonClass} onClick={()=>exportTxt(rows,Math.ceil(rows[0].position/10))}>TXT لـ B-Connect</button></div>
         </div>
 
         {opened===key?<div className="space-y-1">{rows.map(r=><div key={r.code} className="flex justify-between gap-2 text-sm"><span>{r.name}</span><span dir="ltr">{r.code}</span></div>)}</div>:null}
