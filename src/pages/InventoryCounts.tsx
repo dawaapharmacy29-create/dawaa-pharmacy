@@ -4,7 +4,7 @@ import { ClipboardList, FileSpreadsheet, Loader2, LayoutDashboard, ListChecks, U
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
-import {downloadBConnectList} from '@/lib/inventory/bconnectList';
+import {downloadBConnectList,downloadBConnectBatch,buildBConnectList} from '@/lib/inventory/bconnectList';
 import NativeCountReview from '@/components/inventory/NativeCountReview';
 import InventoryManagerReport from '@/components/inventory/InventoryManagerReport';
 import { EmptyState, Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
@@ -165,111 +165,99 @@ type DailyProposalRow = { slot: number; code: string; name: string; zone: string
 type DailyProposal = { source_upload_id?:string; total_codes?:number; never_counted?:number; counted_60d?:number; recently_assigned?:number; plan_day: string; snapshot_day: string | null; branch?: string; carried?: boolean; unmapped_count?: number; rows: DailyProposalRow[] };
 
 /** Read-only proposal: no stock adjustments or employee completion until B-Connect evidence is imported. */
-function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string }) {
-  const queryClient = useQueryClient();
-  const [requestedCounterCount, setCounterCount] = useState(normalizeBranchName(branch) === normalizeBranchName('فرع شكري') ? 5 : 3);
-  const [itemsPerCounter,setItemsPerCounter]=useState(normalizeBranchName(branch) === normalizeBranchName('فرع شكري') ? 30 : 50);
-  const maxCounters = normalizeBranchName(branch) === normalizeBranchName('فرع شكري') ? 5 : 3;
-  const [selected, setSelected] = useState<Record<number, string>>({});
-  const [plan, setPlan] = useState<DailyProposal | null>(null);
-  const [expanded, setExpanded] = useState<number | null>(null);
-  const counters = useQuery({ queryKey: ['inventory-counters',actor], queryFn: listInventoryCounters, staleTime:0, refetchOnMount:'always' });
-  const eligible = (counters.data || []).filter(c => c.active && c.can_login &&
-    c.branch_scope !== 'ALL' && normalizeBranchName(COUNTER_SCOPE_LABELS[c.branch_scope]) === normalizeBranchName(branch));
-  const availableCount=Math.min(maxCounters,eligible.length);
-  const counterCount=Math.min(requestedCounterCount,availableCount);
-  const generate = useMutation({
-    mutationFn: async () => {
-      const { data, error } = await supabase.rpc('dawaa_daily_inventory_proposal_v3', { p_branch: branch, p_counters: counterCount,p_items_per_counter:itemsPerCounter });
-      if (error) throw error;
-      return data as DailyProposal;
-    },
-    onSuccess: data => { setPlan(data); setSelected({}); setExpanded(null); },
-    onError: error => toast.error(weeklyCountErrorMessage(error)),
-  });
-  const slots = [...new Set((plan?.rows || []).map(r => r.slot))];
-  const saved = useQuery({ queryKey: ['daily-inventory-tasks',actor,branch], queryFn: ()=>fetchDailyTasks(branch), staleTime: 0 });
-  const publish = useMutation({
-    mutationFn: async () => {
-      if (!plan || !plan.source_upload_id || slots.length!==counterCount || slots.some(s=>!selected[s]||!eligible.some(c=>c.staff_account_id===selected[s]))) throw new Error('اختار مسؤول لكل مجموعة');
-      const { error } = await supabase.rpc('dawaa_save_daily_inventory_plan_v3', { p_branch:branch,p_assignees:slots.map(s=>selected[s]),p_preview_codes:plan.rows.map(r=>r.code),p_items_per_counter:itemsPerCounter,p_snapshot_day:plan.snapshot_day,p_source_upload_id:plan.source_upload_id,p_plan_day:plan.plan_day });
-      if (error) throw error;
-    },
-    onSuccess:()=>{ setPlan(null); setSelected({}); toast.success('تم توزيع جرد اليوم'); void queryClient.invalidateQueries({queryKey:['daily-inventory-tasks']}); void queryClient.invalidateQueries({queryKey:['inventory-manager-report',actor,branch]}); },
-    onError:(e)=>toast.error(weeklyCountErrorMessage(e)),
-  });
-  const exportSlot = async (slot: number) => {
-    if (!plan || !selected[slot]) return;
-    const staff = eligible.find(c => c.staff_account_id === selected[slot]);
-    if (!staff) return;
-    const rows = plan.rows.filter(r => r.slot === slot);
-    try {
-      const XLSX = await import('xlsx');
-      const sheet=inventoryListSheet(XLSX,rows,{staff:staff.name||'',branch,day:plan.plan_day,draft:true});
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, sheet, 'قائمة الجرد');
-      XLSX.writeFile(wb, 'جرد-' + plan.plan_day + '-' + branch + '-' + slot + '.xlsx');
-    } catch { toast.error('تعذر تصدير قائمة الجرد'); }
-  };
-  const exportPreviewTxt=(slot:number,part?:number)=>{
-    if(!plan||!selected[slot])return;
-    const staff=eligible.find(x=>x.staff_account_id===selected[slot]);
-    if(!staff)return;
-    const all=plan.rows.filter(r=>r.slot===slot);
-    const rows=part?all.slice((part-1)*10,part*10):all;
-    try{downloadBConnectList(rows.map(r=>r.code),'BConnect-مقترح-'+plan.plan_day+'-'+branch+'-'+staff.name+(part?'-جزء-'+part:'-كامل'));}catch(e){toast.error(e instanceof Error?e.message:'تعذر تصدير TXT');}
-  };
-  if (!['فرع شكري','فرع الشامي'].some(b => normalizeBranchName(b) === normalizeBranchName(branch))) return null;
-  if (saved.isLoading) return <Panel className="p-3"><Loader2 className="h-5 w-5 animate-spin" /></Panel>;
-  if (saved.isError) return <Panel className="p-3"><EmptyState label="تعذر التحقق من خطة اليوم" error onRetry={()=>saved.refetch()} /></Panel>;
-  if (saved.data?.length) return null;
-  return (
-    <Panel className="p-5">
-      <SectionTitle title="جرد اليوم الذكي · B-Connect" subtitle="١. اختر الحاضرين · ٢. اقترح القوائم · ٣. راجع ووزّع" />
-      {counters.isLoading?<p className="dawaa-caption">جاري تحميل مسؤولي الجرد...</p>:counters.isError?<p role="alert">تعذر تحميل قائمة مسؤولي الجرد.</p>:<p className="dawaa-caption text-sm">{availableCount} حساب جرد نشط ومسموح بالدخول (اختار الحاضرين فعليًا، النشاط لا يعني الحضور).</p>}
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
-        <label className="space-y-1 text-xs font-bold">
-          <span className="block">عدد المساعدين المتاحين</span>
-          <select className={inputClass} value={counterCount} onChange={e => { setCounterCount(Number(e.target.value)); setPlan(null); setSelected({}); }} disabled={generate.isPending||publish.isPending||availableCount===0}>
-            {Array.from({length:availableCount}, (_,i)=>i+1).map(n => <option key={n} value={n}>{n} · حتى {n*itemsPerCounter} صنف</option>)}
-          </select>
-        </label>
-        <label className="space-y-1 text-xs font-bold"><span className="block">عدد الأصناف لكل مساعد</span><select className={inputClass} value={itemsPerCounter} disabled={generate.isPending||publish.isPending||availableCount===0} onChange={e=>{setItemsPerCounter(Number(e.target.value));setPlan(null);setSelected({});}}><option value={30}>30 صنفًا</option><option value={50}>50 صنفًا</option></select></label>
-        <button type="button" className={buttonClass} onClick={() => generate.mutate()} disabled={generate.isPending||publish.isPending||availableCount===0}>
-          {generate.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null} اقتراح قوائم اليوم
-        </button>
-      </div>
-      {plan ? <div className="mt-4 space-y-3">
-        <p className="dawaa-caption text-sm">مصدر الرصيد: {plan.snapshot_day || 'غير متاح'} · يوم الخطة: {plan.plan_day} · {plan.rows.length} صنف</p>
-        {plan.total_codes!==undefined?<div className="grid grid-cols-2 gap-2 text-sm"><p>إجمالي أصناف الرصيد: {plan.total_codes}</p><p>بدون جرد معتمد في السجل الحالي: {plan.never_counted}</p><p>جرد معتمد بالنظام السابق آخر 60 يومًا: {plan.counted_60d}</p><p>تكليف آخر 7 أيام (ليس إنجازًا): {plan.recently_assigned}</p></div>:null}
-        {plan.carried ? <p className="text-sm font-bold">تنبيه: الرصيد من يوم سابق؛ القائمة للتخطيط فقط وليست إثباتًا للكمية الحالية.</p> : null}
-        {plan.unmapped_count ? <p className="text-xs font-bold">{plan.unmapped_count.toLocaleString('ar-EG')} صنف لم يتحدد نوعه تلقائيًا: يدخل ضمن مجموعة الأصناف الأخرى ولا يُستبعد من الجرد.</p> : null}
-        {!plan.rows.length ? <EmptyState label="لا يوجد رصيد جاهز للتخطيط لهذا الفرع" /> : null}
-        <p className="dawaa-caption text-xs">التقسيم حسب نوع الصنف المستنتج وترتيب الاسم. لا يلزم تسجيل مكان أو رقم رف. يمكن تنزيل TXT لاختبار الاستيراد قبل التوزيع دون حفظ مستند في B-Connect. للتشغيل الفعلي وزّع خطة اليوم أولًا حتى تطابق النتائج التكليفات. لا يحتسب إنجاز إلا بدليل الجرد.</p>
-        {slots.map(slot => {
-          const rows = plan.rows.filter(r => r.slot === slot);
-          return <div key={slot} className="space-y-2 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <strong>مجموعة {slot} · {rows.length} صنف</strong>
-              <span className="dawaa-caption">{rows[0]?.zone} · {rows[0]?.name} — {rows[rows.length-1]?.name}</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <select aria-label={'المساعد للمجموعة '+slot} className={inputClass} value={selected[slot] || ''} onChange={e => setSelected(prev => ({...prev,[slot]:e.target.value}))}>
-                <option value="">اختر المساعد المتاح</option>
-                {eligible.map(c => <option key={c.staff_account_id} value={c.staff_account_id} disabled={Object.entries(selected).some(([s,id]) => Number(s)!==slot && id===c.staff_account_id)}>{c.name}</option>)}
-              </select>
-              <button type="button" className={buttonClass} disabled={!selected[slot]||!eligible.some(c=>c.staff_account_id===selected[slot])} onClick={() => void exportSlot(slot)}>Excel للمراجعة</button>
-              <button type="button" className={buttonClass} disabled={!selected[slot]||!eligible.some(c=>c.staff_account_id===selected[slot])} onClick={()=>exportPreviewTxt(slot)}>TXT كامل (مقترح)</button>
-              {Array.from({length:Math.ceil(rows.length/10)},(_,i)=>i+1).map(part=><button key={part} type="button" className={buttonClass} disabled={!selected[slot]} onClick={()=>exportPreviewTxt(slot,part)}>TXT جزء {part}</button>)}
-              <button type="button" className={buttonClass} onClick={() => setExpanded(expanded===slot?null:slot)}>{expanded===slot?'إخفاء الأصناف':'عرض الأصناف'}</button>
-            </div>
-            {expanded===slot ? <div className="max-h-72 overflow-auto"><table className="w-full text-right text-xs"><thead><tr><th>الكود</th><th>الصنف</th><th>سبب الاختيار</th></tr></thead><tbody>{rows.map(r => <tr key={r.code}><td className="p-1">{r.code}</td><td className="p-1">{r.name}</td><td className="p-1">{r.reasons.join('، ')}</td></tr>)}</tbody></table></div> : null}
-          </div>;
-        })}
-        {slots.length ? <button type="button" className={buttonClass} disabled={publish.isPending || generate.isPending || slots.some(s=>!selected[s]||!eligible.some(c=>c.staff_account_id===selected[s]))||!plan.source_upload_id} onClick={()=>publish.mutate()}>توزيع جرد اليوم</button> : null}
-      </div> : null}
-    </Panel>
-  );
+function DailyInventoryProposal({branch,actor}:{branch:string;actor:string}){
+ const queryClient=useQueryClient();
+ const shokry=normalizeBranchName(branch)===normalizeBranchName('فرع شكري');
+ const [itemsPerCounter,setItemsPerCounter]=useState(shokry?30:50);
+ const [present,setPresent]=useState<string[]>([]);
+ const [plan,setPlan]=useState<DailyProposal|null>(null);
+ const [expanded,setExpanded]=useState<number|null>(null);
+ const counters=useQuery({queryKey:['inventory-counters',actor],queryFn:listInventoryCounters,staleTime:0,refetchOnMount:'always'});
+ const eligible=(counters.data||[]).filter(c=>c.active&&c.can_login&&c.branch_scope!=='ALL'&&normalizeBranchName(COUNTER_SCOPE_LABELS[c.branch_scope])===normalizeBranchName(branch));
+ const selected=present.filter(id=>eligible.some(c=>c.staff_account_id===id));
+ const limit=shokry?5:3;
+ const count=selected.length;
+ const saved=useQuery({queryKey:['daily-inventory-tasks',actor,branch],queryFn:()=>fetchDailyTasks(branch),staleTime:0});
+ const slots=[...new Set((plan?.rows||[]).map(r=>r.slot))].sort((a,b)=>a-b);
+ const person=(slot:number)=>eligible.find(c=>c.staff_account_id===selected[slot-1]);
+ const invalidateDraft=()=>{setPlan(null);setExpanded(null);};
+ const toggle=(id:string)=>{setPresent(old=>old.includes(id)?old.filter(x=>x!==id):old.length<limit?[...old,id]:old);invalidateDraft();};
+ const generate=useMutation({
+   mutationFn:async()=>{if(!count||count>limit||selected.length!==present.length)throw Error('راجع المساعدين المتاحين');const {data,error}=await supabase.rpc('dawaa_daily_inventory_proposal_v3',{p_branch:branch,p_counters:count,p_items_per_counter:itemsPerCounter});if(error)throw error;return data as DailyProposal;},
+   onSuccess:data=>{setPlan(data);setExpanded(null);},
+   onError:e=>toast.error(weeklyCountErrorMessage(e)),
+ });
+ const publish=useMutation({
+   mutationFn:async()=>{
+     if(!plan||!plan.source_upload_id||selected.length!==present.length||slots.length!==count||slots.some((s,i)=>s!==i+1||!person(s)))throw Error('راجع المساعدين والقوائم قبل الاعتماد');
+     const groups=slots.map(s=>({codes:plan.rows.filter(r=>r.slot===s).map(r=>r.code),filename:'BConnect-'+plan.plan_day+'-'+branch+'-'+person(s)!.name}));
+     // Validate export before the write. A download failure after saving never retries the write.
+     groups.forEach(g=>buildBConnectList(g.codes));
+     const {error}=await supabase.rpc('dawaa_save_daily_inventory_plan_v3',{p_branch:branch,p_assignees:selected,p_preview_codes:plan.rows.map(r=>r.code),p_items_per_counter:itemsPerCounter,p_snapshot_day:plan.snapshot_day,p_source_upload_id:plan.source_upload_id,p_plan_day:plan.plan_day});
+     if(error)throw error;
+     return {groups,name:'BConnect-'+plan.plan_day+'-'+branch};
+   },
+   onSuccess:async({groups,name})=>{
+     setPlan(null);setPresent([]);toast.success('تم اعتماد التكليفات وحفظها');
+     void queryClient.invalidateQueries({queryKey:['daily-inventory-tasks']});
+     void queryClient.invalidateQueries({queryKey:['inventory-manager-report',actor,branch]});
+     try{await downloadBConnectBatch(groups,name);}catch{toast.error('التكليفات محفوظة؛ حمّل الملفات من قوائم جرد اليوم');}
+   },
+   onError:e=>toast.error(weeklyCountErrorMessage(e)),
+ });
+ const busy=generate.isPending||publish.isPending;
+ const exportPreview=async(slot:number,kind:'excel'|'txt',part?:number)=>{
+   if(!plan||!person(slot))return;
+   const rows=plan.rows.filter(r=>r.slot===slot),name='BConnect-مقترح-'+plan.plan_day+'-'+branch+'-'+person(slot)!.name;
+   try{
+     if(kind==='txt'){downloadBConnectList((part?rows.slice((part-1)*10,part*10):rows).map(r=>r.code),name+(part?'-جزء-'+part:'-كامل'));return;}
+     const XLSX=await import('xlsx');const wb=XLSX.utils.book_new();
+     XLSX.utils.book_append_sheet(wb,inventoryListSheet(XLSX,rows,{staff:person(slot)!.name||'',branch,day:plan.plan_day,draft:true}),'قائمة الجرد');
+     XLSX.writeFile(wb,'جرد-مقترح-'+plan.plan_day+'-'+branch+'-'+slot+'.xlsx');
+   }catch(e){toast.error(e instanceof Error?e.message:'تعذر تصدير القائمة');}
+ };
+ if(!['فرع شكري','فرع الشامي'].some(b=>normalizeBranchName(b)===normalizeBranchName(branch)))return null;
+ if(saved.isLoading)return <Panel className="p-3"><Loader2 className="h-5 w-5 animate-spin"/></Panel>;
+ if(saved.isError)return <Panel className="p-3"><EmptyState label="تعذر التحقق من خطة اليوم" error onRetry={()=>saved.refetch()}/></Panel>;
+ if(saved.data?.length)return null;
+ return <Panel className="p-4 md:p-6 space-y-4">
+   <SectionTitle title="تجهيز جرد اليوم" subtitle="اختر الفريق الحاضر، ثم اعتمد القائمة وحمّلها مباشرة."/>
+   <div className="grid grid-cols-3 gap-2 text-xs font-bold">
+     {['اختيار الفريق','مراجعة القائمة','اعتماد وتحميل'].map((label,i)=><div key={label} className={'rounded-lg border p-2 text-center '+((plan?i===1:i===0)?'border-[var(--dawaa-theme-accent-border)] bg-[var(--dawaa-theme-soft)]':'border-[var(--dawaa-theme-border)]')}><span className="block text-lg">{i+1}</span>{label}</div>)}
+   </div>
+   {counters.isLoading?<p className="dawaa-caption">جاري تحميل الفريق...</p>:counters.isError?<div role="alert">تعذر تحميل الفريق <button className={buttonClass} onClick={()=>void counters.refetch()}>إعادة المحاولة</button></div>:<>
+   <div className="space-y-2"><div className="flex flex-wrap justify-between items-center gap-2"><strong>مين حاضر النهارده؟</strong><span className="dawaa-caption text-xs">{count} مختار من {eligible.length}</span></div>
+   <div className="grid grid-cols-2 gap-2 md:grid-cols-3">{eligible.map(c=><label key={c.staff_account_id} className={'flex items-center gap-2 rounded-xl border p-3 cursor-pointer '+(present.includes(c.staff_account_id)?'border-[var(--dawaa-theme-accent-border)] bg-[var(--dawaa-theme-soft)]':'border-[var(--dawaa-theme-border)]')}><input type="checkbox" checked={present.includes(c.staff_account_id)} disabled={busy||(!present.includes(c.staff_account_id)&&count>=limit)} onChange={()=>toggle(c.staff_account_id)}/><span className="text-sm font-bold">{c.name}</span></label>)}</div>
+   {!eligible.length?<p className="dawaa-caption">لا يوجد مساعد متاح للتكليف في الفرع.</p>:null}
+   {selected.length!==present.length?<p role="alert" className="text-sm">تغيرت أهلية أحد المختارين؛ اضغط مسح الاختيار واختر الفريق من جديد.</p>:null}
+   <div className="flex flex-wrap items-center gap-2"><button type="button" className={buttonClass} disabled={busy||!eligible.length} onClick={()=>{setPresent(eligible.slice(0,limit).map(c=>c.staff_account_id));invalidateDraft();}}>اختيار الجميع الحاضرين</button><button type="button" className={buttonClass} disabled={busy||!present.length} onClick={()=>{setPresent([]);invalidateDraft();}}>مسح الاختيار</button></div>
+   </div>
+   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--dawaa-theme-border)] p-3"><label className="flex flex-wrap items-center gap-2 text-sm font-bold">لكل مساعد <select className={inputClass} value={itemsPerCounter} disabled={busy} onChange={e=>{setItemsPerCounter(Number(e.target.value));invalidateDraft();}}><option value={30}>30 صنفًا</option><option value={50}>50 صنفًا</option></select></label><div><strong className="text-xl">{count*itemsPerCounter}</strong><span className="dawaa-caption text-xs"> صنف مستهدف اليوم</span></div></div>
+   {!plan?<button type="button" className={buttonClass+' w-full justify-center bg-[var(--dawaa-theme-soft)]'} disabled={busy||!count||selected.length!==present.length} onClick={()=>generate.mutate()}>{generate.isPending?<Loader2 className="h-4 w-4 animate-spin"/>:<ListChecks className="h-4 w-4"/>} تجهيز قوائم الجرد</button>:null}
+   </>}
+   {plan?<div className="space-y-3">
+     <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-lg font-black">جاهز للمراجعة · {plan.rows.length} صنف</h3><span className="dawaa-badge dawaa-badge--info">مقترح غير معتمد</span></div>
+     <p className="dawaa-caption text-xs">آخر رصيد: {plan.snapshot_day||'غير متاح'} · الجرد الفعلي يتم على B-Connect.</p>
+     {plan.carried?<p role="status" className="text-xs font-bold">الرصيد من يوم سابق؛ للتخطيط فقط.</p>:null}
+     {slots.length!==count?<p role="alert">لم تتكون قائمة لكل مساعد. عدّل عدد المساعدين وأعد التجهيز.</p>:null}
+     {!plan.rows.length?<EmptyState label="لا يوجد رصيد جاهز للتخطيط لهذا الفرع"/>:null}
+     <div className="grid gap-2 xl:grid-cols-2">{slots.map(slot=>{
+       const rows=plan.rows.filter(r=>r.slot===slot);
+       return <div key={slot} className="min-w-0 rounded-xl border border-[var(--dawaa-theme-border)] p-3 space-y-2">
+        <div className="flex justify-between items-start gap-2"><div><h4 className="font-black">{person(slot)?.name||'غير محدد'}</h4><p className="dawaa-caption text-xs">{rows[0]?.zone}</p></div><span className="dawaa-badge dawaa-badge--info">{rows.length} صنف</span></div>
+        <button type="button" className={buttonClass+' w-full justify-between'} aria-expanded={expanded===slot} onClick={()=>setExpanded(expanded===slot?null:slot)}>التفاصيل وخيارات التحميل<ChevronDown className="h-4 w-4"/></button>
+        {expanded===slot?<div className="space-y-2"><div className="max-h-56 overflow-auto"><table className="w-full text-right text-xs"><thead><tr><th>الكود</th><th>الصنف</th><th>سبب الاختيار</th></tr></thead><tbody>{rows.map(r=><tr key={r.code}><td className="p-1">{r.code}</td><td className="p-1">{r.name}</td><td className="p-1">{r.reasons.join('، ')}</td></tr>)}</tbody></table></div><p className="dawaa-caption text-xs">ملفات مقترحة للاختبار فقط، لا تحفظ مستند الجرد قبل اعتماد التكليف.</p><div className="flex flex-wrap gap-1"><button type="button" className={buttonClass} disabled={busy||!person(slot)} onClick={()=>void exportPreview(slot,'txt')}>TXT اختبار</button><button type="button" className={buttonClass} disabled={busy||!person(slot)} onClick={()=>void exportPreview(slot,'excel')}>Excel</button>{Array.from({length:Math.ceil(rows.length/10)},(_,i)=>i+1).map(part=><button key={part} type="button" className={buttonClass} disabled={busy||!person(slot)} onClick={()=>void exportPreview(slot,'txt',part)}>جزء {part}</button>)}</div></div>:null}
+       </div>;
+     })}</div>
+     <details className="dawaa-caption text-xs"><summary className="cursor-pointer font-bold">معلومات الرصيد والتغطية</summary><p className="mt-2">إجمالي أصناف الرصيد: {plan.total_codes??'—'} · بدون جرد معتمد في السجل الحالي: {plan.never_counted??'—'} · جرد سابق آخر 60 يومًا: {plan.counted_60d??'—'} · تكليف آخر 7 أيام: {plan.recently_assigned??'—'}</p><p>غير محدد النوع تلقائيًا: {plan.unmapped_count??'—'}؛ لا يستبعد من الجرد.</p></details>
+     <div className="rounded-xl border border-[var(--dawaa-theme-accent-border)] p-3 space-y-2">
+       <p className="text-sm font-bold">اعتماد {plan.rows.length} صنفًا لـ {count} مساعدين</p>
+       <button type="button" className={buttonClass+' w-full justify-center bg-[var(--dawaa-theme-soft)]'} disabled={busy||!count||selected.length!==present.length||slots.length!==count||!plan.source_upload_id||slots.some((s,i)=>s!==i+1||!person(s))} onClick={()=>publish.mutate()}>{publish.isPending?<Loader2 className="h-4 w-4 animate-spin"/>:<Download className="h-4 w-4"/>}{count===1?'اعتماد التكليف وتحميل TXT':'اعتماد التكليفات وتحميل الملفات ZIP'}</button>
+       <p className="dawaa-caption text-xs">{count===1?'الملف جاهز للاستيراد المباشر.':'بعد فك الضغط، استورد ملف كل مساعد بشكل مستقل.'} الاعتماد للتكليف فقط وليس نتيجة الجرد.</p>
+       <button type="button" className="text-xs underline" disabled={busy} onClick={invalidateDraft}>إلغاء المقترح والرجوع للاختيار</button>
+     </div>
+   </div>:null}
+ </Panel>;
 }
 
 type DailyTask = { reasons?:string[]; plan_id:string; branch:string; plan_day:string; snapshot_day:string; staff_account_id:string; staff_name:string; slot:number; position:number; code:string; name:string; zone:string; location:string|null; uploaded_at?:string|null; upload_name?:string|null };
