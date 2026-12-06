@@ -16,6 +16,7 @@ import {
   decideOver,
   realSupplier,
   type Decision,
+  type DecisionKey,
 } from './stockDecisions';
 
 // تعريف كل قايمة من الأربعة للإكسيل: الأعمدة، والقرار، والفلوس اللي بتتجمع، والقواعد اللي بتتكتب في «إزاي اتحسب».
@@ -224,26 +225,38 @@ export const SPECS: { [L in ActionList]: Spec<ActionListRow[L]> } = {
 const cairoToday = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
 
+export function matchesActionDecision(decision: Decision, filter: DecisionKey | 'urgent') {
+  return filter === 'urgent' ? decision.urgency === 1 : decision.key === filter;
+}
+
 /** بيجيب القايمة كلها من السيرفر (لو التحديث متطبق) وبيعمل الإكسيل. */
 export async function exportActionList<L extends ActionList>(opts: {
   list: L;
   branch: string | null;
   day: string | null;
   q: string;
+  decisionFilter?: DecisionKey | 'urgent' | null;
   /** اللي في الصفحة: بيستخدم لو القايمة الكاملة مش متاحة. */
   fallbackRows: ActionListRow[L][];
   salesSince?: string | null;
 }): Promise<{ rows: number; full: boolean }> {
   const spec = SPECS[opts.list] as unknown as Spec<ActionListRow[L]>;
   const full = await loadActionList(opts.list, opts.branch);
-  let rows = full ? full.rows : opts.fallbackRows;
-  const t = opts.q.trim().toLowerCase();
-  if (t) rows = rows.filter((r) => spec.text(r).toLowerCase().includes(t));
   const since = full?.sales_since ?? opts.salesSince ?? null;
+  const term = opts.q.trim().toLowerCase();
+  const filter = opts.decisionFilter;
+  const rows = (full?.rows ?? opts.fallbackRows).filter((r) => {
+    if (!term && !filter) return true;
+    const decision = spec.decide(r, since);
+    return (
+      (!filter || matchesActionDecision(decision, filter)) &&
+      (!term || `${spec.text(r)} ${decision.label}`.toLowerCase().includes(term))
+    );
+  });
   const blob = await buildActionWorkbook<ActionListRow[L]>({
     ...spec,
     day: opts.day,
-    branchLabel: (opts.branch ?? 'الفرعين') + (t ? ` · بحث: «${opts.q.trim()}»` : ''),
+    branchLabel: (opts.branch ?? 'الفرعين') + (term ? ` · بحث: «${opts.q.trim()}»` : ''),
     salesSince: since,
     rows,
     decide: (r) => spec.decide(r, since),
