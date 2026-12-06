@@ -218,17 +218,14 @@ export const BRANCH_MANAGER_GROUPS: NavGroup[] = [
 const CS_LEAD_KEY = 'customer_service_daily_tasks_manage';
 export const CS_LEAD_GROUPS: NavGroup[] = [
   { title: 'خدمة العملاء', icon: HeadphonesIcon, items: [
-    { path: '/customer-service-tasks?tab=lead', icon: ClipboardCheck, label: 'التشيك ليست اليومية', permission: CS_LEAD_KEY },
-    { path: '/customer-service-tasks?tab=board', icon: BarChart3, label: 'لوحة الفريق', permission: CS_LEAD_KEY },
-    { path: '/customer-service-tasks?tab=quality', icon: ClipboardCheck, label: 'مراجعة جودة الفريق', permission: CS_LEAD_KEY },
-    { path: '/customer-service-tasks?tab=route', icon: PackageSearch, label: 'توجيه الجروبات والطلبات', permission: CS_LEAD_KEY },
-    { path: '/customer-service-tasks?tab=mine', icon: FileSpreadsheet, label: 'شيت المهام', permission: CS_LEAD_KEY },
-    { path: '/customer-service-tasks?tab=groups', icon: PackageSearch, label: 'طلبات العملاء (الجروبات)', permission: CS_LEAD_KEY },
-    { path: '/customer-service-tasks?tab=team', icon: Users, label: 'الفريق والمتابعة', permission: CS_LEAD_KEY },
-    { path: '/customer-service-tasks?tab=incubation', icon: Sparkles, label: 'حضانة العملاء', permission: CS_LEAD_KEY },
-    { path: '/customer-service-tasks?tab=conversations', icon: MessageCircle, label: 'محادثات العملاء', permission: CS_LEAD_KEY },
-    { path: '/weekly-reviews', icon: Star, label: 'مراجعة المبيعات بالكاميرا', permission: 'evaluation_camera_reviews' },
-    { path: '/customer-service-report', icon: BarChart3, label: 'تقرير خدمة العملاء', permission: CS_LEAD_KEY },
+    // ٥ حاجات بس (صاحب الصيدلية 2026-12-06). الحضانة والمحادثات والتقرير والإعدادات مستخبيين من هنا، وبيتفتحوا من
+    // «صفحات تانية» تحت لوحة الفريق.
+    { path: '/customer-service-tasks?tab=lead', icon: ClipboardCheck, label: 'النهارده', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=route', icon: PackageSearch, label: 'الجروبات', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=quality', icon: ClipboardCheck, label: 'الجودة', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=board', icon: BarChart3, label: 'الفريق', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=mine', icon: FileSpreadsheet, label: 'مكالماتي', permission: CS_LEAD_KEY },
+    { path: '/weekly-reviews', icon: Star, label: 'الكاميرا', permission: 'evaluation_camera_reviews' },
   ]},
   { title: 'أيام الفرع', icon: UserCheck, items: [
     { path: '/doctor-dashboard', icon: LayoutDashboard, label: 'لوحة الدكتور', permission: 'view_doctor_dashboard' },
