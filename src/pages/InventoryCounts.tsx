@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import {downloadBConnectList} from '@/lib/inventory/bconnectList';
 import NativeCountReview from '@/components/inventory/NativeCountReview';
+import InventoryManagerReport from '@/components/inventory/InventoryManagerReport';
 import { EmptyState, Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
 import { isBranchManagerRole, useAuth } from '@/hooks/useAuth';
 import { normalizeBranchName } from '@/lib/branch';
@@ -100,11 +101,12 @@ export default function InventoryCounts() {
         )}
       </Panel>
 
+      {actor&&canManage&&retail?<InventoryManagerReport key={actor+branch} branch={branch} actor={actor}/>:null}
       {actor&&canManage&&retail?<><DailyInventoryProposal key={actor+branch} branch={branch} actor={actor}/><DailyAssignedTasks key={actor+branch} branch={branch} actor={actor}/></>:actor?<DailyAssignedTasks key={actor} actor={actor}/>:null}
       {actor&&canManage&&retail?<NativeCountReview key={actor+branch} branch={branch} actor={actor}/>:null}
-      {canManage ? <PlanWeek branch={branch} onCreated={(id) => setOpenId(id)} /> : null}
+      {canManage ? <details className="rounded-xl border border-[var(--dawaa-theme-border)] p-3"><summary className="cursor-pointer text-sm font-bold">النظام الأسبوعي السابق (اختياري)</summary><PlanWeek branch={branch} onCreated={(id) => setOpenId(id)} /></details> : null}
 
-      {canManage ? <CountersList /> : null}
+      {canManage && !retail ? <CountersList /> : null}
 
       <Panel className="p-5">
         <SectionTitle title="جرد الأسابيع" subtitle="اضغط على الأسبوع عشان تفتح أصنافه" />
@@ -155,6 +157,23 @@ function CountersList() {
   );
 }
 
+
+// Human-readable workbook, separate from the native B-Connect result format.
+function inventoryListSheet(XLSX:typeof import('xlsx'), rows:{code:string;name:string;zone:string;reasons?:string[];position?:number}[],meta:{staff:string;branch:string;day:string;draft?:boolean}){
+ const data:(string|number)[][]=[['صيدليات دواء · '+(meta.draft?'مقترح الجرد — غير موزع':'قائمة الجرد اليومية')],[meta.staff+' | '+meta.branch+' | '+meta.day],['عدد الأصناف: '+rows.length+' | التسجيل الفعلي على B-Connect فقط']];
+ const mergeRows=[0,1,2];
+ let previous=0;
+ rows.forEach((r,i)=>{const pos=r.position??i+1,part=Math.ceil(pos/10);
+ if(part!==previous){mergeRows.push(data.length);data.push(['الجزء '+part+' · '+r.zone]);data.push(['م','كود الصنف','اسم الصنف','تنبيه']);previous=part;}
+ data.push([pos,r.code,r.name,r.reasons?.some(x=>x.includes('سريع الحركة'))?'سريع الحركة':'']);
+ });
+ const sheet=XLSX.utils.aoa_to_sheet(data);
+ sheet['!cols']=[{wch:8},{wch:17},{wch:65},{wch:20}];
+ sheet['!merges']=mergeRows.map(r=>({s:{r,c:0},e:{r,c:3}}));
+ sheet['!rows']=data.map((_,r)=>({hpt:mergeRows.includes(r)?25:21}));
+ return sheet;
+}
+
 type DailyProposalRow = { slot: number; code: string; name: string; zone: string; location: string | null; route_verified: boolean; reasons: string[] };
 type DailyProposal = { source_upload_id?:string; total_codes?:number; never_counted?:number; counted_60d?:number; recently_assigned?:number; plan_day: string; snapshot_day: string | null; branch?: string; carried?: boolean; unmapped_count?: number; rows: DailyProposalRow[] };
 
@@ -167,7 +186,7 @@ function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string 
   const [selected, setSelected] = useState<Record<number, string>>({});
   const [plan, setPlan] = useState<DailyProposal | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
-  const counters = useQuery({ queryKey: ['inventory-counters',actor], queryFn: listInventoryCounters });
+  const counters = useQuery({ queryKey: ['inventory-counters',actor], queryFn: listInventoryCounters, staleTime:0, refetchOnMount:'always' });
   const eligible = (counters.data || []).filter(c => c.active && c.can_login &&
     c.branch_scope !== 'ALL' && normalizeBranchName(COUNTER_SCOPE_LABELS[c.branch_scope]) === normalizeBranchName(branch));
   const availableCount=Math.min(maxCounters,eligible.length);
@@ -189,7 +208,7 @@ function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string 
       const { error } = await supabase.rpc('dawaa_save_daily_inventory_plan_v3', { p_branch:branch,p_assignees:slots.map(s=>selected[s]),p_preview_codes:plan.rows.map(r=>r.code),p_items_per_counter:itemsPerCounter,p_snapshot_day:plan.snapshot_day,p_source_upload_id:plan.source_upload_id,p_plan_day:plan.plan_day });
       if (error) throw error;
     },
-    onSuccess:()=>{ setPlan(null); setSelected({}); toast.success('تم توزيع جرد اليوم'); void queryClient.invalidateQueries({queryKey:['daily-inventory-tasks']}); },
+    onSuccess:()=>{ setPlan(null); setSelected({}); toast.success('تم توزيع جرد اليوم'); void queryClient.invalidateQueries({queryKey:['daily-inventory-tasks']}); void queryClient.invalidateQueries({queryKey:['inventory-manager-report',actor,branch]}); },
     onError:(e)=>toast.error(weeklyCountErrorMessage(e)),
   });
   const exportSlot = async (slot: number) => {
@@ -199,15 +218,19 @@ function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string 
     const rows = plan.rows.filter(r => r.slot === slot);
     try {
       const XLSX = await import('xlsx');
-      const sheet = XLSX.utils.aoa_to_sheet([
-        ['كود الصنف', 'اسم الصنف', 'نوع الصنف', 'سبب الاختيار', 'المساعد', 'الفرع', 'يوم الخطة', 'تاريخ مصدر الرصيد','الجزء'],
-        ...rows.map((r,i) => [r.code, r.name, r.zone, r.reasons.join('، '), staff.name || '', branch, plan.plan_day, plan.snapshot_day || '',Math.floor(i/10)+1]),
-      ]);
-      sheet['!cols'] = [{wch:14},{wch:42},{wch:28},{wch:28},{wch:48},{wch:24},{wch:20},{wch:15},{wch:18},{wch:8}];
+      const sheet=inventoryListSheet(XLSX,rows,{staff:staff.name||'',branch,day:plan.plan_day,draft:true});
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, sheet, 'قائمة الجرد');
       XLSX.writeFile(wb, 'جرد-' + plan.plan_day + '-' + branch + '-' + slot + '.xlsx');
     } catch { toast.error('تعذر تصدير قائمة الجرد'); }
+  };
+  const exportPreviewTxt=(slot:number,part?:number)=>{
+    if(!plan||!selected[slot])return;
+    const staff=eligible.find(x=>x.staff_account_id===selected[slot]);
+    if(!staff)return;
+    const all=plan.rows.filter(r=>r.slot===slot);
+    const rows=part?all.slice((part-1)*10,part*10):all;
+    try{downloadBConnectList(rows.map(r=>r.code),'BConnect-مقترح-'+plan.plan_day+'-'+branch+'-'+staff.name+(part?'-جزء-'+part:'-كامل'));}catch(e){toast.error(e instanceof Error?e.message:'تعذر تصدير TXT');}
   };
   if (!['فرع شكري','فرع الشامي'].some(b => normalizeBranchName(b) === normalizeBranchName(branch))) return null;
   if (saved.isLoading) return <Panel className="p-3"><Loader2 className="h-5 w-5 animate-spin" /></Panel>;
@@ -235,7 +258,7 @@ function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string 
         {plan.carried ? <p className="text-sm font-bold">تنبيه: الرصيد من يوم سابق؛ القائمة للتخطيط فقط وليست إثباتًا للكمية الحالية.</p> : null}
         {plan.unmapped_count ? <p className="text-xs font-bold">{plan.unmapped_count.toLocaleString('ar-EG')} صنف لم يتحدد نوعه تلقائيًا: يدخل ضمن مجموعة الأصناف الأخرى ولا يُستبعد من الجرد.</p> : null}
         {!plan.rows.length ? <EmptyState label="لا يوجد رصيد جاهز للتخطيط لهذا الفرع" /> : null}
-        <p className="dawaa-caption text-xs">التقسيم حسب نوع الصنف المستنتج وترتيب الاسم. لا يلزم تسجيل مكان أو رقم رف. بعد اختيار الأسماء اضغط توزيع جرد اليوم. لا يحتسب إنجاز إلا بدليل الجرد.</p>
+        <p className="dawaa-caption text-xs">التقسيم حسب نوع الصنف المستنتج وترتيب الاسم. لا يلزم تسجيل مكان أو رقم رف. يمكن تنزيل TXT لاختبار الاستيراد قبل التوزيع دون حفظ مستند في B-Connect. للتشغيل الفعلي وزّع خطة اليوم أولًا حتى تطابق النتائج التكليفات. لا يحتسب إنجاز إلا بدليل الجرد.</p>
         {slots.map(slot => {
           const rows = plan.rows.filter(r => r.slot === slot);
           return <div key={slot} className="space-y-2 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
@@ -248,19 +271,21 @@ function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string 
                 <option value="">اختر المساعد المتاح</option>
                 {eligible.map(c => <option key={c.staff_account_id} value={c.staff_account_id} disabled={Object.entries(selected).some(([s,id]) => Number(s)!==slot && id===c.staff_account_id)}>{c.name}</option>)}
               </select>
-              <button type="button" className={buttonClass} disabled={!selected[slot]} onClick={() => void exportSlot(slot)}>تحميل مقترح القائمة</button>
+              <button type="button" className={buttonClass} disabled={!selected[slot]||!eligible.some(c=>c.staff_account_id===selected[slot])} onClick={() => void exportSlot(slot)}>Excel للمراجعة</button>
+              <button type="button" className={buttonClass} disabled={!selected[slot]||!eligible.some(c=>c.staff_account_id===selected[slot])} onClick={()=>exportPreviewTxt(slot)}>TXT كامل (مقترح)</button>
+              {Array.from({length:Math.ceil(rows.length/10)},(_,i)=>i+1).map(part=><button key={part} type="button" className={buttonClass} disabled={!selected[slot]} onClick={()=>exportPreviewTxt(slot,part)}>TXT جزء {part}</button>)}
               <button type="button" className={buttonClass} onClick={() => setExpanded(expanded===slot?null:slot)}>{expanded===slot?'إخفاء الأصناف':'عرض الأصناف'}</button>
             </div>
             {expanded===slot ? <div className="max-h-72 overflow-auto"><table className="w-full text-right text-xs"><thead><tr><th>الكود</th><th>الصنف</th><th>سبب الاختيار</th></tr></thead><tbody>{rows.map(r => <tr key={r.code}><td className="p-1">{r.code}</td><td className="p-1">{r.name}</td><td className="p-1">{r.reasons.join('، ')}</td></tr>)}</tbody></table></div> : null}
           </div>;
         })}
-        {slots.length ? <button type="button" className={buttonClass} disabled={publish.isPending || generate.isPending || slots.some(s=>!selected[s])||!plan.source_upload_id} onClick={()=>publish.mutate()}>توزيع جرد اليوم</button> : null}
+        {slots.length ? <button type="button" className={buttonClass} disabled={publish.isPending || generate.isPending || slots.some(s=>!selected[s]||!eligible.some(c=>c.staff_account_id===selected[s]))||!plan.source_upload_id} onClick={()=>publish.mutate()}>توزيع جرد اليوم</button> : null}
       </div> : null}
     </Panel>
   );
 }
 
-type DailyTask = { plan_id:string; branch:string; plan_day:string; snapshot_day:string; staff_account_id:string; staff_name:string; slot:number; position:number; code:string; name:string; zone:string; location:string|null; uploaded_at?:string|null; upload_name?:string|null };
+type DailyTask = { reasons?:string[]; plan_id:string; branch:string; plan_day:string; snapshot_day:string; staff_account_id:string; staff_name:string; slot:number; position:number; code:string; name:string; zone:string; location:string|null; uploaded_at?:string|null; upload_name?:string|null };
 async function fetchDailyTasks(branch?:string): Promise<DailyTask[]> {
   const {data,error}=await supabase.rpc('dawaa_daily_inventory_tasks_v3',{p_branch:branch||null});
   if(error) throw error;
@@ -293,8 +318,7 @@ function DailyAssignedTasks({branch,actor}:{branch?:string;actor:string}) {
       overview['!cols']=[{wch:26},{wch:24},{wch:16},{wch:15},{wch:15}];
       XLSX.utils.book_append_sheet(wb,overview,'ملخص اليوم');
       for(const [i,g] of [...staffGroups.values()].entries()){
-        const sheet=XLSX.utils.aoa_to_sheet([['الجزء','الترتيب','كود الصنف','اسم الصنف','نوع الصنف','الموظف','الفرع','تاريخ التكليف'],...g.map(r=>[Math.ceil(r.position/10),r.position,r.code,r.name,r.zone,r.staff_name,r.branch,r.plan_day])]);
-        sheet['!cols']=[{wch:10},{wch:10},{wch:16},{wch:42},{wch:25},{wch:24},{wch:25},{wch:20},{wch:16}];
+        const sheet=inventoryListSheet(XLSX,[...g].sort((a,b)=>a.position-b.position),{staff:g[0].staff_name,branch:g[0].branch,day:g[0].plan_day});
         XLSX.utils.book_append_sheet(wb,sheet,'مجموعة '+(i+1));
       }
       XLSX.writeFile(wb,'جرد-'+rows[0].plan_day+'-'+(branch||rows[0].staff_name)+'.xlsx');
@@ -305,8 +329,7 @@ function DailyAssignedTasks({branch,actor}:{branch?:string;actor:string}) {
     try {
       const XLSX=await import('xlsx');
       const wb=XLSX.utils.book_new();
-      const sheet=XLSX.utils.aoa_to_sheet([['كود الصنف','اسم الصنف','نوع الصنف','الموظف','الفرع','التاريخ','رقم الجزء'],...rows.map(r=>[r.code,r.name,r.zone,r.staff_name,r.branch,r.plan_day,Math.ceil(r.position/10)])]);
-      sheet['!cols']=[{wch:16},{wch:42},{wch:25},{wch:24},{wch:25},{wch:20},{wch:16},{wch:12}];
+      const sheet=inventoryListSheet(XLSX,[...rows].sort((a,b)=>a.position-b.position),{staff:rows[0].staff_name,branch:rows[0].branch,day:rows[0].plan_day});
       XLSX.utils.book_append_sheet(wb,sheet,'الأصناف المطلوبة');
       XLSX.writeFile(wb,'جرد-'+rows[0].plan_day+'-'+rows[0].staff_name+'-جزء-'+Math.ceil(rows[0].position/10)+'.xlsx');
     } catch {toast.error('تعذر تحميل القائمة');}
