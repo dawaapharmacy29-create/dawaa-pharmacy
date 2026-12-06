@@ -208,7 +208,7 @@ function DailyInventoryProposal({ branch,actor }: { branch: string;actor:string 
       const { error } = await supabase.rpc('dawaa_save_daily_inventory_plan_v3', { p_branch:branch,p_assignees:slots.map(s=>selected[s]),p_preview_codes:plan.rows.map(r=>r.code),p_items_per_counter:itemsPerCounter,p_snapshot_day:plan.snapshot_day,p_source_upload_id:plan.source_upload_id,p_plan_day:plan.plan_day });
       if (error) throw error;
     },
-    onSuccess:()=>{ setPlan(null); setSelected({}); toast.success('تم توزيع جرد اليوم'); void queryClient.invalidateQueries({queryKey:['daily-inventory-tasks']}); },
+    onSuccess:()=>{ setPlan(null); setSelected({}); toast.success('تم توزيع جرد اليوم'); void queryClient.invalidateQueries({queryKey:['daily-inventory-tasks']}); void queryClient.invalidateQueries({queryKey:['inventory-manager-report',actor,branch]}); },
     onError:(e)=>toast.error(weeklyCountErrorMessage(e)),
   });
   const exportSlot = async (slot: number) => {
