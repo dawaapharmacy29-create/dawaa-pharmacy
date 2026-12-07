@@ -111,7 +111,7 @@ export default function InventoryExpiryControl({state,q}:{state:ExpiryState;q:st
     </div>
     {view==='returns'?<div className="space-y-3">
       <InventoryExpiryRecovery branch={data.summary.length===1?data.summary[0].branch:''} initialMonth={data.month} q={q}/>
-      <div className="rounded-xl border p-3 text-xs"><b>المرتجعات المسجلة بسبب الإكسبير</b> · {num(returns.length)} مستند. قيمة المرتجع لا تعني استردادًا ماليًا. هذه المستندات الرسمية منفصلة عن سجل استرداد سطور الفواتير أعلاه.</div>
+      <div className="rounded-xl border p-3 text-xs"><b>المرتجعات المسجلة بسبب الإكسبير</b> · {num(returns.length)} مستند. قيمة المرتجع لا تعني استردادًا ماليًا. هذه قائمة المصدر؛ المستندات الرسمية التي تم إرجاعها تظهر أيضًا للمراجعة في سجل الاسترداد الموحد أعلاه، ولا تدخل القيمة مرتين تلقائيًا.</div>
       {returns.length===0&&<p className="text-xs">لا توجد مستندات إكسبير مسجلة في نطاق المتابعة الحالي.</p>}
       {returns.map(r=><details key={r.id} className="rounded-xl border p-3"><summary className="cursor-pointer text-sm font-bold">{r.branch} · {r.return_number} · {r.supplier_name||'مورد غير مسجل'} · {RETURN_STATUS[r.status]??r.status} · {money(r.total_returned_value)}</summary><div className="mt-2 text-xs">فاتورة {r.invoice_number||'—'} · {r.return_reason||'—'} · تاريخ الإرجاع {r.returned_at||'—'}</div><pre className="mt-2 whitespace-pre-wrap break-all text-xs">{JSON.stringify(r.items??[],null,2)}</pre></details>)}
       <div className="rounded-xl border p-3 text-xs"><b>سطور المرتجع الخام بفواتير الشهر (قبل/بعد التصنيف)</b> · {num(candidates.length)} سطر. لا تُضاف لقيمة الإكسبير أو الاسترداد تلقائيًا.</div>
