@@ -3,6 +3,7 @@ import { Boxes, Download, FileUp, Loader2, RefreshCw, Search } from 'lucide-reac
 import { toast } from 'sonner';
 import { EmptyState, Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
 import InventoryTransferWorkspace from '@/components/inventory/InventoryTransferWorkspace';
+import InventoryRequestLinks from '@/components/inventory/InventoryRequestLinks';
 import InventoryExpiryControl, { ExpiryAlert,useExpiryControl } from '@/components/inventory/InventoryExpiryControl';
 import { readStockFile, type StockFile } from '@/lib/inventory/stockFile';
 import {
@@ -60,6 +61,7 @@ const TABS = {
   orders: 'الطلبية المقترحة',
   transfers: 'التحويلات والفائض',
   requests: 'طلبات العملاء اللي اتوفرت',
+  request_links: 'ربط طلبات العملاء بالشراء',
   expiry: 'قرب الانتهاء (٦ شهور)',
   expiry_store: 'مخزن الإكسبير (التقرير القديم)',
   expiry_control: 'مركز متابعة الإكسبير',
@@ -71,7 +73,7 @@ const TABS = {
 type Tab = keyof typeof TABS;
 
 const TAB_GROUPS: { label: string; tabs: Tab[] }[] = [
-  { label: 'الشراء والتوفر', tabs: ['orders', 'transfers', 'requests', 'items'] },
+  { label: 'الشراء والتوفر', tabs: ['orders', 'transfers', 'request_links', 'requests', 'items'] },
   { label: 'الصلاحية والمخزون', tabs: ['expiry_control', 'expiry', 'dead', 'over'] },
   { label: 'الجرد وتحليل البيع', tabs: ['count', 'moves'] },
 ];
@@ -272,7 +274,7 @@ export default function InventoryStock() {
                   />
                 </div>
                 <div className="mt-3">
-                  {tab==='expiry_control'?<InventoryExpiryControl state={expiryState} q={q}/>:<TabBody key={tab} data={data} tab={tab} q={q} branch={branch} />}
+                  {tab==='expiry_control'?<InventoryExpiryControl state={expiryState} q={q}/>:tab==='request_links'?<InventoryRequestLinks day={data.upload.day} branch={branch} q={q} onChanged={reload}/>:<TabBody key={tab} data={data} tab={tab} q={q} branch={branch} />}
                 </div>
               </>
             )}
@@ -297,6 +299,7 @@ function tabCount(d: InventoryOverview, t: Tab) {
     transfers: 0,
     orders: d.orders.filter((o) => o.buy_qty > 0 || o.transfer_qty > 0).length,
     requests: d.requests_in_stock.length,
+    request_links: 0,
     expiry: d.near_expiry.length,
     expiry_store: d.expiry_store.length,
     expiry_control: 0,
@@ -305,7 +308,7 @@ function tabCount(d: InventoryOverview, t: Tab) {
     count: d.count.length,
     moves: d.movers_up.length + d.movers_down.length,
   }[t];
-  return t === 'items' || t === 'transfers' || t === 'expiry_control' ? '' : n(len);
+  return t === 'items' || t === 'transfers' || t === 'expiry_control' || t === 'request_links' ? '' : n(len);
 }
 
 // ---------- الرفع ----------
