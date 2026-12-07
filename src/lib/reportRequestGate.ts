@@ -96,9 +96,15 @@ function sessionMarker(): string | null {
   }
 }
 
-export function runReportRequest<T extends { status: number }>(task: () => PromiseLike<T>): Promise<T> {
+export type ReportRpcResult = {
+  status: number;
+  data: unknown;
+  error: { message: string; code?: string } | null;
+};
+
+export function runReportRequest(task: () => PromiseLike<ReportRpcResult>): Promise<ReportRpcResult> {
   const session = sessionMarker();
-  return sharedGate(() => {
+  return sharedGate<ReportRpcResult>(() => {
     if (session !== sessionMarker()) {
       return Promise.reject(new DOMException('Aborted', 'AbortError'));
     }
