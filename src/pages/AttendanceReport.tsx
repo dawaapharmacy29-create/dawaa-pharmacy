@@ -15,7 +15,6 @@ import { listStaffTimeOffRequests } from '@/lib/timeOffService';
 import {
   assignBiometricStaffMapping,
   getAttendanceDailyCommand,
-  getAttendanceDailyIntelligence,
   getAttendanceDashboardDailySummary,
   getAttendanceReviewTriage,
   getAttendanceSyncHealth,
@@ -303,7 +302,7 @@ export default function AttendanceReport() {
   const [dailyDate, setDailyDate] = useState(cairoDate());
   const [branchFilter, setBranchFilter] = useState(() => (canAllBranches ? 'الكل' : normalizedUserBranch || 'الكل'));
   const [dailyRows, setDailyRows] = useState<DailyCommandRow[]>([]);
-  const [dailyIntel, setDailyIntel] = useState<any[] | null>(null);
+  const dailyRequestId=useRef(0);
   const [dashboardTotals, setDashboardTotals] = useState({ staff: 0, onTime: 0, late: 0, missing: 0, issues: 0 });
   const [dashboardSummaryError, setDashboardSummaryError] = useState(false);
   const [dashboardSummaryAvailable, setDashboardSummaryAvailable] = useState(false);
@@ -386,19 +385,19 @@ export default function AttendanceReport() {
 
   const loadDaily = useCallback(async () => {
     if (!isSupabaseConfigured) return;
+    const requestId=++dailyRequestId.current;
     setLoadingDaily(true); setError(null);
     try {
-      const branchArg = effectiveBranch === 'الكل' ? null : effectiveBranch;
-      const [dailyResult, intelResult] = await Promise.all([
-        getAttendanceDailyCommand(dailyDate, branchArg),
-        getAttendanceDailyIntelligence(dailyDate, branchArg).catch((intelError) => {
-          console.warn('[attendance] intelligence preload failed', intelError);
-          return null;
-        }),
-      ]);
+      const branchArg=effectiveBranch==='الكل'?null:effectiveBranch;
+      // The smart table loads its own intelligence; do not block basic attendance on it.
+      const dailyResult=await getAttendanceDailyCommand(dailyDate,branchArg);
+      if(requestId!==dailyRequestId.current)return;
       setDailyRows(dailyResult as DailyCommandRow[]);
-      setDailyIntel(intelResult as any[] | null);
-    } catch (e) { setError(e instanceof Error ? e.message : 'تعذر تحميل مركز الحضور اليومي'); } finally { setLoadingDaily(false); }
+    } catch(e) {
+      if(requestId!==dailyRequestId.current)return;
+      setDailyRows([]);
+      setError(e instanceof Error?e.message:'تعذر تحميل مركز الحضور اليومي');
+    } finally {if(requestId===dailyRequestId.current)setLoadingDaily(false);}
   }, [dailyDate, effectiveBranch]);
 
   const loadDashboardDailySummary = useCallback(async () => {
@@ -536,7 +535,7 @@ export default function AttendanceReport() {
   }, [loadApprovalsSummary, loadDaily, loadSyncHealth, mappingTarget, selectedCandidate]);
 
   useEffect(() => { if (activeTab === 'clock') void loadClock(); }, [activeTab, loadClock]);
-  useEffect(() => { if (activeTab === 'daily') void loadDaily(); }, [activeTab, loadDaily]);
+  useEffect(() => { if (activeTab === 'daily') void loadDaily(); return ()=>{dailyRequestId.current+=1;}; }, [activeTab, loadDaily]);
   useEffect(() => { if (activeTab === 'dashboard') void loadDashboardDailySummary(); }, [activeTab, loadDashboardDailySummary]);
   useEffect(() => { if (activeTab === 'system' && systemSubTab === 'unmapped') void loadSyncHealth(); }, [activeTab, systemSubTab, loadSyncHealth]);
   useEffect(() => {
@@ -621,7 +620,7 @@ export default function AttendanceReport() {
 
       {activeTab === 'daily' && <>
         <div className="flex flex-col gap-3 rounded-2xl border border-[var(--dawaa-theme-border)] dawaa-surface p-4 shadow-sm sm:flex-row sm:items-end"><label className="flex-1 space-y-1 text-xs font-black text-[var(--dawaa-theme-muted)]"><span>اليوم</span><input type="date" value={dailyDate} onChange={(e) => setDailyDate(e.target.value)} className="input-dark w-full" /></label><label className="flex-1 space-y-1 text-xs font-black text-[var(--dawaa-theme-muted)]"><span>الفرع</span><select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="input-dark w-full">{branches.map((b) => <option key={b}>{b}</option>)}</select></label><button onClick={() => void loadDaily()} className="btn-primary"><RefreshCw size={16} className={loadingDaily ? 'animate-spin' : ''} /> تحديث</button></div>
-        {loadingDaily ? <TableSkeleton /> : dailyRows.length ? <Suspense fallback={<TableSkeleton />}><SmartDailyCommandTable rows={dailyRows} date={dailyDate} branch={effectiveBranch} preloadedIntel={dailyIntel} /></Suspense> : <Empty text="لا توجد بيانات جدول أو بصمة لهذا اليوم في النطاق الحالي." />}
+        {loadingDaily ? <TableSkeleton /> : dailyRows.length ? <Suspense fallback={<TableSkeleton />}><SmartDailyCommandTable rows={dailyRows} date={dailyDate} branch={effectiveBranch} key={dailyDate+':'+effectiveBranch} /></Suspense> : <Empty text="لا توجد بيانات جدول أو بصمة لهذا اليوم في النطاق الحالي." />}
       </>}
 
       {activeTab === 'decisions' && <>
