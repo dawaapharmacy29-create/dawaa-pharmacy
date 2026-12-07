@@ -1085,7 +1085,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
         { header: 'سبب القرار', width: 48, value: r => plans.get(r)?.reason??null },
         { header: 'الرصيد الحالي', width: 15, value: r => r.qty },
         { header: 'الاحتياج', width: 13, value: r => r.need },
-        { header: 'كمية التحويل', width: 15, value: r => r.transfer_qty },
+        { header: 'تحويل نظري للمراجعة', width: 21, value: r => r.transfer_qty },
         { header: 'شراء نظري (ليس أمراً)', width: 21, value: r => r.buy_qty },
         { header: 'تكلفة الوحدة', width: 16, value: r => r.cost > 0 ? r.cost : null },
         { header: 'تكلفة الشراء التقديرية', width: 21, value: r => r.buy_qty > 0 && r.cost > 0 ? (r.buy_cost_exact??r.buy_cost) : null },
@@ -1102,13 +1102,13 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
         { header: 'كمية بيع 90 يوم', width: 19, value: r => r.q90??null },
         { header: 'آخر بيع', width: 16, value: r => r.last_sale??null },
         { header: 'آخر شراء مسجل', width: 18, value: r => r.last_buy??null },
-        { header: 'موقف الميزانية', width: 20, value: r => orderBudgetLabel(r, data.budget) },
+        { header: 'ميزانية الاحتياج النظري', width: 24, value: r => orderBudgetLabel(r, data.budget) },
         { header: 'معدل البيع / شهر', width: 19, value: r => r.rate30 },
         { header: 'فواتير آخر 90 يوم', width: 19, value: r => r.n90 },
         { header: 'طلبات العملاء', width: 17, value: r => r.requests },
       ];
       const branches = Array.from(new Set(exportRows.map(r => r.branch)));
-      const title = `مراجعة الطلبية — ${data.upload.day} — مقترح شراء ${planDays} أيام — احتياج نظري ${data.cover_days} يوم — ${allForReview?'كل قرارات نطاق الفرع': 'نتائج العرض'} — التصنيف مبدئي وغير معتمد. لا أمر شراء تلقائي.`;
+      const title = `مراجعة الطلبية — ${data.upload.day} — مقترح شراء ${planDays} أيام — احتياج نظري ${data.cover_days} يوم — ${allForReview?'كل قرارات نطاق الفرع': 'نتائج العرض'} — التصنيف مبدئي وغير معتمد. كميات التحويل نظرية للمراجعة. لا أمر شراء تلقائي.`;
       const rank:Record<PurchaseDecision,number>={buy:0,review:1,transfer:2,defer:3};
       const sheets=branches.flatMap(b=>PURCHASE_GROUPS.map(g=>({name:`${short(b)} - ${g}`,rows:exportRows.filter(r=>r.branch===b&&plans.get(r)?.group===g).sort((a,z)=>rank[plans.get(a)!.decision]-rank[plans.get(z)!.decision]),cols:cols as Col<never>[]})));
       download(await exportSheets(sheets,title), `مراجعة-الطلبية-${data.upload.day}.xlsx`);
@@ -1195,7 +1195,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
         </div>
         <div className="overflow-hidden rounded-xl border border-[var(--dawaa-theme-border)]">
           <div className="hidden items-center gap-2 bg-[var(--dawaa-theme-soft)] px-3 py-2.5 text-center text-xs font-black lg:grid lg:grid-cols-[minmax(0,2.5fr)_0.8fr_0.8fr_0.8fr_1.1fr]">
-            <span className="text-right">الصنف والفرع</span><span>الرصيد</span><span>تحويل</span><span>شراء الآن</span><span>تكلفة الآن</span>
+            <span className="text-right">الصنف والفرع</span><span>الرصيد</span><span>تحويل نظري</span><span>شراء الآن</span><span>تكلفة الآن</span>
           </div>
           {!visible.length && <div className="p-4"><EmptyState label={q ? 'لا توجد نتائج للبحث في القائمة الحالية' : 'لا توجد أصناف في هذا الفلتر'} /></div>}
           {visible.map(row => {
@@ -1216,7 +1216,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
                     </div>
                   </div>
                   <OrderMetric label="الرصيد" value={n(row.qty,2)} tone={row.out ? 'danger' : undefined}/>
-                  <OrderMetric label="تحويل" value={row.transfer_qty > 0 ? n(row.transfer_qty,2) : '—'} tone={row.transfer_qty > 0 ? 'info' : undefined}/>
+                  <OrderMetric label="تحويل نظري" value={row.transfer_qty > 0 ? n(row.transfer_qty,2) : '—'} tone={row.transfer_qty > 0 ? 'info' : undefined}/>
                   <OrderMetric label="شراء الآن" value={plan?n(plan.qty,2):'—'} tone={plan&&plan.qty>0?'success':undefined}/>
                   <OrderMetric label="تكلفة الآن" value={plan&&plan.qty>0?money(plan.cost):'—'} />
                 </button>
