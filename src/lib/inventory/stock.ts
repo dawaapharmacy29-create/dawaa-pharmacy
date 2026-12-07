@@ -113,7 +113,7 @@ export type InvOrder = {
   linked_evidence?: boolean; usable_qty?: number; expired_qty?: number; undated_qty?: number;
   verified_transfer_qty?: number; outgoing_verified_qty?: number;
   verified_transfer_lots?: Array<{store:string;expiry:string;qty:number;available:number;unit:string|null}>;
-  linked_requests?: number; requests_missing_qty?: number; last_request_day?: string|null;
+  linked_requests?: number; confirmed_request_qty?: number | null; requests_missing_qty?: number; last_request_day?: string|null;
   last_purchase_invoice_day?: string|null; purchase_invoice_qty7?: number|null; purchase_invoice_count7?: number|null;
   last_purchase_supplier?: string|null; last_purchase_store?: string|null;
   evidence_day?: string;
@@ -357,7 +357,7 @@ export async function savePurchaseCategory(code:string,category:PurchaseGroup|nu
 export type FullInventoryOrders = {
   day: string; upload_id: string; complete: true; orders: InvOrder[];
   order_totals: InventoryOverview['order_totals']; cover_days: number; budget: number | null;
-  link_summary: {request_items:number;matched_items:number;unmatched_items:number;matched_outside_order:number;matched_request_stock:Array<{branch:string;code:string;requests:number;unknown_qty:number;usable_qty:number;transfer_qty:number}>;supplier_order_records:number;pending_supplier_qty_verified:false;purchase_lines_latest:string|null;transfer_recommended_count:number};
+  link_summary: {request_items:number;matched_items:number;unmatched_items:number;matched_outside_order:number;matched_request_stock:Array<{branch:string;code:string;requests:number;unknown_qty:number;confirmed_qty?:number|null;usable_qty:number;transfer_qty:number}>;supplier_order_records:number;pending_supplier_qty_verified:false;purchase_lines_latest:string|null;transfer_recommended_count:number};
 };
 
 export async function loadFullInventoryOrders(opts: { branch: string | null; budget: number | null; coverDays: number; day: string }): Promise<FullInventoryOrders> {
