@@ -968,7 +968,8 @@ const ORDER_FILTERS = {
   transfer: { label: 'متاح للتحويل', match: (r: InvOrder) => r.transfer_qty > 0 },
   buy: { label: 'يحتاج شراء', match: (r: InvOrder) => r.buy_qty > 0 },
   over: { label: 'خارج الميزانية', match: (r: InvOrder) => r.buy_qty > 0 && r.cost > 0 && !r.in_budget },
-  unpriced: { label: 'تكلفة تحتاج مراجعة', match: (r: InvOrder) => r.buy_qty > 0 && r.cost <= 0 },
+  unpriced: { label: 'تكلفة غير متاحة', match: (r: InvOrder) => r.buy_qty > 0 && r.cost <= 0 },
+  estimated: { label: 'تكلفة تقديرية تحتاج تأكيد', match: (r: InvOrder) => r.buy_qty > 0 && r.cost_source === 'estimated_from_price' },
 };
 
 type OrderFilter = keyof typeof ORDER_FILTERS;
@@ -1043,7 +1044,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
     const term = q.trim().toLowerCase();
     const result = branchRows.filter(r => !(filter === 'over' && data.budget == null) && ORDER_FILTERS[filter].match(r) &&
       (!term || `${r.code} ${r.name} ${r.company ?? ''} ${r.branch}`.toLowerCase().includes(term)));
-    if (sort === 'cost') result.sort((a, b) => b.buy_cost - a.buy_cost);
+    if (sort === 'cost') result.sort((a, b) => (b.buy_cost_exact??b.buy_cost) - (a.buy_cost_exact??a.buy_cost));
     if (sort === 'rate') result.sort((a, b) => b.rate30 - a.rate30);
     if (sort === 'name') result.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     return result;
@@ -1156,7 +1157,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <Stat label="نتائج الفلتر والبحث" value={n(searched.length)} />
           <Stat label="تكلفة الشراء التقديرية" value={money(knownCost)} />
-          <Stat label="تكلفة تحتاج مراجعة" value={n(missingCost)} sub={full ? `${n(estimatedCount)} صنف بتكلفة مقدرة من سعر البيع` : 'التكلفة غير المتاحة لا تدخل في الإجمالي'} />
+          <Stat label="تكلفة غير متاحة" value={n(missingCost)} sub={full ? `${n(estimatedCount)} صنف بتكلفة مقدرة من سعر البيع` : 'التكلفة غير المتاحة لا تدخل في الإجمالي'} />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-bold">عرض {searched.length ? n(first + 1) : '٠'}–{n(first + visible.length)} من {n(searched.length)}</span>
@@ -1200,7 +1201,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
                   <Stat label="رصيد الصيدلية" value={n(row.main_qty,2)} />
                   <Stat label="رصيد مخزن الدكتور" value={n(row.doctor_qty,2)} />
                   <Stat label="رصيد الفرع الآخر" value={n(row.other_qty,2)} sub={row.other_main_qty!=null&&row.other_doctor_qty!=null?`صيدلية ${n(row.other_main_qty,2)} · مخزن ${n(row.other_doctor_qty,2)}`:undefined}/>
-                  <Stat label="فائض الفرع الآخر" value={n(row.other_spare,2)} sub="بعد الاحتفاظ بالتغطية الحالية"/>
+                  <Stat label="فائض الفرع الآخر" value={n(row.other_spare,2)} sub="بعد احتفاظ الفرع الآخر بتغطية ١٫٥ × المدة المستهدفة"/>
                   <Stat label="كفاية الرصيد" value={row.days_cover!=null?`${n(row.days_cover,1)} يوم`:'—'} />
                   <Stat label="بيع آخر 30 يوم" value={n(row.q30,2)} />
                   <Stat label="بيع آخر 90 يوم" value={n(row.q90,2)} />
