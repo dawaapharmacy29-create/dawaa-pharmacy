@@ -965,7 +965,7 @@ const ORDER_FILTERS = {
   requests: { label: 'عليه طلب عميل', match: (r: InvOrder) => r.requests > 0 },
   transfer: { label: 'متاح للتحويل', match: (r: InvOrder) => r.transfer_qty > 0 },
   buy: { label: 'يحتاج شراء', match: (r: InvOrder) => r.buy_qty > 0 },
-  over: { label: 'خارج الميزانية', match: (r: InvOrder) => r.buy_qty > 0 && !r.in_budget },
+  over: { label: 'خارج الميزانية', match: (r: InvOrder) => r.buy_qty > 0 && r.cost > 0 && !r.in_budget },
   unpriced: { label: 'تكلفة تحتاج مراجعة', match: (r: InvOrder) => r.buy_qty > 0 && r.cost <= 0 },
 };
 
@@ -1020,19 +1020,19 @@ function OrdersTable({ data, q }: { data: InventoryOverview; q: string }) {
   const counts = useMemo(() => {
     const result = {} as Record<OrderFilter, number>;
     for (const key of Object.keys(ORDER_FILTERS) as OrderFilter[]) {
-      result[key] = branchRows.filter(ORDER_FILTERS[key].match).length;
+      result[key] = key === 'over' && data.budget == null ? 0 : branchRows.filter(ORDER_FILTERS[key].match).length;
     }
     return result;
-  }, [branchRows]);
+  }, [branchRows, data.budget]);
   const searched = useMemo(() => {
     const term = q.trim().toLowerCase();
-    const result = branchRows.filter(r => ORDER_FILTERS[filter].match(r) &&
+    const result = branchRows.filter(r => !(filter === 'over' && data.budget == null) && ORDER_FILTERS[filter].match(r) &&
       (!term || `${r.code} ${r.name} ${r.company ?? ''} ${r.branch}`.toLowerCase().includes(term)));
     if (sort === 'cost') result.sort((a, b) => b.buy_cost - a.buy_cost);
     if (sort === 'rate') result.sort((a, b) => b.rate30 - a.rate30);
     if (sort === 'name') result.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     return result;
-  }, [branchRows, filter, q, sort]);
+  }, [branchRows, filter, q, sort, data.budget]);
   const pages = Math.max(1, Math.ceil(searched.length / ORDER_PAGE_SIZE));
   const activePage = Math.min(page, pages);
   const first = (activePage - 1) * ORDER_PAGE_SIZE;
@@ -1103,7 +1103,7 @@ function OrdersTable({ data, q }: { data: InventoryOverview; q: string }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-black">قرارات الطلبية</h3>
-            <p className="text-xs opacity-75">{localBranch || 'الفرعين'} · الأعداد تخص المعاينة وليست إجمالي الطلبية</p>
+            <p className="text-xs opacity-75">{localBranch || (data.order_totals.length === 1 ? data.order_totals[0].branch : 'كل الفروع المعروضة')} · الأعداد تخص المعاينة وليست إجمالي الطلبية</p>
           </div>
           <button type="button" className="btn-secondary inline-flex items-center gap-1.5 text-xs"
             disabled={!searched.length || exporting} onClick={() => void exportOrders()}>
@@ -1116,11 +1116,11 @@ function OrdersTable({ data, q }: { data: InventoryOverview; q: string }) {
         </div>}
         <div className="flex flex-wrap gap-2" role="group" aria-label="فلترة قرارات الطلبية">
           {(Object.keys(ORDER_FILTERS) as OrderFilter[]).map(key => (
-            <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}
+            <button key={key} type="button" aria-pressed={filter === key} disabled={key === 'over' && data.budget == null} onClick={() => setFilter(key)}
               className={`rounded-xl border px-3 py-2 text-xs font-bold ${filter === key
                 ? 'border-[var(--dawaa-theme-primary)] bg-[var(--dawaa-theme-primary)] text-white'
                 : 'border-[var(--dawaa-theme-border)] hover:bg-[var(--dawaa-theme-soft)]'}`}>
-              {ORDER_FILTERS[key].label} <span className="ms-1 tabular-nums">{n(counts[key])}</span>
+              {ORDER_FILTERS[key].label} <span className="ms-1 tabular-nums">{key === 'over' && data.budget == null ? '—' : n(counts[key])}</span>
             </button>
           ))}
         </div>
@@ -1172,7 +1172,7 @@ function OrdersTable({ data, q }: { data: InventoryOverview; q: string }) {
                   <Stat label="معدل البيع / شهر" value={n(row.rate30,1)} />
                   <Stat label="فواتير ٩٠ يوم" value={n(row.n90)} />
                   <Stat label="طلبات العملاء" value={n(row.requests)} />
-                  <Stat label="تكلفة الوحدة" value={row.cost > 0 ? money(row.cost) : 'غير متاحة'} />
+                  <Stat label="تكلفة الوحدة" value={row.cost > 0 ? `${n(row.cost,2)} ج` : 'غير متاحة'} />
                   <Stat label="موقف الميزانية" value={orderBudgetLabel(row,data.budget)} />
                 </div>}
               </div>
