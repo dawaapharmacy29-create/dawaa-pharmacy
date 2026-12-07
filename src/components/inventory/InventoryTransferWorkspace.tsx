@@ -54,7 +54,7 @@ function Side({row,source}:{row:TransferRow;source:boolean}){
       <Metric label={source?'احتياطي ١٤ يوم':'احتياج أسبوعي مستهدف'} value={source?r.source_reserve:r.target_week_need}/>
       <Metric label={source?'فائض صالح بعد الاحتياطي':'ناقص لتغطية الأسبوع'} value={source?r.safe_excess:r.shortage}/>
       <Metric label="أقرب صلاحية غير منتهية" value={date(expiry)}/>
-      <Metric label="رصيد متوقع بعد التحويل" value={qty+(source?-r.suggested_qty:r.suggested_qty)}/>
+      <Metric label="الرصيد المسجل بعد التحويل" value={qty+(source?-r.suggested_qty:r.suggested_qty)}/>
     </div>
     {(near>0||undated>0||expired>0)&&<p className="text-xs opacity-80">قريب من الانتهاء {num(near)} · بلا تاريخ {num(undated)} · منتهي {num(expired)}</p>}
   </div>;
@@ -100,11 +100,11 @@ export default function InventoryTransferWorkspace({day,branch,q}:{day:string;br
         {header:'سبب القرار',width:45,value:r=>r.reason??'تحويل مقترح من فائض صالح لتغطية أسبوع'},
         {header:'تشغيلات النقل (المكان والتاريخ والكمية)',width:65,value:r=>r.lots.map(l=>l.store+' | '+l.expiry+' | '+l.qty).join(' ؛ ')}
       ];
-      const sheets=full.directions.filter(d=>!source||source===d.source_branch).map(d=>({name:short(d.source_branch)+' إلى '+short(d.target_branch),rows:full.rows.filter(r=>r.source_branch===d.source_branch),cols:cols as Col<never>[]}));
+      const sheets: Array<{name:string;rows:unknown[];cols:Col<never>[]}> = full.directions.filter(d=>!source||source===d.source_branch).map(d=>({name:short(d.source_branch)+' إلى '+short(d.target_branch),rows:full.rows.filter(r=>r.source_branch===d.source_branch),cols:cols as Col<never>[]}));
       const lots=full.rows.flatMap(r=>r.lots.map(l=>({...l,code:r.code,name:r.name,source:r.source_branch,target:r.target_branch})));
       type ExportLot=typeof lots[number];
       const lc:Col<ExportLot>[]=[{header:'الكود',width:15,value:r=>r.code},{header:'الصنف',width:42,value:r=>r.name},{header:'من فرع',width:16,value:r=>r.source},{header:'المصدر الفعلي',width:24,value:r=>r.store},{header:'إلى فرع',width:16,value:r=>r.target},{header:'الصلاحية',width:16,value:r=>r.expiry},{header:'رصيد التشغيله',width:17,value:r=>r.available},{header:'الكمية المقترحة',width:18,value:r=>r.qty},{header:'الوحدة',width:15,value:r=>r.unit}];
-      if(lots.length)sheets.push({name:'تشغيلات التحويل',rows:lots as never[],cols:lc as Col<never>[]});
+      if(lots.length)sheets.push({name:'تشغيلات التحويل',rows:lots,cols:lc as Col<never>[]});
       download(await exportSheets(sheets,'مراجعة '+LABEL[view]+' · '+day+' · احتياطي المرسل 14 يوم، احتياج المستلم 7 أيام، صلاحية مقترحة 90 يوم فأكثر. لا تنفيذ تلقائي.'),'مراجعة-التحويلات-'+day+'.xlsx');
       toast.success('تم تصدير '+num(full.total)+' سطر حسب النطاق المحدد');
     }catch(e){toast.error(e instanceof Error?e.message:String(e));}finally{setExporting(false);}
