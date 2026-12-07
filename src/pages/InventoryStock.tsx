@@ -7,6 +7,7 @@ import InventoryRequestLinks from '@/components/inventory/InventoryRequestLinks'
 import InventoryRequestFulfillment from '@/components/inventory/InventoryRequestFulfillment';
 import InventorySupplierOrders from '@/components/inventory/InventorySupplierOrders';
 import InventoryExpiryControl, { ExpiryAlert,useExpiryControl } from '@/components/inventory/InventoryExpiryControl';
+import InventoryExpiryHistory from '@/components/inventory/InventoryExpiryHistory';
 import { readStockFile, type StockFile } from '@/lib/inventory/stockFile';
 import {
   BRANCH_OWNER,
@@ -278,7 +279,7 @@ export default function InventoryStock() {
                   />
                 </div>
                 <div className="mt-3">
-                  {tab==='expiry_control'?<InventoryExpiryControl state={expiryState} q={q}/>:tab==='request_links'?<InventoryRequestLinks day={data.upload.day} branch={branch} q={q} onChanged={reload}/>:tab==='request_fulfillment'?<InventoryRequestFulfillment branch={branch} q={q} onChanged={reload}/>:tab==='supplier_orders'?<InventorySupplierOrders branch={branch} q={q} onChanged={reload}/>:<TabBody key={tab} data={data} tab={tab} q={q} branch={branch} />}
+                  {tab==='expiry_control'?<><InventoryExpiryHistory branch={branch}/><InventoryExpiryControl state={expiryState} q={q}/></>:tab==='request_links'?<InventoryRequestLinks day={data.upload.day} branch={branch} q={q} onChanged={reload}/>:tab==='request_fulfillment'?<InventoryRequestFulfillment branch={branch} q={q} onChanged={reload}/>:tab==='supplier_orders'?<InventorySupplierOrders branch={branch} q={q} onChanged={reload}/>:<TabBody key={tab} data={data} tab={tab} q={q} branch={branch} />}
                 </div>
               </>
             )}
