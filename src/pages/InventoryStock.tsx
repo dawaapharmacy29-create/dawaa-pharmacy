@@ -118,7 +118,8 @@ export default function InventoryStock() {
   const [branch,setBranch]=useState('');
   const [cover,setCover]=useState(21);
   const [budgetText,setBudgetText]=useState('');
-  const budget=Number(budgetText.replace(/[^\d.]/g,''))||null;
+  const [budget,setBudget]=useState<number|null>(null);
+  const applyBudget=()=>{const value=budgetText.trim().replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٬|,/g,'').replace('٫','.');if(!value){setBudget(null);return;}if(!/^\d+(\.\d{1,2})?$/.test(value)||!Number.isFinite(Number(value))||Number(value)<=0){toast.error('أدخل ميزانية موجبة أو امسحها لإلغاء السقف');return;}setBudget(Number(value));};
   const [refresh,setRefresh]=useState(0);
   const [tab,setTab]=useState<Tab>('home');
   const [q,setQ]=useState('');
@@ -167,11 +168,11 @@ export default function InventoryStock() {
       <SnapshotStatus data={data} branch={branch}/>
       {tab==='home'?<DecisionHome data={data} onOpen={navigate}/>:<Panel>
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-black">{TABS[tab]}</h2><span className="text-xs opacity-70">{scopedLabel} · {dm(data.upload.day)}</span></div>
-        {tab==='orders'&&<div className="mt-3 rounded-lg border p-3 text-xs space-y-2"><div className="flex flex-wrap gap-3 items-center"><label className="flex items-center gap-1 font-bold">ميزانية كل فرع<input className="input-field !w-32" inputMode="numeric" placeholder="بدون سقف" value={budgetText} onChange={e=>setBudgetText(e.target.value)}/> ج</label></div><details><summary className="cursor-pointer font-bold">إعداد متقدم: نافذة الاحتياج النظري</summary><label className="mt-2 flex items-center gap-2">الاحتياج النظري<select className="input-field !w-auto" value={cover} onChange={e=>setCover(Number(e.target.value))}>{[7,14,21,30,45].map(d=><option key={d} value={d}>{d} يوم</option>)}</select></label><p className="opacity-75">هذا ليس أمر شراء. الشراء الفعلي المقترح له مدة أقصر مستقلة في الجدول.</p></details></div>}
+        {tab==='orders'&&<div className="mt-3 rounded-lg border p-3 text-xs space-y-2"><div className="flex flex-wrap gap-3 items-center"><label className="flex items-center gap-1 font-bold">ميزانية كل فرع<input className="input-field !w-32" inputMode="numeric" placeholder="بدون سقف" value={budgetText} onChange={e=>setBudgetText(e.target.value)}/> ج</label><button type="button" className="btn-secondary text-xs" onClick={applyBudget}>تطبيق الميزانية</button><span className="text-xs opacity-75">السقف الحالي: {budget==null?'بدون سقف':money(budget)}</span></div><details><summary className="cursor-pointer font-bold">إعداد متقدم: نافذة الاحتياج النظري</summary><label className="mt-2 flex items-center gap-2">الاحتياج النظري<select className="input-field !w-auto" value={cover} onChange={e=>setCover(Number(e.target.value))}>{[7,14,21,30,45].map(d=><option key={d} value={d}>{d} يوم</option>)}</select></label><p className="opacity-75">هذا ليس أمر شراء. الشراء الفعلي المقترح له مدة أقصر مستقلة في الجدول.</p></details></div>}
         {tab==='items'?<div className="mt-3"><ItemSearch/></div>:<>
           <div className="relative mt-3"><Search size={16} className="absolute top-1/2 right-3 -translate-y-1/2 opacity-50"/><input className="input-field !pr-9" aria-label="البحث في القائمة الحالية" value={q} onChange={e=>setQ(e.target.value)} placeholder="ابحث بالاسم أو الكود أو المورد أو العميل"/></div>
           <div className="mt-3">
-            {tab==='orders'&&orderData?<OrdersTable key={key} data={orderData} q={q} branch={branch}/>:tab==='transfers'?<InventoryTransferWorkspace day={data.upload.day} branch={branch} q={q}/>:tab==='expiry_control'?<><ExpiryAlert state={expiryState} onOpen={()=>setQ('')}/><InventoryExpiryControl state={expiryState} q={q}/><details className="mt-3 rounded-lg border p-3"><summary className="cursor-pointer font-bold text-sm">التاريخ الشهري وتفاصيل الأماكن</summary><InventoryExpiryHistory branch={branch}/></details></>:tab==='request_links'?<InventoryRequestLinks day={data.upload.day} branch={branch} q={q} onChanged={reload}/>:tab==='request_fulfillment'?<InventoryRequestFulfillment branch={branch} q={q} onChanged={reload}/>:tab==='supplier_orders'?<InventorySupplierOrders branch={branch} q={q} onChanged={reload}/>:legacyBody()}
+            {tab==='orders'&&orderData?<OrdersTable key={JSON.stringify([key,budget,cover])} data={orderData} q={q} branch={branch}/>:tab==='transfers'?<InventoryTransferWorkspace day={data.upload.day} branch={branch} q={q}/>:tab==='expiry_control'?<><ExpiryAlert state={expiryState} onOpen={()=>setQ('')}/><InventoryExpiryControl state={expiryState} q={q}/><details className="mt-3 rounded-lg border p-3"><summary className="cursor-pointer font-bold text-sm">التاريخ الشهري وتفاصيل الأماكن</summary><InventoryExpiryHistory branch={branch}/></details></>:tab==='request_links'?<InventoryRequestLinks day={data.upload.day} branch={branch} q={q} onChanged={reload}/>:tab==='request_fulfillment'?<InventoryRequestFulfillment branch={branch} q={q} onChanged={reload}/>:tab==='supplier_orders'?<InventorySupplierOrders branch={branch} q={q} onChanged={reload}/>:legacyBody()}
           </div>
         </>}
       </Panel>}
@@ -413,7 +414,7 @@ function Summary({ data }: { data: InventoryOverview }) {
               </div>
               {order ? (
                 <p className="mt-2 text-xs">
-                  <span className="font-black">الطلبية: </span>
+                  <span className="font-black">الاحتياج النظري القديم: </span>
                   {n(order.lines)} صنف بـ {money(order.cost)}
                   {data.budget
                     ? ` · في حدود الميزانية ${n(order.in_budget_lines)} صنف بـ ${money(order.in_budget_cost)}`
@@ -957,11 +958,11 @@ function OrdersTable({ data, q, branch }: { data: OrderInputs; q: string; branch
     const term = q.trim().toLowerCase();
     const result = planRows.filter(r => !(filter === 'over' && data.budget == null) && ORDER_FILTERS[filter].match(r) &&
       (!term || `${r.code} ${r.name} ${r.company ?? ''} ${r.branch}`.toLowerCase().includes(term)));
-    if (sort === 'cost') result.sort((a, b) => (b.buy_cost_exact??b.buy_cost) - (a.buy_cost_exact??a.buy_cost));
+    if (sort === 'cost') result.sort((a, b) => (plans.get(b)?.cost??0) - (plans.get(a)?.cost??0));
     if (sort === 'rate') result.sort((a, b) => b.rate30 - a.rate30);
     if (sort === 'name') result.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     return result;
-  }, [planRows, filter, q, sort, data.budget]);
+  }, [planRows, filter, q, sort, data.budget, plans]);
   const pages = Math.max(1, Math.ceil(searched.length / ORDER_PAGE_SIZE));
   const activePage = Math.min(page, pages);
   const first = (activePage - 1) * ORDER_PAGE_SIZE;
@@ -1060,17 +1061,12 @@ function OrdersTable({ data, q, branch }: { data: OrderInputs; q: string; branch
           <section key={order.branch} className="rounded-2xl border border-[var(--dawaa-theme-border)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-black">{order.branch}</h3>
-              <span className="text-[11px] font-bold opacity-70">الاحتياج النظري الكامل</span>
+              <span className="text-[11px] font-bold opacity-70">الشراء المقترح الآن · {planDays} أيام</span>
             </div>
-            <div className="mt-3 text-2xl font-black tabular-nums">{money(order.cost)}</div>
-            <p className="mt-1 text-xs opacity-75">تكلفة الاحتياج النظري للأصناف المسعرة · {n(order.lines)} صنف شراء</p>
-            {full&&<div className="mt-3 rounded-xl border border-[var(--dawaa-theme-border)] p-3"><div className="text-xs font-bold">الشراء ذو الأولوية الآن · {planDays} أيام</div><div className="text-xl font-black text-[var(--dawaa-status-success-text)]">{money(rows.filter(r=>r.branch===order.branch).reduce((s,r)=>s+(plans.get(r)?.cost??0),0))}</div><div className="text-xs opacity-75">{n(rows.filter(r=>r.branch===order.branch&&plans.get(r)?.decision==='buy').length)} صنف للمراجعة قبل الشراء</div></div>}
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <Stat label="أصناف بتحويل نظري" value={n(order.transfer_lines)} sub="الإجمالي النظري القديم" />
-              <Stat label={data.budget == null ? 'تغطية الطلبية' : 'شراء في الميزانية'}
-                value={data.budget == null ? `${n(data.cover_days)} يوم` : money(order.in_budget_cost)}
-                sub={data.budget == null ? 'التغطية المستهدفة' : `${n(order.lines - order.in_budget_lines)} صنف غير داخل الميزانية`} />
-            </div>
+            <div className="mt-3 text-2xl font-black tabular-nums text-[var(--dawaa-status-success-text)]">{money(rows.filter(r=>r.branch===order.branch).reduce((s,r)=>s+(plans.get(r)?.cost??0),0))}</div>
+            <p className="mt-1 text-xs opacity-75">{n(rows.filter(r=>r.branch===order.branch&&plans.get(r)?.decision==='buy').length)} صنف مقترح للشراء بعد المراجعة · ليس أمر شراء</p>
+            <div className="mt-2 grid grid-cols-2 gap-2"><Stat label="تحويل مقترح" value={n(rows.filter(r=>r.branch===order.branch&&plans.get(r)?.decision==='transfer').length)} sub="قرار التحويل بعد المراجعة"/><Stat label="يحتاج مراجعة" value={n(rows.filter(r=>r.branch===order.branch&&plans.get(r)?.decision==='review').length)} sub="لا يُشترى تلقائياً"/></div>
+            <details className="mt-2 rounded-lg border p-2"><summary className="cursor-pointer text-xs font-bold">الاحتياج النظري للمقارنة فقط</summary><p className="mt-2 text-xs">{money(order.cost)} · {n(order.lines)} صنف شراء · {n(order.transfer_lines)} تحويل نظري · {n(data.cover_days)} يوم. هذا ليس المقترح الحالي.</p></details>
             {orderTotals.length > 1 && <button type="button"
               className="btn-secondary mt-3 w-full text-xs"
               aria-pressed={localBranch === order.branch}
