@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { EmptyState, Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
 import InventoryTransferWorkspace from '@/components/inventory/InventoryTransferWorkspace';
 import InventoryRequestLinks from '@/components/inventory/InventoryRequestLinks';
+import InventoryRequestFulfillment from '@/components/inventory/InventoryRequestFulfillment';
 import InventorySupplierOrders from '@/components/inventory/InventorySupplierOrders';
 import InventoryExpiryControl, { ExpiryAlert,useExpiryControl } from '@/components/inventory/InventoryExpiryControl';
 import { readStockFile, type StockFile } from '@/lib/inventory/stockFile';
@@ -63,6 +64,7 @@ const TABS = {
   transfers: 'التحويلات والفائض',
   requests: 'طلبات العملاء اللي اتوفرت',
   request_links: 'ربط طلبات العملاء بالشراء',
+  request_fulfillment: 'متابعة توفير وبيع طلبات العملاء',
   supplier_orders: 'الطلبيات المرسلة للموردين',
   expiry: 'قرب الانتهاء (٦ شهور)',
   expiry_store: 'مخزن الإكسبير (التقرير القديم)',
@@ -75,7 +77,7 @@ const TABS = {
 type Tab = keyof typeof TABS;
 
 const TAB_GROUPS: { label: string; tabs: Tab[] }[] = [
-  { label: 'الشراء والتوفر', tabs: ['orders', 'supplier_orders', 'transfers', 'request_links', 'requests', 'items'] },
+  { label: 'الشراء والتوفر', tabs: ['orders', 'supplier_orders', 'transfers', 'request_links', 'request_fulfillment', 'requests', 'items'] },
   { label: 'الصلاحية والمخزون', tabs: ['expiry_control', 'expiry', 'dead', 'over'] },
   { label: 'الجرد وتحليل البيع', tabs: ['count', 'moves'] },
 ];
@@ -276,7 +278,7 @@ export default function InventoryStock() {
                   />
                 </div>
                 <div className="mt-3">
-                  {tab==='expiry_control'?<InventoryExpiryControl state={expiryState} q={q}/>:tab==='request_links'?<InventoryRequestLinks day={data.upload.day} branch={branch} q={q} onChanged={reload}/>:tab==='supplier_orders'?<InventorySupplierOrders branch={branch} q={q} onChanged={reload}/>:<TabBody key={tab} data={data} tab={tab} q={q} branch={branch} />}
+                  {tab==='expiry_control'?<InventoryExpiryControl state={expiryState} q={q}/>:tab==='request_links'?<InventoryRequestLinks day={data.upload.day} branch={branch} q={q} onChanged={reload}/>:tab==='request_fulfillment'?<InventoryRequestFulfillment branch={branch} q={q} onChanged={reload}/>:tab==='supplier_orders'?<InventorySupplierOrders branch={branch} q={q} onChanged={reload}/>:<TabBody key={tab} data={data} tab={tab} q={q} branch={branch} />}
                 </div>
               </>
             )}
@@ -302,6 +304,7 @@ function tabCount(d: InventoryOverview, t: Tab) {
     orders: d.orders.filter((o) => o.buy_qty > 0 || o.transfer_qty > 0).length,
     requests: d.requests_in_stock.length,
     request_links: 0,
+    request_fulfillment: 0,
     supplier_orders: 0,
     expiry: d.near_expiry.length,
     expiry_store: d.expiry_store.length,
@@ -311,7 +314,7 @@ function tabCount(d: InventoryOverview, t: Tab) {
     count: d.count.length,
     moves: d.movers_up.length + d.movers_down.length,
   }[t];
-  return t === 'items' || t === 'transfers' || t === 'expiry_control' || t === 'request_links' || t === 'supplier_orders' ? '' : n(len);
+  return t === 'items' || t === 'transfers' || t === 'expiry_control' || t === 'request_links' || t === 'supplier_orders' || t === 'request_fulfillment' ? '' : n(len);
 }
 
 // ---------- الرفع ----------
