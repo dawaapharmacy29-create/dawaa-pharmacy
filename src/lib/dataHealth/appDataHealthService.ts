@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { runReportRequest } from '@/lib/reportRequestGate';
 
 export type DataHealthIssue = {
   key: string;
@@ -28,8 +29,8 @@ function severityForCount(count: number | null, dangerAt = 100) {
 
 export async function loadAppDataHealthSummary() {
   const [healthResult, performanceResult] = await Promise.allSettled([
-    supabase.rpc('get_app_data_health_v2'),
-    supabase.rpc('get_app_performance_health_v2'),
+    runReportRequest(() => supabase.rpc('get_app_data_health_v2')),
+    runReportRequest(() => supabase.rpc('get_app_performance_health_v2')),
   ]);
 
   const healthResponse = healthResult.status === 'fulfilled' ? healthResult.value : null;
