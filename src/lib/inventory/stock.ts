@@ -110,6 +110,8 @@ export type InvOrder = {
   days_cover?: number | null; last_sale?: string | null; last_buy?: string | null;
   cost_source?: 'stock_cost' | 'estimated_from_price' | 'unavailable';
   buy_cost_exact?: number;
+  pending_supplier_lines?: number;
+  pending_supplier_orders?: Array<{supplier:string;reference:string;remaining_qty:number;unit:string;sent_day:string;expected_day:string|null}>;
   linked_evidence?: boolean; usable_qty?: number; expired_qty?: number; undated_qty?: number;
   verified_transfer_qty?: number; outgoing_verified_qty?: number;
   verified_transfer_lots?: Array<{store:string;expiry:string;qty:number;available:number;unit:string|null}>;
@@ -357,7 +359,7 @@ export async function savePurchaseCategory(code:string,category:PurchaseGroup|nu
 export type FullInventoryOrders = {
   day: string; upload_id: string; complete: true; orders: InvOrder[];
   order_totals: InventoryOverview['order_totals']; cover_days: number; budget: number | null;
-  link_summary: {request_items:number;matched_items:number;unmatched_items:number;matched_outside_order:number;matched_request_stock:Array<{branch:string;code:string;requests:number;unknown_qty:number;confirmed_qty?:number|null;usable_qty:number;transfer_qty:number}>;supplier_order_records:number;pending_supplier_qty_verified:false;purchase_lines_latest:string|null;transfer_recommended_count:number};
+  link_summary: {request_items:number;matched_items:number;unmatched_items:number;matched_outside_order:number;matched_request_stock:Array<{branch:string;code:string;requests:number;unknown_qty:number;confirmed_qty?:number|null;usable_qty:number;transfer_qty:number}>;supplier_order_records:number;pending_supplier_qty_verified:false;tracked_pending_codes?:number;purchase_lines_latest:string|null;transfer_recommended_count:number};
 };
 
 export async function loadFullInventoryOrders(opts: { branch: string | null; budget: number | null; coverDays: number; day: string }): Promise<FullInventoryOrders> {
