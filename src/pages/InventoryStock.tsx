@@ -27,6 +27,7 @@ import {
   type InvOrder,
   type InvRequest,
 } from '@/lib/inventory/stock';
+import { buildPurchasePlan, PURCHASE_GROUPS, PURCHASE_DECISIONS, type PurchaseGroup, type PurchaseDecision, type SmartPurchase } from '@/lib/inventory/purchasePlan';
 import { exportActionList, matchesActionDecision, SPECS } from '@/lib/inventory/actionSpecs';
 import {
   DECISION_META,
@@ -1013,6 +1014,9 @@ function orderBudgetLabel(row: InvOrder, budget: number | null) {
 
 function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; branch: string }) {
   const [filter, setFilter] = useState<OrderFilter>('all');
+  const [planDays,setPlanDays]=useState(7);
+  const [planScope,setPlanScope]=useState<PurchaseDecision|'all'>('buy');
+  const [group,setGroup]=useState<PurchaseGroup|'all'>('all');
   const [localBranch, setLocalBranch] = useState('');
   const [sort, setSort] = useState<OrderSort>('priority');
   const [page, setPage] = useState(1);
@@ -1032,23 +1036,26 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
   const orderTotals=full?.order_totals??data.order_totals;
   const previewLimitReached = !full;
   const fullLabel=full?'الطلبية الكاملة':'المعاينة الأولية';
+  const plans=useMemo(()=>full?buildPurchasePlan(full.orders,planDays,data.budget):new Map<InvOrder,SmartPurchase>(),[full,planDays,data.budget]);
   const branchRows = useMemo(() => localBranch ? rows.filter(r => r.branch === localBranch) : rows, [rows, localBranch]);
+  const planRows=useMemo(()=>branchRows.filter(r=>!full||((planScope==='all'||plans.get(r)?.decision===planScope)&&(group==='all'||plans.get(r)?.group===group))),[branchRows,full,plans,planScope,group]);
+  const decisionCounts=useMemo(()=>{const counts={buy:0,review:0,defer:0,transfer:0};for(const r of branchRows){const p=plans.get(r);if(p)counts[p.decision]++;}return counts;},[branchRows,plans]);
   const counts = useMemo(() => {
     const result = {} as Record<OrderFilter, number>;
     for (const key of Object.keys(ORDER_FILTERS) as OrderFilter[]) {
-      result[key] = key === 'over' && data.budget == null ? 0 : branchRows.filter(ORDER_FILTERS[key].match).length;
+      result[key] = key === 'over' && data.budget == null ? 0 : planRows.filter(ORDER_FILTERS[key].match).length;
     }
     return result;
-  }, [branchRows, data.budget]);
+  }, [planRows, data.budget]);
   const searched = useMemo(() => {
     const term = q.trim().toLowerCase();
-    const result = branchRows.filter(r => !(filter === 'over' && data.budget == null) && ORDER_FILTERS[filter].match(r) &&
+    const result = planRows.filter(r => !(filter === 'over' && data.budget == null) && ORDER_FILTERS[filter].match(r) &&
       (!term || `${r.code} ${r.name} ${r.company ?? ''} ${r.branch}`.toLowerCase().includes(term)));
     if (sort === 'cost') result.sort((a, b) => (b.buy_cost_exact??b.buy_cost) - (a.buy_cost_exact??a.buy_cost));
     if (sort === 'rate') result.sort((a, b) => b.rate30 - a.rate30);
     if (sort === 'name') result.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     return result;
-  }, [branchRows, filter, q, sort, data.budget]);
+  }, [planRows, filter, q, sort, data.budget]);
   const pages = Math.max(1, Math.ceil(searched.length / ORDER_PAGE_SIZE));
   const activePage = Math.min(page, pages);
   const first = (activePage - 1) * ORDER_PAGE_SIZE;
@@ -1057,10 +1064,12 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
   const estimatedCount=searched.filter(r=>r.buy_qty>0&&r.cost_source==='estimated_from_price').length;
   const missingCost = searched.filter(r => r.buy_qty > 0 && r.cost <= 0).length;
 
-  useEffect(() => { setPage(1); setExpanded(null); }, [q, filter, localBranch, sort, data.upload.day]);
+  useEffect(() => { setPage(1); setExpanded(null); }, [q, filter, localBranch, sort, data.upload.day, planScope, group, planDays]);
 
-  async function exportOrders() {
-    if (!searched.length || !full) return;
+  async function exportOrders(allForReview=false) {
+    if (!full) return;
+    const exportRows=allForReview?branchRows:searched;
+    if(!exportRows.length)return;
     setExporting(true);
     try {
       const cols: Col<InvOrder>[] = [
@@ -1068,10 +1077,16 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
         { header: 'اسم الصنف', width: 44, value: r => r.name },
         { header: 'الشركة', width: 25, value: r => r.company },
         { header: 'الفرع', width: 16, value: r => r.branch },
+        { header: 'التصنيف المبدئي', width: 24, value: r => plans.get(r)?.group??null },
+        { header: 'قرار المراجعة المقترح', width: 25, value: r => PURCHASE_DECISIONS[plans.get(r)?.decision??'review'] },
+        { header: 'الكمية المقترحة الآن', width: 21, value: r => plans.get(r)?.qty??0 },
+        { header: 'تكلفة الشراء الآن', width: 19, value: r => plans.get(r)?.cost??0 },
+        { header: 'الكمية المعتمدة بعد المراجعة', width: 25, value: () => null },
+        { header: 'سبب القرار', width: 48, value: r => plans.get(r)?.reason??null },
         { header: 'الرصيد الحالي', width: 15, value: r => r.qty },
         { header: 'الاحتياج', width: 13, value: r => r.need },
-        { header: 'كمية التحويل', width: 15, value: r => r.transfer_qty },
-        { header: 'كمية الشراء', width: 15, value: r => r.buy_qty },
+        { header: 'تحويل نظري للمراجعة', width: 21, value: r => r.transfer_qty },
+        { header: 'شراء نظري (ليس أمراً)', width: 21, value: r => r.buy_qty },
         { header: 'تكلفة الوحدة', width: 16, value: r => r.cost > 0 ? r.cost : null },
         { header: 'تكلفة الشراء التقديرية', width: 21, value: r => r.buy_qty > 0 && r.cost > 0 ? (r.buy_cost_exact??r.buy_cost) : null },
         { header: 'مصدر التكلفة', width: 25, value: r => r.cost_source==='estimated_from_price'?'تقدير من سعر البيع':r.cost_source==='stock_cost'?'تكلفة مسجلة':'غير متاحة' },
@@ -1087,17 +1102,17 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
         { header: 'كمية بيع 90 يوم', width: 19, value: r => r.q90??null },
         { header: 'آخر بيع', width: 16, value: r => r.last_sale??null },
         { header: 'آخر شراء مسجل', width: 18, value: r => r.last_buy??null },
-        { header: 'موقف الميزانية', width: 20, value: r => orderBudgetLabel(r, data.budget) },
+        { header: 'ميزانية الاحتياج النظري', width: 24, value: r => orderBudgetLabel(r, data.budget) },
         { header: 'معدل البيع / شهر', width: 19, value: r => r.rate30 },
         { header: 'فواتير آخر 90 يوم', width: 19, value: r => r.n90 },
         { header: 'طلبات العملاء', width: 17, value: r => r.requests },
       ];
-      const branches = Array.from(new Set(searched.map(r => r.branch)));
-      const title = `الطلبية المقترحة — من القائمة الكاملة — ${data.upload.day} — ${ORDER_FILTERS[filter].label} — تغطية ${data.cover_days} يوم`;
-      download(await exportSheets(branches.map(b => ({
-        name: b, rows: searched.filter(r => r.branch === b), cols: cols as Col<never>[],
-      })), title), `الطلبية-المقترحة-${data.upload.day}.xlsx`);
-      toast.success(`اتصدر ${n(searched.length)} سطر من القائمة الكاملة حسب الفرع والفلتر والبحث`);
+      const branches = Array.from(new Set(exportRows.map(r => r.branch)));
+      const title = `مراجعة الطلبية — ${data.upload.day} — مقترح شراء ${planDays} أيام — احتياج نظري ${data.cover_days} يوم — ${allForReview?'كل قرارات نطاق الفرع': 'نتائج العرض'} — التصنيف مبدئي وغير معتمد. كميات التحويل نظرية للمراجعة. لا أمر شراء تلقائي.`;
+      const rank:Record<PurchaseDecision,number>={buy:0,review:1,transfer:2,defer:3};
+      const sheets=branches.flatMap(b=>PURCHASE_GROUPS.map(g=>({name:`${short(b)} - ${g}`,rows:exportRows.filter(r=>r.branch===b&&plans.get(r)?.group===g).sort((a,z)=>rank[plans.get(a)!.decision]-rank[plans.get(z)!.decision]),cols:cols as Col<never>[]})));
+      download(await exportSheets(sheets,title), `مراجعة-الطلبية-${data.upload.day}.xlsx`);
+      toast.success(`اتصدر ${n(exportRows.length)} سطر موزعين حسب الفرع ونوع الصنف`);
     } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
     finally { setExporting(false); }
   }
@@ -1109,10 +1124,11 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
           <section key={order.branch} className="rounded-2xl border border-[var(--dawaa-theme-border)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-black">{order.branch}</h3>
-              <span className="text-[11px] font-bold opacity-70">إجمالي الطلبية من السيرفر</span>
+              <span className="text-[11px] font-bold opacity-70">الاحتياج النظري الكامل</span>
             </div>
             <div className="mt-3 text-2xl font-black tabular-nums">{money(order.cost)}</div>
-            <p className="mt-1 text-xs opacity-75">تكلفة شراء تقديرية للأصناف المسعرة · {n(order.lines)} صنف شراء</p>
+            <p className="mt-1 text-xs opacity-75">تكلفة الاحتياج النظري للأصناف المسعرة · {n(order.lines)} صنف شراء</p>
+            {full&&<div className="mt-3 rounded-xl border border-[var(--dawaa-theme-border)] p-3"><div className="text-xs font-bold">الشراء ذو الأولوية الآن · {planDays} أيام</div><div className="text-xl font-black text-[var(--dawaa-status-success-text)]">{money(rows.filter(r=>r.branch===order.branch).reduce((s,r)=>s+(plans.get(r)?.cost??0),0))}</div><div className="text-xs opacity-75">{n(rows.filter(r=>r.branch===order.branch&&plans.get(r)?.decision==='buy').length)} صنف للمراجعة قبل الشراء</div></div>}
             <div className="mt-3 grid grid-cols-2 gap-2">
               <Stat label="أصناف متاحة للتحويل" value={n(order.transfer_lines)} sub="قبل الشراء الخارجي" />
               <Stat label={data.budget == null ? 'تغطية الطلبية' : 'شراء في الميزانية'}
@@ -1134,17 +1150,24 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
             <h3 className="font-black">قرارات الطلبية</h3>
             <p className="text-xs opacity-75">{localBranch || (orderTotals.length === 1 ? orderTotals[0].branch : 'كل الفروع المعروضة')} · الأعداد من {fullLabel}</p>
           </div>
+          <div className="flex flex-wrap gap-2"><button type="button" className="btn-primary inline-flex items-center gap-1.5 text-xs" disabled={!full||!branchRows.length||exporting} onClick={()=>void exportOrders(true)}><Download size={15}/> إكسيل المراجعة حسب النوع ({n(branchRows.length)})</button>
           <button type="button" className="btn-secondary inline-flex items-center gap-1.5 text-xs"
             disabled={!searched.length || exporting || !full} onClick={() => void exportOrders()}>
             {exporting ? <Loader2 size={15} className="animate-spin"/> : <Download size={15}/>}
             تصدير نتائج العرض ({n(searched.length)})
-          </button>
+          </button></div>
         </div>
         {previewLimitReached && <div className="rounded-xl bg-[var(--dawaa-status-warning-bg)] px-3 py-2 text-xs font-bold text-[var(--dawaa-status-warning-text)]">
           {fullBusy?'جاري تحميل الطلبية الكاملة مع تفاصيل الأرصدة والتكلفة…':fullError||'الطلبية الكاملة غير متاحة'} · المعاينة الأولية فقط، والتصدير متوقف حتى اكتمال التحميل.
           {!fullBusy&&<button type="button" className="btn-secondary ms-2 text-xs" onClick={()=>setRetryFull(v=>v+1)}>إعادة المحاولة</button>}
         </div>}
-        <div className="flex flex-wrap gap-2" role="group" aria-label="فلترة قرارات الطلبية">
+        {full&&<div className="space-y-3 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-black">الشراء الواقعي للمراجعة</h4><label className="flex items-center gap-2 text-xs font-bold">تغطية الشراء الآن<select className="input-field !w-auto" value={planDays} onChange={e=>setPlanDays(Number(e.target.value))}>{[7,14,21].filter(d=>d<=Math.max(7,data.cover_days)).map(d=><option key={d} value={d}>{d} أيام</option>)}</select></label></div>
+          <p className="text-xs opacity-75">اقتراح محافظ حسب البيع الحديث وتكرار الفواتير والرصيد والتحويل والتكلفة. السقف المالي لكل فرع لا يُستهدف استهلاكه بالكامل. تصنيف الاسم مبدئي؛ المراجعة ضرورية خصوصًا للطلبات الخاصة والأصناف الحرجة.</p>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="نوع القرار">{(['buy','review','transfer','defer','all'] as const).map(k=><button key={k} type="button" aria-pressed={planScope===k} className={`rounded-lg border px-3 py-2 text-xs font-bold ${planScope===k?'border-[var(--dawaa-theme-primary)] bg-[var(--dawaa-theme-primary)] text-white':'border-[var(--dawaa-theme-border)]'}`} onClick={()=>{setPlanScope(k);setFilter('all');}}>{k==='all'?'كل الاحتياج':PURCHASE_DECISIONS[k]} · {n(k==='all'?branchRows.length:decisionCounts[k])}</button>)}</div>
+          <label className="flex flex-wrap items-center gap-2 text-xs font-bold">نوع الصنف<select className="input-field !w-auto" value={group} onChange={e=>setGroup(e.target.value as PurchaseGroup|'all')}><option value="all">كل الأنواع</option>{PURCHASE_GROUPS.map(g=><option key={g} value={g}>{g}</option>)}</select></label>
+        </div>}
+        <details className="rounded-xl border border-[var(--dawaa-theme-border)] p-3"><summary className="cursor-pointer text-xs font-bold">فلاتر الاحتياج النظري</summary><div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="فلترة قرارات الطلبية">
           {(Object.keys(ORDER_FILTERS) as OrderFilter[]).map(key => (
             <button key={key} type="button" aria-pressed={filter === key} disabled={key === 'over' && data.budget == null} onClick={() => setFilter(key)}
               className={`rounded-xl border px-3 py-2 text-xs font-bold ${filter === key
@@ -1153,10 +1176,10 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
               {ORDER_FILTERS[key].label} <span className="ms-1 tabular-nums">{key === 'over' && data.budget == null ? '—' : n(counts[key])}</span>
             </button>
           ))}
-        </div>
+        </div></details>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <Stat label="نتائج الفلتر والبحث" value={n(searched.length)} />
-          <Stat label="تكلفة الشراء التقديرية" value={money(knownCost)} />
+          <Stat label={full?'تكلفة الشراء المقترح الآن':'تكلفة المعاينة النظرية'} value={money(full?searched.reduce((s,r)=>s+(plans.get(r)?.cost??0),0):knownCost)} />
           <Stat label="تكلفة غير متاحة" value={n(missingCost)} sub={full ? `${n(estimatedCount)} صنف بتكلفة مقدرة من سعر البيع` : 'التكلفة غير المتاحة لا تدخل في الإجمالي'} />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1172,11 +1195,12 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
         </div>
         <div className="overflow-hidden rounded-xl border border-[var(--dawaa-theme-border)]">
           <div className="hidden items-center gap-2 bg-[var(--dawaa-theme-soft)] px-3 py-2.5 text-center text-xs font-black lg:grid lg:grid-cols-[minmax(0,2.5fr)_0.8fr_0.8fr_0.8fr_1.1fr]">
-            <span className="text-right">الصنف والفرع</span><span>الرصيد</span><span>تحويل</span><span>شراء</span><span>تكلفة الشراء</span>
+            <span className="text-right">الصنف والفرع</span><span>الرصيد</span><span>تحويل نظري</span><span>شراء الآن</span><span>تكلفة الآن</span>
           </div>
           {!visible.length && <div className="p-4"><EmptyState label={q ? 'لا توجد نتائج للبحث في القائمة الحالية' : 'لا توجد أصناف في هذا الفلتر'} /></div>}
           {visible.map(row => {
             const key = orderRowKey(row);
+            const plan=plans.get(row);
             return (
               <div key={key} className="border-t border-[var(--dawaa-theme-border)] first:border-t-0">
                 <button type="button" aria-expanded={expanded === key} onClick={() => setExpanded(expanded === key ? null : key)}
@@ -1187,15 +1211,14 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
                       <div className="min-w-0">
                         <div className="break-words text-sm font-black" dir="auto">{row.name}</div>
                         <div className="mt-0.5 text-xs opacity-75">{short(row.branch)} · <bdi>{row.code}</bdi>{row.company ? ` · ${row.company}` : ''}</div>
-                        <OrderDecision row={row} budget={data.budget}/>
+                        {plan?<div className="mt-1 text-xs font-bold"><span className={plan.decision==='buy'?TONE_TEXT.success:plan.decision==='review'?TONE_TEXT.warning:'opacity-75'}>{PURCHASE_DECISIONS[plan.decision]}</span> · {plan.group}<div className="mt-0.5 font-normal opacity-75">{plan.reason}</div></div>:<OrderDecision row={row} budget={data.budget}/>}
                       </div>
                     </div>
                   </div>
                   <OrderMetric label="الرصيد" value={n(row.qty,2)} tone={row.out ? 'danger' : undefined}/>
-                  <OrderMetric label="تحويل" value={row.transfer_qty > 0 ? n(row.transfer_qty,2) : '—'} tone={row.transfer_qty > 0 ? 'info' : undefined}/>
-                  <OrderMetric label="شراء" value={row.buy_qty > 0 ? n(row.buy_qty,2) : '—'} tone={row.buy_qty > 0 ? 'success' : undefined}/>
-                  <OrderMetric label="تكلفة الشراء" value={row.buy_qty <= 0 ? '—' : row.cost > 0 ? money(row.buy_cost_exact??row.buy_cost) : 'راجع السعر'}
-                    tone={row.buy_qty > 0 && row.cost <= 0 ? 'warning' : undefined}/>
+                  <OrderMetric label="تحويل نظري" value={row.transfer_qty > 0 ? n(row.transfer_qty,2) : '—'} tone={row.transfer_qty > 0 ? 'info' : undefined}/>
+                  <OrderMetric label="شراء الآن" value={plan?n(plan.qty,2):'—'} tone={plan&&plan.qty>0?'success':undefined}/>
+                  <OrderMetric label="تكلفة الآن" value={plan&&plan.qty>0?money(plan.cost):'—'} />
                 </button>
                 {expanded === key && <div className="grid grid-cols-2 gap-2 border-t border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-soft)] p-3 sm:grid-cols-3 xl:grid-cols-6">
                   <Stat label="رصيد الصيدلية" value={n(row.main_qty,2)} />
@@ -1208,7 +1231,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
                   <Stat label="آخر بيع" value={dm(row.last_sale)} />
                   <Stat label="آخر شراء مسجل" value={dm(row.last_buy)} />
                   <Stat label="مصدر التكلفة" value={row.cost_source==='estimated_from_price'?'تقديرية من البيع':row.cost_source==='stock_cost'?'تكلفة مسجلة':row.cost_source==='unavailable'?'غير متاحة':'—'} warn={row.cost_source==='unavailable'}/>
-                  <Stat label="الاحتياج الكلي" value={n(row.need,2)} />
+                  <Stat label="الاحتياج الكلي النظري" value={n(row.need,2)} /><Stat label="شراء نظري" value={n(row.buy_qty,2)} />
                   <Stat label="معدل البيع / شهر" value={n(row.rate30,1)} />
                   <Stat label="فواتير ٩٠ يوم" value={n(row.n90)} />
                   <Stat label="طلبات العملاء" value={n(row.requests)} />
