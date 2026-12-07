@@ -43,7 +43,6 @@ export function createReportRequestGate(maxActive = 2, maxWaiting = 6, maxWaitMs
     }
     return new Promise<T>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
-      let entry: Pending;
       const cleanup = () => {
         if (timer !== undefined) clearTimeout(timer);
         signal?.removeEventListener('abort', abort);
@@ -55,7 +54,7 @@ export function createReportRequestGate(maxActive = 2, maxWaiting = 6, maxWaitMs
         reject(error);
       };
       const abort = () => fail(new DOMException('Aborted', 'AbortError'));
-      entry = {
+      const entry: Pending = {
         reject: fail,
         start: () => {
           cleanup();
