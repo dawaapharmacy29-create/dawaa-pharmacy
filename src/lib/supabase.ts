@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { createReportRequestGate, isDeferredReportRequest } from './reportRequestGate';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -47,11 +48,24 @@ export function buildDawaaRequestHeaders(initHeaders?: HeadersInit): Headers {
   return headers;
 }
 
-const supabaseFetch: typeof fetch = (input, init?: RequestInit) =>
-  fetch(input, {
-    ...init,
-    headers: buildDawaaRequestHeaders(init?.headers as HeadersInit | undefined),
-  });
+const runReportRequest = createReportRequestGate();
+
+const supabaseFetch: typeof fetch = (input, init?: RequestInit) => {
+  const headers = buildDawaaRequestHeaders(init?.headers as HeadersInit | undefined);
+  const requestInit = { ...init, headers };
+  if (!isDeferredReportRequest(input, init, supabaseUrl)) return fetch(input, requestInit);
+
+  // Do not dispatch a deferred report under a changed staff identity.
+  const token = readStoredStaffSessionToken();
+  const userId = readStoredUserId();
+  const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  return runReportRequest(() => {
+    if (signal?.aborted || token !== readStoredStaffSessionToken() || userId !== readStoredUserId()) {
+      return Promise.reject(new DOMException('Aborted', 'AbortError'));
+    }
+    return fetch(input, requestInit);
+  }, signal);
+};
 
 // When Supabase is not configured, export a lightweight stub client to avoid noisy network failures in dev.
 function createStubClient() {
