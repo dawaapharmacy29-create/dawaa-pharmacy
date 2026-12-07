@@ -2,6 +2,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {Loader2,RefreshCw} from 'lucide-react';
 import {toast} from 'sonner';
 import {supabase} from '@/supabaseClient';
+import InventoryRequestGroupActions from './InventoryRequestGroupActions';
 type Sale={line_id:string;invoice_id:string;invoice_number:string|null;invoice_at:string;quantity:number;line_total:number};
 type Event={id:string;action:Action;created_at:string;note:string;current_evidence:boolean;voided_at:string|null;void_reason:string|null;sale_evidence:Sale|null};
 type Action='notified'|'unreachable'|'declined'|'sale_confirmed';
@@ -38,6 +39,7 @@ export default function InventoryRequestFulfillment({branch,q,onChanged}:{branch
  if(!current)return <p className="flex gap-2 p-4 text-sm"><Loader2 className="animate-spin" size={16}/> جاري تحميل أدلة التوفير والبيع</p>;
  if(current.error||!data)return <p className="p-3 text-sm">{current.error||'تعذر التحميل'} <button type="button" className="btn-secondary" onClick={()=>setRev(v=>v+1)}><RefreshCw size={14}/> إعادة المحاولة</button></p>;
  return <div className="space-y-4">
+  <InventoryRequestGroupActions key={rev} branch={branch} q={q} onChanged={refresh}/>
   <div className="rounded-xl border border-[var(--dawaa-theme-border)] p-3 space-y-2"><h3 className="font-black">متابعة توفير طلب العميل والبيع</h3><p className="text-xs opacity-80">طلبات الواتساب المرتبطة بصنف · الرصيد بتاريخ {data.day||'غير متاح'} · أحدث يوم بتفاصيل المبيعات {data.latest_sales_detail_day||'غير متاح'}. الرصيد والفواتير أدلة للمراجعة؛ لا تعني حجزًا أو تسليمًا. تأكيد التواصل أو البيع يسجل دليلاً إداريًا فقط ولا يغلق الطلب الأصلي أو يغير حافزًا أو يرسل رسالة.</p><div className="grid grid-cols-3 gap-2 text-xs"><div>بنود مرتبطة<b className="block text-lg">{num(data.linked_items)}</b></div><div>صنف وكمية مؤكدة<b className="block text-lg">{num(data.manual_qty_items)}</b></div><div>بنود لها فاتورة مرشحة<b className="block text-lg">{num(data.sale_candidate_items)}</b></div></div></div>
   <div className="flex flex-wrap gap-2">{([['all','الكل'],['review','تحتاج متابعة'],['confirmed','بيع مطابق معتمد']] as const).map(([v,label])=><button type="button" key={v} className="btn-secondary text-xs" aria-pressed={view===v} onClick={()=>{setView(v);setDraft(null);setReversal(null);}}>{label}</button>)}</div>
   {rows.length===0&&<p className="p-4 text-xs">لا توجد بنود في هذا النطاق. أكمل الربط من تبويب «ربط طلبات العملاء بالشراء».</p>}
