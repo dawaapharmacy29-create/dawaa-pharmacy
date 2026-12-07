@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Boxes, Download, FileUp, Loader2, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState, Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
+import InventoryTransferWorkspace from '@/components/inventory/InventoryTransferWorkspace';
 import { readStockFile, type StockFile } from '@/lib/inventory/stockFile';
 import {
   BRANCH_OWNER,
@@ -56,6 +57,7 @@ const short = (b: string) => b.replace('فرع ', '');
 const TABS = {
   items: 'بحث صنف: رصيد أي صنف',
   orders: 'الطلبية المقترحة',
+  transfers: 'التحويلات والفائض',
   requests: 'طلبات العملاء اللي اتوفرت',
   expiry: 'قرب الانتهاء (٦ شهور)',
   expiry_store: 'مخزن الإكسبير',
@@ -67,7 +69,7 @@ const TABS = {
 type Tab = keyof typeof TABS;
 
 const TAB_GROUPS: { label: string; tabs: Tab[] }[] = [
-  { label: 'الشراء والتوفر', tabs: ['orders', 'requests', 'items'] },
+  { label: 'الشراء والتوفر', tabs: ['orders', 'transfers', 'requests', 'items'] },
   { label: 'الصلاحية والمخزون', tabs: ['expiry', 'expiry_store', 'dead', 'over'] },
   { label: 'الجرد وتحليل البيع', tabs: ['count', 'moves'] },
 ];
@@ -288,6 +290,7 @@ export default function InventoryStock() {
 function tabCount(d: InventoryOverview, t: Tab) {
   const len = {
     items: 0,
+    transfers: 0,
     orders: d.orders.filter((o) => o.buy_qty > 0 || o.transfer_qty > 0).length,
     requests: d.requests_in_stock.length,
     expiry: d.near_expiry.length,
@@ -297,7 +300,7 @@ function tabCount(d: InventoryOverview, t: Tab) {
     count: d.count.length,
     moves: d.movers_up.length + d.movers_down.length,
   }[t];
-  return t === 'items' ? '' : n(len);
+  return t === 'items' || t === 'transfers' ? '' : n(len);
 }
 
 // ---------- الرفع ----------
@@ -1236,7 +1239,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
                     </div>
                   </div>
                   <OrderMetric label="الرصيد" value={n(row.qty,2)} tone={row.out ? 'danger' : undefined}/>
-                  <OrderMetric label="تحويل نظري" value={row.transfer_qty > 0 ? n(row.transfer_qty,2) : '—'} tone={row.transfer_qty > 0 ? 'info' : undefined}/>
+                  <OrderMetric label="تحويل نظري" value={row.transfer_qty > 0 ? <><span className="block">{n(row.transfer_qty,2)}</span><span className="block text-[10px] font-normal">من {row.branch==='فرع شكري'?'الشامي':'شكري'} إلى {short(row.branch)}</span><span className="block text-[10px] font-normal">راجع تبويب التحويلات والفائض</span></> : '—'} tone={row.transfer_qty > 0 ? 'info' : undefined}/>
                   <OrderMetric label="شراء الآن" value={plan?n(plan.qty,2):'—'} tone={plan&&plan.qty>0?'success':undefined}/>
                   <OrderMetric label="تكلفة الآن" value={plan&&plan.qty>0?money(plan.cost):'—'} />
                 </button>
@@ -1286,6 +1289,7 @@ function TabBody({
   branch: string;
 }) {
   if (tab === 'orders') return <OrdersTable data={data} q={q} branch={branch} />;
+  if (tab === 'transfers') return <InventoryTransferWorkspace day={data.upload.day} branch={branch} q={q} />;
   if (tab === 'requests') {
     return (
       <DataTable<InvRequest>
