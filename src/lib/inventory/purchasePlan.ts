@@ -38,6 +38,7 @@ export function purchaseProposal(row:InvOrder, days:number, overrides:PurchaseCa
   const group=effectivePurchaseGroup(row,overrides);
   const result=(decision:PurchaseDecision,reason:string,qty=0,candidateQty=qty):SmartPurchase=>({group,decision,reason,qty,candidateQty,cost:Math.round(qty*row.cost*100)/100});
   if(purchaseGroup(row.name)==='غير قابل للشراء'||group==='غير قابل للشراء')return result('defer','كود خدمة أو صنف مستبعد من الشراء');
+  if((row.pending_supplier_lines??0)>0)return result('review','طلبية مسجلة لدى المورد لم يكتمل استلامها؛ راجع المتبقي قبل تكرار الشراء');
   if(!row.linked_evidence&&row.buy_qty<=0)return result('transfer','الاحتياج مغطى بالتحويل النظري');
   if(row.linked_evidence&&(row.verified_transfer_qty==null||row.usable_qty==null))return result('review','تعذر التحقق من الرصيد والتحويل');
   if(row.q30==null||row.q90==null||row.cost_source==null)return result('review','بيانات القرار غير مكتملة');
