@@ -1,6 +1,7 @@
 import { Component, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import ExecutiveDashboardSafe from '@/pages/ExecutiveDashboardSafe';
+import InventoryExpiryHistory from '@/components/inventory/InventoryExpiryHistory';
 import { useAuth } from '@/hooks/useAuth';
 import { assistantHomePath } from '@/lib/navigation/assistantHome';
 import { normalizeRole } from '@/lib/core/permissionSystem';
@@ -93,6 +94,7 @@ export default function ExecutiveDashboardRoute() {
   const { user, checkPermission } = useAuth();
   const role = normalizeRole(user?.role);
   const isAssistant = role === 'assistant';
+  const showExpiry = role === 'general_manager' || role === 'executive_manager';
   const [state, setState] = useState<DashboardState>(() => {
     const mode = dashboardMode();
     if (mode === 'safe') {
@@ -150,6 +152,7 @@ export default function ExecutiveDashboardRoute() {
     return (
       <DashboardRuntimeErrorBoundary>
         <div data-theme-runtime="executive-2027">
+          {showExpiry && <InventoryExpiryHistory dashboard />}
           <Component />
         </div>
       </DashboardRuntimeErrorBoundary>
@@ -161,6 +164,7 @@ export default function ExecutiveDashboardRoute() {
   return (
     <div className="space-y-4" dir="rtl">
       <SafeModeNotice>{state.message}</SafeModeNotice>
+      {showExpiry && <InventoryExpiryHistory dashboard />}
       <ExecutiveDashboardSafe />
     </div>
   );
