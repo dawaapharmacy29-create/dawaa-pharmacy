@@ -2940,13 +2940,14 @@ export function overtimeAutoDecision(
       const own = evidence.sales?.employee_attribution_available
         ? Number(evidence.sales.employee_overtime?.invoice_count ?? 0)
         : null;
-      if (branch == null) return { action: 'ask', why: 'مبيعات الفرع في الوقت ده مش متاحة' };
-      if (Number(branch) === 0) parts.push('الفرع مابعش حاجة في الوقت ده');
-      else if (own === 0) parts.push('الفرع باع بس ماعليهوش ولا فاتورة في الوقت ده');
-      else {
-        paid += fair.alone;
-        parts.push(`لوحده من ${group} ${minutesLabel(fair.alone)} والفرع شغال`);
+      if (branch == null || Number(branch) <= 0) {
+        return { action: 'ask', why: 'مفيش فواتير ظاهرة في الفترة. راجع اكتمال ملف مبيعات الفرع' };
       }
+      if (own === 0) {
+        return { action: 'ask', why: 'مفيش فاتورة منسوبة للموظف. راجع التسليم والتغطية' };
+      }
+      paid += fair.alone;
+      parts.push(`لوحده من ${group} ${minutesLabel(fair.alone)} والفرع شغال`);
     }
   }
   if (late > AUTO_OVERTIME_LATE_MINUTES) parts.push(`التأخير ${minutesLabel(late)} بيتخصم لوحده`);

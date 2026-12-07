@@ -1601,7 +1601,7 @@ describe('overtime evidence next to the decision', () => {
     expect(overtimeRequested([asked], 's2', '2026-11-01')).toBeNull();
   });
 
-  it('rejects on its own what pays nothing, a colleague of his group there, or nothing sold', () => {
+  it('rejects short stays, late compensation and time covered by colleagues', () => {
     expect(overtimeAutoDecision(priced, withDay({}, { after: 20 })).action).toBe('reject');
     expect(overtimeAutoDecision(priced, withDay({ full: 2, attributed: false })).action).toBe(
       'reject'
@@ -1610,14 +1610,17 @@ describe('overtime evidence next to the decision', () => {
     expect(overtimeAutoDecision(priced, withDay({ full: 2, own: 3 })).action).toBe('reject');
     expect(overtimeAutoDecision(priced, withDay({ any: 1 })).action).toBe('reject');
     expect(overtimeAutoDecision(priced, withDay({}), 1).action).toBe('reject');
-    expect(overtimeAutoDecision(priced, withDay({ branch: 0 })).action).toBe('reject');
-    expect(overtimeAutoDecision(priced, withDay({ own: 0 })).action).toBe('reject');
     expect(
       overtimeAutoDecision(priced, withDay({}, { late: 49, after: 43, res: 'very_late' }))
     ).toEqual({
       action: 'reject',
       why: 'جه متأخر 49د وقعد بعده 43د: ده تعويض للتأخير مش أوفر تايم',
     });
+  });
+
+  it('holds overtime for review when branch or employee invoice evidence is empty', () => {
+    expect(overtimeAutoDecision(priced, withDay({ branch: 0 })).action).toBe('ask');
+    expect(overtimeAutoDecision(priced, withDay({ own: 0 })).action).toBe('ask');
   });
 
   const withPeople = (
