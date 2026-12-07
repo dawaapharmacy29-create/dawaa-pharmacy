@@ -61,6 +61,8 @@ export default function InventoryCounts() {
   const retail=!!branch&&['فرع شكري','فرع الشامي'].some(b=>normalizeBranchName(b)===normalizeBranchName(branch));
   const manager=!!actor&&canManage&&retail;
   const [view,setView]=useState<WorkspaceView>('today');
+  const [openedViews,setOpenedViews]=useState<Record<string,boolean>>({});
+  const chooseView=(next:WorkspaceView)=>{setOpenedViews(old=>({...old,[String(branch)+':'+next]:true}));setView(next);};
   const [openId,setOpenId]=useState<string|null>(null);
   const activeView:WorkspaceView=manager?view:view==='archive'?'archive':'today';
   const sessions=useQuery({queryKey:['weekly-inventory-sessions',actor,branch],queryFn:()=>listWeeklyCountSessions(branch),enabled:!!branch&&activeView==='archive'});
@@ -77,18 +79,18 @@ export default function InventoryCounts() {
         <div className="flex flex-wrap items-center gap-2"><span className="inline-flex items-center gap-1 text-xs dawaa-caption"><CalendarDays className="h-4 w-4"/>{today()}</span>{allBranches?<select aria-label="اختيار الفرع" className={inputClass} value={pickedBranch} onChange={e=>{setPickedBranch(e.target.value);setOpenId(null);setView('today');}}>{BRANCHES.map(b=><option key={b} value={b}>{b}</option>)}</select>:branch?<span className="dawaa-badge dawaa-badge--info">{branch}</span>:null}</div>
       </div>
       <nav aria-label="أقسام الجرد" className="mt-5 flex flex-wrap gap-2 border-t border-[var(--dawaa-theme-border)] pt-3">
-        {nav.map(({key,label,icon:Icon})=><button type="button" aria-current={activeView===key?'page':undefined} key={key} onClick={()=>setView(key)} className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-bold transition-colors ${activeView===key?'border-[var(--dawaa-theme-accent-border)] bg-[var(--dawaa-theme-soft)] text-[var(--dawaa-theme-heading)]':'border-transparent text-[var(--dawaa-theme-muted)] hover:bg-[var(--dawaa-theme-soft)]'}`}><Icon className="h-4 w-4"/>{label}</button>)}
+        {nav.map(({key,label,icon:Icon})=><button type="button" aria-current={activeView===key?'page':undefined} key={key} onClick={()=>chooseView(key)} className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-bold transition-colors ${activeView===key?'border-[var(--dawaa-theme-accent-border)] bg-[var(--dawaa-theme-soft)] text-[var(--dawaa-theme-heading)]':'border-transparent text-[var(--dawaa-theme-muted)] hover:bg-[var(--dawaa-theme-soft)]'}`}><Icon className="h-4 w-4"/>{label}</button>)}
         <Link to={canManage?'/shelf-organization':'/pharmacy-zone-tasks'} className={buttonClass}><Layers className="h-4 w-4"/>الرص والأرفف<ArrowUpLeft className="h-3 w-3"/></Link>
         {branch?<button type="button" aria-current={activeView==='archive'?'page':undefined} onClick={()=>setView('archive')} className={buttonClass}><Archive className="h-4 w-4"/>الجرد الأسبوعي السابق</button>:null}
       </nav>
     </Panel>
     {manager&&branch?<div key={actor+branch} className="space-y-4">
-      {activeView==='today'?<InventoryManagerReport branch={branch} actor={actor} mode="today" onNavigate={setView}/>:null}
-      <div hidden={activeView!=='plan'} className="space-y-4">
+      {activeView==='today'?<InventoryManagerReport branch={branch} actor={actor} mode="today" onNavigate={chooseView}/>:null}
+      {openedViews[String(branch)+':plan']||activeView==='plan'?<div hidden={activeView!=='plan'} className="space-y-4">
         <DailyInventoryProposal branch={branch} actor={actor}/>
         <DailyAssignedTasks branch={branch} actor={actor}/>
-      </div>
-      <div hidden={activeView!=='review'}><NativeCountReview branch={branch} actor={actor}/></div>
+      </div>:null}
+      {openedViews[String(branch)+':review']||activeView==='review'?<div hidden={activeView!=='review'}><NativeCountReview branch={branch} actor={actor}/></div>:null}
       {activeView==='reports'?<InventoryManagerReport branch={branch} actor={actor} mode="reports"/>:null}
     </div>:actor&&activeView==='today'?<DailyAssignedTasks key={actor} actor={actor}/>:null}
     {activeView==='archive'&&branch?<div className="space-y-4">
