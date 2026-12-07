@@ -36,7 +36,9 @@ with si as (
     returning 1
   ), written as (
     insert into public.inventory_sales_daily as t (day, branch, code, name, qty, value, invoices)
-    select day, branch, code, name, qty, value, invoices from desired
+    select d.day, d.branch, d.code, d.name, d.qty, d.value, d.invoices from desired d
+    where not exists (select 1 from public.inventory_sales_daily existing where existing.day = d.day and existing.branch = d.branch and existing.code = d.code
+      and (existing.name, existing.qty, existing.value, existing.invoices) is not distinct from (d.name, d.qty, d.value, d.invoices))
     on conflict (day, branch, code) do update set name = excluded.name, qty = excluded.qty, value = excluded.value, invoices = excluded.invoices
       where (t.name, t.qty, t.value, t.invoices) is distinct from (excluded.name, excluded.qty, excluded.value, excluded.invoices)
     returning 1
@@ -81,7 +83,9 @@ select (i.invoice_date at time zone 'UTC')::date, i.branch,
     returning 1
   ), written as (
     insert into public.inventory_sales_seller_daily as t (day, branch, seller, code, qty, value, invoices)
-    select day, branch, seller, code, qty, value, invoices from desired
+    select d.day, d.branch, d.seller, d.code, d.qty, d.value, d.invoices from desired d
+    where not exists (select 1 from public.inventory_sales_seller_daily existing where existing.day = d.day and existing.branch = d.branch and existing.seller = d.seller and existing.code = d.code
+      and (existing.qty, existing.value, existing.invoices) is not distinct from (d.qty, d.value, d.invoices))
     on conflict (day, branch, seller, code) do update set qty = excluded.qty, value = excluded.value, invoices = excluded.invoices
       where (t.qty, t.value, t.invoices) is distinct from (excluded.qty, excluded.value, excluded.invoices)
     returning 1
