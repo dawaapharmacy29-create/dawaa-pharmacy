@@ -2714,7 +2714,7 @@ export default function ExecutiveDashboard2027() {
                                 ))
                               ) : (
                                 <p className="rounded-lg bg-[var(--dawaa-theme-surface)] p-3 text-center text-xs font-bold text-[var(--dawaa-theme-muted)]">
-                                  لا توجد بيانات دكاترة آخر 5 أيام
+                                  {recentLoading?'جاري تحميل التفاصيل…':recentError?'تعذر تحميل التفاصيل':recentLoaded?'لا توجد بيانات دكاترة آخر 5 أيام':'—'}
                                 </p>
                               )}
                             </div>
