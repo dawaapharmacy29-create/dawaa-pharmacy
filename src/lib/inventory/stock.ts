@@ -14,6 +14,7 @@ const ERRORS: Record<string, string> = {
   inventory_upload_closed: 'الرفع ده اتقفل، ارفعي الملف تاني',
   inventory_upload_empty: 'الملف مفيهوش أصناف',
   inventory_invalid_kind: 'نوع الملف مش معروف',
+  inventory_snapshot_changed: 'تم رفع رصيد أحدث. حدّث الصفحة قبل تحميل الطلبية الكاملة.',
   inventory_search_too_many: 'ابحثي عن ٣٠٠ صنف بالكتير مرة واحدة',
 };
 
@@ -102,6 +103,11 @@ export type InvOrder = {
   buy_cost: number;
   in_budget: boolean;
   out: boolean;
+  q30?: number; q90?: number; doctor_qty?: number; main_qty?: number; expiry_qty?: number;
+  other_qty?: number; other_doctor_qty?: number; other_main_qty?: number; other_spare?: number; other_rate30?: number;
+  days_cover?: number | null; last_sale?: string | null; last_buy?: string | null;
+  cost_source?: 'stock_cost' | 'estimated_from_price' | 'unavailable';
+  buy_cost_exact?: number;
 };
 
 export type InvNearExpiry = {
@@ -322,6 +328,21 @@ export async function loadActionList<L extends ActionList>(
     sales_since?: string | null;
   };
   return { rows: d.rows ?? [], totals: d.totals ?? null, sales_since: d.sales_since ?? null };
+}
+
+export type FullInventoryOrders = {
+  day: string; upload_id: string; complete: true; orders: InvOrder[];
+  order_totals: InventoryOverview['order_totals']; cover_days: number; budget: number | null;
+};
+
+export async function loadFullInventoryOrders(opts: { branch: string | null; budget: number | null; coverDays: number; day: string }): Promise<FullInventoryOrders> {
+  const { data, error } = await supabase.rpc('dawaa_inventory_orders_full_v1', {
+    p_branch: opts.branch, p_budget: opts.budget, p_cover_days: opts.coverDays, p_expected_day: opts.day,
+  });
+  if (error) fail(error, 'تعذّر تحميل الطلبية الكاملة');
+  const d = data as FullInventoryOrders | null;
+  if (!d || d.complete !== true || d.day !== opts.day || !Array.isArray(d.orders) || !Array.isArray(d.order_totals)) throw new Error('الطلبية الكاملة غير متاحة. حدّث رصيد الصفحة.');
+  return d;
 }
 
 export async function loadInventoryOverview(opts: {

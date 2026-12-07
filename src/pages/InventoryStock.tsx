@@ -8,6 +8,8 @@ import {
   download,
   exportSheets,
   loadInventoryOverview,
+  loadFullInventoryOrders,
+  type FullInventoryOrders,
   searchInventoryItems,
   uploadStockFile,
   type Col,
@@ -257,7 +259,7 @@ export default function InventoryStock() {
                     aria-label="البحث في القائمة الحالية"
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
-                    placeholder={tab === 'orders' ? 'ابحث في معاينة الطلبية بالاسم أو الكود أو الشركة' : 'دوّري بالكود أو اسم الصنف أو الشركة أو المورد أو العميل'}
+                    placeholder={tab === 'orders' ? 'ابحث في الطلبية بالاسم أو الكود أو الشركة' : 'دوّري بالكود أو اسم الصنف أو الشركة أو المورد أو العميل'}
                   />
                 </div>
                 <div className="mt-3">
@@ -966,7 +968,8 @@ const ORDER_FILTERS = {
   transfer: { label: 'متاح للتحويل', match: (r: InvOrder) => r.transfer_qty > 0 },
   buy: { label: 'يحتاج شراء', match: (r: InvOrder) => r.buy_qty > 0 },
   over: { label: 'خارج الميزانية', match: (r: InvOrder) => r.buy_qty > 0 && r.cost > 0 && !r.in_budget },
-  unpriced: { label: 'تكلفة تحتاج مراجعة', match: (r: InvOrder) => r.buy_qty > 0 && r.cost <= 0 },
+  unpriced: { label: 'تكلفة غير متاحة', match: (r: InvOrder) => r.buy_qty > 0 && r.cost <= 0 },
+  estimated: { label: 'تكلفة تقديرية تحتاج تأكيد', match: (r: InvOrder) => r.buy_qty > 0 && r.cost_source === 'estimated_from_price' },
 };
 
 type OrderFilter = keyof typeof ORDER_FILTERS;
@@ -980,6 +983,7 @@ function OrderDecision({ row, budget }: { row: InvOrder; budget: number | null }
   if (row.out) labels.push({ label: row.qty < 0 ? 'رصيد سالب' : 'نفد الرصيد', tone: 'danger' });
   if (row.transfer_qty > 0) labels.push({ label: 'متاح للتحويل', tone: 'info' });
   if (row.buy_qty > 0) labels.push({ label: 'شراء مقترح', tone: 'success' });
+  if (row.buy_qty > 0 && row.cost_source==='estimated_from_price') labels.push({label:'تكلفة تقديرية',tone:'warning'});
   if (row.buy_qty > 0 && row.cost <= 0) labels.push({ label: 'راجع التكلفة', tone: 'warning' });
   else if (budget != null && row.buy_qty > 0 && !row.in_budget)
     labels.push({ label: 'خارج الميزانية', tone: 'danger' });
@@ -1007,15 +1011,27 @@ function orderBudgetLabel(row: InvOrder, budget: number | null) {
   return row.in_budget ? 'داخل الميزانية' : 'خارج الميزانية';
 }
 
-function OrdersTable({ data, q }: { data: InventoryOverview; q: string }) {
+function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; branch: string }) {
   const [filter, setFilter] = useState<OrderFilter>('all');
   const [localBranch, setLocalBranch] = useState('');
   const [sort, setSort] = useState<OrderSort>('priority');
   const [page, setPage] = useState(1);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
-  const rows = data.orders;
-  const previewLimitReached = rows.length >= 700;
+  const [full,setFull]=useState<FullInventoryOrders|null>(null);
+  const [fullBusy,setFullBusy]=useState(true);
+  const [fullError,setFullError]=useState<string|null>(null);
+  const [retryFull,setRetryFull]=useState(0);
+  useEffect(()=>{
+    let current=true;
+    setFull(null);setFullBusy(true);setFullError(null);
+    void loadFullInventoryOrders({branch:branch||null,budget:data.budget,coverDays:data.cover_days,day:data.upload.day}).then(value=>{if(current)setFull(value);}).catch(e=>{if(current)setFullError(e instanceof Error?e.message:String(e));}).finally(()=>{if(current)setFullBusy(false);});
+    return ()=>{current=false;};
+  },[data,branch,retryFull]);
+  const rows = full?.orders ?? data.orders;
+  const orderTotals=full?.order_totals??data.order_totals;
+  const previewLimitReached = !full;
+  const fullLabel=full?'الطلبية الكاملة':'المعاينة الأولية';
   const branchRows = useMemo(() => localBranch ? rows.filter(r => r.branch === localBranch) : rows, [rows, localBranch]);
   const counts = useMemo(() => {
     const result = {} as Record<OrderFilter, number>;
@@ -1028,7 +1044,7 @@ function OrdersTable({ data, q }: { data: InventoryOverview; q: string }) {
     const term = q.trim().toLowerCase();
     const result = branchRows.filter(r => !(filter === 'over' && data.budget == null) && ORDER_FILTERS[filter].match(r) &&
       (!term || `${r.code} ${r.name} ${r.company ?? ''} ${r.branch}`.toLowerCase().includes(term)));
-    if (sort === 'cost') result.sort((a, b) => b.buy_cost - a.buy_cost);
+    if (sort === 'cost') result.sort((a, b) => (b.buy_cost_exact??b.buy_cost) - (a.buy_cost_exact??a.buy_cost));
     if (sort === 'rate') result.sort((a, b) => b.rate30 - a.rate30);
     if (sort === 'name') result.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     return result;
@@ -1037,13 +1053,14 @@ function OrdersTable({ data, q }: { data: InventoryOverview; q: string }) {
   const activePage = Math.min(page, pages);
   const first = (activePage - 1) * ORDER_PAGE_SIZE;
   const visible = searched.slice(first, first + ORDER_PAGE_SIZE);
-  const knownCost = searched.reduce((sum, r) => sum + (r.buy_qty > 0 && r.cost > 0 ? r.buy_cost : 0), 0);
+  const knownCost = searched.reduce((sum, r) => sum + (r.buy_qty > 0 && r.cost > 0 ? (r.buy_cost_exact??r.buy_cost) : 0), 0);
+  const estimatedCount=searched.filter(r=>r.buy_qty>0&&r.cost_source==='estimated_from_price').length;
   const missingCost = searched.filter(r => r.buy_qty > 0 && r.cost <= 0).length;
 
   useEffect(() => { setPage(1); setExpanded(null); }, [q, filter, localBranch, sort, data.upload.day]);
 
   async function exportOrders() {
-    if (!searched.length) return;
+    if (!searched.length || !full) return;
     setExporting(true);
     try {
       const cols: Col<InvOrder>[] = [
@@ -1056,19 +1073,31 @@ function OrdersTable({ data, q }: { data: InventoryOverview; q: string }) {
         { header: 'كمية التحويل', width: 15, value: r => r.transfer_qty },
         { header: 'كمية الشراء', width: 15, value: r => r.buy_qty },
         { header: 'تكلفة الوحدة', width: 16, value: r => r.cost > 0 ? r.cost : null },
-        { header: 'تكلفة الشراء التقديرية', width: 21, value: r => r.buy_qty > 0 && r.cost > 0 ? r.buy_cost : null },
-        { header: 'مراجعة التكلفة', width: 19, value: r => r.buy_qty > 0 && r.cost <= 0 ? 'مطلوبة' : '' },
+        { header: 'تكلفة الشراء التقديرية', width: 21, value: r => r.buy_qty > 0 && r.cost > 0 ? (r.buy_cost_exact??r.buy_cost) : null },
+        { header: 'مصدر التكلفة', width: 25, value: r => r.cost_source==='estimated_from_price'?'تقدير من سعر البيع':r.cost_source==='stock_cost'?'تكلفة مسجلة':'غير متاحة' },
+        { header: 'رصيد الفرع الآخر', width: 16, value: r => r.other_qty??null },
+        { header: 'رصيد مخزن الدكتور', width: 18, value: r => r.doctor_qty??null },
+        { header: 'رصيد الصيدلية', width: 18, value: r => r.main_qty??null },
+        { header: 'رصيد الإكسبير (مستبعد)', width: 20, value: r => r.expiry_qty??null },
+        { header: 'رصيد صيدلية الفرع الآخر', width: 22, value: r => r.other_main_qty??null },
+        { header: 'مخزن الدكتور الآخر', width: 20, value: r => r.other_doctor_qty??null },
+        { header: 'فائض قابل للتحويل', width: 20, value: r => r.other_spare??null },
+        { header: 'كفاية الرصيد بالأيام', width: 21, value: r => r.days_cover??null },
+        { header: 'كمية بيع 30 يوم', width: 19, value: r => r.q30??null },
+        { header: 'كمية بيع 90 يوم', width: 19, value: r => r.q90??null },
+        { header: 'آخر بيع', width: 16, value: r => r.last_sale??null },
+        { header: 'آخر شراء مسجل', width: 18, value: r => r.last_buy??null },
         { header: 'موقف الميزانية', width: 20, value: r => orderBudgetLabel(r, data.budget) },
         { header: 'معدل البيع / شهر', width: 19, value: r => r.rate30 },
         { header: 'فواتير آخر 90 يوم', width: 19, value: r => r.n90 },
         { header: 'طلبات العملاء', width: 17, value: r => r.requests },
       ];
       const branches = Array.from(new Set(searched.map(r => r.branch)));
-      const title = `الطلبية المقترحة — ${previewLimitReached ? 'الجزء المعروض (حد 700 سطر)' : 'نتائج العرض'} — ${data.upload.day} — ${ORDER_FILTERS[filter].label} — تغطية ${data.cover_days} يوم`;
+      const title = `الطلبية المقترحة — من القائمة الكاملة — ${data.upload.day} — ${ORDER_FILTERS[filter].label} — تغطية ${data.cover_days} يوم`;
       download(await exportSheets(branches.map(b => ({
         name: b, rows: searched.filter(r => r.branch === b), cols: cols as Col<never>[],
       })), title), `الطلبية-المقترحة-${data.upload.day}.xlsx`);
-      toast.success(`اتصدر ${n(searched.length)} سطر حسب الفلتر والبحث، مش الطلبية الكاملة`);
+      toast.success(`اتصدر ${n(searched.length)} سطر من القائمة الكاملة حسب الفرع والفلتر والبحث`);
     } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
     finally { setExporting(false); }
   }
@@ -1076,7 +1105,7 @@ function OrdersTable({ data, q }: { data: InventoryOverview; q: string }) {
   return (
     <div className="space-y-4">
       <div className="grid gap-3 xl:grid-cols-2">
-        {data.order_totals.map(order => (
+        {orderTotals.map(order => (
           <section key={order.branch} className="rounded-2xl border border-[var(--dawaa-theme-border)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-black">{order.branch}</h3>
@@ -1090,11 +1119,11 @@ function OrdersTable({ data, q }: { data: InventoryOverview; q: string }) {
                 value={data.budget == null ? `${n(data.cover_days)} يوم` : money(order.in_budget_cost)}
                 sub={data.budget == null ? 'التغطية المستهدفة' : `${n(order.lines - order.in_budget_lines)} صنف غير داخل الميزانية`} />
             </div>
-            {data.order_totals.length > 1 && <button type="button"
+            {orderTotals.length > 1 && <button type="button"
               className="btn-secondary mt-3 w-full text-xs"
               aria-pressed={localBranch === order.branch}
               onClick={() => setLocalBranch(localBranch === order.branch ? '' : order.branch)}>
-              {localBranch === order.branch ? 'عرض معاينة الفرعين' : `عرض أصناف ${short(order.branch)} في المعاينة`}
+              {localBranch === order.branch ? 'عرض الفرعين' : `عرض أصناف ${short(order.branch)}`}
             </button>}
           </section>
         ))}
@@ -1103,16 +1132,17 @@ function OrdersTable({ data, q }: { data: InventoryOverview; q: string }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-black">قرارات الطلبية</h3>
-            <p className="text-xs opacity-75">{localBranch || (data.order_totals.length === 1 ? data.order_totals[0].branch : 'كل الفروع المعروضة')} · الأعداد تخص المعاينة وليست إجمالي الطلبية</p>
+            <p className="text-xs opacity-75">{localBranch || (orderTotals.length === 1 ? orderTotals[0].branch : 'كل الفروع المعروضة')} · الأعداد من {fullLabel}</p>
           </div>
           <button type="button" className="btn-secondary inline-flex items-center gap-1.5 text-xs"
-            disabled={!searched.length || exporting} onClick={() => void exportOrders()}>
+            disabled={!searched.length || exporting || !full} onClick={() => void exportOrders()}>
             {exporting ? <Loader2 size={15} className="animate-spin"/> : <Download size={15}/>}
             تصدير نتائج العرض ({n(searched.length)})
           </button>
         </div>
         {previewLimitReached && <div className="rounded-xl bg-[var(--dawaa-status-warning-bg)] px-3 py-2 text-xs font-bold text-[var(--dawaa-status-warning-text)]">
-          المعاينة بحد ٧٠٠ سطر حسب أولوية السيرفر. البحث والفلاتر والتصدير هنا تخص المعاينة فقط. لعرض نطاق فرع من السيرفر اختاره من أعلى الصفحة.
+          {fullBusy?'جاري تحميل الطلبية الكاملة مع تفاصيل الأرصدة والتكلفة…':fullError||'الطلبية الكاملة غير متاحة'} · المعاينة الأولية فقط، والتصدير متوقف حتى اكتمال التحميل.
+          {!fullBusy&&<button type="button" className="btn-secondary ms-2 text-xs" onClick={()=>setRetryFull(v=>v+1)}>إعادة المحاولة</button>}
         </div>}
         <div className="flex flex-wrap gap-2" role="group" aria-label="فلترة قرارات الطلبية">
           {(Object.keys(ORDER_FILTERS) as OrderFilter[]).map(key => (
@@ -1126,8 +1156,8 @@ function OrdersTable({ data, q }: { data: InventoryOverview; q: string }) {
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <Stat label="نتائج الفلتر والبحث" value={n(searched.length)} />
-          <Stat label="تكلفة الشراء المعروفة" value={money(knownCost)} />
-          <Stat label="تكلفة تحتاج مراجعة" value={n(missingCost)} sub="لا تدخل في التكلفة المعروفة" />
+          <Stat label="تكلفة الشراء التقديرية" value={money(knownCost)} />
+          <Stat label="تكلفة غير متاحة" value={n(missingCost)} sub={full ? `${n(estimatedCount)} صنف بتكلفة مقدرة من سعر البيع` : 'التكلفة غير المتاحة لا تدخل في الإجمالي'} />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-bold">عرض {searched.length ? n(first + 1) : '٠'}–{n(first + visible.length)} من {n(searched.length)}</span>
@@ -1144,7 +1174,7 @@ function OrdersTable({ data, q }: { data: InventoryOverview; q: string }) {
           <div className="hidden items-center gap-2 bg-[var(--dawaa-theme-soft)] px-3 py-2.5 text-center text-xs font-black lg:grid lg:grid-cols-[minmax(0,2.5fr)_0.8fr_0.8fr_0.8fr_1.1fr]">
             <span className="text-right">الصنف والفرع</span><span>الرصيد</span><span>تحويل</span><span>شراء</span><span>تكلفة الشراء</span>
           </div>
-          {!visible.length && <div className="p-4"><EmptyState label={q ? 'لا توجد نتائج للبحث داخل نطاق المعاينة' : 'لا توجد أصناف في هذا الفلتر داخل المعاينة'} /></div>}
+          {!visible.length && <div className="p-4"><EmptyState label={q ? 'لا توجد نتائج للبحث في القائمة الحالية' : 'لا توجد أصناف في هذا الفلتر'} /></div>}
           {visible.map(row => {
             const key = orderRowKey(row);
             return (
@@ -1164,10 +1194,20 @@ function OrdersTable({ data, q }: { data: InventoryOverview; q: string }) {
                   <OrderMetric label="الرصيد" value={n(row.qty,2)} tone={row.out ? 'danger' : undefined}/>
                   <OrderMetric label="تحويل" value={row.transfer_qty > 0 ? n(row.transfer_qty,2) : '—'} tone={row.transfer_qty > 0 ? 'info' : undefined}/>
                   <OrderMetric label="شراء" value={row.buy_qty > 0 ? n(row.buy_qty,2) : '—'} tone={row.buy_qty > 0 ? 'success' : undefined}/>
-                  <OrderMetric label="تكلفة الشراء" value={row.buy_qty <= 0 ? '—' : row.cost > 0 ? money(row.buy_cost) : 'راجع السعر'}
+                  <OrderMetric label="تكلفة الشراء" value={row.buy_qty <= 0 ? '—' : row.cost > 0 ? money(row.buy_cost_exact??row.buy_cost) : 'راجع السعر'}
                     tone={row.buy_qty > 0 && row.cost <= 0 ? 'warning' : undefined}/>
                 </button>
                 {expanded === key && <div className="grid grid-cols-2 gap-2 border-t border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-soft)] p-3 sm:grid-cols-3 xl:grid-cols-6">
+                  <Stat label="رصيد الصيدلية" value={n(row.main_qty,2)} />
+                  <Stat label="رصيد مخزن الدكتور" value={n(row.doctor_qty,2)} />
+                  <Stat label="رصيد الفرع الآخر" value={n(row.other_qty,2)} sub={row.other_main_qty!=null&&row.other_doctor_qty!=null?`صيدلية ${n(row.other_main_qty,2)} · مخزن ${n(row.other_doctor_qty,2)}`:undefined}/>
+                  <Stat label="فائض الفرع الآخر" value={n(row.other_spare,2)} sub="بعد احتفاظ الفرع الآخر بتغطية ١٫٥ × المدة المستهدفة"/>
+                  <Stat label="كفاية الرصيد" value={row.days_cover!=null?`${n(row.days_cover,1)} يوم`:'—'} />
+                  <Stat label="بيع آخر 30 يوم" value={n(row.q30,2)} />
+                  <Stat label="بيع آخر 90 يوم" value={n(row.q90,2)} />
+                  <Stat label="آخر بيع" value={dm(row.last_sale)} />
+                  <Stat label="آخر شراء مسجل" value={dm(row.last_buy)} />
+                  <Stat label="مصدر التكلفة" value={row.cost_source==='estimated_from_price'?'تقديرية من البيع':row.cost_source==='stock_cost'?'تكلفة مسجلة':row.cost_source==='unavailable'?'غير متاحة':'—'} warn={row.cost_source==='unavailable'}/>
                   <Stat label="الاحتياج الكلي" value={n(row.need,2)} />
                   <Stat label="معدل البيع / شهر" value={n(row.rate30,1)} />
                   <Stat label="فواتير ٩٠ يوم" value={n(row.n90)} />
@@ -1200,7 +1240,7 @@ function TabBody({
   q: string;
   branch: string;
 }) {
-  if (tab === 'orders') return <OrdersTable data={data} q={q} />;
+  if (tab === 'orders') return <OrdersTable data={data} q={q} branch={branch} />;
   if (tab === 'requests') {
     return (
       <DataTable<InvRequest>
