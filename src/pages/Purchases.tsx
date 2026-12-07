@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpenCheck,
   ClipboardList,
@@ -106,10 +106,11 @@ export default function Purchases() {
   const [catalogSummary, setCatalogSummary] = useState<CatalogSummary>({ total: 0, with_price: 0 });
 
   useEffect(() => {
-    void getProductsCatalogSummary()
-      .then(setCatalogSummary)
-      .catch(() => undefined);
-  }, []);
+    if(view!=='catalog')return;
+    let current=true;
+    void getProductsCatalogSummary().then(value=>{if(current)setCatalogSummary(value);}).catch(()=>undefined);
+    return ()=>{current=false;};
+  }, [view]);
 
   return (
     <div className="space-y-5" dir="rtl">
@@ -136,7 +137,7 @@ export default function Purchases() {
               className={`dawaa-tab ${view === 'catalog' ? 'is-active' : ''}`}
               aria-selected={view === 'catalog'}
             >
-              دليل الأصناف ({catalogSummary.total.toLocaleString('ar-EG')})
+              دليل الأصناف{view==='catalog'&&catalogSummary.total>0?` (${catalogSummary.total.toLocaleString('ar-EG')})`:''}
             </button>
           </div>
         </div>
@@ -167,6 +168,7 @@ function DawaaWaelPurchases() {
   const [branch, setBranch] = useState<(typeof BRANCH_FILTERS)[number]>('الكل');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
+  const requestRef=useRef(0);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(search.trim()), 300);
@@ -174,6 +176,7 @@ function DawaaWaelPurchases() {
   }, [search]);
 
   const load = useCallback(async () => {
+    const request=++requestRef.current;
     setLoading(true);
     const { data: result, error: rpcError } = await supabase.rpc('get_dawaawael_purchases_v1', {
       p_branch: branch === 'الكل' ? null : branch,
@@ -181,6 +184,7 @@ function DawaaWaelPurchases() {
       p_search: query || null,
       p_limit: 300,
     });
+    if(request!==requestRef.current)return;
     if (rpcError) {
       setError(
         rpcError.message.includes('not_authorized')
@@ -196,6 +200,7 @@ function DawaaWaelPurchases() {
 
   useEffect(() => {
     void load();
+    return ()=>{requestRef.current+=1;};
   }, [load]);
 
   const rows = useMemo(() => data?.rows ?? [], [data]);
