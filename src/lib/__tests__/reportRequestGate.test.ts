@@ -83,4 +83,42 @@ describe('report request gate', () => {
       vi.useRealTimers();
     }
   });
+
+  it('bounds a simultaneous burst of 100 reports to two active and six queued', async () => {
+    const gate = createReportRequestGate();
+    let active = 0;
+    let peak = 0;
+    let dispatched = 0;
+    const results = await Promise.allSettled(Array.from({ length: 100 }, () =>
+      gate(async () => {
+        dispatched++;
+        active++;
+        peak = Math.max(peak, active);
+        await Promise.resolve();
+        active--;
+        return ok();
+      })
+    ));
+    expect(peak).toBe(2);
+    expect(dispatched).toBe(8);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(8);
+    expect(results.filter(result => result.status === 'rejected')).toHaveLength(92);
+  });
+
+  it('blocks a burst during overload and restores reports after cooldown', async () => {
+    vi.useFakeTimers();
+    try {
+      const gate = createReportRequestGate();
+      const task = vi.fn(async () => ok());
+      await gate(async () => new Response('', { status: 503 }));
+      const outcomes = await Promise.allSettled(Array.from({ length: 100 }, () => gate(task)));
+      expect(outcomes.every(result => result.status === 'rejected')).toBe(true);
+      expect(task).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(20001);
+      expect((await gate(task)).status).toBe(200);
+      expect(task).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
