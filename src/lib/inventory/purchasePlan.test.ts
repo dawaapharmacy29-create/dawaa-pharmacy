@@ -33,6 +33,12 @@ describe('conservative purchase review',()=>{
     expect(p.get(a)?.qty).toBe(7);expect(p.get(b)?.qty).toBe(7);
     expect(buildPurchasePlan([a,b],7,null,{'X':'غير قابل للشراء'}).get(b)?.decision).toBe('defer');
   });
+  it('holds conflicting product identities even with a manual category',()=>{
+    const a=row({code:'72124',name:'ملغى9'}), b=row({code:'72124',name:'sofy maxi',branch:'فرع الشامي'});
+    const p=buildPurchasePlan([a,b],7,null,{'72124':'الإكسسوارات والعناية'});
+    expect(p.get(a)?.decision).toBe('review');expect(p.get(b)?.qty).toBe(0);
+    expect(purchaseProposal(row({name:'كاااااش بااااك'}),7,{'1':'الأدوية'}).qty).toBe(0);
+  });
   it('uses a short replenishment window and never exceeds theoretical quantity',()=>{
     expect(purchaseProposal(row(),7).qty).toBe(7);
     expect(purchaseProposal(row({transfer_qty:4,buy_qty:17}),7).qty).toBe(3);
