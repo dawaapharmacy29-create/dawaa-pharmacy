@@ -1,6 +1,6 @@
 import type { InvOrder } from './stock';
 
-export const PURCHASE_GROUPS = ['الأدوية','المستلزمات','الإكسسوارات والعناية','غير مؤكد - مراجعة'] as const;
+export const PURCHASE_GROUPS = ['الأدوية','المستلزمات','الإكسسوارات والعناية','التغذية والمكملات','غير مؤكد - مراجعة','غير قابل للشراء'] as const;
 export type PurchaseGroup = typeof PURCHASE_GROUPS[number];
 export type PurchaseDecision = 'buy' | 'review' | 'defer' | 'transfer';
 export const PURCHASE_DECISIONS: Record<PurchaseDecision,string> = {
@@ -9,12 +9,24 @@ export const PURCHASE_DECISIONS: Record<PurchaseDecision,string> = {
 
 // Inferred display group, not a verified pharmaceutical classification.
 export function purchaseGroup(name: string): PurchaseGroup {
-  const n=(name||'').toLowerCase();
+  const n=(name||'').toLowerCase().normalize('NFKC').trim();
+  // Explicit non-stock ledger rows, not real purchase items.
+  if (/^(?:ك+ا+ش+\s*ب+ا+ك+|cash\s*back|ملغ[ىي]\s*\d*|cancelled\s*\d*)$/i.test(n)) return 'غير قابل للشراء';
+  // Specific reviewed product families take precedence over presentation words.
+  if (/\b(?:nizapex|fucidin|fucicort|betaderm|kenacomb|elica\s*m|momenta|carbamide|diprosalic|kerella|lamifen|iverzine|miconaz|oracure|voltaren|reparil|iruxol|garamycin|texacort|mupirax|betadine|healosol|otrivin|bivatracin|polyfresh|tobradex|nasonex|prisoline|otal|oxymet|rhinex|dexatrol|hyfresh|picola[xs]|vidrop|cetal|notussil|pulmicort|lantus|novorapid|ap(idra)|tresiba|mixtard|betolvex|influva[cx]|ondalenz|melacryst|zithotrac|lidocaine|amrizole|duspatalin|enemax|piperacillin|tazobactam|depakine|azathioprine|seloken|spasulance|medalgesic|sodium\s+chloride|water\s+solvent|catafast|urivin|acetylcisteine|urosolvine|gaviscon|epimag|downoprazol|royal\s+tea\s+regime|lolawest|pectol|tussistop|simethicone|levohistam)\b/i.test(n)) return 'الأدوية';
+  if (/(?:baby\s+check|silkplast|بلاستر|جهاز محلول|سن قلم انسولين|كمام[ةه]|mask\s+medical|alcohol\s*70|alcohol\s*1\s*litt?er)/i.test(n)) return 'المستلزمات';
+  if (/(?:hero\s*baby|hero\s*vi(?:tamin)?|hero\s*nutrasense|lacto\s*[123]|nido|bebelac|aptamil|infant\s*formula|baby\s*milk|\bnan\s*[123]|لبن أطفال|omega\s*3|limitless|supplement|multivitamin|مكمل غذائي)/i.test(n)) return 'التغذية والمكملات';
+  if (/(?:\btissues?\b|molfix|sofy|سوفى|سوڤي|مناديل|cotton\s*buds?|قطن اذن|قطن أذن)/i.test(n)) return 'الإكسسوارات والعناية';
   if (/(cotton candy|cotton pads?|make[ -]?up|roll[ -]?on|deodorant|diapers?|pampers|always|carefree|حفاض|بامبرز|فوط صحية|مزيل عرق|قطن (مكياج|اذن|أذن)|shampoo|conditioner|hair mask|شامبو|بلسم|ماسك|cleanser|face wash|serum|lotion|sunscreen|sun screen|\bspf\b|micellar|toothpaste|toothbrush|معجون أسنان|فرشاة أسنان|teether|pacifier|feeding bottle|ببرونة|ببرونه|لهاية|مشط|hair brush|nail clipper|perfume|body mist|عطر|مكياج|اكسسوار|إكسسوار)/i.test(n)) return 'الإكسسوارات والعناية';
   if (/(^\s*(syringes?|syring|seringes?)\b|سرنج[ةات]*|سرنجه|\b(cannulas?|canulas?|cannulae|catheters?|gauze|gause|dressing|bandages?|sutures?|scalpels?|lancets?)\b|كانيول|كانول|قسطرة|دريسينج|رباط (ضاغط|جبس)|شاش|غيار قيصري|\bcotton\b.*\b(gm|gram|g)\b|^\s*cotton\s*[- ]*[0-9]|قطن.*(جرام|جم)|^\s*قطن\s*$|^\s*(alice\s+)?gloves?\s*$|\b(examination|surgical|sterile|medical|latex|nitrile)\b.*\bgloves?\b|\bgloves?\b.*\b(examination|surgical|sterile|medical|latex|nitrile)\b|\b(infusion|giving|blood|iv)\s+sets?\b|urine bag|wound plaster|umbilical plaster|قفاز طبي|جوانتي|محبس ثلاثي|وصلات محاليل|test strips?|glucometer|thermometer|شرائط قياس|جهاز قياس|ترمومتر)/i.test(n)) return 'المستلزمات';
-  if (/(baby milk|infant formula|aptamil|bebelac|\bnan [123]\b|لبن أطفال|supplement|multivitamin|مكمل غذائي)/i.test(n)) return 'غير مؤكد - مراجعة';
-  if (/(\b(tabs?|tablets?|caps?|capsules?|softgels?|amps?|ampoules?|vials?|inj|injections?|syrup|suppositories|suppository|supp|suspension|oral solution|inhaler|effervescent)\b|[0-9](tabs?|caps?|amps?|vials?|inj)\b|قرص|اقراص|أقراص|كبسول|أمبول|امبول|حقن|لبوس|تحاميل|شراب|فوار)/i.test(n)) return 'الأدوية';
+  if (/(baby milk|infant formula|aptamil|bebelac|\bnan [123]\b|لبن أطفال|supplement|multivitamin|مكمل غذائي)/i.test(n)) return 'التغذية والمكملات';
+  if (/(\b(tabs?|tablets?|caps?|capsules?|softgels?|amps?|ampoules?|vials?|inj|injections?|syrup|suppositories|suppository|supp|suspension|oral solution|inhaler|effervescent|syr|syp|sus|susp|sach|sachets?|lozenges?)\b|[0-9](tabs?|caps?|amps?|vials?|inj|sach|susp|syr)\b|قرص|اقراص|أقراص|كبسول|أمبول|امبول|حقن|لبوس|تحاميل|شراب|فوار)/i.test(n)) return 'الأدوية';
   return 'غير مؤكد - مراجعة';
+}
+
+export type PurchaseCategoryOverrides = Record<string, PurchaseGroup>;
+export function effectivePurchaseGroup(row: Pick<InvOrder,'name'|'code'>, overrides: PurchaseCategoryOverrides = {}): PurchaseGroup {
+  return Object.prototype.hasOwnProperty.call(overrides,row.code) ? overrides[row.code] : purchaseGroup(row.name);
 }
 
 export type SmartPurchase = {
@@ -22,9 +34,10 @@ export type SmartPurchase = {
   reason:string; candidateQty:number;
 };
 
-export function purchaseProposal(row:InvOrder, days:number):SmartPurchase {
-  const group=purchaseGroup(row.name);
+export function purchaseProposal(row:InvOrder, days:number, overrides:PurchaseCategoryOverrides={}):SmartPurchase {
+  const group=effectivePurchaseGroup(row,overrides);
   const result=(decision:PurchaseDecision,reason:string,qty=0,candidateQty=qty):SmartPurchase=>({group,decision,reason,qty,candidateQty,cost:Math.round(qty*row.cost*100)/100});
+  if(group==='غير قابل للشراء')return result('defer','كود خدمة أو صنف مستبعد من الشراء');
   if(row.buy_qty<=0)return result('transfer','الاحتياج مغطى بالتحويل المقترح');
   if(row.q30==null||row.q90==null||row.cost_source==null)return result('review','بيانات القرار غير مكتملة');
   if(row.qty<0)return result('review','رصيد سالب: تحقق من الرصيد الفعلي');
@@ -33,7 +46,7 @@ export function purchaseProposal(row:InvOrder, days:number):SmartPurchase {
   const stock=Math.max(0,row.qty)+Math.max(0,row.transfer_qty);
   const q30=Math.max(0,row.q30);
   const rate=Math.min(q30/30,Math.max(0,row.rate30)/30);
-  const accessory=group==='الإكسسوارات والعناية';
+  const accessory=group==='الإكسسوارات والعناية'||group==='التغذية والمكملات';
   const horizon=accessory?Math.min(days,7):days;
   const repeated=q30>=2&&row.n90>=(accessory?5:3);
   const customerNeed=row.requests>0&&stock<=0;
@@ -49,8 +62,8 @@ export function purchaseProposal(row:InvOrder, days:number):SmartPurchase {
 
 // Allocate separately per branch; requests first, then out of stock, then original server rank.
 // The budget is an upper bound, not a target. Never allocate more than the candidate.
-export function buildPurchasePlan(rows:InvOrder[], days:number,budget:number|null):Map<InvOrder,SmartPurchase> {
-  const entries=rows.map((row,index)=>({row,index,plan:purchaseProposal(row,days)}));
+export function buildPurchasePlan(rows:InvOrder[], days:number,budget:number|null,overrides:PurchaseCategoryOverrides={}):Map<InvOrder,SmartPurchase> {
+  const entries=rows.map((row,index)=>({row,index,plan:purchaseProposal(row,days,overrides)}));
   const output=new Map<InvOrder,SmartPurchase>(entries.map(e=>[e.row,e.plan]));
   const spent=new Map<string,number>();
   for(const e of entries.filter(e=>e.plan.decision==='buy').sort((a,b)=>Number(b.row.requests>0)-Number(a.row.requests>0)||Number(b.row.out)-Number(a.row.out)||a.index-b.index)){
