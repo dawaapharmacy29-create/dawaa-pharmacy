@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { EmptyState, Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
 import InventoryTransferWorkspace from '@/components/inventory/InventoryTransferWorkspace';
 import InventoryRequestLinks from '@/components/inventory/InventoryRequestLinks';
+import InventorySupplierOrders from '@/components/inventory/InventorySupplierOrders';
 import InventoryExpiryControl, { ExpiryAlert,useExpiryControl } from '@/components/inventory/InventoryExpiryControl';
 import { readStockFile, type StockFile } from '@/lib/inventory/stockFile';
 import {
@@ -62,6 +63,7 @@ const TABS = {
   transfers: 'التحويلات والفائض',
   requests: 'طلبات العملاء اللي اتوفرت',
   request_links: 'ربط طلبات العملاء بالشراء',
+  supplier_orders: 'الطلبيات المرسلة للموردين',
   expiry: 'قرب الانتهاء (٦ شهور)',
   expiry_store: 'مخزن الإكسبير (التقرير القديم)',
   expiry_control: 'مركز متابعة الإكسبير',
@@ -73,7 +75,7 @@ const TABS = {
 type Tab = keyof typeof TABS;
 
 const TAB_GROUPS: { label: string; tabs: Tab[] }[] = [
-  { label: 'الشراء والتوفر', tabs: ['orders', 'transfers', 'request_links', 'requests', 'items'] },
+  { label: 'الشراء والتوفر', tabs: ['orders', 'supplier_orders', 'transfers', 'request_links', 'requests', 'items'] },
   { label: 'الصلاحية والمخزون', tabs: ['expiry_control', 'expiry', 'dead', 'over'] },
   { label: 'الجرد وتحليل البيع', tabs: ['count', 'moves'] },
 ];
@@ -274,7 +276,7 @@ export default function InventoryStock() {
                   />
                 </div>
                 <div className="mt-3">
-                  {tab==='expiry_control'?<InventoryExpiryControl state={expiryState} q={q}/>:tab==='request_links'?<InventoryRequestLinks day={data.upload.day} branch={branch} q={q} onChanged={reload}/>:<TabBody key={tab} data={data} tab={tab} q={q} branch={branch} />}
+                  {tab==='expiry_control'?<InventoryExpiryControl state={expiryState} q={q}/>:tab==='request_links'?<InventoryRequestLinks day={data.upload.day} branch={branch} q={q} onChanged={reload}/>:tab==='supplier_orders'?<InventorySupplierOrders branch={branch} q={q} onChanged={reload}/>:<TabBody key={tab} data={data} tab={tab} q={q} branch={branch} />}
                 </div>
               </>
             )}
@@ -300,6 +302,7 @@ function tabCount(d: InventoryOverview, t: Tab) {
     orders: d.orders.filter((o) => o.buy_qty > 0 || o.transfer_qty > 0).length,
     requests: d.requests_in_stock.length,
     request_links: 0,
+    supplier_orders: 0,
     expiry: d.near_expiry.length,
     expiry_store: d.expiry_store.length,
     expiry_control: 0,
@@ -308,7 +311,7 @@ function tabCount(d: InventoryOverview, t: Tab) {
     count: d.count.length,
     moves: d.movers_up.length + d.movers_down.length,
   }[t];
-  return t === 'items' || t === 'transfers' || t === 'expiry_control' || t === 'request_links' ? '' : n(len);
+  return t === 'items' || t === 'transfers' || t === 'expiry_control' || t === 'request_links' || t === 'supplier_orders' ? '' : n(len);
 }
 
 // ---------- الرفع ----------
@@ -1128,6 +1131,8 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
         { header: 'طلبات مرتبطة بكود أو اسم مطابق', width: 26, value: r => r.linked_requests??null },
         { header: 'كمية طلبات العملاء المؤكدة للمراجعة', width: 27, value: r => r.confirmed_request_qty??null },
         { header: 'طلبات بلا كمية مؤكدة', width: 22, value: r => r.requests_missing_qty??null },
+        { header: 'طلبيات مورد معلقة', width: 22, value: r => r.pending_supplier_lines??null },
+        { header: 'المورد والمرجع والكمية المعلقة بوحدتها', width: 55, value: r => r.pending_supplier_orders?.map(p=>p.supplier+' | '+p.reference+' | '+p.remaining_qty+' '+p.unit).join(' ؛ ')??null },
         { header: 'شراء نظري (ليس أمراً)', width: 21, value: r => r.buy_qty },
         { header: 'تكلفة الوحدة', width: 16, value: r => r.cost > 0 ? r.cost : null },
         { header: 'تكلفة الشراء التقديرية', width: 21, value: r => r.buy_qty > 0 && r.cost > 0 ? (r.buy_cost_exact??r.buy_cost) : null },
@@ -1212,7 +1217,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
             <Stat label="بنود تحتاج ربط الصنف" value={n(full.link_summary.unmatched_items)} sub="لا تدخل تلقائياً في كمية الشراء" />
             <Stat label="آخر فاتورة شراء مستوردة" value={dm(full.link_summary.purchase_lines_latest)} />
           </div>
-          <p className="text-xs opacity-75">الشراء مشروط بتنفيذ التحويل الصالح المقترح أولاً؛ لم يتم تسجيل نقل فعلي. سجل الطلبيات المسجلة للموردين: {n(full.link_summary.supplier_order_records)}. الكمية المعلقة غير مؤكدة؛ لا نخصم فاتورة مسجلة أو طلبية غير مثبتة من الاحتياج.</p>
+          <p className="text-xs opacity-75">الشراء مشروط بتنفيذ التحويل الصالح المقترح أولاً؛ لم يتم تسجيل نقل فعلي. سجل الطلبيات المسجلة للموردين: {n(full.link_summary.supplier_order_records)} · أكواد لها طلبية معلقة: {n(full.link_summary.tracked_pending_codes)}. نوقف اقتراح تكرار شراء الصنف للمراجعة، دون اعتبار الكمية المعلقة رصيدًا أو استلامًا.</p>
           {full.link_summary.matched_request_stock.length>0&&<details className="rounded-lg border p-2"><summary className="cursor-pointer text-xs font-bold">طلبات العملاء المرتبطة بالرصيد (منها {n(full.link_summary.matched_outside_order)} كود وفرع خارج قائمة الاحتياج النظري)</summary>{full.link_summary.matched_request_stock.map(r=><div key={r.branch+'|'+r.code} className="border-t py-2 text-xs">{r.branch} · كود {r.code} · {n(r.requests)} طلب · رصيد بعد استبعاد المنتهي {n(r.usable_qty,2)} · تحويل صالح مقترح {n(r.transfer_qty,2)} · الكمية المؤكدة للمراجعة {n(r.confirmed_qty,2)} · {n(r.unknown_qty)} بند بلا كمية مؤكدة. مراجعة خدمة العملاء مطلوبة.</div>)}</details>}
         </section>}
         {full&&<div className="space-y-3 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
@@ -1286,6 +1291,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
                   <Stat label="فواتير شراء آخر 7 أيام" value={n(row.purchase_invoice_count7)} sub={row.purchase_invoice_qty7==null?undefined:`كمية مسجلة بوحدة الفاتورة ${n(row.purchase_invoice_qty7,2)}`}/>
                   <Stat label="طلبات عملاء مرتبطة" value={n(row.linked_requests)} sub={`بلا كمية مؤكدة: ${n(row.requests_missing_qty)}`}/>
                   <Stat label="كمية مؤكدة من طلبات العملاء" value={n(row.confirmed_request_qty,2)} sub="للمراجعة؛ لا تُضاف آليًا للاحتياج"/>
+                  {row.pending_supplier_orders?.length?<div className="col-span-full rounded-lg border p-3 text-xs"><b>طلبيات مورد معلقة — لا تكرر الشراء قبل المراجعة</b>{row.pending_supplier_orders.map((p,i)=><div key={i} className="mt-1">{p.supplier} · {p.reference} · متبقٍ {n(p.remaining_qty,2)} {p.unit} · إرسال {dm(p.sent_day)} · وصول متوقع {dm(p.expected_day)}</div>)}</div>:null}
                   {row.verified_transfer_lots?.length? <div className="col-span-full rounded-lg border p-3 text-xs"><b>مصدر التحويل المقترح وتواريخ الصلاحية</b>{row.verified_transfer_lots.map((l,i)=><div key={i} className="mt-1">{l.store} · {dm(l.expiry)} · نقل {n(l.qty,2)} من {n(l.available,2)}</div>)}</div>:null}
                   <Stat label="رصيد الصيدلية" value={n(row.main_qty,2)} />
                   <Stat label="رصيد مخزن الدكتور" value={n(row.doctor_qty,2)} />
