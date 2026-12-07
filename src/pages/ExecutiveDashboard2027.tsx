@@ -53,6 +53,7 @@ import {
   DASHBOARD_ALL_BRANCHES,
   dashboardInvoiceAmount,
   fetchDashboardSalesTruth,
+  fetchRecentInvoicesBounded,
   fetchMonthlySalesFromTruth,
   type DashboardSalesReconciliation,
 } from '@/lib/dashboard/dashboardTruthService';
@@ -933,6 +934,11 @@ export default function ExecutiveDashboard2027() {
   const [monthlyTrendLoadedAt, setMonthlyTrendLoadedAt] = useState<string | null>(null);
   const [monthlyTrendTimedOut, setMonthlyTrendTimedOut] = useState(false);
   const [monthlyTrendRetryToken, setMonthlyTrendRetryToken] = useState(0);
+  const [recentLoading,setRecentLoading]=useState(false);
+  const [recentError,setRecentError]=useState<string|null>(null);
+  const [recentLoaded,setRecentLoaded]=useState(false);
+  const [analysisOpen,setAnalysisOpen]=useState(false);
+  const analysisVisible=!(role==='branch_manager'||role==='branches_manager')||analysisOpen;
 
   const [customerServiceLoading, setCustomerServiceLoading] = useState(false);
   const [customerServiceError, setCustomerServiceError] = useState<string | null>(null);
@@ -1082,6 +1088,7 @@ export default function ExecutiveDashboard2027() {
 
 
   useEffect(() => {
+    if (!analysisVisible || !user?.id) return;
     let mounted = true;
     setMonthlyTrendLoading(true);
     setMonthlyTrendError(null);
@@ -1105,7 +1112,7 @@ export default function ExecutiveDashboard2027() {
     return () => {
       mounted = false;
     };
-  }, [endDate, scopedBranch, monthlyTrendRetryToken]);
+  }, [endDate, scopedBranch, monthlyTrendRetryToken, analysisVisible, user?.id]);
 
   useEffect(() => {
     if (!diagnosticsOpen) return;
@@ -1171,6 +1178,11 @@ export default function ExecutiveDashboard2027() {
     setLoading(true);
     setInitialLoadTimedOut(false);
     setLoadError(null);
+    setRecentLoading(true);
+    setRecentLoaded(false);
+    setRecentError(null);
+    setState(prev=>({...prev,recentInvoices:[]}));
+    const isCurrent=()=>loadId===loadIdRef.current;
     const errors: string[] = [];
 
     void (async () => {
@@ -1208,6 +1220,7 @@ export default function ExecutiveDashboard2027() {
               branch: scopedBranch || ALL_BRANCHES,
               errors,
               noCache,
+              includeRecentInvoices:false,
             }),
             20000,
             'sales-truth'
@@ -1219,7 +1232,7 @@ export default function ExecutiveDashboard2027() {
         const effectiveBranchDistribution = salesTruth.branchDistribution;
         const effectiveDoctorSales = salesTruth.doctorSales;
         const effectiveMonthlySales = salesTruth.monthlySales;
-        const recentInvoices = salesTruth.recentInvoices as InvoiceRow[];
+        if(!isCurrent())return;
         const salesReconciliation = salesTruth.reconciliation;
         const daysCount = new Set(
           (effectiveDailySales || []).map((row: any) => String(row.sale_date || '').slice(0, 10)).filter(Boolean)
@@ -1242,6 +1255,7 @@ export default function ExecutiveDashboard2027() {
           errors.push('branch_sales_targets: ' + (targetError instanceof Error ? targetError.message : String(targetError)));
         }
         const targets = createTargets(effectiveBranchDistribution, daysCount, startDate, endDate, savedTargetRows, savedTargetsUnavailable);
+        if(!isCurrent())return;
         setState((prev) => ({
           ...prev,
           summary,
@@ -1250,17 +1264,26 @@ export default function ExecutiveDashboard2027() {
           branchDistribution: effectiveBranchDistribution,
           targets,
           doctorSales: effectiveDoctorSales,
-          recentInvoices,
           salesReconciliation,
         }));
         setSalesKPILoadedAt(new Date().toISOString());
+        // The five-day detail is independent and must not block aggregate KPIs.
+        const detailErrors:string[]=[];
+        void withTimeout(fetchRecentInvoicesBounded({startDate,endDate,branch:scopedBranch||ALL_BRANCHES,errors:detailErrors}),20000,'recent-invoices').then(rows=>{
+          if(!isCurrent())return;
+          if(detailErrors.length){setRecentError(detailErrors.join('؛ '));return;}
+          setState(prev=>({...prev,recentInvoices:rows as InvoiceRow[]}));setRecentLoaded(true);
+        }).catch(err=>{if(isCurrent())setRecentError(String(err instanceof Error?err.message:err));}).finally(()=>{if(isCurrent())setRecentLoading(false);});
       } catch (e) {
         console.error('[Dashboard] sales KPIs fetch failed', e);
+        if(!isCurrent())return;
         setSalesKPIError(String(e instanceof Error ? e.message : e));
+        setRecentError('تعذر تحميل ملخص المبيعات');setRecentLoading(false);
       }
     } finally {
-      setSalesKPILoading(false);
+      if(isCurrent())setSalesKPILoading(false);
     }
+      if(!isCurrent())return;
       // Detailed incentive ledger belongs to the points/incentives workspace.
       setIncentivesLoading(false);
       setIncentivesLoadedAt(new Date().toISOString());
@@ -1303,6 +1326,7 @@ export default function ExecutiveDashboard2027() {
             'present-now'
           ),
         ]);
+        if(!isCurrent())return;
         if (staffResult.error) errors.push(`staff: ${staffResult.error.message}`);
         if (presenceResult.error) errors.push(`present now: ${presenceResult.error.message}`);
 
@@ -1324,12 +1348,13 @@ export default function ExecutiveDashboard2027() {
         setStaffAttendanceLoadedAt(new Date().toISOString());
       } catch (e) {
         console.error('[Dashboard] staff attendance fetch failed', e);
-        setStaffAttendanceError(String(e instanceof Error ? e.message : e));
+        if(isCurrent())setStaffAttendanceError(String(e instanceof Error ? e.message : e));
       }
     } finally {
-      setStaffAttendanceLoading(false);
+      if(isCurrent())setStaffAttendanceLoading(false);
     }
 
+      if(!isCurrent())return;
       // ensure branch performance computed after sales KPIs
       try {
       setBranchPerformanceLoading(true);
@@ -1362,7 +1387,7 @@ export default function ExecutiveDashboard2027() {
     }
       setLoading(false);
     })();
-  }, [currentCycle, endDate, scopedBranch, startDate]);
+  }, [currentCycle, endDate, scopedBranch, startDate, user?.id, user?.role]);
 
   const reloadDashboard = useCallback(() => {
     noCacheRef.current = true;
@@ -1375,6 +1400,7 @@ export default function ExecutiveDashboard2027() {
   useEffect(() => {
     if (!user?.id) return;
     void load();
+    return ()=>{loadIdRef.current+=1;};
   }, [load, user?.id]);
 
   useEffect(() => {
@@ -2224,7 +2250,7 @@ export default function ExecutiveDashboard2027() {
 
         {managerMode ? null : salesKpiSection}
 
-        <ManagerAnalysisFold folded={managerMode}>
+        <ManagerAnalysisFold folded={managerMode} open={analysisOpen} onOpen={setAnalysisOpen}>
         <DashboardCompetitionStars branch={scopedBranch === ALL_BRANCHES ? null : scopedBranch} />
 
         {managerMode ? null : <Panel className="p-4">
@@ -2616,23 +2642,23 @@ export default function ExecutiveDashboard2027() {
                         <div className="mb-3 flex items-center justify-between gap-3">
                           <h4 className="text-sm font-black text-[var(--dawaa-theme-heading)]">تحليل آخر 5 أيام</h4>
                           <span className="rounded-full bg-[var(--dawaa-status-info-bg)] px-3 py-1 text-xs font-black text-[var(--dawaa-status-info-text)]">
-                            {recent ? `${money(recent.total)} جنيه` : 'لا توجد بيانات'}
+                            {recentLoading?'جاري التحميل…':recentError?'تعذر التحميل':recent ? `${money(recent.total)} جنيه` : recentLoaded?'لا توجد بيانات':'—'}
                           </span>
                         </div>
                         <div className="grid gap-3 md:grid-cols-3">
                           <MiniBox
                             label="مبيعات آخر 5 أيام"
-                            value={recent ? `${money(recent.total)} جنيه` : '0 جنيه'}
+                            value={recent ? `${money(recent.total)} جنيه` : recentLoaded?'0 جنيه':'—'}
                             tone="cyan"
                           />
                           <MiniBox
                             label="عدد الفواتير"
-                            value={recent ? count(recent.invoices) : '0'}
+                            value={recent ? count(recent.invoices) : recentLoaded?'0':'—'}
                             tone="blue"
                           />
                           <MiniBox
                             label="أهم فاتورة"
-                            value={recent ? `${money(recent.topInvoice)} جنيه` : '0 جنيه'}
+                            value={recent ? `${money(recent.topInvoice)} جنيه` : recentLoaded?'0 جنيه':'—'}
                             tone="green"
                           />
                         </div>
@@ -2659,7 +2685,7 @@ export default function ExecutiveDashboard2027() {
                                 ))
                               ) : (
                                 <p className="rounded-lg bg-[var(--dawaa-theme-surface)] p-3 text-center text-xs font-bold text-[var(--dawaa-theme-muted)]">
-                                  لا توجد فواتير آخر 5 أيام
+                                  {recentLoading?'جاري تحميل التفاصيل…':recentError?'تعذر تحميل التفاصيل':recentLoaded?'لا توجد فواتير آخر 5 أيام':'—'}
                                 </p>
                               )}
                             </div>
@@ -2688,7 +2714,7 @@ export default function ExecutiveDashboard2027() {
                                 ))
                               ) : (
                                 <p className="rounded-lg bg-[var(--dawaa-theme-surface)] p-3 text-center text-xs font-bold text-[var(--dawaa-theme-muted)]">
-                                  لا توجد بيانات دكاترة آخر 5 أيام
+                                  {recentLoading?'جاري تحميل التفاصيل…':recentError?'تعذر تحميل التفاصيل':recentLoaded?'لا توجد بيانات دكاترة آخر 5 أيام':'—'}
                                 </p>
                               )}
                             </div>
@@ -2743,10 +2769,10 @@ export default function ExecutiveDashboard2027() {
 }
 
 /** For the managers the period analysis is folded under one bar; everyone else sees it as before. */
-function ManagerAnalysisFold({ folded, children }: { folded: boolean; children: ReactNode }) {
+function ManagerAnalysisFold({ folded, open,onOpen, children }: { folded: boolean; open:boolean;onOpen:(open:boolean)=>void;children: ReactNode }) {
   if (!folded) return <>{children}</>;
   return (
-    <details className="dawaa-card dawaa-card--raised group rounded-3xl p-4">
+    <details open={open} onToggle={e=>onOpen(e.currentTarget.open)} className="dawaa-card dawaa-card--raised group rounded-3xl p-4">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-right">
         <span>
           <span className="dawaa-title block text-lg">تحليل الفترة</span>
@@ -2754,7 +2780,7 @@ function ManagerAnalysisFold({ folded, children }: { folded: boolean; children: 
         </span>
         <ChevronDown className="h-5 w-5 transition-transform group-open:rotate-180" />
       </summary>
-      <div className="mt-4 space-y-4">{children}</div>
+      {open?<div className="mt-4 space-y-4">{children}</div>:null}
     </details>
   );
 }

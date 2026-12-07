@@ -171,7 +171,7 @@ function mapDoctorRows(rows: RpcRow[]) {
   });
 }
 
-async function fetchRecentInvoicesBounded(params: { startDate: string; endDate: string; branch: string; errors?: string[] }) {
+export async function fetchRecentInvoicesBounded(params: { startDate: string; endDate: string; branch: string; errors?: string[] }) {
   const today = localToday();
   const recentEnd = params.endDate < today ? params.endDate : today;
   const safeRecentEnd = recentEnd < params.startDate ? params.endDate : recentEnd;
@@ -198,7 +198,7 @@ async function fetchWorkspace(range: Record<string, unknown>): Promise<Dashboard
   return (data || {}) as DashboardWorkspace;
 }
 
-async function fetchAggregatedTruth(params: { startDate: string; endDate: string; branch: string; errors?: string[] }): Promise<DashboardSalesTruth> {
+async function fetchAggregatedTruth(params: { startDate: string; endDate: string; branch: string; errors?: string[]; includeRecentInvoices?: boolean }): Promise<DashboardSalesTruth> {
   const branch = params.branch || DASHBOARD_ALL_BRANCHES;
   const range = { p_start: params.startDate, p_end: params.endDate, p_branch: branch };
   const workspace = await fetchWorkspace(range);
@@ -233,7 +233,7 @@ async function fetchAggregatedTruth(params: { startDate: string; endDate: string
   const doctorSales = mapDoctorRows(workspace.doctor_sales || []);
 
   // Detail is deliberately secondary: the dashboard remains usable even if this bounded read fails.
-  const recentInvoices = await fetchRecentInvoicesBounded({ ...params, branch });
+  const recentInvoices = params.includeRecentInvoices === false ? [] : await fetchRecentInvoicesBounded({ ...params, branch });
   const audit = workspace.audit || {};
   const cleanTotal = numberRow(audit, 'clean_total') || summary.sales_total;
   const cleanRows = numberRow(audit, 'clean_rows') || summary.invoices_count;
@@ -268,7 +268,7 @@ async function fetchAggregatedTruth(params: { startDate: string; endDate: string
   };
 }
 
-export async function fetchDashboardSalesTruth(params: { startDate: string; endDate: string; branch: string; errors?: string[]; noCache?: boolean }): Promise<DashboardSalesTruth> {
+export async function fetchDashboardSalesTruth(params: { startDate: string; endDate: string; branch: string; errors?: string[]; noCache?: boolean; includeRecentInvoices?: boolean }): Promise<DashboardSalesTruth> {
   try {
     return await fetchAggregatedTruth(params);
   } catch (firstError) {
