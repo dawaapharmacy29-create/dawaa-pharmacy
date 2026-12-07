@@ -36,12 +36,12 @@ export function createReportRequestGate(maxActive = 2, maxWaiting = 6, maxWaitMs
     while (active < maxActive && pending.length) pending.shift()?.start();
   }
 
-  return function run(task: () => Promise<Response>, signal?: AbortSignal | null): Promise<Response> {
+  return function run<T extends { status: number }>(task: () => PromiseLike<T>, signal?: AbortSignal | null): Promise<T> {
     if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
     if (Date.now() < cooldownUntil || (active >= maxActive && pending.length >= maxWaiting)) {
       return Promise.reject(busy());
     }
-    return new Promise<Response>((resolve, reject) => {
+    return new Promise<T>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       let entry: Pending;
       const cleanup = () => {
@@ -84,3 +84,6 @@ export function createReportRequestGate(maxActive = 2, maxWaiting = 6, maxWaitMs
     });
   };
 }
+
+// Shared only by browser report services, never by the server transport.
+export const runReportRequest = createReportRequestGate();
