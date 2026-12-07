@@ -304,6 +304,36 @@ export type InventoryOverview = {
   companies: InvCompany[];
 };
 
+
+export type InventoryWorkspaceHeader = {
+  complete: true;
+  today: string;
+  upload: InventoryOverview['upload'];
+  stores: InvStore[];
+  branches: Array<{
+    branch: string;
+    main_value: number | null;
+    doctor_value: number | null;
+    expiry_value: number | null;
+    expiry_actionable_lines: number | null;
+    expiry_actionable_cost: number | null;
+    open_requests: number;
+    unparsed_requests: number;
+    missing_customer_id: number;
+    pending_supplier_lines: number;
+    overdue_supplier_lines: number;
+  }>;
+};
+
+export async function loadInventoryWorkspaceHeader(branch: string | null): Promise<InventoryWorkspaceHeader | null> {
+  const { data, error } = await supabase.rpc('dawaa_inventory_workspace_header_v1', { p_branch: branch });
+  if (error) fail(error, 'تعذر تحميل مركز قرارات المخزون');
+  if (data?.complete !== true) throw new Error('تعذر التحقق من ملخص المخزون');
+  if (data.empty === true) return null;
+  if (!data.upload?.day || !Array.isArray(data.stores) || !Array.isArray(data.branches)) throw new Error('ملخص المخزون غير مكتمل');
+  return data as InventoryWorkspaceHeader;
+}
+
 export type ActionList = 'dead' | 'over' | 'near_expiry' | 'expiry_store';
 export type ListTotals = { count: number; value: number };
 export type ActionListRow = {
