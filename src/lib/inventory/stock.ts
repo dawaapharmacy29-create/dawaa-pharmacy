@@ -15,6 +15,7 @@ const ERRORS: Record<string, string> = {
   inventory_upload_closed: 'الرفع ده اتقفل، ارفعي الملف تاني',
   inventory_upload_empty: 'الملف مفيهوش أصناف',
   inventory_invalid_kind: 'نوع الملف مش معروف',
+  inventory_transfer_evidence_unavailable: 'تعذر التحقق من التحويلات والتشغيلات؛ ارفع ملف رصيد بالتواريخ أو أعد المحاولة.',
   inventory_snapshot_changed: 'تم رفع رصيد أحدث. حدّث الصفحة قبل تحميل الطلبية الكاملة.',
   inventory_search_too_many: 'ابحثي عن ٣٠٠ صنف بالكتير مرة واحدة',
 };
@@ -109,6 +110,13 @@ export type InvOrder = {
   days_cover?: number | null; last_sale?: string | null; last_buy?: string | null;
   cost_source?: 'stock_cost' | 'estimated_from_price' | 'unavailable';
   buy_cost_exact?: number;
+  linked_evidence?: boolean; usable_qty?: number; expired_qty?: number; undated_qty?: number;
+  verified_transfer_qty?: number; outgoing_verified_qty?: number;
+  verified_transfer_lots?: Array<{store:string;expiry:string;qty:number;available:number;unit:string|null}>;
+  linked_requests?: number; requests_missing_qty?: number; last_request_day?: string|null;
+  last_purchase_invoice_day?: string|null; purchase_invoice_qty7?: number|null; purchase_invoice_count7?: number|null;
+  last_purchase_supplier?: string|null; last_purchase_store?: string|null;
+  evidence_day?: string;
 };
 
 export type InvNearExpiry = {
@@ -349,16 +357,17 @@ export async function savePurchaseCategory(code:string,category:PurchaseGroup|nu
 export type FullInventoryOrders = {
   day: string; upload_id: string; complete: true; orders: InvOrder[];
   order_totals: InventoryOverview['order_totals']; cover_days: number; budget: number | null;
+  link_summary: {request_items:number;matched_items:number;unmatched_items:number;matched_outside_order:number;matched_request_stock:Array<{branch:string;code:string;requests:number;unknown_qty:number;usable_qty:number;transfer_qty:number}>;supplier_order_records:number;pending_supplier_qty_verified:false;purchase_lines_latest:string|null;transfer_recommended_count:number};
 };
 
 export async function loadFullInventoryOrders(opts: { branch: string | null; budget: number | null; coverDays: number; day: string }): Promise<FullInventoryOrders> {
-  const { data, error } = await supabase.rpc('dawaa_inventory_orders_full_v1', {
+  const { data, error } = await supabase.rpc('dawaa_inventory_purchase_linked_v1', {
     p_branch: opts.branch, p_budget: opts.budget, p_cover_days: opts.coverDays, p_expected_day: opts.day,
   });
   if (error) fail(error, 'تعذّر تحميل الطلبية الكاملة');
   const d = data as FullInventoryOrders | null;
-  if (!d || d.complete !== true || d.day !== opts.day || !Array.isArray(d.orders) || !Array.isArray(d.order_totals)) throw new Error('الطلبية الكاملة غير متاحة. حدّث رصيد الصفحة.');
-  return d;
+  if (!d || d.complete !== true || d.day !== opts.day || !Array.isArray(d.orders) || !Array.isArray(d.order_totals) || !d.link_summary || d.orders.some(r=>r.linked_evidence!==true)) throw new Error('الطلبية الكاملة غير متاحة. حدّث رصيد الصفحة.');
+  return {...d,orders:d.orders.map(r=>({...r,evidence_day:d.day}))};
 }
 
 export async function loadInventoryOverview(opts: {

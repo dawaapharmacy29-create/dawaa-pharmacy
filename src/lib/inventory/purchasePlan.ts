@@ -38,12 +38,15 @@ export function purchaseProposal(row:InvOrder, days:number, overrides:PurchaseCa
   const group=effectivePurchaseGroup(row,overrides);
   const result=(decision:PurchaseDecision,reason:string,qty=0,candidateQty=qty):SmartPurchase=>({group,decision,reason,qty,candidateQty,cost:Math.round(qty*row.cost*100)/100});
   if(purchaseGroup(row.name)==='غير قابل للشراء'||group==='غير قابل للشراء')return result('defer','كود خدمة أو صنف مستبعد من الشراء');
-  if(row.buy_qty<=0)return result('transfer','الاحتياج مغطى بالتحويل المقترح');
+  if(!row.linked_evidence&&row.buy_qty<=0)return result('transfer','الاحتياج مغطى بالتحويل النظري');
+  if(row.linked_evidence&&(row.verified_transfer_qty==null||row.usable_qty==null))return result('review','تعذر التحقق من الرصيد والتحويل');
   if(row.q30==null||row.q90==null||row.cost_source==null)return result('review','بيانات القرار غير مكتملة');
   if(row.qty<0)return result('review','رصيد سالب: تحقق من الرصيد الفعلي');
   if(group==='غير مؤكد - مراجعة')return result('review','تصنيف الصنف يحتاج تأكيد');
   if(row.cost_source!=='stock_cost'||row.cost<=0)return result('review','تأكيد تكلفة الشراء أولاً');
-  const stock=Math.max(0,row.qty)+Math.max(0,row.transfer_qty);
+  const incoming=row.linked_evidence?Math.max(0,row.verified_transfer_qty??0):Math.max(0,row.transfer_qty);
+  const own=Math.max(0,row.linked_evidence?(row.usable_qty??0):row.qty);
+  const stock=own+incoming;
   const q30=Math.max(0,row.q30);
   const rate=Math.min(q30/30,Math.max(0,row.rate30)/30);
   const accessory=group==='الإكسسوارات والعناية'||group==='التغذية والمكملات';
@@ -55,9 +58,18 @@ export function purchaseProposal(row:InvOrder, days:number, overrides:PurchaseCa
     return result('defer','حركة حديثة أو تكرار بيع غير كافيين');
   }
   const gap=Math.max(0,Math.ceil(rate*horizon-stock));
-  const qty=Math.min(Math.max(0,Math.floor(row.buy_qty)),Math.max(gap,customerNeed?1:0));
-  if(qty<=0)return row.requests>0?result('review','يوجد طلب عميل؛ تحقق من الكمية المتاحة'):result('defer','الرصيد والتحويل يغطيان المدة المختصرة');
-  return result('buy',customerNeed?'طلب عميل مع نفاد الرصيد وحركة متكررة':'تعويض احتياج قريب بحركة بيع متكررة',qty);
+  const cap=row.linked_evidence?Math.max(0,Math.ceil(row.need+(row.expired_qty??0))):Math.max(0,Math.floor(row.buy_qty));
+  const qty=Math.min(cap,Math.max(gap,customerNeed?1:0));
+  if(qty<=0){
+    if(row.requests>0)return result('review','يوجد طلب عميل؛ تحقق من الكمية والوحدة قبل التبليغ');
+    if(row.linked_evidence&&incoming>0&&own<rate*horizon)return result('transfer','الشراء مؤجل بشرط تنفيذ التحويل الصالح المقترح');
+    return result('defer','الرصيد والتحويل يغطيان المدة المختصرة');
+  }
+  if(row.linked_evidence&&row.evidence_day&&row.last_purchase_invoice_day&&row.last_purchase_invoice_day>=row.evidence_day)
+    return result('review','فاتورة شراء بنفس يوم الرصيد أو أحدث؛ تحقق من الاستلام والرصيد لتجنب تكرار الطلب',0,qty);
+  if(row.linked_evidence&&(row.outgoing_verified_qty??0)>0)
+    return result('review','للصنف تحويل صادر مقترح؛ راجع التوزيع قبل الشراء',0,qty);
+  return result('buy',incoming>0&&row.linked_evidence?'الكمية المتبقية بعد تنفيذ التحويل الصالح المقترح':customerNeed?'طلب عميل مع نفاد الرصيد وحركة متكررة':'تعويض احتياج قريب بحركة بيع متكررة',qty);
 }
 
 // Allocate separately per branch; requests first, then out of stock, then original server rank.
