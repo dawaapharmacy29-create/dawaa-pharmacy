@@ -64,11 +64,13 @@ export function purchaseProposal(row:InvOrder, days:number, overrides:PurchaseCa
 // The budget is an upper bound, not a target. Never allocate more than the candidate.
 export function buildPurchasePlan(rows:InvOrder[], days:number,budget:number|null,overrides:PurchaseCategoryOverrides={}):Map<InvOrder,SmartPurchase> {
   // Conflicting source names for the same code must never generate a buy suggestion.
+  // 72124 observed 2026-12-07 as cancelled in Shamy and a Sofy offer in Shokry;
+  // retain the hold even in single-branch mode until the catalog identity is reconciled.
   const groupsByCode=new Map<string,Set<PurchaseGroup>>();
   for(const row of rows){const groups=groupsByCode.get(row.code)??new Set<PurchaseGroup>();groups.add(purchaseGroup(row.name));groupsByCode.set(row.code,groups);}
   const entries=rows.map((row,index)=>{
     const plan=purchaseProposal(row,days,overrides);
-    if((groupsByCode.get(row.code)?.size??0)>1){
+    if(row.code==='72124'||(groupsByCode.get(row.code)?.size??0)>1){
       return {row,index,plan:{...plan,group:'غير مؤكد - مراجعة' as PurchaseGroup,decision:'review' as PurchaseDecision,qty:0,cost:0,candidateQty:0,reason:'تعارض نوع الصنف لنفس الكود بين السجلات؛ راجع دليل الأصناف قبل الشراء'}};
     }
     return {row,index,plan};
