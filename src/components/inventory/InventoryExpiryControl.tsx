@@ -3,6 +3,7 @@ import { AlertTriangle,Download,Loader2,RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/supabaseClient';
 import { download,exportSheets,type Col } from '@/lib/inventory/stock';
+import InventoryExpiryRecovery from './InventoryExpiryRecovery';
 
 type Row={branch:string;store:string;store_kind:'main'|'doctor'|'expiry';code:string;name:string;unit:string|null;expiry:string|null;expiry_end:string|null;supplier:string|null;qty:number;known_cost:number;unpriced_qty:number;source_rows:number;expiry_status:'overdue'|'month'|'future'|'unknown';destination:string;expiry_store_qty:number};
 type Summary={branch:string;overdue_lines:number;overdue_cost:number;month_lines:number;month_cost:number;store_lines:number;store_cost:number;store_overdue_cost:number;store_month_cost:number;unknown_lines:number;unpriced_lines:number};
@@ -95,7 +96,7 @@ export default function InventoryExpiryControl({state,q}:{state:ExpiryState;q:st
         if(all||view==='store')sheets.push({name:short(b.branch)+' - مخزن الإكسبير',rows:(all?stored:rows).filter(r=>r.branch===b.branch),cols:rowCols as Col<never>[]});
         if(all||view==='unknown')sheets.push({name:short(b.branch)+' - بلا تاريخ',rows:(all?unknown:rows).filter(r=>r.branch===b.branch),cols:rowCols as Col<never>[]});
       }
-      if(all||view==='returns'){sheets.push({name:'مرتجعات إكسبير مسجلة',rows:returns,cols:returnCols as Col<never>[]},{name:'مرتجعات تحتاج تصنيف',rows:candidates,cols:candidateCols as Col<never>[]});}
+      if(all||view==='returns'){sheets.push({name:'مرتجعات إكسبير مسجلة',rows:returns,cols:returnCols as Col<never>[]},{name:'سطور مرتجع خام',rows:candidates,cols:candidateCols as Col<never>[]});}
       download(await exportSheets(sheets,'مراجعة الإكسبير · '+data.day+' · '+(all?'كل القوائم':'القائمة المحددة')+' · حسب نطاق الفرع والبحث. أول يوم في تاريخ الشهر يُفسر كنهاية الشهر طبقاً لتمثيل الملف. راجع العبوة فعلياً. النقل والاسترداد غير مؤكدين من الرصيد وحده.'),'متابعة-الإكسبير-'+data.day+'.xlsx');
       toast.success('تم تصدير ملف متابعة الإكسبير');
     }catch(e){toast.error(e instanceof Error?e.message:String(e));}finally{setExporting(false);}
@@ -109,10 +110,11 @@ export default function InventoryExpiryControl({state,q}:{state:ExpiryState;q:st
       <button type="button" className="btn-secondary inline-flex items-center gap-1 text-xs" disabled={exporting} onClick={()=>void exportFile(false)}><Download size={15}/> إكسيل القائمة</button><button type="button" className="btn-secondary text-xs" disabled={exporting} onClick={()=>void exportFile(true)}>إكسيل كل القوائم</button>
     </div>
     {view==='returns'?<div className="space-y-3">
-      <div className="rounded-xl border p-3 text-xs"><b>المرتجعات المسجلة بسبب الإكسبير</b> · {num(returns.length)} مستند. قيمة المرتجع لا تعني استردادًا ماليًا. الاسترداد المؤكد غير متاح من المصدر الحالي.</div>
+      <InventoryExpiryRecovery branch={data.summary.length===1?data.summary[0].branch:''} initialMonth={data.month} q={q}/>
+      <div className="rounded-xl border p-3 text-xs"><b>المرتجعات المسجلة بسبب الإكسبير</b> · {num(returns.length)} مستند. قيمة المرتجع لا تعني استردادًا ماليًا. هذه المستندات الرسمية منفصلة عن سجل استرداد سطور الفواتير أعلاه.</div>
       {returns.length===0&&<p className="text-xs">لا توجد مستندات إكسبير مسجلة في نطاق المتابعة الحالي.</p>}
       {returns.map(r=><details key={r.id} className="rounded-xl border p-3"><summary className="cursor-pointer text-sm font-bold">{r.branch} · {r.return_number} · {r.supplier_name||'مورد غير مسجل'} · {RETURN_STATUS[r.status]??r.status} · {money(r.total_returned_value)}</summary><div className="mt-2 text-xs">فاتورة {r.invoice_number||'—'} · {r.return_reason||'—'} · تاريخ الإرجاع {r.returned_at||'—'}</div><pre className="mt-2 whitespace-pre-wrap break-all text-xs">{JSON.stringify(r.items??[],null,2)}</pre></details>)}
-      <div className="rounded-xl border p-3 text-xs"><b>مرتجعات واردة بسطور فواتير الشهر تحتاج تصنيف</b> · {num(candidates.length)} سطر. لا تُضاف لقيمة الإكسبير أو الاسترداد تلقائيًا.</div>
+      <div className="rounded-xl border p-3 text-xs"><b>سطور المرتجع الخام بفواتير الشهر (قبل/بعد التصنيف)</b> · {num(candidates.length)} سطر. لا تُضاف لقيمة الإكسبير أو الاسترداد تلقائيًا.</div>
       <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr>{['الصنف','الفرع والمكان','المورد','الفاتورة','التاريخ','الكمية','القيمة التقديرية'].map(h=><th key={h} className="p-2 text-right">{h}</th>)}</tr></thead><tbody>{candidates.map(r=><tr key={r.store+'|'+r.serial+'|'+r.line_no} className="border-t border-[var(--dawaa-theme-border)]"><td className="p-2">{r.name} · {r.code}</td><td className="p-2">{r.branch} · {r.store}</td><td className="p-2">{r.supplier_name||'—'}</td><td className="p-2">{r.serial} · {r.supplier_invoice_no||'—'}</td><td className="p-2">{r.invoice_day}</td><td className="p-2">{num(r.return_qty)}</td><td className="p-2">{money(r.line_value)}</td></tr>)}</tbody></table></div>
     </div>:<>
       <div className="flex flex-wrap items-center gap-2 text-xs"><label>المكان الحالي <select className="input-field !w-auto" value={location} onChange={e=>setLocation(e.target.value)}><option value="">كل الأماكن</option>{Array.from(new Set((view==='move'?moved:view==='store'?stored:unknown).map(r=>r.store))).sort().map(s=><option key={s}>{s}</option>)}</select></label>{view==='move'&&<label>الصلاحية <select className="input-field !w-auto" value={period} onChange={e=>setPeriod(e.target.value as typeof period)}><option value="all">المنتهي والشهر الحالي</option><option value="overdue">المنتهي بالفعل</option><option value="month">ينتهي هذا الشهر</option></select></label>}<b>{num(rows.length)} سطر · {money(rows.reduce((s,r)=>s+r.known_cost,0))} تكلفة مسجلة</b></div>
