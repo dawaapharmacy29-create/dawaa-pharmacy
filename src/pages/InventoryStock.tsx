@@ -3,6 +3,7 @@ import { Boxes, Download, FileUp, Loader2, RefreshCw, Search } from 'lucide-reac
 import { toast } from 'sonner';
 import { EmptyState, Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
 import InventoryTransferWorkspace from '@/components/inventory/InventoryTransferWorkspace';
+import InventoryExpiryControl, { ExpiryAlert,useExpiryControl } from '@/components/inventory/InventoryExpiryControl';
 import { readStockFile, type StockFile } from '@/lib/inventory/stockFile';
 import {
   BRANCH_OWNER,
@@ -60,7 +61,8 @@ const TABS = {
   transfers: 'التحويلات والفائض',
   requests: 'طلبات العملاء اللي اتوفرت',
   expiry: 'قرب الانتهاء (٦ شهور)',
-  expiry_store: 'مخزن الإكسبير',
+  expiry_store: 'مخزن الإكسبير (التقرير القديم)',
+  expiry_control: 'مركز متابعة الإكسبير',
   dead: 'الرواكد',
   over: 'الأوفر ستوك',
   count: 'الجرد المقترح',
@@ -70,7 +72,7 @@ type Tab = keyof typeof TABS;
 
 const TAB_GROUPS: { label: string; tabs: Tab[] }[] = [
   { label: 'الشراء والتوفر', tabs: ['orders', 'transfers', 'requests', 'items'] },
-  { label: 'الصلاحية والمخزون', tabs: ['expiry', 'expiry_store', 'dead', 'over'] },
+  { label: 'الصلاحية والمخزون', tabs: ['expiry_control', 'expiry', 'dead', 'over'] },
   { label: 'الجرد وتحليل البيع', tabs: ['count', 'moves'] },
 ];
 
@@ -114,6 +116,7 @@ export default function InventoryStock() {
   const requestKey = JSON.stringify([branch, budget, cover, refresh]);
   const current = result?.key === requestKey ? result : undefined;
   const { data, error } = current ?? {};
+  const expiryState=useExpiryControl(data?.upload.day,branch,refresh);
   const busy = !current;
   const reload = () => setRefresh((value) => value + 1);
 
@@ -217,6 +220,7 @@ export default function InventoryStock() {
       ) : (
         <>
           <SnapshotStatus data={data} branch={branch} />
+          <ExpiryAlert state={expiryState} onOpen={()=>{setTab('expiry_control');setQ('');}}/>
           <Panel>
             <nav aria-label="أقسام رصيد المخازن" className="grid gap-3 xl:grid-cols-3">
               {TAB_GROUPS.map((group) => (
@@ -268,7 +272,7 @@ export default function InventoryStock() {
                   />
                 </div>
                 <div className="mt-3">
-                  <TabBody key={tab} data={data} tab={tab} q={q} branch={branch} />
+                  {tab==='expiry_control'?<InventoryExpiryControl state={expiryState} q={q}/>:<TabBody key={tab} data={data} tab={tab} q={q} branch={branch} />}
                 </div>
               </>
             )}
@@ -295,12 +299,13 @@ function tabCount(d: InventoryOverview, t: Tab) {
     requests: d.requests_in_stock.length,
     expiry: d.near_expiry.length,
     expiry_store: d.expiry_store.length,
+    expiry_control: 0,
     dead: d.dead.length,
     over: d.overstock.length,
     count: d.count.length,
     moves: d.movers_up.length + d.movers_down.length,
   }[t];
-  return t === 'items' || t === 'transfers' ? '' : n(len);
+  return t === 'items' || t === 'transfers' || t === 'expiry_control' ? '' : n(len);
 }
 
 // ---------- الرفع ----------
