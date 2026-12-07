@@ -1103,7 +1103,19 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
         { header: 'سبب القرار', width: 48, value: r => plans.get(r)?.reason??null },
         { header: 'الرصيد الحالي', width: 15, value: r => r.qty },
         { header: 'الاحتياج', width: 13, value: r => r.need },
-        { header: 'تحويل نظري للمراجعة', width: 21, value: r => r.transfer_qty },
+        { header: 'تحويل نظري سابق', width: 21, value: r => r.transfer_qty },
+        { header: 'تحويل مقترح بعد فحص الصلاحية', width: 27, value: r => r.verified_transfer_qty??null },
+        { header: 'مصدر وتواريخ التشغيلات المقترحة', width: 65, value: r => r.verified_transfer_lots?.map(l=>`${l.store} | ${l.expiry} | ${l.qty}`).join(' ؛ ')??null },
+        { header: 'رصيد بعد استبعاد المنتهي (بلا تاريخ ضمن الرصيد)', width: 25, value: r => r.usable_qty??null },
+        { header: 'منتهي الصلاحية', width: 18, value: r => r.expired_qty??null },
+        { header: 'رصيد بلا تاريخ', width: 18, value: r => r.undated_qty??null },
+        { header: 'آخر فاتورة شراء مستوردة', width: 23, value: r => r.last_purchase_invoice_day??null },
+        { header: 'آخر مورد مسجل', width: 25, value: r => r.last_purchase_supplier??null },
+        { header: 'آخر مخزن فاتورة', width: 25, value: r => r.last_purchase_store??null },
+        { header: 'عدد فواتير آخر 7 أيام', width: 22, value: r => r.purchase_invoice_count7??null },
+        { header: 'كمية فواتير 7 أيام (وحدة الفاتورة)', width: 27, value: r => r.purchase_invoice_qty7??null },
+        { header: 'طلبات مرتبطة بكود أو اسم مطابق', width: 26, value: r => r.linked_requests??null },
+        { header: 'طلبات بلا كمية مؤكدة', width: 22, value: r => r.requests_missing_qty??null },
         { header: 'شراء نظري (ليس أمراً)', width: 21, value: r => r.buy_qty },
         { header: 'تكلفة الوحدة', width: 16, value: r => r.cost > 0 ? r.cost : null },
         { header: 'تكلفة الشراء التقديرية', width: 21, value: r => r.buy_qty > 0 && r.cost > 0 ? (r.buy_cost_exact??r.buy_cost) : null },
@@ -1126,7 +1138,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
         { header: 'طلبات العملاء', width: 17, value: r => r.requests },
       ];
       const branches = Array.from(new Set(exportRows.map(r => r.branch)));
-      const title = `مراجعة الطلبية — ${data.upload.day} — مقترح شراء ${planDays} أيام — احتياج نظري ${data.cover_days} يوم — ${allForReview?'كل قرارات نطاق الفرع': 'نتائج العرض'} — التصنيف التلقائي مبدئي والتعديل الإداري محفوظ حسب الكود. كميات التحويل نظرية للمراجعة. لا أمر شراء تلقائي.`;
+      const title = `مراجعة الطلبية — ${data.upload.day} — مقترح شراء ${planDays} أيام — احتياج نظري ${data.cover_days} يوم — ${allForReview?'كل قرارات نطاق الفرع': 'نتائج العرض'} — التصنيف التلقائي مبدئي والتعديل الإداري محفوظ حسب الكود. مقترح الشراء مشروط بتنفيذ التحويلات الصالحة المقترحة. فاتورة الشراء دليل مسجل وليست تأكيد استلام. لا أمر شراء تلقائي.`;
       const rank:Record<PurchaseDecision,number>={buy:0,review:1,transfer:2,defer:3};
       const sheets=branches.flatMap(b=>PURCHASE_GROUPS.map(g=>({name:`${short(b)} - ${g}`,rows:exportRows.filter(r=>r.branch===b&&plans.get(r)?.group===g).sort((a,z)=>rank[plans.get(a)!.decision]-rank[plans.get(z)!.decision]),cols:cols as Col<never>[]})));
       download(await exportSheets(sheets,title), `مراجعة-الطلبية-${data.upload.day}.xlsx`);
@@ -1180,9 +1192,20 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
           {fullBusy?'جاري تحميل الطلبية الكاملة مع تفاصيل الأرصدة والتكلفة…':fullError||'الطلبية الكاملة غير متاحة'} · المعاينة الأولية فقط، والتصدير متوقف حتى اكتمال التحميل.
           {!fullBusy&&<button type="button" className="btn-secondary ms-2 text-xs" onClick={()=>setRetryFull(v=>v+1)}>إعادة المحاولة</button>}
         </div>}
+        {full&&<section className="rounded-xl border border-[var(--dawaa-theme-border)] p-3 space-y-2">
+          <h4 className="font-black text-sm">ربط الطلبية بالمخزون والتحويلات وطلبات العملاء والمشتريات</h4>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <Stat label="تحويلات صالحة مقترحة بالفرعين" value={n(full.link_summary.transfer_recommended_count)} />
+            <Stat label="بنود طلب عميل مرتبطة" value={n(full.link_summary.matched_items)} sub="كود معروف أو اسم كامل فريد" />
+            <Stat label="بنود تحتاج ربط الصنف" value={n(full.link_summary.unmatched_items)} sub="لا تدخل تلقائياً في كمية الشراء" />
+            <Stat label="آخر فاتورة شراء مستوردة" value={dm(full.link_summary.purchase_lines_latest)} />
+          </div>
+          <p className="text-xs opacity-75">الشراء مشروط بتنفيذ التحويل الصالح المقترح أولاً؛ لم يتم تسجيل نقل فعلي. سجل الطلبيات المسجلة للموردين: {n(full.link_summary.supplier_order_records)}. الكمية المعلقة غير مؤكدة؛ لا نخصم فاتورة مسجلة أو طلبية غير مثبتة من الاحتياج.</p>
+          {full.link_summary.matched_request_stock.length>0&&<details className="rounded-lg border p-2"><summary className="cursor-pointer text-xs font-bold">طلبات العملاء المرتبطة بالرصيد (منها {n(full.link_summary.matched_outside_order)} كود وفرع خارج قائمة الاحتياج النظري)</summary>{full.link_summary.matched_request_stock.map(r=><div key={r.branch+'|'+r.code} className="border-t py-2 text-xs">{r.branch} · كود {r.code} · {n(r.requests)} طلب · رصيد بعد استبعاد المنتهي {n(r.usable_qty,2)} · تحويل صالح مقترح {n(r.transfer_qty,2)} · {n(r.unknown_qty)} بند بلا كمية مؤكدة. مراجعة خدمة العملاء مطلوبة.</div>)}</details>}
+        </section>}
         {full&&<div className="space-y-3 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-black">الشراء الواقعي للمراجعة</h4><label className="flex items-center gap-2 text-xs font-bold">تغطية الشراء الآن<select className="input-field !w-auto" value={planDays} onChange={e=>setPlanDays(Number(e.target.value))}>{[7,14,21].filter(d=>d<=Math.max(7,data.cover_days)).map(d=><option key={d} value={d}>{d} أيام</option>)}</select></label></div>
-          <p className="text-xs opacity-75">اقتراح محافظ حسب البيع الحديث وتكرار الفواتير والرصيد والتحويل والتكلفة. السقف المالي لكل فرع لا يُستهدف استهلاكه بالكامل. تصنيف الاسم مبدئي، والتعديل اليدوي محفوظ للفرعين؛ المراجعة ضرورية خصوصًا للطلبات الخاصة والأصناف الحرجة.</p>
+          <p className="text-xs opacity-75">اقتراح محافظ حسب البيع والرصيد بعد استبعاد المنتهي والتحويل الصالح المقترح والتكلفة. الكمية مشروطة بتنفيذ التحويل ومراجعة الفواتير الحديثة؛ لا تعتبر التحويل منفذاً. السقف المالي لكل فرع لا يُستهدف استهلاكه بالكامل. تصنيف الاسم مبدئي، والتعديل اليدوي محفوظ للفرعين؛ المراجعة ضرورية خصوصًا للطلبات الخاصة والأصناف الحرجة.</p>
           <div className="flex flex-wrap gap-2" role="group" aria-label="نوع القرار">{(['buy','review','transfer','defer','all'] as const).map(k=><button key={k} type="button" aria-pressed={planScope===k} className={`rounded-lg border px-3 py-2 text-xs font-bold ${planScope===k?'border-[var(--dawaa-theme-primary)] bg-[var(--dawaa-theme-primary)] text-white':'border-[var(--dawaa-theme-border)]'}`} onClick={()=>{setPlanScope(k);setFilter('all');}}>{k==='all'?'كل الاحتياج':PURCHASE_DECISIONS[k]} · {n(k==='all'?branchRows.length:decisionCounts[k])}</button>)}</div>
           <button type="button" className="btn-secondary text-xs" onClick={()=>{setPlanScope('all');setFilter('all');setGroup('غير مؤكد - مراجعة');}}>مراجعة التصنيفات غير المؤكدة · {n(branchRows.filter(r=>plans.get(r)?.group==='غير مؤكد - مراجعة').length)} سطر</button>
           <label className="flex flex-wrap items-center gap-2 text-xs font-bold">نوع الصنف<select className="input-field !w-auto" value={group} onChange={e=>setGroup(e.target.value as PurchaseGroup|'all')}><option value="all">كل الأنواع</option>{PURCHASE_GROUPS.map(g=><option key={g} value={g}>{g}</option>)}</select></label>
@@ -1215,7 +1238,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
         </div>
         <div className="overflow-hidden rounded-xl border border-[var(--dawaa-theme-border)]">
           <div className="hidden items-center gap-2 bg-[var(--dawaa-theme-soft)] px-3 py-2.5 text-center text-xs font-black lg:grid lg:grid-cols-[minmax(0,2.5fr)_0.8fr_0.8fr_0.8fr_1.1fr]">
-            <span className="text-right">الصنف والفرع</span><span>الرصيد</span><span>تحويل نظري</span><span>شراء الآن</span><span>تكلفة الآن</span>
+            <span className="text-right">الصنف والفرع</span><span>الرصيد</span><span>تحويل صالح مقترح</span><span>شراء الآن</span><span>تكلفة الآن</span>
           </div>
           {!visible.length && <div className="p-4"><EmptyState label={q ? 'لا توجد نتائج للبحث في القائمة الحالية' : 'لا توجد أصناف في هذا الفلتر'} /></div>}
           {visible.map(row => {
@@ -1236,13 +1259,21 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
                     </div>
                   </div>
                   <OrderMetric label="الرصيد" value={n(row.qty,2)} tone={row.out ? 'danger' : undefined}/>
-                  <OrderMetric label="تحويل نظري" value={row.transfer_qty > 0 ? n(row.transfer_qty,2) : '—'} tone={row.transfer_qty > 0 ? 'info' : undefined}/>
+                  <OrderMetric label="تحويل صالح مقترح" value={row.linked_evidence?<><span className="block">{n(row.verified_transfer_qty,2)}</span>{(row.verified_transfer_qty??0)>0&&<span className="block text-[10px] font-normal">من {row.branch==='فرع شكري'?'الشامي':'شكري'} إلى {short(row.branch)}</span>}</> : '—'} tone={(row.verified_transfer_qty??0)>0?'info':undefined}/>
                   <OrderMetric label="شراء الآن" value={plan?n(plan.qty,2):'—'} tone={plan&&plan.qty>0?'success':undefined}/>
                   <OrderMetric label="تكلفة الآن" value={plan&&plan.qty>0?money(plan.cost):'—'} />
                 </button>
                 {expanded === key && <div className="grid grid-cols-2 gap-2 border-t border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-soft)] p-3 sm:grid-cols-3 xl:grid-cols-6">
                   {full&&<div className="col-span-full rounded-xl border border-[var(--dawaa-theme-border)] p-3 flex flex-wrap items-center justify-between gap-2"><div><div className="text-xs font-black">تصنيف الصنف: {plan?.group}</div><div className="text-xs opacity-75">{Object.prototype.hasOwnProperty.call(overrides,row.code)?'تعديل إداري محفوظ':'تصنيف تلقائي من الاسم'}</div></div><button type="button" className="btn-secondary text-xs" disabled={categoryBusy} onClick={()=>setCategoryEdit({code:row.code,name:row.name,value:Object.prototype.hasOwnProperty.call(overrides,row.code)?overrides[row.code]:(plan?.group??'')})}>تعديل التصنيف</button></div>}
                   {categoryEdit&&categoryEdit.code===row.code&&<div role="group" aria-label="تعديل تصنيف الصنف" className="col-span-full rounded-2xl border border-[var(--dawaa-theme-border)] p-4 space-y-3"><div className="font-black">تعديل تصنيف {categoryEdit.name} · {categoryEdit.code}</div><div className="text-xs opacity-75">اقتراح النظام: {purchaseGroup(categoryEdit.name)}. التعديل على الكود في الفرعين، ويؤثر على اقتراح الشراء والإكسيل، وليس أمر شراء.</div><select aria-label="التصنيف" className="input-field" disabled={categoryBusy} value={categoryEdit.value} onChange={e=>setCategoryEdit(prev=>prev?{...prev,value:e.target.value as PurchaseGroup|''}:null)}><option value="">الرجوع للتصنيف التلقائي</option>{PURCHASE_GROUPS.map(g=><option key={g} value={g}>{g}</option>)}</select><div className="flex gap-2"><button type="button" className="btn-primary" disabled={categoryBusy} onClick={()=>void commitCategory()}>{categoryBusy?'جاري الحفظ…':'حفظ التصنيف'}</button><button type="button" className="btn-secondary" disabled={categoryBusy} onClick={()=>setCategoryEdit(null)}>إلغاء</button></div></div>}
+                  <Stat label="رصيد بعد استبعاد المنتهي" value={n(row.usable_qty,2)} sub={`بلا تاريخ ضمن الرصيد: ${n(row.undated_qty,2)}`} />
+                  <Stat label="منتهي الصلاحية" value={n(row.expired_qty,2)} />
+                  <Stat label="تحويل صالح مقترح" value={n(row.verified_transfer_qty,2)} sub="غير منفذ" />
+                  <Stat label="آخر فاتورة شراء مسجلة" value={dm(row.last_purchase_invoice_day)} sub={row.last_purchase_supplier??undefined}/>
+                  <Stat label="مكان آخر فاتورة شراء" value={row.last_purchase_store??'—'} />
+                  <Stat label="فواتير شراء آخر 7 أيام" value={n(row.purchase_invoice_count7)} sub={row.purchase_invoice_qty7==null?undefined:`كمية مسجلة بوحدة الفاتورة ${n(row.purchase_invoice_qty7,2)}`}/>
+                  <Stat label="طلبات عملاء مرتبطة" value={n(row.linked_requests)} sub={`بلا كمية مؤكدة: ${n(row.requests_missing_qty)}`}/>
+                  {row.verified_transfer_lots?.length? <div className="col-span-full rounded-lg border p-3 text-xs"><b>مصدر التحويل المقترح وتواريخ الصلاحية</b>{row.verified_transfer_lots.map((l,i)=><div key={i} className="mt-1">{l.store} · {dm(l.expiry)} · نقل {n(l.qty,2)} من {n(l.available,2)}</div>)}</div>:null}
                   <Stat label="رصيد الصيدلية" value={n(row.main_qty,2)} />
                   <Stat label="رصيد مخزن الدكتور" value={n(row.doctor_qty,2)} />
                   <Stat label="رصيد الفرع الآخر" value={n(row.other_qty,2)} sub={row.other_main_qty!=null&&row.other_doctor_qty!=null?`صيدلية ${n(row.other_main_qty,2)} · مخزن ${n(row.other_doctor_qty,2)}`:undefined}/>
