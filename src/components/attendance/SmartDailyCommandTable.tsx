@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Bike, CheckCircle2, ChevronDown, ChevronUp, Fingerprint, LayoutGrid, MapPin, RefreshCw, Sparkles, Stethoscope, Users2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
@@ -151,7 +151,9 @@ function reasonLabel(value?: string | null) {
 
 export default function SmartDailyCommandTable({ rows, date, branch, preloadedIntel }: Props) {
   const [intel, setIntel] = useState<DailyIntelRow[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(!preloadedIntel);
+  const requestRef=useRef(0);
+  const inFlight=useRef<string|null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [activeGroup, setActiveGroup] = useState<RoleGroup>('الكل');
@@ -169,6 +171,10 @@ export default function SmartDailyCommandTable({ rows, date, branch, preloadedIn
   }, [rows, activeGroup]);
 
   const loadIntel = useCallback(async () => {
+    const scope=date+':'+branch;
+    if(inFlight.current===scope)return;
+    const request=++requestRef.current;
+    inFlight.current=scope;
     setLoading(true);
     setError(null);
     try {
@@ -176,22 +182,25 @@ export default function SmartDailyCommandTable({ rows, date, branch, preloadedIn
         p_date: date,
         p_branch: branch === 'الكل' ? null : branch,
       });
+      if(request!==requestRef.current)return;
       if (rpcError) throw rpcError;
       setIntel((data || []) as DailyIntelRow[]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'تعذر تحميل ذكاء البصمات');
+      if(request===requestRef.current)setError(e instanceof Error ? e.message : 'تعذر تحميل ذكاء البصمات');
     } finally {
-      setLoading(false);
+      if(request===requestRef.current){inFlight.current=null;setLoading(false);}
     }
   }, [branch, date]);
 
   useEffect(() => {
     if (preloadedIntel) {
       setIntel(preloadedIntel);
+      setLoading(false);
       setError(null);
       return;
     }
     void loadIntel();
+    return ()=>{requestRef.current+=1;inFlight.current=null;};
   }, [loadIntel, preloadedIntel]);
   useEffect(() => {
     const id = window.setInterval(() => { if (!document.hidden) void loadIntel(); }, 90_000);

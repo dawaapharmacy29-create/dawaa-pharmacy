@@ -148,6 +148,7 @@ export default function Customers() {
   const [statsLoading, setStatsLoading] = useState(true);
   const [monthlyAnalytics, setMonthlyAnalytics] = useState<CustomerMonthlyAnalytics | null>(null);
   const [monthlyLoading, setMonthlyLoading] = useState(true);
+  const [monthlyOpen,setMonthlyOpen]=useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<CustomerMetric | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -288,8 +289,8 @@ export default function Customers() {
   }, [loadStats]);
 
   useEffect(() => {
-    loadMonthlyAnalytics();
-  }, [loadMonthlyAnalytics]);
+    if(monthlyOpen) void loadMonthlyAnalytics();
+  }, [loadMonthlyAnalytics,monthlyOpen]);
 
   useEffect(() => {
     loadCustomers();
@@ -653,7 +654,10 @@ export default function Customers() {
         </div>
       </section>
 
-      <CustomerMonthlyAnalyticsPanel data={monthlyAnalytics} loading={monthlyLoading} />
+      <details className="dawaa-panel" onToggle={e=>setMonthlyOpen(e.currentTarget.open)}>
+        <summary className="cursor-pointer text-sm font-black">تطور العملاء شهريًا — عرض التحليل</summary>
+        {monthlyOpen?<CustomerMonthlyAnalyticsPanel data={monthlyAnalytics} loading={monthlyLoading}/>:null}
+      </details>
 
       {error && (
         <div className="rounded-2xl border border-[var(--dawaa-status-danger-border)] bg-[var(--dawaa-status-danger-bg)] p-4 text-sm font-semibold text-[var(--dawaa-status-danger-text)]">
