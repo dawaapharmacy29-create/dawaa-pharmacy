@@ -9,6 +9,8 @@ import {
   exportSheets,
   loadInventoryOverview,
   loadFullInventoryOrders,
+  loadPurchaseCategories,
+  savePurchaseCategory,
   type FullInventoryOrders,
   searchInventoryItems,
   uploadStockFile,
@@ -27,7 +29,7 @@ import {
   type InvOrder,
   type InvRequest,
 } from '@/lib/inventory/stock';
-import { buildPurchasePlan, PURCHASE_GROUPS, PURCHASE_DECISIONS, type PurchaseGroup, type PurchaseDecision, type SmartPurchase } from '@/lib/inventory/purchasePlan';
+import { buildPurchasePlan, purchaseGroup, PURCHASE_GROUPS, PURCHASE_DECISIONS, type PurchaseCategoryOverrides, type PurchaseGroup, type PurchaseDecision, type SmartPurchase } from '@/lib/inventory/purchasePlan';
 import { exportActionList, matchesActionDecision, SPECS } from '@/lib/inventory/actionSpecs';
 import {
   DECISION_META,
@@ -1023,20 +1025,23 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
   const [expanded, setExpanded] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [full,setFull]=useState<FullInventoryOrders|null>(null);
+  const [overrides,setOverrides]=useState<PurchaseCategoryOverrides>({});
+  const [categoryBusy,setCategoryBusy]=useState(false);
+  const [categoryEdit,setCategoryEdit]=useState<{code:string;name:string;value:PurchaseGroup|''}|null>(null);
   const [fullBusy,setFullBusy]=useState(true);
   const [fullError,setFullError]=useState<string|null>(null);
   const [retryFull,setRetryFull]=useState(0);
   useEffect(()=>{
     let current=true;
     setFull(null);setFullBusy(true);setFullError(null);
-    void loadFullInventoryOrders({branch:branch||null,budget:data.budget,coverDays:data.cover_days,day:data.upload.day}).then(value=>{if(current)setFull(value);}).catch(e=>{if(current)setFullError(e instanceof Error?e.message:String(e));}).finally(()=>{if(current)setFullBusy(false);});
+    void Promise.all([loadFullInventoryOrders({branch:branch||null,budget:data.budget,coverDays:data.cover_days,day:data.upload.day}),loadPurchaseCategories()]).then(([value,saved])=>{if(current){setOverrides(saved);setFull(value);}}).catch(e=>{if(current)setFullError(e instanceof Error?e.message:String(e));}).finally(()=>{if(current)setFullBusy(false);});
     return ()=>{current=false;};
   },[data,branch,retryFull]);
   const rows = full?.orders ?? data.orders;
   const orderTotals=full?.order_totals??data.order_totals;
   const previewLimitReached = !full;
   const fullLabel=full?'الطلبية الكاملة':'المعاينة الأولية';
-  const plans=useMemo(()=>full?buildPurchasePlan(full.orders,planDays,data.budget):new Map<InvOrder,SmartPurchase>(),[full,planDays,data.budget]);
+  const plans=useMemo(()=>full?buildPurchasePlan(full.orders,planDays,data.budget,overrides):new Map<InvOrder,SmartPurchase>(),[full,planDays,data.budget,overrides]);
   const branchRows = useMemo(() => localBranch ? rows.filter(r => r.branch === localBranch) : rows, [rows, localBranch]);
   const planRows=useMemo(()=>branchRows.filter(r=>!full||((planScope==='all'||plans.get(r)?.decision===planScope)&&(group==='all'||plans.get(r)?.group===group))),[branchRows,full,plans,planScope,group]);
   const decisionCounts=useMemo(()=>{const counts={buy:0,review:0,defer:0,transfer:0};for(const r of branchRows){const p=plans.get(r);if(p)counts[p.decision]++;}return counts;},[branchRows,plans]);
@@ -1066,6 +1071,18 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
 
   useEffect(() => { setPage(1); setExpanded(null); }, [q, filter, localBranch, sort, data.upload.day, planScope, group, planDays]);
 
+  async function commitCategory() {
+    if(!categoryEdit||categoryBusy)return;
+    const edit=categoryEdit;
+    setCategoryBusy(true);
+    try {
+      const saved=await savePurchaseCategory(edit.code,edit.value||null);
+      setOverrides(prev=>{const next={...prev};if(saved.category===null)delete next[saved.product_code];else Object.defineProperty(next,saved.product_code,{value:saved.category,enumerable:true,writable:true,configurable:true});return next;});
+      setCategoryEdit(null);
+      toast.success('تم حفظ التصنيف وإعادة حساب المقترح للفرعين');
+    } catch(e){toast.error(e instanceof Error?e.message:String(e));} finally{setCategoryBusy(false);}
+  }
+
   async function exportOrders(allForReview=false) {
     if (!full) return;
     const exportRows=allForReview?branchRows:searched;
@@ -1077,7 +1094,8 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
         { header: 'اسم الصنف', width: 44, value: r => r.name },
         { header: 'الشركة', width: 25, value: r => r.company },
         { header: 'الفرع', width: 16, value: r => r.branch },
-        { header: 'التصنيف المبدئي', width: 24, value: r => plans.get(r)?.group??null },
+        { header: 'تصنيف الصنف', width: 24, value: r => plans.get(r)?.group??null },
+        { header: 'مصدر التصنيف', width: 20, value: r => Object.prototype.hasOwnProperty.call(overrides,r.code)?'تعديل إداري محفوظ':'اقتراح من الاسم' },
         { header: 'قرار المراجعة المقترح', width: 25, value: r => PURCHASE_DECISIONS[plans.get(r)?.decision??'review'] },
         { header: 'الكمية المقترحة الآن', width: 21, value: r => plans.get(r)?.qty??0 },
         { header: 'تكلفة الشراء الآن', width: 19, value: r => plans.get(r)?.cost??0 },
@@ -1108,7 +1126,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
         { header: 'طلبات العملاء', width: 17, value: r => r.requests },
       ];
       const branches = Array.from(new Set(exportRows.map(r => r.branch)));
-      const title = `مراجعة الطلبية — ${data.upload.day} — مقترح شراء ${planDays} أيام — احتياج نظري ${data.cover_days} يوم — ${allForReview?'كل قرارات نطاق الفرع': 'نتائج العرض'} — التصنيف مبدئي وغير معتمد. كميات التحويل نظرية للمراجعة. لا أمر شراء تلقائي.`;
+      const title = `مراجعة الطلبية — ${data.upload.day} — مقترح شراء ${planDays} أيام — احتياج نظري ${data.cover_days} يوم — ${allForReview?'كل قرارات نطاق الفرع': 'نتائج العرض'} — التصنيف التلقائي مبدئي والتعديل الإداري محفوظ حسب الكود. كميات التحويل نظرية للمراجعة. لا أمر شراء تلقائي.`;
       const rank:Record<PurchaseDecision,number>={buy:0,review:1,transfer:2,defer:3};
       const sheets=branches.flatMap(b=>PURCHASE_GROUPS.map(g=>({name:`${short(b)} - ${g}`,rows:exportRows.filter(r=>r.branch===b&&plans.get(r)?.group===g).sort((a,z)=>rank[plans.get(a)!.decision]-rank[plans.get(z)!.decision]),cols:cols as Col<never>[]})));
       download(await exportSheets(sheets,title), `مراجعة-الطلبية-${data.upload.day}.xlsx`);
@@ -1119,6 +1137,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
 
   return (
     <div className="space-y-4">
+      {categoryEdit&&<div role="dialog" aria-label="تعديل تصنيف الصنف" className="rounded-2xl border border-[var(--dawaa-theme-border)] p-4 space-y-3"><div className="font-black">تعديل تصنيف {categoryEdit.name} · {categoryEdit.code}</div><div className="text-xs opacity-75">اقتراح النظام: {purchaseGroup(categoryEdit.name)}. التعديل على الكود في الفرعين، ويؤثر على اقتراح الشراء والإكسيل، وليس أمر شراء.</div><select aria-label="التصنيف" className="input-field" disabled={categoryBusy} value={categoryEdit.value} onChange={e=>setCategoryEdit(prev=>prev?{...prev,value:e.target.value as PurchaseGroup|''}:null)}><option value="">الرجوع للتصنيف التلقائي</option>{PURCHASE_GROUPS.map(g=><option key={g} value={g}>{g}</option>)}</select><div className="flex gap-2"><button type="button" className="btn-primary" disabled={categoryBusy} onClick={()=>void commitCategory()}>{categoryBusy?'جاري الحفظ…':'حفظ التصنيف'}</button><button type="button" className="btn-secondary" disabled={categoryBusy} onClick={()=>setCategoryEdit(null)}>إلغاء</button></div></div>}
       <div className="grid gap-3 xl:grid-cols-2">
         {orderTotals.map(order => (
           <section key={order.branch} className="rounded-2xl border border-[var(--dawaa-theme-border)] p-4">
@@ -1150,9 +1169,9 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
             <h3 className="font-black">قرارات الطلبية</h3>
             <p className="text-xs opacity-75">{localBranch || (orderTotals.length === 1 ? orderTotals[0].branch : 'كل الفروع المعروضة')} · الأعداد من {fullLabel}</p>
           </div>
-          <div className="flex flex-wrap gap-2"><button type="button" className="btn-primary inline-flex items-center gap-1.5 text-xs" disabled={!full||!branchRows.length||exporting} onClick={()=>void exportOrders(true)}><Download size={15}/> إكسيل المراجعة حسب النوع ({n(branchRows.length)})</button>
+          <div className="flex flex-wrap gap-2"><button type="button" className="btn-primary inline-flex items-center gap-1.5 text-xs" disabled={!full||!branchRows.length||exporting||categoryBusy} onClick={()=>void exportOrders(true)}><Download size={15}/> إكسيل المراجعة حسب النوع ({n(branchRows.length)})</button>
           <button type="button" className="btn-secondary inline-flex items-center gap-1.5 text-xs"
-            disabled={!searched.length || exporting || !full} onClick={() => void exportOrders()}>
+            disabled={!searched.length || exporting || !full || categoryBusy} onClick={() => void exportOrders()}>
             {exporting ? <Loader2 size={15} className="animate-spin"/> : <Download size={15}/>}
             تصدير نتائج العرض ({n(searched.length)})
           </button></div>
@@ -1163,8 +1182,9 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
         </div>}
         {full&&<div className="space-y-3 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-black">الشراء الواقعي للمراجعة</h4><label className="flex items-center gap-2 text-xs font-bold">تغطية الشراء الآن<select className="input-field !w-auto" value={planDays} onChange={e=>setPlanDays(Number(e.target.value))}>{[7,14,21].filter(d=>d<=Math.max(7,data.cover_days)).map(d=><option key={d} value={d}>{d} أيام</option>)}</select></label></div>
-          <p className="text-xs opacity-75">اقتراح محافظ حسب البيع الحديث وتكرار الفواتير والرصيد والتحويل والتكلفة. السقف المالي لكل فرع لا يُستهدف استهلاكه بالكامل. تصنيف الاسم مبدئي؛ المراجعة ضرورية خصوصًا للطلبات الخاصة والأصناف الحرجة.</p>
+          <p className="text-xs opacity-75">اقتراح محافظ حسب البيع الحديث وتكرار الفواتير والرصيد والتحويل والتكلفة. السقف المالي لكل فرع لا يُستهدف استهلاكه بالكامل. تصنيف الاسم مبدئي، والتعديل اليدوي محفوظ للفرعين؛ المراجعة ضرورية خصوصًا للطلبات الخاصة والأصناف الحرجة.</p>
           <div className="flex flex-wrap gap-2" role="group" aria-label="نوع القرار">{(['buy','review','transfer','defer','all'] as const).map(k=><button key={k} type="button" aria-pressed={planScope===k} className={`rounded-lg border px-3 py-2 text-xs font-bold ${planScope===k?'border-[var(--dawaa-theme-primary)] bg-[var(--dawaa-theme-primary)] text-white':'border-[var(--dawaa-theme-border)]'}`} onClick={()=>{setPlanScope(k);setFilter('all');}}>{k==='all'?'كل الاحتياج':PURCHASE_DECISIONS[k]} · {n(k==='all'?branchRows.length:decisionCounts[k])}</button>)}</div>
+          <button type="button" className="btn-secondary text-xs" onClick={()=>{setPlanScope('all');setFilter('all');setGroup('غير مؤكد - مراجعة');}}>مراجعة التصنيفات غير المؤكدة · {n(branchRows.filter(r=>plans.get(r)?.group==='غير مؤكد - مراجعة').length)} سطر</button>
           <label className="flex flex-wrap items-center gap-2 text-xs font-bold">نوع الصنف<select className="input-field !w-auto" value={group} onChange={e=>setGroup(e.target.value as PurchaseGroup|'all')}><option value="all">كل الأنواع</option>{PURCHASE_GROUPS.map(g=><option key={g} value={g}>{g}</option>)}</select></label>
         </div>}
         <details className="rounded-xl border border-[var(--dawaa-theme-border)] p-3"><summary className="cursor-pointer text-xs font-bold">فلاتر الاحتياج النظري</summary><div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="فلترة قرارات الطلبية">
@@ -1211,7 +1231,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
                       <div className="min-w-0">
                         <div className="break-words text-sm font-black" dir="auto">{row.name}</div>
                         <div className="mt-0.5 text-xs opacity-75">{short(row.branch)} · <bdi>{row.code}</bdi>{row.company ? ` · ${row.company}` : ''}</div>
-                        {plan?<div className="mt-1 text-xs font-bold"><span className={plan.decision==='buy'?TONE_TEXT.success:plan.decision==='review'?TONE_TEXT.warning:'opacity-75'}>{PURCHASE_DECISIONS[plan.decision]}</span> · {plan.group}<div className="mt-0.5 font-normal opacity-75">{plan.reason}</div></div>:<OrderDecision row={row} budget={data.budget}/>}
+                        {plan?<div className="mt-1 text-xs font-bold"><span className={plan.decision==='buy'?TONE_TEXT.success:plan.decision==='review'?TONE_TEXT.warning:'opacity-75'}>{PURCHASE_DECISIONS[plan.decision]}</span> · {plan.group}<span className="ms-1 opacity-75">· {Object.prototype.hasOwnProperty.call(overrides,row.code)?'تصنيف محفوظ':'اقتراح تلقائي'}</span><div className="mt-0.5 font-normal opacity-75">{plan.reason}</div></div>:<OrderDecision row={row} budget={data.budget}/>}
                       </div>
                     </div>
                   </div>
@@ -1221,6 +1241,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
                   <OrderMetric label="تكلفة الآن" value={plan&&plan.qty>0?money(plan.cost):'—'} />
                 </button>
                 {expanded === key && <div className="grid grid-cols-2 gap-2 border-t border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-soft)] p-3 sm:grid-cols-3 xl:grid-cols-6">
+                  {full&&<div className="col-span-full rounded-xl border border-[var(--dawaa-theme-border)] p-3 flex flex-wrap items-center justify-between gap-2"><div><div className="text-xs font-black">تصنيف الصنف: {plan?.group}</div><div className="text-xs opacity-75">{Object.prototype.hasOwnProperty.call(overrides,row.code)?'تعديل إداري محفوظ':'تصنيف تلقائي من الاسم'}</div></div><button type="button" className="btn-secondary text-xs" disabled={categoryBusy} onClick={()=>setCategoryEdit({code:row.code,name:row.name,value:Object.prototype.hasOwnProperty.call(overrides,row.code)?overrides[row.code]:(plan?.group??'')})}>تعديل التصنيف</button></div>}
                   <Stat label="رصيد الصيدلية" value={n(row.main_qty,2)} />
                   <Stat label="رصيد مخزن الدكتور" value={n(row.doctor_qty,2)} />
                   <Stat label="رصيد الفرع الآخر" value={n(row.other_qty,2)} sub={row.other_main_qty!=null&&row.other_doctor_qty!=null?`صيدلية ${n(row.other_main_qty,2)} · مخزن ${n(row.other_doctor_qty,2)}`:undefined}/>
