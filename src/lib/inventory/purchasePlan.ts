@@ -37,7 +37,7 @@ export type SmartPurchase = {
 export function purchaseProposal(row:InvOrder, days:number, overrides:PurchaseCategoryOverrides={}):SmartPurchase {
   const group=effectivePurchaseGroup(row,overrides);
   const result=(decision:PurchaseDecision,reason:string,qty=0,candidateQty=qty):SmartPurchase=>({group,decision,reason,qty,candidateQty,cost:Math.round(qty*row.cost*100)/100});
-  if(group==='غير قابل للشراء')return result('defer','كود خدمة أو صنف مستبعد من الشراء');
+  if(purchaseGroup(row.name)==='غير قابل للشراء'||group==='غير قابل للشراء')return result('defer','كود خدمة أو صنف مستبعد من الشراء');
   if(row.buy_qty<=0)return result('transfer','الاحتياج مغطى بالتحويل المقترح');
   if(row.q30==null||row.q90==null||row.cost_source==null)return result('review','بيانات القرار غير مكتملة');
   if(row.qty<0)return result('review','رصيد سالب: تحقق من الرصيد الفعلي');
@@ -63,7 +63,16 @@ export function purchaseProposal(row:InvOrder, days:number, overrides:PurchaseCa
 // Allocate separately per branch; requests first, then out of stock, then original server rank.
 // The budget is an upper bound, not a target. Never allocate more than the candidate.
 export function buildPurchasePlan(rows:InvOrder[], days:number,budget:number|null,overrides:PurchaseCategoryOverrides={}):Map<InvOrder,SmartPurchase> {
-  const entries=rows.map((row,index)=>({row,index,plan:purchaseProposal(row,days,overrides)}));
+  // Conflicting source names for the same code must never generate a buy suggestion.
+  const groupsByCode=new Map<string,Set<PurchaseGroup>>();
+  for(const row of rows){const groups=groupsByCode.get(row.code)??new Set<PurchaseGroup>();groups.add(purchaseGroup(row.name));groupsByCode.set(row.code,groups);}
+  const entries=rows.map((row,index)=>{
+    const plan=purchaseProposal(row,days,overrides);
+    if((groupsByCode.get(row.code)?.size??0)>1){
+      return {row,index,plan:{...plan,group:'غير مؤكد - مراجعة' as PurchaseGroup,decision:'review' as PurchaseDecision,qty:0,cost:0,candidateQty:0,reason:'تعارض نوع الصنف لنفس الكود بين السجلات؛ راجع دليل الأصناف قبل الشراء'}};
+    }
+    return {row,index,plan};
+  });
   const output=new Map<InvOrder,SmartPurchase>(entries.map(e=>[e.row,e.plan]));
   const spent=new Map<string,number>();
   for(const e of entries.filter(e=>e.plan.decision==='buy').sort((a,b)=>Number(b.row.requests>0)-Number(a.row.requests>0)||Number(b.row.out)-Number(a.row.out)||a.index-b.index)){
