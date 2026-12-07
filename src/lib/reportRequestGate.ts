@@ -65,7 +65,8 @@ export function createReportRequestGate(maxActive = 2, maxWaiting = 6, maxWaitMs
           }
           active++;
           Promise.resolve().then(task).then((response) => {
-            if (response.status === 429 || response.status === 503 || response.status === 504) {
+            const error = (response as { error?: { code?: string } | null } | null)?.error;
+            if ([429, 503, 504].includes(response?.status) || error?.code === 'PGRST003' || error?.code === '57014') {
               cooldownUntil = Math.max(cooldownUntil, Date.now() + 15000 + Math.random() * 5000);
             }
             resolve(response);
