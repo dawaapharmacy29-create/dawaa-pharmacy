@@ -1,5 +1,5 @@
 import { describe,it,expect } from 'vitest';
-import { purchaseGroup,purchaseProposal,buildPurchasePlan } from './purchasePlan';
+import { purchaseGroup,purchaseProposal,buildPurchasePlan,effectivePurchaseGroup } from './purchasePlan';
 import type { InvOrder } from './stock';
 
 const row=(over:Partial<InvOrder>={}):InvOrder=>({
@@ -14,6 +14,30 @@ describe('conservative purchase review',()=>{
     expect(purchaseGroup('gauze sterile')).toBe('المستلزمات');
     expect(purchaseGroup('Example 20 tablet')).toBe('الأدوية');
     expect(purchaseGroup('unknown cream')).toBe('غير مؤكد - مراجعة');
+  });
+  it('distinguishes reviewed families, nutrition and service rows',()=>{
+    expect(purchaseGroup('NIZAPEX SHAMPOO')).toBe('الأدوية');
+    expect(purchaseGroup('BETOLVEX 2 Pre-filled syringes')).toBe('الأدوية');
+    expect(purchaseGroup('FUCIDIN CREAM 30 GM')).toBe('الأدوية');
+    expect(purchaseGroup('HUMAN ALBUMIN 20% 250 ML')).toBe('الأدوية');
+    expect(purchaseGroup('سرنجة انسولين 100 وحدة امريكي BD')).toBe('المستلزمات');
+    expect(purchaseGroup('HERO BABY MILK 1')).toBe('التغذية والمكملات');
+    expect(purchaseGroup('كاااااش بااااك')).toBe('غير قابل للشراء');
+    expect(purchaseGroup('S 10')).toBe('غير مؤكد - مراجعة');
+    expect(purchaseProposal(row({name:'كاااااش بااااك'}),7).qty).toBe(0);
+  });
+  it('honors a code override in both branches and recalculates the decision',()=>{
+    const a=row({code:'X',name:'unknown cream'}),b=row({code:'X',name:'unknown cream',branch:'فرع الشامي'});
+    expect(effectivePurchaseGroup(a,{'X':'الأدوية'})).toBe('الأدوية');
+    const p=buildPurchasePlan([a,b],7,null,{'X':'الأدوية'});
+    expect(p.get(a)?.qty).toBe(7);expect(p.get(b)?.qty).toBe(7);
+    expect(buildPurchasePlan([a,b],7,null,{'X':'غير قابل للشراء'}).get(b)?.decision).toBe('defer');
+  });
+  it('holds conflicting product identities even with a manual category',()=>{
+    const a=row({code:'72124',name:'ملغى9'}), b=row({code:'72124',name:'sofy maxi',branch:'فرع الشامي'});
+    const p=buildPurchasePlan([a,b],7,null,{'72124':'الإكسسوارات والعناية'});
+    expect(p.get(a)?.decision).toBe('review');expect(p.get(b)?.qty).toBe(0);
+    expect(purchaseProposal(row({name:'كاااااش بااااك'}),7,{'1':'الأدوية'}).qty).toBe(0);
   });
   it('uses a short replenishment window and never exceeds theoretical quantity',()=>{
     expect(purchaseProposal(row(),7).qty).toBe(7);

@@ -1,5 +1,6 @@
 import { supabase } from '@/supabaseClient';
 import type { StockFile } from './stockFile';
+import type { PurchaseCategoryOverrides, PurchaseGroup } from './purchasePlan';
 
 // رصيد المخازن (صاحب الصيدلية 2026-11-26), migration 20261127000000_inventory_stock_intelligence_v1:
 // الملف بيترفع كل يوم ومنه قيمة المخزون في كل فرع، والطلبيات، والرواكد، والإكسبير، والجرد. للإدارة (د وائل ود معاذ).
@@ -328,6 +329,21 @@ export async function loadActionList<L extends ActionList>(
     sales_since?: string | null;
   };
   return { rows: d.rows ?? [], totals: d.totals ?? null, sales_since: d.sales_since ?? null };
+}
+
+export async function loadPurchaseCategories(): Promise<PurchaseCategoryOverrides> {
+  const { data,error }=await supabase.rpc('list_inventory_purchase_categories_v1');
+  if(error)fail(error,'تعذر تحميل التصنيفات المحفوظة');
+  if(!data || typeof data!=='object' || Array.isArray(data))throw new Error('تعذر التحقق من التصنيفات المحفوظة');
+  return data as PurchaseCategoryOverrides;
+}
+
+export async function savePurchaseCategory(code:string,category:PurchaseGroup|null):Promise<{product_code:string;category:PurchaseGroup|null}> {
+  const {data,error}=await supabase.rpc('set_inventory_purchase_category_v1',{p_code:code,p_category:category});
+  if(error)fail(error,'تعذر حفظ التصنيف');
+  const result=data as {product_code:string;category:PurchaseGroup|null}|null;
+  if(!result || result.product_code!==code || result.category!==category)throw new Error('تعذر تأكيد حفظ التصنيف');
+  return result;
 }
 
 export type FullInventoryOrders = {
