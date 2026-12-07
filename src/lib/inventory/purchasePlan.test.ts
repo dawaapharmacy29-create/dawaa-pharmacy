@@ -39,6 +39,14 @@ describe('conservative purchase review',()=>{
     expect(p.get(a)?.decision).toBe('review');expect(p.get(b)?.qty).toBe(0);
     expect(purchaseProposal(row({name:'كاااااش بااااك'}),7,{'1':'الأدوية'}).qty).toBe(0);
   });
+  it('does not subtract an unverified theoretical transfer',()=>{
+    const r=row({buy_qty:0,transfer_qty:21,linked_evidence:true,usable_qty:0,verified_transfer_qty:0,expired_qty:0});
+    expect(purchaseProposal(r,7).qty).toBe(7);
+    expect(purchaseProposal({...r,verified_transfer_qty:4},7).qty).toBe(3);
+    expect(purchaseProposal({...r,verified_transfer_qty:7},7).decision).toBe('transfer');
+    expect(purchaseProposal({...r,evidence_day:'2026-12-07',last_purchase_invoice_day:'2026-12-07'},7).decision).toBe('review');
+    expect(purchaseProposal({...r,qty:7,usable_qty:0,expired_qty:7},7).qty).toBe(7);
+  });
   it('uses a short replenishment window and never exceeds theoretical quantity',()=>{
     expect(purchaseProposal(row(),7).qty).toBe(7);
     expect(purchaseProposal(row({transfer_qty:4,buy_qty:17}),7).qty).toBe(3);
