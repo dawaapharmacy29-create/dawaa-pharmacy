@@ -57,12 +57,25 @@ begin
   delete from public.accountant_transactions t where not exists (select 1 from _accountant_tx x where x.base44_id = t.base44_id);
   get diagnostics v_removed = row_count;
 
-  update public.accountant_vaults v set source_details = r - 'opening_balance'
-    from jsonb_array_elements(p_vaults) r where v.code = r->>'code'
-      and v.source_details is distinct from (r - 'opening_balance');
-  update public.accountant_transactions t set source_details = r - 'amount'
-    from jsonb_array_elements(p_transactions) r where t.base44_id = r->>'id'
-      and t.source_details is distinct from (r - 'amount');
+  -- Preserve the legacy join for ambiguous duplicate keys, rather than change its choice.
+  if exists (select 1 from jsonb_array_elements(p_vaults) r
+             where r->>'code' is not null group by r->>'code' having count(*)>1) then
+    update public.accountant_vaults v set source_details = r - 'opening_balance'
+      from jsonb_array_elements(p_vaults) r where v.code = r->>'code';
+  else
+    update public.accountant_vaults v set source_details = r - 'opening_balance'
+      from jsonb_array_elements(p_vaults) r where v.code = r->>'code'
+        and v.source_details is distinct from (r - 'opening_balance');
+  end if;
+  if exists (select 1 from jsonb_array_elements(p_transactions) r
+             where r->>'id' is not null group by r->>'id' having count(*)>1) then
+    update public.accountant_transactions t set source_details = r - 'amount'
+      from jsonb_array_elements(p_transactions) r where t.base44_id = r->>'id';
+  else
+    update public.accountant_transactions t set source_details = r - 'amount'
+      from jsonb_array_elements(p_transactions) r where t.base44_id = r->>'id'
+        and t.source_details is distinct from (r - 'amount');
+  end if;
   return jsonb_build_object('vaults', v_vaults, 'transactions', v_tx, 'removed', v_removed,
     'total', jsonb_array_length(p_transactions));
 end;
