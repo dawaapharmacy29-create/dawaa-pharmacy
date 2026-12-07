@@ -47,6 +47,11 @@ describe('conservative purchase review',()=>{
     expect(purchaseProposal({...r,evidence_day:'2026-12-07',last_purchase_invoice_day:'2026-12-07'},7).decision).toBe('review');
     expect(purchaseProposal({...r,qty:7,usable_qty:0,expired_qty:7},7).qty).toBe(7);
   });
+  it('holds an already pending supplier item from repeat purchase',()=>{
+    const r=row({pending_supplier_lines:1});
+    expect(purchaseProposal(r,7).decision).toBe('review');
+    expect(purchaseProposal(r,7).qty).toBe(0);
+  });
   it('uses a short replenishment window and never exceeds theoretical quantity',()=>{
     expect(purchaseProposal(row(),7).qty).toBe(7);
     expect(purchaseProposal(row({transfer_qty:4,buy_qty:17}),7).qty).toBe(3);
