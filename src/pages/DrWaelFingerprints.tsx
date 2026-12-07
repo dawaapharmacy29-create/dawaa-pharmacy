@@ -4988,8 +4988,24 @@ function OvertimeQuick({
       try {
         const text =
           note || (decision === 'rejected' ? 'قرار سريع: مش بطلب مننا' : 'قرار سريع من البصمات');
-        if (decision === 'approved' && minutes) await decideOvertimeApprovalCapped(row.id, minutes, text);
-        else await decideOvertimeApproval(row.id, decision, text);
+        if (decision === 'approved') {
+          const date = String(row.attendance_date).slice(0, 10);
+          const facts = overtimeDayFacts(dayByKey.get(`${row.staff_id}-${date}`));
+          if (!facts.cameAt || facts.afterMinutes == null || facts.afterMinutes <= 0) {
+            throw new Error('راجع بصمات الدخول والخروج ونهاية الشيفت قبل اعتماد الإضافي.');
+          }
+          const cappedMinutes = Math.min(
+            facts.afterMinutes,
+            minutes ?? facts.afterMinutes,
+            Math.round(Number(row.overtime_hours) * 60)
+          );
+          if (!Number.isFinite(cappedMinutes) || cappedMinutes <= 0) {
+            throw new Error('مدة الإضافي غير صالحة للاعتماد.');
+          }
+          await decideOvertimeApprovalCapped(row.id, cappedMinutes, text);
+        } else {
+          await decideOvertimeApproval(row.id, decision, text);
+        }
         setGone((current) => ({ ...current, [row.id]: true }));
         setHandled((n) => n + 1);
         return true;
@@ -4998,7 +5014,7 @@ function OvertimeQuick({
         return false;
       }
     },
-    []
+    [dayByKey]
   );
   if (failedToLoad)
     return (
@@ -5216,6 +5232,12 @@ function OvertimeQuick({
         const suggestReject = choice?.action === 'reject';
         const isOpen = Boolean(open[row.id]);
         const reason = choice?.why || why;
+        const actualMinutes = dayFacts(row).afterMinutes;
+        const approvalMinutes = Math.min(
+          actualMinutes ?? 0,
+          choice?.action === 'approve' ? choice.minutes ?? Infinity : Infinity,
+          Math.round(Number(row.overtime_hours) * 60)
+        );
         return (
           <div key={row.id} className={`${SOFT} space-y-1.5 p-2 text-xs`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -5235,9 +5257,7 @@ function OvertimeQuick({
                   )}
                   className={`rounded-lg px-3 py-1 font-bold ${suggestReject ? BUTTON_TONE.neutral : BUTTON_TONE.primary}`}
                 >
-                  {choice?.action === 'approve' && choice.minutes
-                    ? `اعتمد ${minutesLabel(choice.minutes)}`
-                    : 'اعتمد'}
+                  {approvalMinutes > 0 ? `اعتمد ${minutesLabel(approvalMinutes)}` : 'راجع البصمات'}
                 </button>
                 <button
                   type="button"
