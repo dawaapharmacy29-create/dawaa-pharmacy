@@ -319,6 +319,18 @@ export async function loadAppDataHealthSummary() {
     );
   }
 
+  if (performanceError) {
+    rows.push(issue({
+      key: 'performance-health-rpc',
+      label: 'مؤشرات الأداء غير متاحة مؤقتًا',
+      count: null,
+      severity: 'warning',
+      source: 'get_app_performance_health_v2',
+      suggestedFix: 'أعد المحاولة عند استقرار الاتصال؛ لا يعني غياب المؤشرات أن الأداء مستقر.',
+      affectedPages: ['/'],
+      error: performanceError,
+    }));
+  }
   return rows;
 }
 
@@ -329,6 +341,7 @@ export function summarizeDataHealth(issues: DataHealthIssue[]): {
   totalRecords: number;
   status: 'danger' | 'warning' | 'ready';
 } {
+  const unavailable = issues.some((item) => item.error || item.count === null);
   const actionable = issues.filter((item) => (item.count || 0) > 0 && item.severity !== 'info');
   const danger = actionable.filter((item) => item.severity === 'danger');
   const warnings = actionable.filter((item) => item.severity === 'warning');
@@ -339,6 +352,6 @@ export function summarizeDataHealth(issues: DataHealthIssue[]): {
     dangerCount: danger.length,
     warningCount: warnings.length,
     totalRecords,
-    status: danger.length ? 'danger' : warnings.length ? 'warning' : 'ready',
+    status: danger.length ? 'danger' : warnings.length || unavailable || !issues.length ? 'warning' : 'ready',
   };
 }
