@@ -86,4 +86,22 @@ export function createReportRequestGate(maxActive = 2, maxWaiting = 6, maxWaitMs
 }
 
 // Shared only by browser report services, never by the server transport.
-export const runReportRequest = createReportRequestGate();
+const sharedGate = createReportRequestGate();
+
+function sessionMarker(): string | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage.getItem('dawaa_staff_session_token_v1');
+  } catch {
+    return null;
+  }
+}
+
+export function runReportRequest<T extends { status: number }>(task: () => PromiseLike<T>): Promise<T> {
+  const session = sessionMarker();
+  return sharedGate(() => {
+    if (session !== sessionMarker()) {
+      return Promise.reject(new DOMException('Aborted', 'AbortError'));
+    }
+    return task();
+  });
+}
