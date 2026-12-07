@@ -1126,6 +1126,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
         { header: 'عدد فواتير آخر 7 أيام', width: 22, value: r => r.purchase_invoice_count7??null },
         { header: 'كمية فواتير 7 أيام (وحدة الفاتورة)', width: 27, value: r => r.purchase_invoice_qty7??null },
         { header: 'طلبات مرتبطة بكود أو اسم مطابق', width: 26, value: r => r.linked_requests??null },
+        { header: 'كمية طلبات العملاء المؤكدة للمراجعة', width: 27, value: r => r.confirmed_request_qty??null },
         { header: 'طلبات بلا كمية مؤكدة', width: 22, value: r => r.requests_missing_qty??null },
         { header: 'شراء نظري (ليس أمراً)', width: 21, value: r => r.buy_qty },
         { header: 'تكلفة الوحدة', width: 16, value: r => r.cost > 0 ? r.cost : null },
@@ -1207,12 +1208,12 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
           <h4 className="font-black text-sm">ربط الطلبية بالمخزون والتحويلات وطلبات العملاء والمشتريات</h4>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <Stat label="تحويلات صالحة مقترحة بالفرعين" value={n(full.link_summary.transfer_recommended_count)} />
-            <Stat label="بنود طلب عميل مرتبطة" value={n(full.link_summary.matched_items)} sub="كود معروف أو اسم كامل فريد" />
+            <Stat label="بنود طلب عميل مرتبطة" value={n(full.link_summary.matched_items)} sub="ربط إداري أو كود معروف أو اسم كامل فريد" />
             <Stat label="بنود تحتاج ربط الصنف" value={n(full.link_summary.unmatched_items)} sub="لا تدخل تلقائياً في كمية الشراء" />
             <Stat label="آخر فاتورة شراء مستوردة" value={dm(full.link_summary.purchase_lines_latest)} />
           </div>
           <p className="text-xs opacity-75">الشراء مشروط بتنفيذ التحويل الصالح المقترح أولاً؛ لم يتم تسجيل نقل فعلي. سجل الطلبيات المسجلة للموردين: {n(full.link_summary.supplier_order_records)}. الكمية المعلقة غير مؤكدة؛ لا نخصم فاتورة مسجلة أو طلبية غير مثبتة من الاحتياج.</p>
-          {full.link_summary.matched_request_stock.length>0&&<details className="rounded-lg border p-2"><summary className="cursor-pointer text-xs font-bold">طلبات العملاء المرتبطة بالرصيد (منها {n(full.link_summary.matched_outside_order)} كود وفرع خارج قائمة الاحتياج النظري)</summary>{full.link_summary.matched_request_stock.map(r=><div key={r.branch+'|'+r.code} className="border-t py-2 text-xs">{r.branch} · كود {r.code} · {n(r.requests)} طلب · رصيد بعد استبعاد المنتهي {n(r.usable_qty,2)} · تحويل صالح مقترح {n(r.transfer_qty,2)} · {n(r.unknown_qty)} بند بلا كمية مؤكدة. مراجعة خدمة العملاء مطلوبة.</div>)}</details>}
+          {full.link_summary.matched_request_stock.length>0&&<details className="rounded-lg border p-2"><summary className="cursor-pointer text-xs font-bold">طلبات العملاء المرتبطة بالرصيد (منها {n(full.link_summary.matched_outside_order)} كود وفرع خارج قائمة الاحتياج النظري)</summary>{full.link_summary.matched_request_stock.map(r=><div key={r.branch+'|'+r.code} className="border-t py-2 text-xs">{r.branch} · كود {r.code} · {n(r.requests)} طلب · رصيد بعد استبعاد المنتهي {n(r.usable_qty,2)} · تحويل صالح مقترح {n(r.transfer_qty,2)} · الكمية المؤكدة للمراجعة {n(r.confirmed_qty,2)} · {n(r.unknown_qty)} بند بلا كمية مؤكدة. مراجعة خدمة العملاء مطلوبة.</div>)}</details>}
         </section>}
         {full&&<div className="space-y-3 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-black">الشراء الواقعي للمراجعة</h4><label className="flex items-center gap-2 text-xs font-bold">تغطية الشراء الآن<select className="input-field !w-auto" value={planDays} onChange={e=>setPlanDays(Number(e.target.value))}>{[7,14,21].filter(d=>d<=Math.max(7,data.cover_days)).map(d=><option key={d} value={d}>{d} أيام</option>)}</select></label></div>
@@ -1284,6 +1285,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
                   <Stat label="مكان آخر فاتورة شراء" value={row.last_purchase_store??'—'} />
                   <Stat label="فواتير شراء آخر 7 أيام" value={n(row.purchase_invoice_count7)} sub={row.purchase_invoice_qty7==null?undefined:`كمية مسجلة بوحدة الفاتورة ${n(row.purchase_invoice_qty7,2)}`}/>
                   <Stat label="طلبات عملاء مرتبطة" value={n(row.linked_requests)} sub={`بلا كمية مؤكدة: ${n(row.requests_missing_qty)}`}/>
+                  <Stat label="كمية مؤكدة من طلبات العملاء" value={n(row.confirmed_request_qty,2)} sub="للمراجعة؛ لا تُضاف آليًا للاحتياج"/>
                   {row.verified_transfer_lots?.length? <div className="col-span-full rounded-lg border p-3 text-xs"><b>مصدر التحويل المقترح وتواريخ الصلاحية</b>{row.verified_transfer_lots.map((l,i)=><div key={i} className="mt-1">{l.store} · {dm(l.expiry)} · نقل {n(l.qty,2)} من {n(l.available,2)}</div>)}</div>:null}
                   <Stat label="رصيد الصيدلية" value={n(row.main_qty,2)} />
                   <Stat label="رصيد مخزن الدكتور" value={n(row.doctor_qty,2)} />
