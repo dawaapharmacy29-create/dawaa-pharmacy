@@ -55,4 +55,32 @@ describe('report request gate', () => {
     await expect(gate(task)).rejects.toThrow();
     expect(task).not.toHaveBeenCalled();
   });
+
+  it('recognizes RPC pool exhaustion and preserves the complete result', async () => {
+    const gate = createReportRequestGate(1, 2, 1000);
+    const result = { status: 0, data: null, error: { code: 'PGRST003', message: 'Pool exhausted' } };
+    expect(await gate(async () => result)).toEqual(result);
+    const task = vi.fn(async () => ok());
+    await expect(gate(task)).rejects.toThrow();
+    expect(task).not.toHaveBeenCalled();
+  });
+
+  it('does not leave timed-out requests waiting indefinitely', async () => {
+    vi.useFakeTimers();
+    try {
+      const gate = createReportRequestGate(1, 2, 100);
+      let release!: (value: Response) => void;
+      const first = gate(() => new Promise(resolve => { release = resolve; }));
+      const task = vi.fn(async () => ok());
+      const second = gate(task);
+      const rejected = expect(second).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(101);
+      await rejected;
+      release(ok());
+      await first;
+      expect(task).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
