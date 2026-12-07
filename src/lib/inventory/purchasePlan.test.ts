@@ -1,0 +1,43 @@
+import { describe,it,expect } from 'vitest';
+import { purchaseGroup,purchaseProposal,buildPurchasePlan } from './purchasePlan';
+import type { InvOrder } from './stock';
+
+const row=(over:Partial<InvOrder>={}):InvOrder=>({
+  branch:'فرع شكري',code:'1',name:'Example 20 tablet',company:'',qty:0,
+  rate30:30,n90:12,requests:0,need:21,transfer_qty:0,buy_qty:21,
+  cost:10,buy_cost:210,in_budget:true,out:true,q30:30,q90:90,
+  cost_source:'stock_cost', ...over,
+});
+describe('conservative purchase review',()=>{
+  it('splits inferred categories and retains ambiguous items for review',()=>{
+    expect(purchaseGroup('Pampers diapers')).toBe('الإكسسوارات والعناية');
+    expect(purchaseGroup('gauze sterile')).toBe('المستلزمات');
+    expect(purchaseGroup('Example 20 tablet')).toBe('الأدوية');
+    expect(purchaseGroup('unknown cream')).toBe('غير مؤكد - مراجعة');
+  });
+  it('uses a short replenishment window and never exceeds theoretical quantity',()=>{
+    expect(purchaseProposal(row(),7).qty).toBe(7);
+    expect(purchaseProposal(row({transfer_qty:4,buy_qty:17}),7).qty).toBe(3);
+    expect(purchaseProposal(row({buy_qty:2}),7).qty).toBe(2);
+  });
+  it('does not propose low-demand or sufficiently covered stock for purchase',()=>{
+    expect(purchaseProposal(row({q30:1,n90:2}),7).decision).toBe('defer');
+    expect(purchaseProposal(row({qty:9,out:false}),7).decision).toBe('defer');
+    expect(purchaseProposal(row({name:'shampoo',q30:2,n90:4}),7).decision).toBe('defer');
+  });
+  it('holds incomplete, negative, estimated cost and unclassified lines for review',()=>{
+    for(const r of [row({q30:undefined}),row({qty:-1}),row({cost_source:'estimated_from_price'}),row({name:'unknown cream'}),row({requests:1,q30:0,n90:0})]){
+      expect(purchaseProposal(r,7).decision).toBe('review');
+      expect(purchaseProposal(r,7).qty).toBe(0);
+    }
+    expect(purchaseProposal(row({buy_qty:0,transfer_qty:21}),7).decision).toBe('transfer');
+  });
+  it('respects separate branch caps, prioritizes requests, and does not force spending',()=>{
+    const a=row({code:'a'}), b=row({code:'b',requests:1}), c=row({code:'c',branch:'فرع الشامي'});
+    const p=buildPurchasePlan([a,b,c],7,75);
+    expect(p.get(b)?.cost).toBe(70);
+    expect(p.get(a)?.decision).toBe('defer');
+    expect(p.get(c)?.cost).toBe(70);
+    expect(buildPurchasePlan([a],7,1000).get(a)?.cost).toBe(70);
+  });
+});
