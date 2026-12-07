@@ -14,6 +14,8 @@ import {
   download,
   exportSheets,
   loadInventoryOverview,
+  loadInventoryWorkspaceHeader,
+  type InventoryWorkspaceHeader,
   loadFullInventoryOrders,
   loadPurchaseCategories,
   savePurchaseCategory,
@@ -60,13 +62,14 @@ const dm = (iso: string | null | undefined) =>
 const short = (b: string) => b.replace('فرع ', '');
 
 const TABS = {
-  items: 'بحث صنف: رصيد أي صنف',
+  home: 'قرارات اليوم',
+  items: 'بحث عن صنف',
   orders: 'الطلبية المقترحة',
   transfers: 'التحويلات والفائض',
-  requests: 'طلبات العملاء اللي اتوفرت',
-  request_links: 'ربط طلبات العملاء بالشراء',
-  request_fulfillment: 'متابعة توفير وبيع طلبات العملاء',
-  supplier_orders: 'الطلبيات المرسلة للموردين',
+  requests: 'مؤشرات التوفر القديمة (للمراجعة فقط)',
+  request_links: 'مراجعة ربط الطلبات',
+  request_fulfillment: 'متابعة التوفير والبيع',
+  supplier_orders: 'طلبيات الموردين',
   expiry: 'قرب الانتهاء (٦ شهور)',
   expiry_store: 'مخزن الإكسبير (التقرير القديم)',
   expiry_control: 'مركز متابعة الإكسبير',
@@ -78,10 +81,14 @@ const TABS = {
 type Tab = keyof typeof TABS;
 
 const TAB_GROUPS: { label: string; tabs: Tab[] }[] = [
-  { label: 'الشراء والتوفر', tabs: ['orders', 'supplier_orders', 'transfers', 'request_links', 'request_fulfillment', 'requests', 'items'] },
-  { label: 'الصلاحية والمخزون', tabs: ['expiry_control', 'expiry', 'dead', 'over'] },
-  { label: 'الجرد وتحليل البيع', tabs: ['count', 'moves'] },
+  { label: 'قرارات اليوم', tabs: ['home', 'items'] },
+  { label: 'الشراء والتحويل', tabs: ['orders', 'supplier_orders', 'transfers'] },
+  { label: 'طلبات العملاء', tabs: ['request_links', 'request_fulfillment'] },
+  { label: 'الإكسبير والمخزون', tabs: ['expiry_control', 'expiry', 'dead', 'over'] },
+  { label: 'الجرد والتقارير', tabs: ['count', 'moves', 'requests', 'expiry_store'] },
 ];
+const LEGACY_TABS: Tab[] = ['expiry','dead','over','count','moves','requests','expiry_store'];
+type OrderInputs=Pick<InventoryOverview,'upload'|'budget'|'cover_days'>;
 
 const COUNT_REASON: Record<CountReason, string> = {
   fast: 'سريع الحركة',
@@ -108,214 +115,90 @@ const ADVICE: Record<RequestAdvice, { label: string; tone: string }> = {
 };
 
 export default function InventoryStock() {
-  const [branch, setBranch] = useState('');
-  const [cover, setCover] = useState(21);
-  const [budgetText, setBudgetText] = useState('');
-  const budget = Number(budgetText.replace(/[^\d.]/g, '')) || null;
-  const [result, setResult] = useState<{
-    key: string;
-    data?: InventoryOverview | null;
-    error?: string;
-  }>();
-  const [refresh, setRefresh] = useState(0);
-  const [tab, setTab] = useState<Tab>('orders');
-  const [q, setQ] = useState('');
-  const requestKey = JSON.stringify([branch, budget, cover, refresh]);
-  const current = result?.key === requestKey ? result : undefined;
-  const { data, error } = current ?? {};
-  const expiryState=useExpiryControl(data?.upload.day,branch,refresh);
-  const busy = !current;
-  const reload = () => setRefresh((value) => value + 1);
-
-  useEffect(() => {
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      try {
-        const next = await loadInventoryOverview({
-          branch: branch || null,
-          budget,
-          coverDays: cover,
-        });
-        if (!cancelled) setResult({ key: requestKey, data: next });
-      } catch (e) {
-        if (!cancelled)
-          setResult({ key: requestKey, error: e instanceof Error ? e.message : String(e) });
-      }
-    }, 300);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [branch, budget, cover, requestKey]);
-
-  return (
-    <div className="mx-auto max-w-[1680px] space-y-4 p-3 sm:p-5" dir="rtl">
-      <Panel>
-        <SectionTitle
-          icon={<Boxes size={18} />}
-          title="رصيد المخازن"
-          subtitle="الشراء والتحويل والصلاحية والجرد من رصيد B-Connect ومبيعات الفروع"
-        />
-
-        <div className="mt-4 flex flex-wrap items-end gap-x-4 gap-y-3 text-sm">
-          <select
-            className="input-field !w-auto"
-            aria-label="الفرع"
-            value={branch}
-            onChange={(e) => setBranch(e.target.value)}
-          >
-            <option value="">الفرعين</option>
-            {Object.entries(BRANCH_OWNER).map(([b, o]) => (
-              <option key={b} value={b}>
-                {b} · {o}
-              </option>
-            ))}
-          </select>
-          <label className="inline-flex items-center gap-1 font-bold">
-            الطلبية تكفي
-            <select
-              className="input-field !w-auto"
-              value={cover}
-              onChange={(e) => setCover(Number(e.target.value))}
-            >
-              {[7, 14, 21, 30, 45].map((d) => (
-                <option key={d} value={d}>
-                  {d} يوم
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="inline-flex items-center gap-1 font-bold">
-            ميزانية كل فرع
-            <input
-              className="input-field !w-32"
-              inputMode="numeric"
-              placeholder="من غير حد"
-              value={budgetText}
-              onChange={(e) => setBudgetText(e.target.value)}
-            />
-            ج
-          </label>
-          <button
-            className="btn-secondary inline-flex items-center gap-1"
-            disabled={busy}
-            onClick={reload}
-          >
-            {busy ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} تحديث
-          </button>
-        </div>
-        <details className="mt-4 border-t border-[var(--dawaa-theme-border)] pt-3">
-          <summary className="cursor-pointer text-sm font-bold">
-            رفع ملف الرصيد من B-Connect
-          </summary>
-          <UploadBox onDone={reload} />
-        </details>
-      </Panel>
-
-      {error ? (
-        <Panel>
-          <EmptyState label={error} />
-        </Panel>
-      ) : data === undefined ? (
-        <div role="status" className="flex justify-center gap-2 p-10">
-          <Loader2 className="animate-spin" /> جاري تحميل رصيد المخازن
-        </div>
-      ) : data === null ? (
-        <Panel>
-          <EmptyState label="لسه مفيش ملف رصيد اترفع. افتح «رفع ملف الرصيد من B-Connect» لرفع أول ملف." />
-        </Panel>
-      ) : (
-        <>
-          <SnapshotStatus data={data} branch={branch} />
-          <ExpiryAlert state={expiryState} onOpen={()=>{setTab('expiry_control');setQ('');}}/>
-          <Panel>
-            <nav aria-label="أقسام رصيد المخازن" className="grid gap-3 xl:grid-cols-3">
-              {TAB_GROUPS.map((group) => (
-                <div
-                  key={group.label}
-                  className="rounded-xl border border-[var(--dawaa-theme-border)] p-3"
-                >
-                  <div className="mb-2 text-xs font-bold opacity-75">{group.label}</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {group.tabs.map((t) => (
-                      <button
-                        key={t}
-                        aria-pressed={tab === t}
-                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
-                          tab === t
-                            ? 'border-[var(--dawaa-theme-primary)] bg-[var(--dawaa-theme-primary)] text-white'
-                            : 'border-[var(--dawaa-theme-border)] hover:bg-[var(--dawaa-theme-soft)]'
-                        }`}
-                        onClick={() => {
-                          setTab(t);
-                          if (t !== tab) setQ('');
-                        }}
-                      >
-                        {TABS[t]} <span className="opacity-80">{tabCount(data, t)}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </nav>
-            <h2 className="mt-5 text-lg font-black">{TABS[tab]}</h2>
-            {tab === 'items' ? (
-              <div className="mt-3">
-                <ItemSearch />
-              </div>
-            ) : (
-              <>
-                <div className="relative mt-3">
-                  <Search
-                    size={16}
-                    className="absolute top-1/2 right-3 -translate-y-1/2 opacity-50"
-                  />
-                  <input
-                    className="input-field !pr-9"
-                    aria-label="البحث في القائمة الحالية"
-                    value={q}
-                    onChange={(e) => setQ(e.target.value)}
-                    placeholder={tab === 'orders' ? 'ابحث في الطلبية بالاسم أو الكود أو الشركة' : 'دوّري بالكود أو اسم الصنف أو الشركة أو المورد أو العميل'}
-                  />
-                </div>
-                <div className="mt-3">
-                  {tab==='expiry_control'?<><InventoryExpiryHistory branch={branch}/><InventoryExpiryControl state={expiryState} q={q}/></>:tab==='request_links'?<InventoryRequestLinks day={data.upload.day} branch={branch} q={q} onChanged={reload}/>:tab==='request_fulfillment'?<InventoryRequestFulfillment branch={branch} q={q} onChanged={reload}/>:tab==='supplier_orders'?<InventorySupplierOrders branch={branch} q={q} onChanged={reload}/>:<TabBody key={tab} data={data} tab={tab} q={q} branch={branch} />}
-                </div>
-              </>
-            )}
-          </Panel>
-          <details className="rounded-xl border border-[var(--dawaa-theme-border)] p-4">
-            <summary className="cursor-pointer font-bold">
-              ملخص الفروع والمخازن واتجاه قيمة المخزون
-            </summary>
-            <div className="mt-4 space-y-3">
-              <Summary data={data} />
-            </div>
-          </details>
-        </>
-      )}
-    </div>
-  );
+  const [branch,setBranch]=useState('');
+  const [cover,setCover]=useState(21);
+  const [budgetText,setBudgetText]=useState('');
+  const budget=Number(budgetText.replace(/[^\d.]/g,''))||null;
+  const [refresh,setRefresh]=useState(0);
+  const [tab,setTab]=useState<Tab>('home');
+  const [q,setQ]=useState('');
+  const [summaryOpen,setSummaryOpen]=useState(false);
+  const [headerResult,setHeaderResult]=useState<{key:string;data?:InventoryWorkspaceHeader|null;error?:string}>();
+  const key=JSON.stringify([branch,refresh]);
+  const current=headerResult?.key===key?headerResult:undefined;
+  const data=current?.data;
+  const reload=()=>setRefresh(v=>v+1);
+  const navigate=(t:Tab)=>{setTab(t);setQ('');};
+  const needsLegacy=summaryOpen||LEGACY_TABS.includes(tab);
+  const [legacyResult,setLegacyResult]=useState<{key:string;data?:InventoryOverview|null;error?:string}>();
+  const legacy=legacyResult?.key===key?legacyResult:undefined;
+  const expiryState=useExpiryControl(tab==='expiry_control'&&data?data.upload.day:undefined,branch,refresh);
+  const orderData=useMemo<OrderInputs|null>(()=>data?{upload:data.upload,budget,cover_days:cover}:null,[data,budget,cover]);
+  useEffect(()=>{
+    let active=true;
+    void loadInventoryWorkspaceHeader(branch||null).then(data=>{if(active)setHeaderResult({key,data});}).catch(e=>{if(active)setHeaderResult({key,error:e instanceof Error?e.message:String(e)});});
+    return()=>{active=false;};
+  },[key,branch]);
+  useEffect(()=>{
+    if(!needsLegacy||!data||legacy)return;
+    let active=true;
+    void loadInventoryOverview({branch:branch||null,budget:null,coverDays:21}).then(v=>{
+      if(active)setLegacyResult({key,data:v?.upload.day===data.upload.day?v:null,error:v?.upload.day!==data.upload.day?'تغير ملف الرصيد؛ حدّث الصفحة':undefined});
+    }).catch(e=>{if(active)setLegacyResult({key,error:e instanceof Error?e.message:String(e)});});
+    return()=>{active=false;};
+  },[key,branch,needsLegacy,data,legacy]);
+  const activeGroup=TAB_GROUPS.find(g=>g.tabs.includes(tab))??TAB_GROUPS[0];
+  const scopedLabel=branch||'الفرعين';
+  const legacyBody=()=>!legacy?<div className="flex gap-2 p-3 text-sm"><Loader2 className="animate-spin" size={16}/> جاري تحميل التقرير التفصيلي</div>:legacy.error||!legacy.data?<div className="p-3 text-sm">{legacy.error||'التقرير غير متاح'} <button className="btn-secondary" onClick={()=>setLegacyResult(undefined)}>إعادة المحاولة</button></div>:<TabBody key={tab} data={legacy.data} tab={tab} q={q} branch={branch}/>;
+  return <div className="mx-auto max-w-[1680px] space-y-3 p-3 sm:p-5" dir="rtl">
+    <Panel>
+      <SectionTitle icon={<Boxes size={18}/>} title="إدارة المخزون والمشتريات" subtitle="مركز القرارات اليومية · الرصيد والمبيعات وطلبات العملاء والموردين"/>
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+        <label className="flex items-center gap-2 font-bold">الفرع<select className="input-field !w-auto" aria-label="الفرع" value={branch} onChange={e=>{setBranch(e.target.value);setQ('');}}><option value="">الفرعين</option>{Object.entries(BRANCH_OWNER).map(([b,o])=><option key={b} value={b}>{b} · {o}</option>)}</select></label>
+        <button className="btn-secondary inline-flex items-center gap-1" disabled={!current} onClick={reload}>{!current?<Loader2 size={15} className="animate-spin"/>:<RefreshCw size={15}/>} تحديث البيانات</button>
+      </div>
+      <details className="mt-3 border-t border-[var(--dawaa-theme-border)] pt-2"><summary className="cursor-pointer text-sm font-bold">رفع ملف الرصيد من B-Connect</summary><UploadBox onDone={reload}/></details>
+    </Panel>
+    <Panel>
+      <nav aria-label="مسارات العمل" className="flex flex-wrap gap-2">{TAB_GROUPS.map(g=><button key={g.label} type="button" aria-pressed={activeGroup===g} className={'rounded-xl border px-3 py-2 text-sm font-bold '+(activeGroup===g?'border-[var(--dawaa-theme-primary)] bg-[var(--dawaa-theme-primary)] text-white':'border-[var(--dawaa-theme-border)]')} onClick={()=>navigate(g.tabs[0])}>{g.label}</button>)}</nav>
+      <nav aria-label="أقسام المسار الحالي" className="mt-3 flex flex-wrap gap-2 border-t border-[var(--dawaa-theme-border)] pt-3">{activeGroup.tabs.map(t=><button key={t} type="button" aria-pressed={tab===t} className={'rounded-lg border px-3 py-2 text-xs font-bold '+(tab===t?'border-[var(--dawaa-theme-primary)] bg-[var(--dawaa-theme-soft)]':'border-[var(--dawaa-theme-border)]')} onClick={()=>navigate(t)}>{TABS[t]}</button>)}</nav>
+    </Panel>
+    {!current?<div className="flex justify-center gap-2 p-8 text-sm" role="status"><Loader2 className="animate-spin"/> جاري تحميل ملخص الرصيد</div>:current.error?<Panel><EmptyState label={current.error}/><button className="btn-secondary" onClick={reload}>إعادة المحاولة</button></Panel>:data==null?<Panel><EmptyState label="لا يوجد ملف رصيد معتمد. ارفع أول ملف من B-Connect."/></Panel>:<>
+      <SnapshotStatus data={data} branch={branch}/>
+      {tab==='home'?<DecisionHome data={data} onOpen={navigate}/>:<Panel>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-black">{TABS[tab]}</h2><span className="text-xs opacity-70">{scopedLabel} · {dm(data.upload.day)}</span></div>
+        {tab==='orders'&&<div className="mt-3 rounded-lg border p-3 text-xs space-y-2"><div className="flex flex-wrap gap-3 items-center"><label className="flex items-center gap-1 font-bold">ميزانية كل فرع<input className="input-field !w-32" inputMode="numeric" placeholder="بدون سقف" value={budgetText} onChange={e=>setBudgetText(e.target.value)}/> ج</label></div><details><summary className="cursor-pointer font-bold">إعداد متقدم: نافذة الاحتياج النظري</summary><label className="mt-2 flex items-center gap-2">الاحتياج النظري<select className="input-field !w-auto" value={cover} onChange={e=>setCover(Number(e.target.value))}>{[7,14,21,30,45].map(d=><option key={d} value={d}>{d} يوم</option>)}</select></label><p className="opacity-75">هذا ليس أمر شراء. الشراء الفعلي المقترح له مدة أقصر مستقلة في الجدول.</p></details></div>}
+        {tab==='items'?<div className="mt-3"><ItemSearch/></div>:<>
+          <div className="relative mt-3"><Search size={16} className="absolute top-1/2 right-3 -translate-y-1/2 opacity-50"/><input className="input-field !pr-9" aria-label="البحث في القائمة الحالية" value={q} onChange={e=>setQ(e.target.value)} placeholder="ابحث بالاسم أو الكود أو المورد أو العميل"/></div>
+          <div className="mt-3">
+            {tab==='orders'&&orderData?<OrdersTable key={key} data={orderData} q={q} branch={branch}/>:tab==='transfers'?<InventoryTransferWorkspace day={data.upload.day} branch={branch} q={q}/>:tab==='expiry_control'?<><ExpiryAlert state={expiryState} onOpen={()=>setQ('')}/><InventoryExpiryControl state={expiryState} q={q}/><details className="mt-3 rounded-lg border p-3"><summary className="cursor-pointer font-bold text-sm">التاريخ الشهري وتفاصيل الأماكن</summary><InventoryExpiryHistory branch={branch}/></details></>:tab==='request_links'?<InventoryRequestLinks day={data.upload.day} branch={branch} q={q} onChanged={reload}/>:tab==='request_fulfillment'?<InventoryRequestFulfillment branch={branch} q={q} onChanged={reload}/>:tab==='supplier_orders'?<InventorySupplierOrders branch={branch} q={q} onChanged={reload}/>:legacyBody()}
+          </div>
+        </>}
+      </Panel>}
+      <details className="rounded-xl border border-[var(--dawaa-theme-border)] p-3" open={summaryOpen} onToggle={e=>setSummaryOpen(e.currentTarget.open)}><summary className="cursor-pointer font-bold text-sm">التقرير التفصيلي القديم: قيم المخزون والمبيعات والاتجاهات</summary>{summaryOpen&&<div className="mt-3">{legacy?.data?<Summary data={legacy.data}/>:legacy?.error?<p className="text-xs">{legacy.error} <button className="btn-secondary" onClick={()=>setLegacyResult(undefined)}>إعادة المحاولة</button></p>:<p className="text-xs">جاري تحميل التقرير التفصيلي…</p>}</div>}</details>
+    </>}
+  </div>;
 }
 
-function tabCount(d: InventoryOverview, t: Tab) {
-  const len = {
-    items: 0,
-    transfers: 0,
-    orders: d.orders.filter((o) => o.buy_qty > 0 || o.transfer_qty > 0).length,
-    requests: d.requests_in_stock.length,
-    request_links: 0,
-    request_fulfillment: 0,
-    supplier_orders: 0,
-    expiry: d.near_expiry.length,
-    expiry_store: d.expiry_store.length,
-    expiry_control: 0,
-    dead: d.dead.length,
-    over: d.overstock.length,
-    count: d.count.length,
-    moves: d.movers_up.length + d.movers_down.length,
-  }[t];
-  return t === 'items' || t === 'transfers' || t === 'expiry_control' || t === 'request_links' || t === 'supplier_orders' || t === 'request_fulfillment' ? '' : n(len);
+function DecisionHome({data,onOpen}:{data:InventoryWorkspaceHeader;onOpen:(t:Tab)=>void}){
+  const fresh=data.upload.day===data.today;
+  const expiryKnown=data.upload.kind==='batches'&&fresh&&data.branches.every(b=>b.expiry_actionable_lines!=null);
+  const sum=(k:'open_requests'|'unparsed_requests'|'pending_supplier_lines'|'overdue_supplier_lines')=>data.branches.reduce((s,b)=>s+b[k],0);
+  const expiryLines=data.branches.reduce((s,b)=>s+(b.expiry_actionable_lines??0),0);
+  const expiryCost=data.branches.reduce((s,b)=>s+(b.expiry_actionable_cost??0),0);
+  const cards:Array<{tab:Tab;label:string;value:string;detail:string}>=[
+    {tab:'orders',label:'الشراء المقترح',value:'فتح قرارات الشراء',detail:'الكمية الواقعية والتكلفة والأولوية؛ لا تُحسب قبل فتح القسم'},
+    {tab:'transfers',label:'التحويلات أولًا',value:'مراجعة الفائض والاحتياج',detail:'المصدر والوجهة والصلاحية قبل شراء جديد'},
+    {tab:'expiry_control',label:'إكسبير خارج المخزن المخصص',value:expiryKnown?money(expiryCost):'يحتاج تحقق من الرصيد',detail:expiryKnown?n(expiryLines)+' سطر مطلوب التعامل معه':'لا نعتمد تنبيهًا رقميًا من ملف قديم أو غير تفصيلي'},
+    {tab:'request_links',label:'طلبات العملاء المفتوحة',value:n(sum('open_requests'))+' سجل',detail:n(sum('unparsed_requests'))+' سجل بلا بنود مستخرجة؛ يحتاج مراجعة'},
+    {tab:'supplier_orders',label:'طلبيات الموردين المعلقة',value:n(sum('pending_supplier_lines'))+' بند مسجل',detail:n(sum('overdue_supplier_lines'))+' بند تجاوز موعده المسجل · لا يشمل طلبيات لم تُسجل'},
+    {tab:'request_fulfillment',label:'متابعة التوفير والبيع',value:'فتح متابعة العملاء',detail:'إبلاغ العميل ومطابقة البيع قبل إغلاق الطلب'},
+  ];
+  return <Panel><h2 className="text-lg font-black">إيه المطلوب النهارده؟</h2><p className="mt-1 text-xs opacity-75">اضغط على القرار لفتح التفاصيل. الأرقام حسب الفرع المختار؛ لا يوجد تنفيذ تلقائي للشراء أو النقل أو التسوية.</p>
+    <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{cards.map(x=><button key={x.tab} type="button" onClick={()=>onOpen(x.tab)} className="rounded-xl border border-[var(--dawaa-theme-border)] p-3 text-right hover:bg-[var(--dawaa-theme-soft)]"><div className="text-xs font-bold opacity-75">{x.label}</div><div className="mt-1 text-lg font-black">{x.value}</div><p className="mt-1 text-xs opacity-75">{x.detail}</p><span className="mt-2 block text-xs font-bold">عرض التفاصيل ←</span></button>)}</div>
+    <h3 className="mt-4 font-black">قيمة المخزون حسب المكان</h3><p className="text-xs opacity-75">تكلفة الرصيد المسجلة في نفس الملف، دون جمع الإكسبير مع الرصيد التشغيلي. القيم لا تعني أن كل الرصيد صالح للبيع.</p>
+    <div className="mt-2 grid gap-2 lg:grid-cols-2">{data.branches.map(b=><div className="rounded-xl border p-3" key={b.branch}><b>{b.branch}</b><div className="mt-2 grid grid-cols-3 gap-2 text-xs">{[['الصيدلية',b.main_value],['مخزن الدكتور',b.doctor_value],['مخزن الإكسبير',b.expiry_value]].map(([label,v])=><div key={String(label)}>{label}<b className="block text-base">{money(v as number|null)}</b></div>)}</div><details className="mt-2 text-xs"><summary className="cursor-pointer font-bold">تفاصيل الأماكن</summary>{data.stores.filter(s=>s.branch===b.branch).map(s=><div key={s.store} className="border-t py-1">{s.store} · {money(s.value)} · {n(s.items)} كود بالمكان</div>)}</details></div>)}</div>
+  </Panel>;
 }
 
 // ---------- الرفع ----------
@@ -435,7 +318,7 @@ function UploadBox({ onDone }: { onDone: () => void }) {
 
 // ---------- الملخص ----------
 
-function SnapshotStatus({ data, branch }: { data: InventoryOverview; branch: string }) {
+function SnapshotStatus({ data, branch }: { data: Pick<InventoryOverview,'upload'|'stores'>; branch: string }) {
   const { upload } = data;
   const stale = upload.day < cairoToday();
   const expiryDay = upload.kind === 'batches' ? upload.day : upload.batches_day;
@@ -1032,7 +915,7 @@ function orderBudgetLabel(row: InvOrder, budget: number | null) {
   return row.in_budget ? 'داخل الميزانية' : 'خارج الميزانية';
 }
 
-function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; branch: string }) {
+function OrdersTable({ data, q, branch }: { data: OrderInputs; q: string; branch: string }) {
   const [filter, setFilter] = useState<OrderFilter>('all');
   const [planDays,setPlanDays]=useState(7);
   const [planScope,setPlanScope]=useState<PurchaseDecision|'all'>('buy');
@@ -1055,10 +938,10 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
     void Promise.all([loadFullInventoryOrders({branch:branch||null,budget:data.budget,coverDays:data.cover_days,day:data.upload.day}),loadPurchaseCategories()]).then(([value,saved])=>{if(current){setOverrides(saved);setFull(value);}}).catch(e=>{if(current)setFullError(e instanceof Error?e.message:String(e));}).finally(()=>{if(current)setFullBusy(false);});
     return ()=>{current=false;};
   },[data,branch,retryFull]);
-  const rows = full?.orders ?? data.orders;
-  const orderTotals=full?.order_totals??data.order_totals;
+  const rows:InvOrder[] = full?.orders ?? [];
+  const orderTotals=full?.order_totals??[];
   const previewLimitReached = !full;
-  const fullLabel=full?'الطلبية الكاملة':'المعاينة الأولية';
+  const fullLabel='الطلبية الكاملة';
   const plans=useMemo(()=>full?buildPurchasePlan(full.orders,planDays,data.budget,overrides):new Map<InvOrder,SmartPurchase>(),[full,planDays,data.budget,overrides]);
   const branchRows = useMemo(() => localBranch ? rows.filter(r => r.branch === localBranch) : rows, [rows, localBranch]);
   const planRows=useMemo(()=>branchRows.filter(r=>!full||((planScope==='all'||plans.get(r)?.decision===planScope)&&(group==='all'||plans.get(r)?.group===group))),[branchRows,full,plans,planScope,group]);
@@ -1168,6 +1051,7 @@ function OrdersTable({ data, q, branch }: { data: InventoryOverview; q: string; 
     finally { setExporting(false); }
   }
 
+  if(!full)return <div className="rounded-xl border p-4 text-sm">{fullBusy?<span className="flex items-center gap-2"><Loader2 size={16} className="animate-spin"/> جاري حساب الطلبية الكاملة بالأدلة…</span>:<><p>{fullError||'الطلبية الكاملة غير متاحة'}</p><button className="btn-secondary mt-2" onClick={()=>setRetryFull(v=>v+1)}>إعادة المحاولة</button></>}</div>;
   return (
     <div className="space-y-4">
 
@@ -1350,7 +1234,7 @@ function TabBody({
         text={(r) =>
           `${r.code} ${r.item} ${r.customer_name ?? ''} ${r.customer_code ?? ''} ${r.customer_phone ?? ''}`
         }
-        note="طلبات «جديد» و«بنوفره» (آخر ٦٠ يوم) اللي صنفها عليه رصيد. العميل المهم: صرف ٢٠٠٠ ج أو ٤ فواتير في ٩٠ يوم. غيّري حالة الطلب لـ «اتوفر» من صفحة خدمة العملاء عشان تتعمل مهمة التبليغ."
+        note="تقرير قديم يعتمد على مؤشرات التوفر السابقة؛ لا تعتمد عليه للإبلاغ أو إغلاق الطلب. استخدم مراجعة ربط الطلبات ثم متابعة التوفير والبيع للتحقق من الكود والكمية والعميل."
         cols={[
           branchCol(),
           { header: 'اليوم', cell: (r) => dm(r.day), excel: (r) => r.day, width: 10 },
