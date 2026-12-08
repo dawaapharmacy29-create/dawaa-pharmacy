@@ -6064,12 +6064,12 @@ function QuickDecisions({
             ) : null}
           </div>
           ) : null}
-          <DevicePunchCorrection key={key(current.day)} day={current.day} onSaved={() => {
+          <DevicePunchCorrection key={`device:${key(current.day)}`} day={current.day} onSaved={() => {
             setShiftChanged('اتحفظ تصحيح البصمة. راجع النتيجة بعد التحديث.');
             onReload();
           }} />
           <QuickShiftChange
-            key={key(current.day)}
+            key={`shift:${key(current.day)}`}
             staffId={current.day.staff_id}
             date={current.day.date}
             drift={profiles.get(current.day.staff_id)?.drift || null}
