@@ -502,7 +502,8 @@ export default function DrWaelFingerprints() {
   const [params, setParams] = useSearchParams();
   const staffParam = params.get('staff');
   const dayParam = attendanceDecisionDate(params.get('day'));
-  const [linkedReview, setLinkedReview] = useState<DayReview | null>(null);
+  const [decisionTarget, setDecisionTarget] = useState<{ staffId: string; date?: string } | null>(null);
+  const decisionPanel = useRef<HTMLElement>(null);
   const [linkError, setLinkError] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [tab, setTab] = useState<Tab>(canDecide ? 'quick' : 'dashboard');
@@ -610,6 +611,20 @@ export default function DrWaelFingerprints() {
   }, [cycle, load]);
 
   const names = useMemo(() => new Map((data?.employees || []).map((e) => [e.staff_id, e])), [data]);
+  const openDecision = useCallback((staffId: string, date?: string) => {
+    if (!canDecide) return;
+    setDecisionTarget({ staffId, date });
+    setBranch('الكل');
+    setSearch('');
+    setLinkError(false);
+    setTab('quick');
+  }, [canDecide]);
+  useEffect(() => {
+    if (tab === 'quick' && decisionTarget) {
+      decisionPanel.current?.focus({ preventScroll: true });
+      decisionPanel.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [tab, decisionTarget]);
   useEffect(() => {
     if (!data || !staffParam || loading) return;
     if (canDecide && dayParam && dayParam <= data.today) {
@@ -620,19 +635,14 @@ export default function DrWaelFingerprints() {
       }
     }
     const employee = data.employees.find((e) => e.staff_id === staffParam);
-    if (employee) {
+    if (employee && canDecide && (!dayParam || data.days.some((day) =>
+      day.staff_id === staffParam && day.date === dayParam && day.date < data.today
+    ))) {
+      openDecision(staffParam, dayParam || undefined);
+    } else if (dayParam) {
+      setLinkError(true);
+    } else if (employee) {
       setSearch(employee.name);
-      if (canDecide) setTab('quick');
-    }
-    if (dayParam) {
-      const day = canDecide && data.days.find((row) => row.staff_id === staffParam && row.date === dayParam);
-      if (employee && day) {
-        setBranch(day.branch);
-        setLinkedReview({ staffId: staffParam, name: employee.name, date: dayParam });
-        setLinkError(false);
-      } else {
-        setLinkError(true);
-      }
     }
     setParams(
       (current) => {
@@ -643,7 +653,7 @@ export default function DrWaelFingerprints() {
       },
       { replace: true }
     );
-  }, [data, staffParam, dayParam, cycle, loading, canDecide, setParams]);
+  }, [data, staffParam, dayParam, cycle, loading, canDecide, openDecision, setParams]);
   // One search box for every tab: «scoped» is the page data of the employees it finds.
   const found = useMemo(() => {
     if (!data || !search.trim()) return null;
@@ -793,7 +803,10 @@ export default function DrWaelFingerprints() {
               <Search size={15} className="shrink-0 text-gray-400" />
               <input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setDecisionTarget(null);
+                  setSearch(e.target.value);
+                }}
                 placeholder="دور على موظف في كل الصفحات… مثال: احمد*نور"
                 title={getWildcardSearchHint()}
                 aria-label="بحث باسم الموظف في كل الصفحات"
@@ -826,9 +839,10 @@ export default function DrWaelFingerprints() {
         {linkError ? <p role="alert" className={TONES.amber}>اليوم المطلوب مش متاح للمراجعة في حسابك.</p> : null}
         {tab === 'quick' ? (
           <AttendanceDecisionOverview
-            data={scoped}
+            data={decisionTarget ? limitFingerprintsToStaff(scoped, new Set([decisionTarget.staffId])) : scoped}
             branch={branch}
             onNavigate={setTab}
+            onOpenDecision={openDecision}
             onDecisionSaved={() => {
               payrollPreview.current = null;
               void load(cycle);
@@ -836,26 +850,40 @@ export default function DrWaelFingerprints() {
           />
         ) : null}
         {tab === 'quick' ? (
-          <QuickDecisions
-            days={scoped.days.filter((day) => matches(branch, day.branch))}
-            focus={found && found.size === 1 ? names.get([...found][0]) || null : null}
-            cycleStart={data.cycle_start}
-            cycleEnd={data.cycle_end}
-            onClearFocus={() => setSearch('')}
-            today={data.today}
-            readings={readings}
-            profiles={profiles}
-            names={new Map(data.employees.map((e) => [e.staff_id, e]))}
-            credit={credit}
-            missingLimit={ledger?.missing_limit ?? 2}
-            olderCount={
-              isCurrent
-                ? (openPunches?.days || []).filter((d) => d.date < data.cycle_start).length
-                : 0
-            }
-            onOlder={isCurrent ? () => setCycle(shiftCycle(current, -1)) : null}
-            onReload={() => void load(cycle)}
-          />
+          <section ref={decisionPanel} tabIndex={-1} aria-label="الاعتماد المباشر" className="scroll-mt-4 focus:outline-none">
+            <QuickDecisions
+              days={scoped.days.filter((day) => matches(branch, day.branch) &&
+                (!decisionTarget || day.staff_id === decisionTarget.staffId))}
+              focus={decisionTarget ? names.get(decisionTarget.staffId) || null :
+                found && found.size === 1 ? names.get([...found][0]) || null : null}
+              preferredDate={decisionTarget?.date}
+              cycleStart={data.cycle_start}
+              cycleEnd={data.cycle_end}
+              onClearFocus={() => {
+                setDecisionTarget(null);
+                setSearch('');
+              }}
+              today={data.today}
+              readings={readings}
+              profiles={profiles}
+              names={new Map(data.employees.map((e) => [e.staff_id, e]))}
+              credit={credit}
+              missingLimit={ledger?.missing_limit ?? 2}
+              olderCount={
+                isCurrent
+                  ? (openPunches?.days || []).filter((d) => d.date < data.cycle_start).length
+                  : 0
+              }
+              onOlder={isCurrent ? () => {
+                setDecisionTarget(null);
+                setCycle(shiftCycle(current, -1));
+              } : null}
+              onReload={() => {
+                payrollPreview.current = null;
+                void load(cycle);
+              }}
+            />
+          </section>
         ) : null}
         {tab === 'overtime' ? (
           <OvertimeQuick
@@ -961,21 +989,13 @@ export default function DrWaelFingerprints() {
             today={data.today}
             search={search}
             preview={payrollPreview}
-            onAttendanceSaved={() => {
-              payrollPreview.current = null;
-              void load(cycle);
-            }}
+            onOpenDecision={openDecision}
           />
         ) : null}
         {tab === 'rules' ? (
           <Suspense fallback={null}><WorkRulesTab employees={employees} /></Suspense>
         ) : null}
         {tab === 'reports' ? <ReportsTab data={scoped} employees={employees} /> : null}
-        <DayReviewSheet review={linkedReview} onClose={() => setLinkedReview(null)}
-          onDecisionSaved={() => {
-            payrollPreview.current = null;
-            void load(cycle);
-          }} />
         <Sheet open={Boolean(smart)} onOpenChange={(next) => !next && setSmart(null)}>
           <SheetContent
             side="left"
@@ -4726,25 +4746,35 @@ function AttendanceDecisionOverview({
   data,
   branch,
   onNavigate,
+  onOpenDecision,
   onDecisionSaved,
 }: {
   data: Data;
   branch: string;
   onNavigate: (tab: Tab) => void;
+  onOpenDecision: (staffId: string, date?: string) => void;
   onDecisionSaved: () => void;
 }) {
   const canReviewDay = useDayReviewAccess();
-  const [review, setReview] = useState<DayReview | null>(null);
   const names = new Map(data.employees.map((employee) => [employee.staff_id, employee.name]));
   const pending = data.days
     .filter((day) => day.date < data.today && matches(branch, day.branch)
-      && (day.status === 'pending_review' || day.review))
+      && day.status !== 'approved' && day.review)
     .sort((a, b) => a.date.localeCompare(b.date));
+  const byEmployee = new Map<string, DrWaelDay[]>();
+  for (const day of pending) {
+    const days = byEmployee.get(day.staff_id) ?? [];
+    days.push(day);
+    byEmployee.set(day.staff_id, days);
+  }
+  const employeesWithIssues = [...byEmployee.entries()];
+  const [showAll, setShowAll] = useState(false);
+  const visibleEmployees = showAll ? employeesWithIssues : employeesWithIssues.slice(0, 5);
   return (
     <section className={`${CARD} mx-auto max-w-2xl space-y-3 p-4`}>
-      <h2 className="font-black">مراجعة الحضور والمرتبات</h2>
+      <h2 className="font-black">مشاكل الحضور المعلّقة</h2>
       <div className="flex flex-wrap gap-2">
-        <Pill tone={pending.length ? 'amber' : 'green'}>{pending.length} يوم حضور للمراجعة</Pill>
+        <Pill tone={pending.length ? 'amber' : 'green'}>{byEmployee.size} موظف · {pending.length} يوم للمراجعة</Pill>
         <button type="button" className={`rounded-lg px-2 py-1 text-xs font-bold ${IDLE}`} onClick={() => onNavigate('salaries')}>
           موانع المرتبات
         </button>
@@ -4753,33 +4783,54 @@ function AttendanceDecisionOverview({
         </button>
       </div>
       {pending.length ? (
-        <details>
-          <summary className="cursor-pointer text-xs font-bold">عرض كل أيام الحضور للمراجعة</summary>
-          <ul className="mt-2 space-y-2">
-          {pending.map((day) => {
-            const name = names.get(day.staff_id) || 'موظف';
+        <ul className="space-y-2">
+          {visibleEmployees.map(([staffId, days]) => {
+            const name = names.get(staffId) || 'موظف';
+            const first = days[0];
             return (
-              <li key={`${day.staff_id}:${day.date}`} className={`${SOFT} flex flex-wrap items-center justify-between gap-2 p-2 text-xs`}>
-                <div>
-                  <div><b>{name}</b> · {branchLabel(day.branch)} · <bdi>{day.date}</bdi></div>
-                  <div className={MUTED}>{dayStory(day)}</div>
+              <li key={staffId} className={`${SOFT} space-y-2 p-3 text-xs`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div><b>{name}</b> · {branchLabel(first.branch)} · {days.length} يوم</div>
+                  {canReviewDay ? (
+                    <button type="button" className={`min-h-[36px] rounded-lg px-3 font-bold ${BUTTON_TONE.primary}`}
+                      aria-label={`افتح قرارات ${name}`}
+                      onClick={() => onOpenDecision(staffId, first.date)}>
+                      افتح القرار
+                    </button>
+                  ) : null}
                 </div>
-                {canReviewDay ? (
-                  <button type="button" className="font-bold underline"
-                    aria-label={`راجع ${name} يوم ${day.date}`}
-                    onClick={() => setReview({ staffId: day.staff_id, name, date: day.date })}
-                  >
-                    افتح اليوم
-                  </button>
+                <p className={MUTED}><bdi>{first.date}</bdi> · {dayStory(first)}</p>
+                {days.length > 1 ? (
+                  <details>
+                    <summary className="cursor-pointer font-bold">باقي الأيام ({days.length - 1})</summary>
+                    <ul className="mt-2 space-y-1">
+                      {days.slice(1).map((day) => (
+                        <li key={day.date} className="flex flex-wrap items-center justify-between gap-2">
+                          <span><bdi>{day.date}</bdi> · {dayStory(day)}</span>
+                          {canReviewDay ? (
+                            <button type="button" className="min-h-[36px] font-bold underline"
+                              aria-label={`افتح قرار ${name} يوم ${day.date}`}
+                              onClick={() => onOpenDecision(staffId, day.date)}>
+                              افتح القرار
+                            </button>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
                 ) : null}
               </li>
             );
           })}
-          </ul>
-        </details>
+        </ul>
+      ) : <p className={`text-xs ${MUTED}`}>مفيش أيام حضور معلّقة في النطاق ده.</p>}
+      {employeesWithIssues.length > 5 ? (
+        <button type="button" className={`rounded-lg px-3 py-2 text-xs font-bold ${IDLE}`}
+          onClick={() => setShowAll((open) => !open)}>
+          {showAll ? 'عرض أول ٥ موظفين' : `عرض كل الموظفين (${employeesWithIssues.length})`}
+        </button>
       ) : null}
       {canReviewDay ? <WeeklyAttendanceReview onSaved={onDecisionSaved} /> : null}
-      <DayReviewSheet review={review} onClose={() => setReview(null)} onDecisionSaved={onDecisionSaved} />
     </section>
   );
 }
@@ -5508,9 +5559,122 @@ function QuickShiftChange({
   );
 }
 
+function DevicePunchCorrection({ day, onSaved }: {
+  day: DrWaelDay;
+  onSaved: () => void;
+}) {
+  const [punches, setPunches] = useState<DrWaelPunch[] | null>(null);
+  const [selected, setSelected] = useState('');
+  const [reason, setReason] = useState('');
+  const [replaceManual, setReplaceManual] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const punch = punches?.find((row) => row.event_id === selected);
+  const isCheckout = (value?: string | null) => value === 'check_out' || value === 'out';
+  const correctedType = isCheckout(punch?.interpreted_type || punch?.punch_type) ? 'check_in' : 'check_out';
+
+  const open = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const rows = await fetchDrWaelDayPunches(day.date);
+      setPunches(rows.filter((row) => row.staff_id === day.staff_id && row.event_id &&
+        ['accepted', 'manual_review'].includes(row.interpretation_status || '') &&
+        ['check_in', 'check_out', 'in', 'out'].includes(row.interpreted_type || row.punch_type || '')));
+    } catch {
+      setError('تعذّر تحميل بصمات الجهاز. جرّب تاني.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = async () => {
+    if (!punch?.event_id || !reason.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const { error: writeError } = await supabase.rpc('dr_wael_correct_device_punch_v1', {
+        p_staff_id: day.staff_id,
+        p_date: day.date,
+        p_event_id: punch.event_id,
+        p_new_type: correctedType,
+        p_replace_manual: replaceManual,
+        p_reason: reason.trim(),
+      });
+      if (writeError) {
+        const message = writeError.message;
+        const label = message.includes('punch_correction_manual_confirmation')
+          ? 'فيه تسجيل يدوي من نفس النوع. راجعه واختار الاستبدال لو كان بديل للبصمة دي.'
+          : message.includes('punch_correction_credit_needs_review') || message.includes('punch_correction_manual_not_unique')
+            ? 'التسجيل اليدوي محتاج مراجعة قبل الاستبدال.'
+            : message.includes('cycle_locked')
+              ? 'دورة المرتبات مقفولة.'
+              : 'التصحيح ما اتحفظش. حدّث اليوم وراجع الحالة والصلاحيات.';
+        setError(label);
+        return;
+      }
+      setPunches(null);
+      setSelected('');
+      setReason('');
+      setReplaceManual(false);
+      onSaved();
+    } catch {
+      setError('تعذّر التحقق من الحفظ. حدّث اليوم قبل إعادة المحاولة.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={`${SOFT} space-y-2 p-3 text-xs`}>
+      {punches === null ? (
+        <button type="button" disabled={busy} className="min-h-[36px] font-bold underline"
+          onClick={() => void open()}>
+          {busy ? 'جارٍ تحميل البصمات…' : 'صحّح اتجاه بصمة الجهاز'}
+        </button>
+      ) : punches.length ? (
+        <>
+          <label className="block">
+            بصمة الجهاز
+            <select value={selected} disabled={busy} onChange={(event) => {
+              setSelected(event.target.value);
+              setReplaceManual(false);
+            }} className={`ms-2 max-w-full rounded-lg p-2 ${IDLE}`}>
+              <option value="">اختار البصمة</option>
+              {punches.map((row) => (
+                <option key={row.event_id} value={row.event_id}>
+                  {cairoTime(row.punch_time)} · {isCheckout(row.interpreted_type || row.punch_type) ? 'انصراف' : 'حضور'}
+                </option>
+              ))}
+            </select>
+          </label>
+          {punch ? (
+            <>
+              <p>التصحيح: {cairoTime(punch.punch_time)} · <b>{correctedType === 'check_in' ? 'حضور' : 'انصراف'}</b></p>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={replaceManual} disabled={busy}
+                  onChange={(event) => setReplaceManual(event.target.checked)} />
+                استبدل البصمة اليدوية البديلة من نفس النوع واسترجع رصيدها
+              </label>
+              <input aria-label="سبب تصحيح البصمة" placeholder="سبب التصحيح" value={reason} disabled={busy}
+                onChange={(event) => setReason(event.target.value)} className={`w-full rounded-lg p-2 ${IDLE}`} />
+              <button type="button" disabled={busy || !reason.trim()} onClick={() => void save()}
+                className={`min-h-[36px] rounded-lg px-3 font-bold disabled:opacity-50 ${BUTTON_TONE.primary}`}>
+                {busy ? 'جارٍ الحفظ…' : 'احفظ تصحيح البصمة'}
+              </button>
+            </>
+          ) : null}
+        </>
+      ) : <p>مفيش بصمة جهاز قابلة للتصحيح في اليوم ده.</p>}
+      {error ? <p role="alert" className={TONES.red}>{error}</p> : null}
+    </div>
+  );
+}
+
 function QuickDecisions({
   days,
   focus,
+  preferredDate,
   cycleStart,
   cycleEnd,
   onClearFocus,
@@ -5527,6 +5691,7 @@ function QuickDecisions({
   days: DrWaelDay[];
   /** One employee picked: all his open days, the clear ones too, come one by one. */
   focus: DrWaelEmployee | null;
+  preferredDate?: string;
   cycleStart: string;
   cycleEnd: string;
   onClearFocus: () => void;
@@ -5637,7 +5802,9 @@ function QuickDecisions({
     ...askAll.filter((item) => !skipped.includes(key(item.day))),
     ...skipped.flatMap((k) => askAll.filter((item) => key(item.day) === k)),
   ];
-  const current = ask[0];
+  const current = ask.find((item) =>
+    item.day.date === preferredDate && !skipped.includes(key(item.day))
+  ) ?? ask[0];
   const left = clear.length + ask.length;
   const total = left + handled;
 
@@ -5897,6 +6064,10 @@ function QuickDecisions({
             ) : null}
           </div>
           ) : null}
+          <DevicePunchCorrection key={key(current.day)} day={current.day} onSaved={() => {
+            setShiftChanged('اتحفظ تصحيح البصمة. راجع النتيجة بعد التحديث.');
+            onReload();
+          }} />
           <QuickShiftChange
             key={key(current.day)}
             staffId={current.day.staff_id}
@@ -6517,7 +6688,7 @@ function SalariesTab({
   today,
   search,
   preview,
-  onAttendanceSaved,
+  onOpenDecision,
 }: {
   cycle: string;
   employees: DrWaelEmployee[];
@@ -6528,10 +6699,9 @@ function SalariesTab({
   today: string;
   search: string;
   preview: { current: PayrollPreview | null };
-  onAttendanceSaved: () => void;
+  onOpenDecision: (staffId: string, date?: string) => void;
 }) {
   const canReviewDay = useDayReviewAccess();
-  const [review, setReview] = useState<DayReview | null>(null);
   const [allRows, setRows] = useState<PayrollRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [exportProgress, setExportProgress] = useState<number | null>(null);
@@ -6757,8 +6927,8 @@ function SalariesTab({
   const pendingDaysByStaff = useMemo(() => {
     const result = new Map<string, DrWaelDay[]>();
     for (const day of attendanceDays) {
-      // Match the pending-day predicate and Cairo cutoff in delivery payroll.
-      if (day.date > today || (day.status !== 'pending_review' && !day.review)) continue;
+      // The inline decision queue handles completed shifts awaiting review.
+      if (day.date >= today || day.status === 'approved' || !day.review) continue;
       const days = result.get(day.staff_id) ?? [];
       days.push(day);
       result.set(day.staff_id, days);
@@ -6973,10 +7143,27 @@ function SalariesTab({
                 >
                   <Td className="font-bold text-indigo-600 dark:text-indigo-400">
                     {row ? (
-                      <button type="button" className="text-right hover:underline" onClick={() => setSelected(staffId)}>
+                      <button type="button" className="text-right hover:underline"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (canReviewDay && pendingDaysByStaff.has(staffId)) onOpenDecision(staffId);
+                          else setSelected(staffId);
+                        }}>
                         {byId.get(staffId)?.name}
                       </button>
                     ) : byId.get(staffId)?.name}
+                    {row && canReviewDay && pendingDaysByStaff.has(staffId) ? (
+                      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs">
+                        <button type="button" className="font-bold underline"
+                          onClick={(event) => { event.stopPropagation(); onOpenDecision(staffId); }}>
+                          اعتماد المعلّقات ({pendingDaysByStaff.get(staffId)?.length})
+                        </button>
+                        <button type="button" className={MUTED}
+                          onClick={(event) => { event.stopPropagation(); setSelected(staffId); }}>
+                          كشف المرتب
+                        </button>
+                      </div>
+                    ) : null}
                     {byId.get(staffId)?.active === false ? (
                       <span className="ms-1 align-middle"><Pill tone="gray">ساب الشغل</Pill></span>
                     ) : null}
@@ -7037,7 +7224,7 @@ function SalariesTab({
                                             aria-label={`راجع حضور ${name} يوم ${day.date}`}
                                             onClick={(event) => {
                                               event.stopPropagation();
-                                              setReview({ staffId, name, date: day.date });
+                                              onOpenDecision(staffId, day.date);
                                             }}
                                           >
                                             راجع <bdi>{day.date}</bdi>
@@ -7133,11 +7320,6 @@ function SalariesTab({
           ) : null}
         </SheetContent>
       </Sheet>
-      <DayReviewSheet
-        review={review}
-        onClose={() => setReview(null)}
-        onDecisionSaved={onAttendanceSaved}
-      />
     </div>
   );
 }
