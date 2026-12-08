@@ -80,3 +80,11 @@ describe('customer names saved as numbers', () => {
     expect(cleanCustomerName('ا محمد سمير', '12')).toBe('ا محمد سمير');
   });
 });
+
+describe('customers who do not answer', () => {
+  it('suggests WhatsApp after two calls with no answer', () => {
+    expect(watchOut({ calls: 2 })).toBe('📵 مابيردش: ابعتيله واتساب');
+    expect(watchOut({ calls: 2, answered: 1 })).toBe('');
+    expect(watchOut({ calls: 1 })).toBe('');
+  });
+});

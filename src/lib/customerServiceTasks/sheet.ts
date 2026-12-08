@@ -179,6 +179,8 @@ export function watchOut(c?: SheetContext): string {
   if (!c) return '';
   const lines: string[] = [];
   if (c.vip) lines.push('⭐ عميل مهم');
+  // مكالمتين أو أكتر من غير رد: التليفون مش طريقه، الواتساب أحسن.
+  if ((c.calls ?? 0) >= 2 && !c.answered) lines.push('📵 مابيردش: ابعتيله واتساب');
   if (c.complaint)
     lines.push(
       `⚠ شكوى مفتوحة: ${c.complaint.length > 50 ? `${c.complaint.slice(0, 49)}…` : c.complaint}`
