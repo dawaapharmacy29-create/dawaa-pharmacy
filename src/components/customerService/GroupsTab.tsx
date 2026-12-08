@@ -827,13 +827,13 @@ function RequestOutcomes({ from, to, branch }: { from: string; to: string; branc
             {b.branch} · {b.total} طلب
           </div>
           <div>
-            اشترى بعد الطلب في ٣ أيام: {b.bought_3d} ({pct(b.bought_3d, b.total)}) · في أسبوع:{' '}
+            شراء عام بعد الطلب في ٣ أيام (ليس إثباتًا لبيع الصنف): {b.bought_3d} ({pct(b.bought_3d, b.total)}) · في أسبوع:{' '}
             {b.bought_7d} ({pct(b.bought_7d, b.total)})
           </div>
           <div>
-            اتكلمناله لأنه مااشتراش: {b.followed}
+            نتيجة متابعة خدمة العملاء: {b.followed}
             {b.followed
-              ? ` — وصله ${b.got_it} · هيشتري/أوردر ${b.will_buy} · مش محتاجه ${b.not_needed} · مردش ${b.no_answer}`
+              ? ` — أفاد بالاستلام ${b.got_it} · هيشتري/أوردر ${b.will_buy} · مش محتاجه ${b.not_needed} · مردش ${b.no_answer}`
               : ''}
           </div>
           {b.item_missing || b.other_pharmacy ? (
@@ -841,9 +841,8 @@ function RequestOutcomes({ from, to, branch }: { from: string; to: string; branc
               الصنف ماكانش موجود: {b.item_missing} · جابه من صيدلية تانية: {b.other_pharmacy}
             </div>
           ) : null}
-          <div className="opacity-70">
-            لسه مانعرفش حصل إيه: {b.open_unknown} (بيدخلوا شيت خدمة العملاء بعد ٣ أيام من الطلب)
-          </div>
+          <div className="mt-2 border-t pt-2">إغلاق مؤكد بمطابقة جميع الأصناف: {b.verified_delivered} ({pct(b.verified_delivered,b.total)}) · إغلاق سابق دون دليل مطابق: {b.reported_delivered}</div>
+          <div className="opacity-70">طلبات مفتوحة: {b.open_requests} · نتيجة غير معروفة حسب المؤشرات القديمة: {b.open_unknown}</div>
         </div>
       ))}
     </div>
@@ -1059,21 +1058,8 @@ function RequestsSection({
       if (r.tasks) onTasksAdded?.();
       setPicked(new Set());
       setEditing(null);
-      // بنعدّل الصفوف في مكانها من غير ما نحمّل القايمة تاني.
-      const by = new Map(list.map((u) => [u.fingerprint, u]));
-      setRows((prev) =>
-        (prev ?? []).map((row) => {
-          const u = by.get(row.fingerprint);
-          if (!u) return row;
-          return {
-            ...row,
-            ...(u.status ? { status: u.status } : {}),
-            ...(u.items ? { items: u.items } : {}),
-            ...(u.note !== undefined ? { status_note: u.note } : {}),
-            notify_task: row.notify_task || u.status === 'available',
-          };
-        })
-      );
+      // اقرأ الحالة الحقيقية والمهمة من السيرفر بعد الحفظ.
+      await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -1238,7 +1224,7 @@ function RequestsSection({
         <Panel>
           <SectionTitle
             title="متابعة الطلبات"
-            subtitle="جديد ← بنوفره ← اتوفر (بيعمل مهمة تبليغ في الشيت) ← العميل اتبلغ ← اتسلم. العميل اللي مااشتراش في ٣ أيام بيدخل شيت خدمة العملاء يتسأل الطلب وصله ولا لأ."
+            subtitle="تسجيل الطلب ← مراجعة الصنف والكمية والعميل والرصيد من مركز المخزون ← مهمة التبليغ ← تسجيل نتيجة التواصل. الإغلاق المؤكد من متابعة التوفير والبيع بعد مطابقة البنود بالفاتورة."
           />
           <RequestOutcomes from={from} to={to} branch={branch} />
           <button
@@ -1659,8 +1645,8 @@ function RequestRow({
             <span className="mt-1 block opacity-70">ملاحظة: {r.status_note}</span>
           ) : null}
           {r.bought_at ? (
-            <span className="mt-1 block text-[var(--dawaa-status-success-text)]">
-              اشترى بعدها يوم {r.bought_at}
+            <span className="mt-1 block opacity-75">
+              شراء عام بعد الطلب يوم {r.bought_at} (ليس دليل بيع الصنف)
               {r.bought_net ? ` (${Math.round(r.bought_net)} ج)` : ''}
             </span>
           ) : null}

@@ -331,7 +331,7 @@ export const REQUEST_STATUSES = {
   sourcing: 'بنوفره',
   available: 'اتوفر',
   notified: 'العميل اتبلغ',
-  delivered: 'اتسلم',
+  delivered: 'إغلاق الطلب',
   cancelled: 'اتلغى',
 } as const;
 export type RequestStatus = keyof typeof REQUEST_STATUSES;
@@ -378,6 +378,9 @@ export type RequestOutcomeBranch = {
   item_missing: number;
   other_pharmacy: number;
   delivered: number;
+  verified_delivered: number;
+  reported_delivered: number;
+  open_requests: number;
   cancelled: number;
   open_unknown: number;
 };
@@ -405,6 +408,9 @@ export async function loadRequestOutcomes(
     item_missing: num(b.item_missing),
     other_pharmacy: num(b.other_pharmacy),
     delivered: num(b.delivered),
+    verified_delivered: num(b.verified_delivered),
+    reported_delivered: num(b.reported_delivered),
+    open_requests: num(b.open_requests),
     cancelled: num(b.cancelled),
     open_unknown: num(b.open_unknown),
   }));
