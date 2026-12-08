@@ -669,6 +669,11 @@ export default function DrWaelFingerprints() {
     () => (scoped?.employees || []).filter((e) => matches(branch, e.branch)),
     [scoped, branch]
   );
+  const decisionDays = useMemo(
+    () => (scoped?.days || []).filter((day) => matches(branch, day.branch)
+      && (!decisionTarget || day.staff_id === decisionTarget.staffId)),
+    [scoped, branch, decisionTarget]
+  );
   const reviewStaffIds = useMemo(
     () => branch === 'الكل' ? found : new Set(employees.map((employee) => employee.staff_id)),
     [branch, found, employees]
@@ -762,7 +767,7 @@ export default function DrWaelFingerprints() {
                 </button>
               </div>
             </div>
-            <nav className="grid grid-cols-4 gap-1" aria-label="أقسام البصمات">
+            <nav className="grid grid-cols-2 gap-1 sm:grid-cols-4" aria-label="أقسام البصمات">
               {ATTENDANCE_SECTIONS.map(({ label, views }) => {
                 const key = views[0][0];
                 return (
@@ -793,7 +798,7 @@ export default function DrWaelFingerprints() {
             <Chips
               label="الفرع"
               value={branch}
-              onChange={setBranch}
+              onChange={(next) => { setDecisionTarget(null); setBranch(next); }}
               options={[
                 ['الكل', 'كل الفروع'],
                 ...data.branches.map((b) => [b, branchLabel(b)] as const),
@@ -852,8 +857,7 @@ export default function DrWaelFingerprints() {
         {tab === 'quick' ? (
           <section ref={decisionPanel} tabIndex={-1} aria-label="الاعتماد المباشر" className="scroll-mt-4 focus:outline-none">
             <QuickDecisions
-              days={scoped.days.filter((day) => matches(branch, day.branch) &&
-                (!decisionTarget || day.staff_id === decisionTarget.staffId))}
+              days={decisionDays}
               focus={decisionTarget ? names.get(decisionTarget.staffId) || null :
                 found && found.size === 1 ? names.get([...found][0]) || null : null}
               preferredDate={decisionTarget?.date}
@@ -866,9 +870,10 @@ export default function DrWaelFingerprints() {
               today={data.today}
               readings={readings}
               profiles={profiles}
-              names={new Map(data.employees.map((e) => [e.staff_id, e]))}
+              names={names}
               credit={credit}
               missingLimit={ledger?.missing_limit ?? 2}
+              evidenceReady={Boolean(ledger && openPunches) && !loading}
               olderCount={
                 isCurrent
                   ? (openPunches?.days || []).filter((d) => d.date < data.cycle_start).length
@@ -4769,10 +4774,28 @@ function AttendanceDecisionOverview({
   }
   const employeesWithIssues = [...byEmployee.entries()];
   const [showAll, setShowAll] = useState(false);
-  const visibleEmployees = showAll ? employeesWithIssues : employeesWithIssues.slice(0, 5);
+  const visibleEmployees = showAll ? employeesWithIssues : employeesWithIssues.slice(0, 3);
   return (
     <section className={`${CARD} mx-auto max-w-2xl space-y-3 p-4`}>
-      <h2 className="font-black">مشاكل الحضور المعلّقة</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-black">مركز مراجعة الحضور</h2>
+          <p className={`mt-1 text-xs ${MUTED}`}>النطاق الحالي · القرارات حتى أمس</p>
+        </div>
+        <Pill tone={pending.length ? 'amber' : 'green'}>{pending.length ? 'يحتاج متابعة' : 'لا توجد معلقات'}</Pill>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <Kpi label="أيام معلقة" value={String(pending.length)} tone={pending.length ? 'amber' : 'green'} />
+        <Kpi label="موظفون يحتاجون مراجعة" value={String(byEmployee.size)} tone="violet" />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" className={`min-h-[44px] rounded-xl p-2 text-xs font-bold ${IDLE}`} onClick={() => onNavigate('overtime')}>
+          <Clock className="mx-auto mb-1" size={16} /> مراجعة الأوفر تايم
+        </button>
+        <button type="button" className={`min-h-[44px] rounded-xl p-2 text-xs font-bold ${IDLE}`} onClick={() => onNavigate('dashboard')}>
+          <Users className="mx-auto mb-1" size={16} /> الموجودون الآن
+        </button>
+      </div>
       <div className="flex flex-wrap gap-2">
         <Pill tone={pending.length ? 'amber' : 'green'}>{byEmployee.size} موظف · {pending.length} يوم للمراجعة</Pill>
         <button type="button" className={`rounded-lg px-2 py-1 text-xs font-bold ${IDLE}`} onClick={() => onNavigate('salaries')}>
@@ -4824,10 +4847,10 @@ function AttendanceDecisionOverview({
           })}
         </ul>
       ) : <p className={`text-xs ${MUTED}`}>مفيش أيام حضور معلّقة في النطاق ده.</p>}
-      {employeesWithIssues.length > 5 ? (
+      {employeesWithIssues.length > 3 ? (
         <button type="button" className={`rounded-lg px-3 py-2 text-xs font-bold ${IDLE}`}
           onClick={() => setShowAll((open) => !open)}>
-          {showAll ? 'عرض أول ٥ موظفين' : `عرض كل الموظفين (${employeesWithIssues.length})`}
+          {showAll ? 'عرض أول ٣ موظفين' : `عرض كل الموظفين (${employeesWithIssues.length})`}
         </button>
       ) : null}
       {canReviewDay ? <WeeklyAttendanceReview onSaved={onDecisionSaved} /> : null}
@@ -5685,6 +5708,7 @@ function QuickDecisions({
   names,
   credit,
   missingLimit,
+  evidenceReady,
   olderCount,
   onOlder,
   onReload,
@@ -5702,6 +5726,7 @@ function QuickDecisions({
   names: Map<string, DrWaelEmployee>;
   credit: Map<string, DrWaelCreditRow>;
   missingLimit: number;
+  evidenceReady: boolean;
   olderCount: number;
   onOlder: (() => void) | null;
   onReload: () => void;
@@ -5715,35 +5740,43 @@ function QuickDecisions({
   const [origins, setOrigins] = useState<Record<string, ShiftOrigin>>({});
   const [shiftChanged, setShiftChanged] = useState<string | null>(null);
   const inFlight = useRef(new Set<string>());
+  const bulkRunning = useRef(false);
   const refreshTimer = useRef<number | null>(null);
   const key = (day: DrWaelDay) => `${day.staff_id}-${day.date}`;
   // Days the automatic decider left with a reason; read again only when the set of open days changes (the
   // days array is rebuilt on every render of the page, its content is not).
   const [holds, setHolds] = useState<Map<string, DrWaelAutoHold>>(new Map());
+  const [holdsFor, setHoldsFor] = useState<string | null>(null);
+  const [holdsFailed, setHoldsFailed] = useState(false);
+  const [holdsRetry, setHoldsRetry] = useState(0);
   const openDays = useMemo(
     () =>
       days
-        .map((day) => `${day.staff_id}-${day.date}`)
+        .filter((day) => day.review && day.status !== 'approved' && day.date < today)
+        .map((day) => `${day.staff_id}-${day.date}-${day.resolution}-${day.punches}-${day.first_in}-${day.last_out}`)
         .sort()
         .join(','),
-    [days]
+    [days, today]
   );
   useEffect(() => {
     let live = true;
+    setHoldsFor(null);
+    setHoldsFailed(false);
     fetchDrWaelAutoHolds()
       .then((rows) => {
-        if (live)
-          setHolds(
-            new Map(rows.filter((row) => row.kind === 'day').map((row) => [`${row.staff_id}-${row.date}`, row]))
-          );
+        if (live) {
+          setHolds(new Map(rows.filter((row) => row.kind === 'day').map((row) => [`${row.staff_id}-${row.date}`, row])));
+          setHoldsFor(openDays);
+        }
       })
       .catch(() => {
-        if (live) setHolds(new Map());
+        if (live) setHoldsFailed(true);
       });
     return () => {
       live = false;
     };
-  }, [openDays]);
+  }, [openDays, holdsRetry]);
+  const bulkReady = evidenceReady && holdsFor === openDays && !holdsFailed;
 
   // Fresh data has the final word, except for what is still saving.
   useEffect(() => {
@@ -5793,10 +5826,16 @@ function QuickDecisions({
       ),
     [days, today, readings, flexible, credit, missingLimit, stopped, holds]
   );
+  // Prioritize conflicting evidence and unresolved holds; otherwise oldest cases first.
+  // This changes queue order only, never the underlying attendance/payroll decision.
+  const priority = (item: QuickItem) =>
+    item.day.resolution === 'schedule_conflict' || item.day.resolution === 'needs_event_review' ? 0
+      : holds.has(key(item.day)) ? 1
+      : item.group === 'forgot' || item.group === 'shift' ? 2 : 3;
   const planClear = focus ? [] : plan.clear;
   const planAsk = focus
     ? [...plan.clear, ...plan.ask].sort((a, b) => a.day.date.localeCompare(b.day.date))
-    : plan.ask;
+    : [...plan.ask].sort((a, b) => priority(a) - priority(b) || a.day.date.localeCompare(b.day.date));
   const clear = planClear.filter((item) => !done[key(item.day)]);
   const askAll = planAsk.filter((item) => !done[key(item.day)]);
   const ask = [
@@ -5809,7 +5848,7 @@ function QuickDecisions({
   const left = clear.length + ask.length;
   const total = left + handled;
 
-  const run = async (item: QuickItem, action: QuickAction) => {
+  const run = async (item: QuickItem, action: QuickAction, refresh = true) => {
     const k = key(item.day);
     if (inFlight.current.has(k)) return false;
     inFlight.current.add(k);
@@ -5834,8 +5873,10 @@ function QuickDecisions({
         await decideQuickDay(item.day.staff_id, item.day.date, action.decision);
       }
       setHandled((n) => n + 1);
-      if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
-      refreshTimer.current = window.setTimeout(onReload, 2500);
+      if (refresh) {
+        if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
+        refreshTimer.current = window.setTimeout(onReload, 2500);
+      }
       return true;
     } catch (e) {
       setDone((d) => {
@@ -5851,16 +5892,27 @@ function QuickDecisions({
   };
 
   const runClear = async () => {
+    if (!bulkReady || bulkRunning.current || inFlight.current.size) return;
+    bulkRunning.current = true;
+    if (refreshTimer.current) {
+      window.clearTimeout(refreshTimer.current);
+      refreshTimer.current = null;
+    }
     setConfirming(false);
     const items = clear;
     setBulk({ at: 0, total: items.length });
     let at = 0;
-    for (const item of items) {
-      if (item.primary) await run(item, item.primary);
-      at += 1;
-      setBulk({ at, total: items.length });
+    try {
+      for (const item of items) {
+        if (item.primary) await run(item, item.primary, false);
+        at += 1;
+        setBulk({ at, total: items.length });
+      }
+    } finally {
+      bulkRunning.current = false;
+      setBulk(null);
+      onReload();
     }
-    setBulk(null);
   };
 
   const groups = (Object.keys(QUICK_GROUPS) as QuickGroup[])
@@ -5911,6 +5963,13 @@ function QuickDecisions({
         ) : null}
       </div>
 
+      {!bulkReady && !bulk && left > 0 ? (
+        <div role="status" className={`rounded-xl p-3 text-xs font-bold ${TONES.amber}`}>
+          {holdsFailed ? 'تعذر قراءة أسباب إيقاف القرارات التلقائية. الاعتماد المجمع متوقف احتياطياً.'
+            : 'جارٍ استكمال أدلة البصمات والكريديت قبل إتاحة الاعتماد المجمع.'}
+          {holdsFailed ? <button type="button" className="ms-2 underline" onClick={() => setHoldsRetry((n) => n + 1)}>إعادة المحاولة</button> : null}
+        </div>
+      ) : null}
       {clear.length || bulk ? (
         <section className={`${CARD} space-y-3 border-r-4 border-r-emerald-400 p-4`}>
           <div>
@@ -5942,6 +6001,7 @@ function QuickDecisions({
                     {actionText(item.primary)}
                   </div>
                   <p className={MUTED}>{dayStory(item.day)}</p>
+                  {item.why ? <p className={`text-xs font-bold ${TONES.amber}`}>{item.why}</p> : null}
                   {item.primary?.type === 'shift' ? (
                     <OriginChips
                       value={origins[key(item.day)] || null}
@@ -5960,7 +6020,7 @@ function QuickDecisions({
                 <>
                   <button
                     type="button"
-                    disabled={unanswered > 0}
+                    disabled={unanswered > 0 || !bulkReady || inFlight.current.size > 0}
                     onClick={() => void runClear()}
                     className={`min-h-[44px] flex-1 rounded-xl px-4 text-sm font-bold disabled:opacity-50 ${BUTTON_TONE.primary}`}
                   >
@@ -5980,7 +6040,8 @@ function QuickDecisions({
                 <button
                   type="button"
                   onClick={() => setConfirming(true)}
-                  className={`min-h-[44px] flex-1 rounded-xl px-4 text-sm font-bold ${BUTTON_TONE.primary}`}
+                  disabled={!bulkReady || inFlight.current.size > 0}
+                  className={`min-h-[44px] flex-1 rounded-xl px-4 text-sm font-bold disabled:opacity-50 ${BUTTON_TONE.primary}`}
                 >
                   شوف ونفّذ
                 </button>
@@ -6005,7 +6066,7 @@ function QuickDecisions({
           {shiftChanged}
         </div>
       ) : null}
-      {current ? (
+      {current && !bulk ? (
         <section className={`${CARD} space-y-3 border-r-4 border-r-violet-400 p-4`}>
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-xs font-bold text-violet-700 dark:text-violet-300">
