@@ -54,6 +54,8 @@ import {
   applyAutoHolds,
   type DrWaelAutoHold,
   quickPlan,
+  orderQuickReview,
+  quickReviewEvidenceKey,
   QUICK_SMALL_MINUTES,
   type QuickAction,
   type QuickGroup,
@@ -526,6 +528,7 @@ export default function DrWaelFingerprints() {
   const request = useRef(0);
   // Set once the cycle-independent extras have been read, so a period switch reads only that period's data.
   const loadedOnce = useRef(false);
+  const [evidenceComplete, setEvidenceComplete] = useState(false);
 
   const loadInsights = useCallback(async () => {
     try {
@@ -541,7 +544,10 @@ export default function DrWaelFingerprints() {
       const id = ++request.current;
       const current = () => id === request.current;
       setLoading(true);
+      setEvidenceComplete(false);
       setError(null);
+      setLedger(null);
+      if (scope === 'all') setOpenPunches(null);
       // The fingerprints come first and alone: firing the seven page reads together made each one wait on the
       // others (up to 18 s on a busy database). The extras follow two at a time once the page is on screen; if
       // one fails the page still works without it. Smart insights, shift patterns and open punches do not
@@ -556,6 +562,7 @@ export default function DrWaelFingerprints() {
               ? 'الصفحة دي للمدير العام ود. وائل بس.'
               : 'تعذر تحميل البصمات؛ حاول تاني.'
           );
+        return;
       } finally {
         if (current()) setLoading(false);
       }
@@ -601,7 +608,10 @@ export default function DrWaelFingerprints() {
         while (extras.length && current()) await extras.shift()!();
       };
       await Promise.all([worker(), worker()]);
-      if (scope === 'all' && current()) loadedOnce.current = true;
+      if (current()) {
+        if (scope === 'all') loadedOnce.current = true;
+        setEvidenceComplete(true);
+      }
     },
     [loadInsights]
   );
@@ -873,7 +883,7 @@ export default function DrWaelFingerprints() {
               names={names}
               credit={credit}
               missingLimit={ledger?.missing_limit ?? 2}
-              evidenceReady={Boolean(ledger && openPunches) && !loading}
+              evidenceReady={evidenceComplete && ledger?.month_cycle === data.month_cycle && Boolean(openPunches) && !loading && !error}
               olderCount={
                 isCurrent
                   ? (openPunches?.days || []).filter((d) => d.date < data.cycle_start).length
@@ -5749,15 +5759,7 @@ function QuickDecisions({
   const [holdsFor, setHoldsFor] = useState<string | null>(null);
   const [holdsFailed, setHoldsFailed] = useState(false);
   const [holdsRetry, setHoldsRetry] = useState(0);
-  const openDays = useMemo(
-    () =>
-      days
-        .filter((day) => day.review && day.status !== 'approved' && day.date < today)
-        .map((day) => `${day.staff_id}-${day.date}-${day.resolution}-${day.punches}-${day.first_in}-${day.last_out}`)
-        .sort()
-        .join(','),
-    [days, today]
-  );
+  const openDays = useMemo(() => quickReviewEvidenceKey(days, today), [days, today]);
   useEffect(() => {
     let live = true;
     setHoldsFor(null);
@@ -5775,7 +5777,7 @@ function QuickDecisions({
     return () => {
       live = false;
     };
-  }, [openDays, holdsRetry]);
+  }, [openDays, holdsRetry, evidenceReady]);
   const bulkReady = evidenceReady && holdsFor === openDays && !holdsFailed;
 
   // Fresh data has the final word, except for what is still saving.
@@ -5828,14 +5830,10 @@ function QuickDecisions({
   );
   // Prioritize conflicting evidence and unresolved holds; otherwise oldest cases first.
   // This changes queue order only, never the underlying attendance/payroll decision.
-  const priority = (item: QuickItem) =>
-    item.day.resolution === 'schedule_conflict' || item.day.resolution === 'needs_event_review' ? 0
-      : holds.has(key(item.day)) ? 1
-      : item.group === 'forgot' || item.group === 'shift' ? 2 : 3;
   const planClear = focus ? [] : plan.clear;
   const planAsk = focus
     ? [...plan.clear, ...plan.ask].sort((a, b) => a.day.date.localeCompare(b.day.date))
-    : [...plan.ask].sort((a, b) => priority(a) - priority(b) || a.day.date.localeCompare(b.day.date));
+    : orderQuickReview(plan.ask, new Set(holds.keys()));
   const clear = planClear.filter((item) => !done[key(item.day)]);
   const askAll = planAsk.filter((item) => !done[key(item.day)]);
   const ask = [
@@ -5850,7 +5848,7 @@ function QuickDecisions({
 
   const run = async (item: QuickItem, action: QuickAction, refresh = true) => {
     const k = key(item.day);
-    if (inFlight.current.has(k)) return false;
+    if (inFlight.current.has(k) || (refresh && bulkRunning.current)) return false;
     inFlight.current.add(k);
     setDone((d) => ({ ...d, [k]: true }));
     setFailed((f) => {
@@ -5892,7 +5890,7 @@ function QuickDecisions({
   };
 
   const runClear = async () => {
-    if (!bulkReady || bulkRunning.current || inFlight.current.size) return;
+    if (!bulkReady || bulkRunning.current || inFlight.current.size || clear.some((item) => item.primary?.type === 'shift' && !origins[key(item.day)])) return;
     bulkRunning.current = true;
     if (refreshTimer.current) {
       window.clearTimeout(refreshTimer.current);
@@ -5966,7 +5964,7 @@ function QuickDecisions({
       {!bulkReady && !bulk && left > 0 ? (
         <div role="status" className={`rounded-xl p-3 text-xs font-bold ${TONES.amber}`}>
           {holdsFailed ? 'تعذر قراءة أسباب إيقاف القرارات التلقائية. الاعتماد المجمع متوقف احتياطياً.'
-            : 'جارٍ استكمال أدلة البصمات والكريديت قبل إتاحة الاعتماد المجمع.'}
+            : 'أدلة البصمات والكريديت غير مكتملة. انتظر اكتمال التحميل أو حدّث الصفحة قبل الاعتماد المجمع.'}
           {holdsFailed ? <button type="button" className="ms-2 underline" onClick={() => setHoldsRetry((n) => n + 1)}>إعادة المحاولة</button> : null}
         </div>
       ) : null}
@@ -6109,7 +6107,7 @@ function QuickDecisions({
           <div className="grid gap-2 sm:grid-cols-2">
             <button
               type="button"
-              disabled={current.primary.type === 'shift' && !origins[key(current.day)]}
+              disabled={!bulkReady || (current.primary.type === 'shift' && !origins[key(current.day)])}
               onClick={() => current.primary && void run(current, current.primary)}
               className={`min-h-[48px] rounded-xl px-4 text-sm font-bold disabled:opacity-50 ${current.secondary ? '' : 'sm:col-span-2'} ${BUTTON_TONE[current.primary.type === 'decide' ? current.primary.tone : 'primary']}`}
             >
@@ -6118,8 +6116,9 @@ function QuickDecisions({
             {current.secondary ? (
               <button
                 type="button"
+                disabled={!bulkReady}
                 onClick={() => void run(current, current.secondary as QuickAction)}
-                className={`min-h-[48px] rounded-xl px-4 text-sm font-bold ${BUTTON_TONE.neutral}`}
+                className={`min-h-[48px] rounded-xl px-4 text-sm font-bold disabled:opacity-50 ${BUTTON_TONE.neutral}`}
               >
                 {actionText(current.secondary)}
               </button>
