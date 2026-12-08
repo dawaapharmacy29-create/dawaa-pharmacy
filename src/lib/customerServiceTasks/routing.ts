@@ -218,3 +218,26 @@ export function guessName(body: string): string | null {
   }
   return words.length ? words.join(' ') : null;
 }
+
+/** «نطمّن» / general / congrats: nice to make, but never worth her picking the customer by hand. */
+const SOFT_KINDS = new Set<FollowupKind | null>(['health', 'general', 'congrats', null]);
+
+/** The groups item of her day: the follow-ups that matter, the soft ones, and who sends without a code. */
+export function routingSummary(rows: RoutingFollowup[]): {
+  needsCustomer: number;
+  soft: number;
+  noCode: Array<{ doctor: string; n: number }>;
+} {
+  const open = needsDecision(rows);
+  const by = new Map<string, number>();
+  for (const f of open) {
+    const d = (f.doctor ?? '').trim() || '—';
+    by.set(d, (by.get(d) ?? 0) + 1);
+  }
+  const soft = open.filter((f) => SOFT_KINDS.has(f.kind)).length;
+  return {
+    needsCustomer: open.length - soft,
+    soft,
+    noCode: [...by].map(([doctor, n]) => ({ doctor, n })).sort((a, b) => b.n - a.n),
+  };
+}

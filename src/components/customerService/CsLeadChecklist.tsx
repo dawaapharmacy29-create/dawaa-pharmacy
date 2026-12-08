@@ -8,16 +8,19 @@ import {
   loadLeadTicks,
   markLeadItem,
   type LeadItemState,
+  type LeadLive,
   type LeadTicks,
 } from '@/lib/customerServiceTasks/leadChecklist';
+import type { LeadCustomersData } from '@/lib/customerServiceTasks/leadCustomers';
 import {
   cycleStartOf,
   listReviewSamples,
   type ReviewSample,
 } from '@/lib/evaluationLab/reviewSamples';
 import { loadQuality, type QualityData } from '@/lib/customerServiceTasks/quality';
-import { loadRouting, needsDecision } from '@/lib/customerServiceTasks/routing';
+import { loadRouting, routingSummary } from '@/lib/customerServiceTasks/routing';
 import { loadOwnerNotes, unseenNotes } from '@/lib/customerServiceTasks/ownerNotes';
+import { cairoDay } from '@/lib/customerServiceTasks/morningFiles';
 import { useAuth } from '@/hooks/useAuth';
 
 const LeadCustomersCard = lazy(() => import('@/components/customerService/LeadCustomersCard'));
@@ -50,8 +53,21 @@ export default function CsLeadChecklist({
   const [ticks, setTicks] = useState<LeadTicks | null>(null);
   const [quality, setQuality] = useState<QualityData | null>(null);
   const [ownerNotes, setOwnerNotes] = useState<number | null>(null);
-  const [routing, setRouting] = useState<{ needsCustomer: number; stuckRequests: number } | null>(
-    null
+  const [routing, setRouting] = useState<LeadLive['routing'] | null>(null);
+  // The important-customers card loads its own list and tells the checklist (one load, refreshed on each call).
+  const [leadCustomers, setLeadCustomers] = useState<LeadLive['leadCustomers']>(undefined);
+  const onLeadCustomers = useCallback(
+    (d: LeadCustomersData | null) =>
+      setLeadCustomers(
+        d
+          ? {
+              waiting: d.customers.length,
+              complaints: d.customers.filter((c) => c.state === 'complaint').length,
+              calledToday: d.recent.filter((r) => cairoDay(r.created_at) === today).length,
+            }
+          : null
+      ),
+    [today]
   );
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
@@ -71,7 +87,7 @@ export default function CsLeadChecklist({
     setRouting(
       rt.status === 'fulfilled'
         ? {
-            needsCustomer: needsDecision(rt.value.followups).length,
+            ...routingSummary(rt.value.followups),
             stuckRequests: rt.value.requests.reduce((s, r) => s + r.stuck, 0),
           }
         : null
@@ -120,6 +136,7 @@ export default function CsLeadChecklist({
             : null,
         routing: routing ?? (firstLoad ? undefined : null),
         ownerNotes: ownerNotes ?? (firstLoad ? undefined : null),
+        leadCustomers,
         myTasks:
           overview && settings.lead_staff_account_id === settings.me
             ? (() => {
@@ -135,6 +152,7 @@ export default function CsLeadChecklist({
     quality,
     routing,
     ownerNotes,
+    leadCustomers,
     firstLoad,
     settings.members,
     settings.lead_staff_account_id,
@@ -242,16 +260,30 @@ export default function CsLeadChecklist({
                     </div>
                   ))}
             </div>
-            <Link to={item.link} className="btn-primary shrink-0 text-sm">
-              افتح
-            </Link>
+            {item.link.startsWith('#') ? (
+              <button
+                type="button"
+                className="btn-primary shrink-0 text-sm"
+                onClick={() =>
+                  document
+                    .getElementById(item.link.slice(1))
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }
+              >
+                افتح
+              </button>
+            ) : (
+              <Link to={item.link} className="btn-primary shrink-0 text-sm">
+                افتح
+              </Link>
+            )}
           </div>
         );
       })}
 
       {/* العملاء المهمين: تحت الخطوات المفتوحة على طول، عشان دي المكالمات اللي هي بس تعملها. */}
       <Suspense fallback={null}>
-        <LeadCustomersCard today={today} />
+        <LeadCustomersCard today={today} onData={onLeadCustomers} />
       </Suspense>
 
       {finished.length ? (
