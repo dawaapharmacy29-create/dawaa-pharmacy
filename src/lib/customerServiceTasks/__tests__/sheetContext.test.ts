@@ -72,3 +72,11 @@ describe('sheet context columns', () => {
     expect(r.updates.map((u) => [u.id, u.reach])).toEqual([[task.id, 'no_answer']]);
   });
 });
+
+describe('customer names saved as numbers', () => {
+  it('shows the code instead of a number', async () => {
+    const { cleanCustomerName } = await import('../tasks');
+    expect(cleanCustomerName('6.66666666666666e+24', '8812')).toBe('عميل كود 8812');
+    expect(cleanCustomerName('ا محمد سمير', '12')).toBe('ا محمد سمير');
+  });
+});
