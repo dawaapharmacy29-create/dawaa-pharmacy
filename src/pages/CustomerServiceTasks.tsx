@@ -12,6 +12,7 @@ import { cairoToday } from '@/lib/evaluationLab/reviewSamples';
 import {
   buildTodayTasks,
   listTasks,
+  loadSheetContext,
   loadOverview,
   loadTaskSettings,
   reassignTask,
@@ -23,6 +24,7 @@ import {
   type TaskMember,
   type TaskSettings,
 } from '@/lib/customerServiceTasks/api';
+import { loadMyProgress } from '@/lib/customerServiceTasks/focus';
 import {
   OUTCOME_CHOICES,
   REASON_CHOICES,
@@ -164,9 +166,9 @@ export default function CustomerServiceTasks() {
   // رقم فاتورة يتكتب في البحث على طول (جاي من صفحة مشاكل المشتريات).
   const reviewSearch = (searchParams.get('reviewSearch') ?? '').slice(0, 40);
   const askedTab = searchParams.get('tab') as PageTab;
-  // موظفة خدمة العملاء (هاجر/هبه) بتفتح على «شغلي النهارده»: عميل واحد في المرة.
+  // الفريق شغله على الشيت (تحميل، ملء، رفع)، فالصفحة بتفتح عليه. «شغلي النهارده» متخفية من القايمة (الملف باقي).
   const isMember = !!settings?.members.some((m) => m.staff_account_id === settings.me);
-  const homeTab: PageTab = csOnly ? 'lead' : isMember ? 'focus' : 'mine';
+  const homeTab: PageTab = csOnly ? 'lead' : 'mine';
   const tab: PageTab =
     PAGE_TABS.includes(askedTab) &&
     !(csOnly && purchaseTabs.includes(askedTab)) &&
@@ -212,7 +214,6 @@ export default function CustomerServiceTasks() {
   ];
   // الأهم الأول: التشيك ليست والشيت والجروبات، والباقي بعدهم في نفس السطر.
   const allTabs: Array<{ key: string; label: string; href?: string }> = [
-    ...(isMember ? [{ key: 'focus', label: 'شغلي النهارده' }] : []),
     ...(settings.can_manage
       ? [
           { key: 'lead', label: 'التشيك ليست' },
@@ -236,7 +237,9 @@ export default function CustomerServiceTasks() {
           { key: 'incubation', label: 'الحضانة' },
         ]
       : []),
-    ...(checkPermission('view_reviews') ? [{ key: 'conversations', label: 'محادثات العملاء' }] : []),
+    ...(checkPermission('view_reviews')
+      ? [{ key: 'conversations', label: 'محادثات العملاء' }]
+      : []),
     { key: 'competition', label: 'المسابقة والكريديت' },
     ...(isTopManager ? [{ key: 'errors', label: 'أخطاء التسجيل' }] : []),
     ...(settings.can_manage
@@ -477,7 +480,24 @@ function SheetTab({
         toast.warning(`شيت العملاء الجداد ماتحملش: ${e instanceof Error ? e.message : String(e)}`);
         return [];
       });
-      const blob = await buildTaskWorkbook(tasks, today, whoName, onboarding);
+      const [context, progress] = await Promise.all([
+        loadSheetContext(tasks.map((t) => t.id)).catch((e) => {
+          toast.warning(`تفاصيل العملاء ماتحملتش: ${e instanceof Error ? e.message : String(e)}`);
+          return {};
+        }),
+        all ? Promise.resolve(null) : loadMyProgress(who).catch(() => null),
+      ]);
+      const progressLine = progress?.week_contacted
+        ? `الأسبوع ده كلمتي ${progress.week_contacted} عميل · ${progress.week_returned} منهم رجعوا اشتروا`
+        : '';
+      const blob = await buildTaskWorkbook(
+        tasks,
+        today,
+        whoName,
+        onboarding,
+        context,
+        progressLine
+      );
       downloadBlob(blob, `مهام خدمة العملاء - ${whoName} - ${today}.xlsx`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -546,10 +566,7 @@ function SheetTab({
     <div className="space-y-4">
       {/* مسئولة خدمة العملاء مابتكودش ولا بتبعت ترحيب ولا بتصدّر محادثات (صاحب الصيدلية 2026-12-05): ده شغل الفريق. */}
       {who === settings.me && !csOnly ? (
-        <MorningChecklist
-          tasks={tasks}
-          canReviewConversations={canReviewConversations}
-        />
+        <MorningChecklist tasks={tasks} canReviewConversations={canReviewConversations} />
       ) : null}
       <Panel>
         <SectionTitle
@@ -734,7 +751,9 @@ function SheetTab({
                             <button
                               type="button"
                               className="font-bold text-[var(--dawaa-theme-primary)] underline-offset-2 hover:underline"
-                              onClick={() => setFileOf({ branch: t.branch, code: t.customer_code ?? '' })}
+                              onClick={() =>
+                                setFileOf({ branch: t.branch, code: t.customer_code ?? '' })
+                              }
                             >
                               {t.customer_name}
                             </button>
@@ -786,7 +805,11 @@ function SheetTab({
       </Panel>
       {fileOf ? (
         <Suspense fallback={null}>
-          <CustomerFileDrawer branch={fileOf.branch} code={fileOf.code} onClose={() => setFileOf(null)} />
+          <CustomerFileDrawer
+            branch={fileOf.branch}
+            code={fileOf.code}
+            onClose={() => setFileOf(null)}
+          />
         </Suspense>
       ) : null}
     </div>
@@ -1014,7 +1037,10 @@ function TeamTab({
                 {overview.upcoming.length ? (
                   <div className="flex flex-wrap gap-1.5">
                     {overview.upcoming.map((u) => (
-                      <span key={u.day} className="rounded-full bg-[var(--dawaa-theme-surface-2)] px-2.5 py-1 text-xs font-bold">
+                      <span
+                        key={u.day}
+                        className="rounded-full bg-[var(--dawaa-theme-surface-2)] px-2.5 py-1 text-xs font-bold"
+                      >
                         {u.day.slice(5).split('-').reverse().join('/')}: <b>{u.n}</b>
                       </span>
                     ))}
@@ -1028,7 +1054,10 @@ function TeamTab({
                 {overview.chat_exports.length ? (
                   <div className="flex flex-wrap gap-1.5">
                     {overview.chat_exports.map((c) => (
-                      <span key={`${c.day}-${c.branch}`} className="rounded-full bg-[var(--dawaa-theme-surface-2)] px-2.5 py-1 text-xs font-bold">
+                      <span
+                        key={`${c.day}-${c.branch}`}
+                        className="rounded-full bg-[var(--dawaa-theme-surface-2)] px-2.5 py-1 text-xs font-bold"
+                      >
                         {c.day.slice(5).split('-').reverse().join('/')} ·{' '}
                         {c.branch.replace('فرع ', '')}: <b>{c.n}</b>
                       </span>
@@ -1048,10 +1077,12 @@ function TeamTab({
       <CsFold
         title="الفريق والإعدادات"
         meta={members
-              .map((m) => `${m.name ?? ''} · ${(m.branch ?? 'الفرعين').replace('فرع ', '')}${m.on_leave ? ' (إجازة)' : ''}`)
-              .join('، ')}
+          .map(
+            (m) =>
+              `${m.name ?? ''} · ${(m.branch ?? 'الفرعين').replace('فرع ', '')}${m.on_leave ? ' (إجازة)' : ''}`
+          )
+          .join('، ')}
       >
-
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="text-sm">
             أقل فاتورة للاطمئنان (ج)
@@ -1192,8 +1223,8 @@ function TeamTab({
         meta={`${settings.lead_name ?? 'مفيش'} · لحد ${settings.lead_daily_cap ?? 10} مهمة في اليوم`}
       >
         <CsHint className="mb-2">
-          بتاخد كل يوم أهم العملاء (أعلى ١٠٪ صرف) اللي بدأوا يقلّوا أو بطّلوا، والشكاوى اللي
-          اتأجلت. مهامها مش من حصة الفريق.
+          بتاخد كل يوم أهم العملاء (أعلى ١٠٪ صرف) اللي بدأوا يقلّوا أو بطّلوا، والشكاوى اللي اتأجلت.
+          مهامها مش من حصة الفريق.
         </CsHint>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="text-sm">
