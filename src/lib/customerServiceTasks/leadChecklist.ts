@@ -33,7 +33,16 @@ export type LeadLive = {
     pending: number;
   } | null;
   /** Group follow-ups with no customer (no task yet) and requests stuck past 3 days; undefined = not asked for. */
-  routing?: { needsCustomer: number; stuckRequests: number } | null;
+  // needsCustomer = the ones that matter (treatment, shortage, complaint…); soft = «نطمّن» / general ones;
+  // noCode = who sent them without a customer code (all of them), most first.
+  routing?: {
+    needsCustomer: number;
+    soft?: number;
+    noCode?: Array<{ doctor: string; n: number }>;
+    stuckRequests: number;
+  } | null;
+  /** Her important customers (the card under the list); undefined = not loaded yet, null = did not load. */
+  leadCustomers?: { waiting: number; complaints: number; calledToday: number } | null;
   /** The owner's notes she has not opened yet; undefined = not asked for, null = did not load. */
   ownerNotes?: number | null;
 };
@@ -57,14 +66,13 @@ export type LeadItemState = {
 const n = (value: number) => value.toLocaleString('ar-EG');
 export const LOAD_FAILED = 'تعذر التحميل، اعملي تحديث';
 
-export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
+export function leadChecklist(live: LeadLive, _today: string): LeadItemState[] {
   // اللي ساب الشغل (حسابه اتقفل، زي نور 30/11) بيفضل في قايمة الفريق لحد ما يتشال، فمابيتحسبش هنا.
   const team = live.members.filter((m) => m.has_permission !== false);
   const working = team.filter((m) => !m.on_leave);
   const onLeave = team.filter((m) => m.on_leave);
   const byId = new Map((live.overview?.members ?? []).map((m) => [m.staff_account_id ?? '', m]));
   const notStarted = working.filter((m) => (byId.get(m.staff_account_id)?.tasks ?? 0) === 0);
-  const complaints = live.overview?.complaints.filter((c) => c.queue_date === today).length ?? 0;
   const teamLoaded = live.overview != null;
   const q = live.quality;
   // The last working day: who had tasks and did none (the red flag of the morning).
@@ -92,24 +100,46 @@ export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
         ...(lastDay.length ? [`آخر يوم: ${lastDay.join(' · ')}`] : []),
         ...(idle.length ? [`ماعملتش حاجة آخر يوم: ${idle.join('، ')}`] : []),
         ...(onLeave.length ? [`في إجازة: ${onLeave.map((m) => m.name).join('، ')}`] : []),
-        ...(complaints ? [`${n(complaints)} شكوى النهارده`] : []),
       ];
   const teamOk = teamLoaded && working.length > 0 && notStarted.length === 0 && idle.length === 0;
 
-  // ٢) الجروبات: كل متابعة ليها مسئول، وكل طلب واقف ليه سبب.
+  // ٢) الجروبات: المتابعة المهمة (علاج، صنف ناقص، شكوى…) لازم يتختارلها عميل. رسايل «نطمّن» من غير كود كانت
+  // بتخلي البند أحمر على طول (١٠٣ من ١٢٣ رسالة في يومين، 2026-12-08)، فبقت سطر بيقول مين من الدكاترة بيبعت
+  // من غير كود عشان تفكّره، مش شغل عليها هي.
+  const soft = rt?.soft ?? 0;
+  const noCode = (rt?.noCode ?? [])
+    .slice(0, 3)
+    .map((d) => `${d.doctor} ${n(d.n)}`)
+    .join('، ');
   const groupsMetric =
     rt === undefined
       ? null
       : !rt
         ? LOAD_FAILED
-        : rt.needsCustomer || rt.stuckRequests
+        : rt.needsCustomer || rt.stuckRequests || soft
           ? [
-              rt.needsCustomer ? `${n(rt.needsCustomer)} متابعة من غير مسئول` : '',
-              rt.stuckRequests ? `${n(rt.stuckRequests)} طلب واقف` : '',
+              rt.needsCustomer ? `${n(rt.needsCustomer)} متابعة مهمة محتاجة عميل` : '',
+              rt.stuckRequests ? `${n(rt.stuckRequests)} طلب واقف أكتر من ٣ أيام` : '',
+              noCode ? `من غير كود: ${noCode}` : '',
             ]
               .filter(Boolean)
-              .join(' · ')
+              .join('\n')
           : 'كله ليه مسئول';
+
+  // ٣) عملاءها المهمين: الشكاوى الأول، و٥ مكالمات في اليوم (أو لحد ما القايمة تخلص).
+  const lc = live.leadCustomers;
+  const customersMetric =
+    lc === undefined
+      ? null
+      : !lc
+        ? LOAD_FAILED
+        : [
+            lc.complaints ? `${n(lc.complaints)} شكوى مفتوحة` : '',
+            `اتصلتي بـ ${n(lc.calledToday)} النهارده`,
+            lc.waiting ? `${n(lc.waiting)} مستنيين` : 'مفيش حد مستنيكي',
+          ]
+            .filter(Boolean)
+            .join(' · ');
 
   // ٣) العينة: عينة الجودة بتاعة آخر يوم.
   const reviewMetric =
@@ -150,12 +180,26 @@ export function leadChecklist(live: LeadLive, today: string): LeadItemState[] {
       key: 'groups',
       slot: 'open',
       title: 'وجّهي الجروبات',
-      todo: 'كل رسالة من الدكاترة تروح لحد، وكل طلب واقف يتعرف سببه.',
+      todo: 'المهمة اختاري عميلها من فواتير الدكتور. واللي بيبعت من غير كود فكّريه بالقاعدة.',
       link: '/customer-service-tasks?tab=route',
       metric: groupsMetric,
-      auto: !!rt && rt.needsCustomer === 0 && rt.stuckRequests === 0,
+      auto: !!rt && rt.needsCustomer === 0,
       urgent: !!rt && rt.needsCustomer > 0,
     },
+    ...(lc === undefined
+      ? []
+      : [
+          {
+            key: 'lead_customers',
+            slot: 'open' as const,
+            title: 'عملاءك المهمين',
+            todo: 'الشكاوى الأول، وبعدين ٥ من القايمة اللي تحت. سجّلي كل مكالمة.',
+            link: '#lead-customers',
+            metric: customersMetric,
+            auto: !!lc && lc.complaints === 0 && (lc.calledToday >= 5 || lc.waiting === 0),
+            urgent: !lc || lc.complaints > 0,
+          },
+        ]),
     {
       key: 'review',
       slot: 'open',

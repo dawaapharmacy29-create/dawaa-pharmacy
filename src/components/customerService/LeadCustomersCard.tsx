@@ -190,7 +190,14 @@ function Row({
   );
 }
 
-export default function LeadCustomersCard({ today }: { today: string }) {
+export default function LeadCustomersCard({
+  today,
+  onData,
+}: {
+  today: string;
+  /** Tells her checklist what the list says (null = did not load). */
+  onData?: (d: LeadCustomersData | null) => void;
+}) {
   const [data, setData] = useState<LeadCustomersData | null>(null);
   const [failed, setFailed] = useState(false);
   const [all, setAll] = useState(false);
@@ -198,12 +205,15 @@ export default function LeadCustomersCard({ today }: { today: string }) {
 
   const load = useCallback(async () => {
     try {
-      setData(await loadLeadCustomers());
+      const d = await loadLeadCustomers();
+      setData(d);
+      onData?.(d);
       setFailed(false);
     } catch {
       setFailed(true);
+      onData?.(null);
     }
-  }, []);
+  }, [onData]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -229,7 +239,7 @@ export default function LeadCustomersCard({ today }: { today: string }) {
   const shown = all ? list : list.slice(0, SHOW);
   const m = data.month;
   return (
-    <div className="dawaa-card space-y-2 p-4" dir="rtl">
+    <div id="lead-customers" className="dawaa-card scroll-mt-20 space-y-2 p-4" dir="rtl">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-base font-black">عملاءك المهمين</h3>
         <span className="rounded-full bg-[var(--dawaa-status-warning-bg)] px-3 py-0.5 text-xs font-black text-[var(--dawaa-status-warning-text)]">

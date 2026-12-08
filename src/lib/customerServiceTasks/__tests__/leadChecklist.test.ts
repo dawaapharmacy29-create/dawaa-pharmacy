@@ -74,7 +74,7 @@ describe('customer service lead checklist (3 things a day)', () => {
     expect(keys).toEqual(['team', 'groups', 'review']);
   });
 
-  it('the team item says who did not start, the last day per branch, leave and complaints', () => {
+  it('the team item says who did not start, the last day per branch, and leave (complaints moved to her customers)', () => {
     const items = byKey({
       ...base,
       members: [
@@ -88,7 +88,7 @@ describe('customer service lead checklist (3 things a day)', () => {
     expect(items.team.metric).toContain('شكري ٤٠٪');
     expect(items.team.metric).toContain('ماعملتش حاجة آخر يوم: هبه');
     expect(items.team.metric).toContain('في إجازة: منى');
-    expect(items.team.metric).toContain('١ شكوى');
+    expect(items.team.metric).not.toContain('شكوى');
     expect(items.team.urgent).toBe(true);
     expect(items.team.auto).toBe(false);
   });
@@ -122,11 +122,50 @@ describe('customer service lead checklist (3 things a day)', () => {
   it('one groups item for the follow-ups and the stuck requests', () => {
     expect(byKey(base).groups.metric).toBeNull();
     const items = byKey({ ...base, routing: { needsCustomer: 12, stuckRequests: 31 } });
-    expect(items.groups.metric).toBe('١٢ متابعة من غير مسئول · ٣١ طلب واقف');
+    expect(items.groups.metric).toBe(
+      ['١٢ متابعة مهمة محتاجة عميل', '٣١ طلب واقف أكتر من ٣ أيام'].join('\n')
+    );
     expect(items.groups.urgent).toBe(true);
     expect(byKey({ ...base, routing: { needsCustomer: 0, stuckRequests: 0 } }).groups.auto).toBe(
       true
     );
+  });
+
+  it('soft follow-ups without a code never keep the groups item red; it names who sends them', () => {
+    const items = byKey({
+      ...base,
+      routing: {
+        needsCustomer: 0,
+        soft: 40,
+        noCode: [
+          { doctor: 'د دنيا', n: 25 },
+          { doctor: 'د مغازي', n: 10 },
+          { doctor: 'د وليد', n: 4 },
+          { doctor: 'د سارة', n: 1 },
+        ],
+        stuckRequests: 5,
+      },
+    });
+    expect(items.groups.urgent).toBe(false);
+    expect(items.groups.auto).toBe(true);
+    expect(items.groups.metric).toContain('من غير كود: د دنيا ٢٥، د مغازي ١٠، د وليد ٤');
+    expect(items.groups.metric).not.toContain('سارة');
+  });
+
+  it('her important customers: complaints first, then five calls a day', () => {
+    expect(byKey(base).lead_customers).toBeUndefined();
+    const k = (lc: { waiting: number; complaints: number; calledToday: number } | null) =>
+      byKey({ ...base, leadCustomers: lc }).lead_customers;
+    expect(k(null).metric).toBe(LOAD_FAILED);
+    expect(k(null).auto).toBe(false);
+    const c = k({ waiting: 30, complaints: 2, calledToday: 6 });
+    expect(c.metric).toBe('٢ شكوى مفتوحة · اتصلتي بـ ٦ النهارده · ٣٠ مستنيين');
+    expect(c.urgent).toBe(true);
+    expect(c.auto).toBe(false);
+    expect(k({ waiting: 30, complaints: 0, calledToday: 4 }).auto).toBe(false);
+    expect(k({ waiting: 30, complaints: 0, calledToday: 5 }).auto).toBe(true);
+    expect(k({ waiting: 0, complaints: 0, calledToday: 0 }).auto).toBe(true);
+    expect(c.link).toBe('#lead-customers');
   });
 
   it('the review item counts the quality sample', () => {
