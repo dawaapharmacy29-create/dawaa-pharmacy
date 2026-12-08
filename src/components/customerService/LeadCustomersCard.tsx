@@ -13,7 +13,7 @@ import {
   type LeadOutcome,
   type LeadReach,
 } from '@/lib/customerServiceTasks/leadCustomers';
-import { whatsappNumber } from '@/lib/customerServiceTasks/tasks';
+import { cleanCustomerName, whatsappNumber } from '@/lib/customerServiceTasks/tasks';
 import { daysAgo } from '@/lib/customerServiceTasks/customerFile';
 
 const CustomerFileDrawer = lazy(() => import('@/components/customerService/CustomerFileDrawer'));
@@ -74,7 +74,7 @@ function Row({
               className="text-base font-black underline-offset-2 hover:underline"
               onClick={onOpen}
             >
-              {c.name ?? `عميل ${c.code}`}
+              {c.name ? cleanCustomerName(c.name, c.code) : `عميل ${c.code}`}
             </button>
             <span
               className={`rounded-full px-2 py-0.5 text-[11px] font-black ${
@@ -278,7 +278,8 @@ export default function LeadCustomersCard({ today }: { today: string }) {
                 className="flex items-center gap-2 text-xs font-bold"
               >
                 <span className="min-w-0 flex-1 truncate">
-                  {f.name ?? `عميل ${f.code}`} · {followupLabel(f)}
+                  {f.name ? cleanCustomerName(f.name, f.code) : `عميل ${f.code}`} ·{' '}
+                  {followupLabel(f)}
                   {f.note ? ` · ${f.note}` : ''}
                 </span>
                 {f.returned ? (
