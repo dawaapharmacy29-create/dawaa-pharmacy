@@ -4761,11 +4761,20 @@ function AttendanceDecisionOverview({
     .filter((day) => day.date < data.today && matches(branch, day.branch)
       && day.status !== 'approved' && day.review)
     .sort((a, b) => a.date.localeCompare(b.date));
+  const byEmployee = new Map<string, DrWaelDay[]>();
+  for (const day of pending) {
+    const days = byEmployee.get(day.staff_id) ?? [];
+    days.push(day);
+    byEmployee.set(day.staff_id, days);
+  }
+  const employeesWithIssues = [...byEmployee.entries()];
+  const [showAll, setShowAll] = useState(false);
+  const visibleEmployees = showAll ? employeesWithIssues : employeesWithIssues.slice(0, 5);
   return (
     <section className={`${CARD} mx-auto max-w-2xl space-y-3 p-4`}>
-      <h2 className="font-black">مراجعة الحضور والمرتبات</h2>
+      <h2 className="font-black">مشاكل الحضور المعلّقة</h2>
       <div className="flex flex-wrap gap-2">
-        <Pill tone={pending.length ? 'amber' : 'green'}>{pending.length} يوم حضور للمراجعة</Pill>
+        <Pill tone={pending.length ? 'amber' : 'green'}>{byEmployee.size} موظف · {pending.length} يوم للمراجعة</Pill>
         <button type="button" className={`rounded-lg px-2 py-1 text-xs font-bold ${IDLE}`} onClick={() => onNavigate('salaries')}>
           موانع المرتبات
         </button>
@@ -4774,30 +4783,52 @@ function AttendanceDecisionOverview({
         </button>
       </div>
       {pending.length ? (
-        <details>
-          <summary className="cursor-pointer text-xs font-bold">أيام الحضور المعلّقة</summary>
-          <ul className="mt-2 space-y-2">
-          {pending.map((day) => {
-            const name = names.get(day.staff_id) || 'موظف';
+        <ul className="space-y-2">
+          {visibleEmployees.map(([staffId, days]) => {
+            const name = names.get(staffId) || 'موظف';
+            const first = days[0];
             return (
-              <li key={`${day.staff_id}:${day.date}`} className={`${SOFT} flex flex-wrap items-center justify-between gap-2 p-2 text-xs`}>
-                <div>
-                  <div><b>{name}</b> · {branchLabel(day.branch)} · <bdi>{day.date}</bdi></div>
-                  <div className={MUTED}>{dayStory(day)}</div>
+              <li key={staffId} className={`${SOFT} space-y-2 p-3 text-xs`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div><b>{name}</b> · {branchLabel(first.branch)} · {days.length} يوم</div>
+                  {canReviewDay ? (
+                    <button type="button" className={`min-h-[36px] rounded-lg px-3 font-bold ${BUTTON_TONE.primary}`}
+                      aria-label={`افتح قرارات ${name}`}
+                      onClick={() => onOpenDecision(staffId, first.date)}>
+                      افتح القرار
+                    </button>
+                  ) : null}
                 </div>
-                {canReviewDay ? (
-                  <button type="button" className="font-bold underline"
-                    aria-label={`راجع ${name} يوم ${day.date}`}
-                    onClick={() => onOpenDecision(day.staff_id, day.date)}
-                  >
-                    اعتمد من هنا
-                  </button>
+                <p className={MUTED}><bdi>{first.date}</bdi> · {dayStory(first)}</p>
+                {days.length > 1 ? (
+                  <details>
+                    <summary className="cursor-pointer font-bold">باقي الأيام ({days.length - 1})</summary>
+                    <ul className="mt-2 space-y-1">
+                      {days.slice(1).map((day) => (
+                        <li key={day.date} className="flex flex-wrap items-center justify-between gap-2">
+                          <span><bdi>{day.date}</bdi> · {dayStory(day)}</span>
+                          {canReviewDay ? (
+                            <button type="button" className="min-h-[36px] font-bold underline"
+                              aria-label={`افتح قرار ${name} يوم ${day.date}`}
+                              onClick={() => onOpenDecision(staffId, day.date)}>
+                              افتح القرار
+                            </button>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
                 ) : null}
               </li>
             );
           })}
-          </ul>
-        </details>
+        </ul>
+      ) : <p className={`text-xs ${MUTED}`}>مفيش أيام حضور معلّقة في النطاق ده.</p>}
+      {employeesWithIssues.length > 5 ? (
+        <button type="button" className={`rounded-lg px-3 py-2 text-xs font-bold ${IDLE}`}
+          onClick={() => setShowAll((open) => !open)}>
+          {showAll ? 'عرض أول ٥ موظفين' : `عرض كل الموظفين (${employeesWithIssues.length})`}
+        </button>
       ) : null}
       {canReviewDay ? <WeeklyAttendanceReview onSaved={onDecisionSaved} /> : null}
     </section>
