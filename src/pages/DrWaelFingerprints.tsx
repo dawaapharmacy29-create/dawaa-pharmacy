@@ -5559,6 +5559,118 @@ function QuickShiftChange({
   );
 }
 
+function DevicePunchCorrection({ day, onSaved }: {
+  day: DrWaelDay;
+  onSaved: () => void;
+}) {
+  const [punches, setPunches] = useState<DrWaelPunch[] | null>(null);
+  const [selected, setSelected] = useState('');
+  const [reason, setReason] = useState('');
+  const [replaceManual, setReplaceManual] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const punch = punches?.find((row) => row.event_id === selected);
+  const isCheckout = (value?: string | null) => value === 'check_out' || value === 'out';
+  const correctedType = isCheckout(punch?.interpreted_type || punch?.punch_type) ? 'check_in' : 'check_out';
+
+  const open = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const rows = await fetchDrWaelDayPunches(day.date);
+      setPunches(rows.filter((row) => row.staff_id === day.staff_id && row.event_id &&
+        ['accepted', 'manual_review'].includes(row.interpretation_status || '') &&
+        ['check_in', 'check_out', 'in', 'out'].includes(row.interpreted_type || row.punch_type || '')));
+    } catch {
+      setError('تعذّر تحميل بصمات الجهاز. جرّب تاني.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = async () => {
+    if (!punch?.event_id || !reason.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const { error: writeError } = await supabase.rpc('dr_wael_correct_device_punch_v1', {
+        p_staff_id: day.staff_id,
+        p_date: day.date,
+        p_event_id: punch.event_id,
+        p_new_type: correctedType,
+        p_replace_manual: replaceManual,
+        p_reason: reason.trim(),
+      });
+      if (writeError) {
+        const message = writeError.message;
+        const label = message.includes('punch_correction_manual_confirmation')
+          ? 'فيه تسجيل يدوي من نفس النوع. راجعه واختار الاستبدال لو كان بديل للبصمة دي.'
+          : message.includes('punch_correction_credit_needs_review') || message.includes('punch_correction_manual_not_unique')
+            ? 'التسجيل اليدوي محتاج مراجعة قبل الاستبدال.'
+            : message.includes('cycle_locked')
+              ? 'دورة المرتبات مقفولة.'
+              : 'التصحيح ما اتحفظش. حدّث اليوم وراجع الحالة والصلاحيات.';
+        setError(label);
+        return;
+      }
+      setPunches(null);
+      setSelected('');
+      setReason('');
+      setReplaceManual(false);
+      onSaved();
+    } catch {
+      setError('تعذّر التحقق من الحفظ. حدّث اليوم قبل إعادة المحاولة.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={`${SOFT} space-y-2 p-3 text-xs`}>
+      {punches === null ? (
+        <button type="button" disabled={busy} className="min-h-[36px] font-bold underline"
+          onClick={() => void open()}>
+          {busy ? 'جارٍ تحميل البصمات…' : 'صحّح اتجاه بصمة الجهاز'}
+        </button>
+      ) : punches.length ? (
+        <>
+          <label className="block">
+            بصمة الجهاز
+            <select value={selected} disabled={busy} onChange={(event) => {
+              setSelected(event.target.value);
+              setReplaceManual(false);
+            }} className={`ms-2 max-w-full rounded-lg p-2 ${IDLE}`}>
+              <option value="">اختار البصمة</option>
+              {punches.map((row) => (
+                <option key={row.event_id} value={row.event_id}>
+                  {cairoTime(row.punch_time)} · {isCheckout(row.interpreted_type || row.punch_type) ? 'انصراف' : 'حضور'}
+                </option>
+              ))}
+            </select>
+          </label>
+          {punch ? (
+            <>
+              <p>التصحيح: {cairoTime(punch.punch_time)} · <b>{correctedType === 'check_in' ? 'حضور' : 'انصراف'}</b></p>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={replaceManual} disabled={busy}
+                  onChange={(event) => setReplaceManual(event.target.checked)} />
+                استبدل البصمة اليدوية البديلة من نفس النوع واسترجع رصيدها
+              </label>
+              <input aria-label="سبب تصحيح البصمة" placeholder="سبب التصحيح" value={reason} disabled={busy}
+                onChange={(event) => setReason(event.target.value)} className={`w-full rounded-lg p-2 ${IDLE}`} />
+              <button type="button" disabled={busy || !reason.trim()} onClick={() => void save()}
+                className={`min-h-[36px] rounded-lg px-3 font-bold disabled:opacity-50 ${BUTTON_TONE.primary}`}>
+                {busy ? 'جارٍ الحفظ…' : 'احفظ تصحيح البصمة'}
+              </button>
+            </>
+          ) : null}
+        </>
+      ) : <p>مفيش بصمة جهاز قابلة للتصحيح في اليوم ده.</p>}
+      {error ? <p role="alert" className={TONES.red}>{error}</p> : null}
+    </div>
+  );
+}
+
 function QuickDecisions({
   days,
   focus,
@@ -5952,6 +6064,10 @@ function QuickDecisions({
             ) : null}
           </div>
           ) : null}
+          <DevicePunchCorrection key={key(current.day)} day={current.day} onSaved={() => {
+            setShiftChanged('اتحفظ تصحيح البصمة. راجع النتيجة بعد التحديث.');
+            onReload();
+          }} />
           <QuickShiftChange
             key={key(current.day)}
             staffId={current.day.staff_id}
