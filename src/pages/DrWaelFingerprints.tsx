@@ -502,7 +502,8 @@ export default function DrWaelFingerprints() {
   const [params, setParams] = useSearchParams();
   const staffParam = params.get('staff');
   const dayParam = attendanceDecisionDate(params.get('day'));
-  const [linkedReview, setLinkedReview] = useState<DayReview | null>(null);
+  const [decisionTarget, setDecisionTarget] = useState<{ staffId: string; date?: string } | null>(null);
+  const decisionPanel = useRef<HTMLElement>(null);
   const [linkError, setLinkError] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [tab, setTab] = useState<Tab>(canDecide ? 'quick' : 'dashboard');
@@ -610,6 +611,20 @@ export default function DrWaelFingerprints() {
   }, [cycle, load]);
 
   const names = useMemo(() => new Map((data?.employees || []).map((e) => [e.staff_id, e])), [data]);
+  const openDecision = useCallback((staffId: string, date?: string) => {
+    if (!canDecide) return;
+    setDecisionTarget({ staffId, date });
+    setBranch('الكل');
+    setSearch('');
+    setLinkError(false);
+    setTab('quick');
+  }, [canDecide]);
+  useEffect(() => {
+    if (tab === 'quick' && decisionTarget) {
+      decisionPanel.current?.focus({ preventScroll: true });
+      decisionPanel.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [tab, decisionTarget]);
   useEffect(() => {
     if (!data || !staffParam || loading) return;
     if (canDecide && dayParam && dayParam <= data.today) {
@@ -620,19 +635,14 @@ export default function DrWaelFingerprints() {
       }
     }
     const employee = data.employees.find((e) => e.staff_id === staffParam);
-    if (employee) {
+    if (employee && canDecide && (!dayParam || data.days.some((day) =>
+      day.staff_id === staffParam && day.date === dayParam && day.date < data.today
+    ))) {
+      openDecision(staffParam, dayParam || undefined);
+    } else if (dayParam) {
+      setLinkError(true);
+    } else if (employee) {
       setSearch(employee.name);
-      if (canDecide) setTab('quick');
-    }
-    if (dayParam) {
-      const day = canDecide && data.days.find((row) => row.staff_id === staffParam && row.date === dayParam);
-      if (employee && day) {
-        setBranch(day.branch);
-        setLinkedReview({ staffId: staffParam, name: employee.name, date: dayParam });
-        setLinkError(false);
-      } else {
-        setLinkError(true);
-      }
     }
     setParams(
       (current) => {
@@ -643,7 +653,7 @@ export default function DrWaelFingerprints() {
       },
       { replace: true }
     );
-  }, [data, staffParam, dayParam, cycle, loading, canDecide, setParams]);
+  }, [data, staffParam, dayParam, cycle, loading, canDecide, openDecision, setParams]);
   // One search box for every tab: «scoped» is the page data of the employees it finds.
   const found = useMemo(() => {
     if (!data || !search.trim()) return null;
@@ -793,7 +803,10 @@ export default function DrWaelFingerprints() {
               <Search size={15} className="shrink-0 text-gray-400" />
               <input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setDecisionTarget(null);
+                  setSearch(e.target.value);
+                }}
                 placeholder="دور على موظف في كل الصفحات… مثال: احمد*نور"
                 title={getWildcardSearchHint()}
                 aria-label="بحث باسم الموظف في كل الصفحات"
@@ -826,9 +839,10 @@ export default function DrWaelFingerprints() {
         {linkError ? <p role="alert" className={TONES.amber}>اليوم المطلوب مش متاح للمراجعة في حسابك.</p> : null}
         {tab === 'quick' ? (
           <AttendanceDecisionOverview
-            data={scoped}
+            data={decisionTarget ? limitFingerprintsToStaff(scoped, new Set([decisionTarget.staffId])) : scoped}
             branch={branch}
             onNavigate={setTab}
+            onOpenDecision={openDecision}
             onDecisionSaved={() => {
               payrollPreview.current = null;
               void load(cycle);
@@ -836,26 +850,40 @@ export default function DrWaelFingerprints() {
           />
         ) : null}
         {tab === 'quick' ? (
-          <QuickDecisions
-            days={scoped.days.filter((day) => matches(branch, day.branch))}
-            focus={found && found.size === 1 ? names.get([...found][0]) || null : null}
-            cycleStart={data.cycle_start}
-            cycleEnd={data.cycle_end}
-            onClearFocus={() => setSearch('')}
-            today={data.today}
-            readings={readings}
-            profiles={profiles}
-            names={new Map(data.employees.map((e) => [e.staff_id, e]))}
-            credit={credit}
-            missingLimit={ledger?.missing_limit ?? 2}
-            olderCount={
-              isCurrent
-                ? (openPunches?.days || []).filter((d) => d.date < data.cycle_start).length
-                : 0
-            }
-            onOlder={isCurrent ? () => setCycle(shiftCycle(current, -1)) : null}
-            onReload={() => void load(cycle)}
-          />
+          <section ref={decisionPanel} tabIndex={-1} aria-label="الاعتماد المباشر" className="scroll-mt-4 focus:outline-none">
+            <QuickDecisions
+              days={scoped.days.filter((day) => matches(branch, day.branch) &&
+                (!decisionTarget || day.staff_id === decisionTarget.staffId))}
+              focus={decisionTarget ? names.get(decisionTarget.staffId) || null :
+                found && found.size === 1 ? names.get([...found][0]) || null : null}
+              preferredDate={decisionTarget?.date}
+              cycleStart={data.cycle_start}
+              cycleEnd={data.cycle_end}
+              onClearFocus={() => {
+                setDecisionTarget(null);
+                setSearch('');
+              }}
+              today={data.today}
+              readings={readings}
+              profiles={profiles}
+              names={new Map(data.employees.map((e) => [e.staff_id, e]))}
+              credit={credit}
+              missingLimit={ledger?.missing_limit ?? 2}
+              olderCount={
+                isCurrent
+                  ? (openPunches?.days || []).filter((d) => d.date < data.cycle_start).length
+                  : 0
+              }
+              onOlder={isCurrent ? () => {
+                setDecisionTarget(null);
+                setCycle(shiftCycle(current, -1));
+              } : null}
+              onReload={() => {
+                payrollPreview.current = null;
+                void load(cycle);
+              }}
+            />
+          </section>
         ) : null}
         {tab === 'overtime' ? (
           <OvertimeQuick
@@ -961,21 +989,13 @@ export default function DrWaelFingerprints() {
             today={data.today}
             search={search}
             preview={payrollPreview}
-            onAttendanceSaved={() => {
-              payrollPreview.current = null;
-              void load(cycle);
-            }}
+            onOpenDecision={openDecision}
           />
         ) : null}
         {tab === 'rules' ? (
           <Suspense fallback={null}><WorkRulesTab employees={employees} /></Suspense>
         ) : null}
         {tab === 'reports' ? <ReportsTab data={scoped} employees={employees} /> : null}
-        <DayReviewSheet review={linkedReview} onClose={() => setLinkedReview(null)}
-          onDecisionSaved={() => {
-            payrollPreview.current = null;
-            void load(cycle);
-          }} />
         <Sheet open={Boolean(smart)} onOpenChange={(next) => !next && setSmart(null)}>
           <SheetContent
             side="left"
@@ -4726,19 +4746,20 @@ function AttendanceDecisionOverview({
   data,
   branch,
   onNavigate,
+  onOpenDecision,
   onDecisionSaved,
 }: {
   data: Data;
   branch: string;
   onNavigate: (tab: Tab) => void;
+  onOpenDecision: (staffId: string, date?: string) => void;
   onDecisionSaved: () => void;
 }) {
   const canReviewDay = useDayReviewAccess();
-  const [review, setReview] = useState<DayReview | null>(null);
   const names = new Map(data.employees.map((employee) => [employee.staff_id, employee.name]));
   const pending = data.days
     .filter((day) => day.date < data.today && matches(branch, day.branch)
-      && (day.status === 'pending_review' || day.review))
+      && day.status !== 'approved' && day.review)
     .sort((a, b) => a.date.localeCompare(b.date));
   return (
     <section className={`${CARD} mx-auto max-w-2xl space-y-3 p-4`}>
@@ -4754,7 +4775,7 @@ function AttendanceDecisionOverview({
       </div>
       {pending.length ? (
         <details>
-          <summary className="cursor-pointer text-xs font-bold">عرض كل أيام الحضور للمراجعة</summary>
+          <summary className="cursor-pointer text-xs font-bold">أيام الحضور المعلّقة</summary>
           <ul className="mt-2 space-y-2">
           {pending.map((day) => {
             const name = names.get(day.staff_id) || 'موظف';
@@ -4767,9 +4788,9 @@ function AttendanceDecisionOverview({
                 {canReviewDay ? (
                   <button type="button" className="font-bold underline"
                     aria-label={`راجع ${name} يوم ${day.date}`}
-                    onClick={() => setReview({ staffId: day.staff_id, name, date: day.date })}
+                    onClick={() => onOpenDecision(day.staff_id, day.date)}
                   >
-                    افتح اليوم
+                    اعتمد من هنا
                   </button>
                 ) : null}
               </li>
@@ -4779,7 +4800,6 @@ function AttendanceDecisionOverview({
         </details>
       ) : null}
       {canReviewDay ? <WeeklyAttendanceReview onSaved={onDecisionSaved} /> : null}
-      <DayReviewSheet review={review} onClose={() => setReview(null)} onDecisionSaved={onDecisionSaved} />
     </section>
   );
 }
@@ -5511,6 +5531,7 @@ function QuickShiftChange({
 function QuickDecisions({
   days,
   focus,
+  preferredDate,
   cycleStart,
   cycleEnd,
   onClearFocus,
@@ -5527,6 +5548,7 @@ function QuickDecisions({
   days: DrWaelDay[];
   /** One employee picked: all his open days, the clear ones too, come one by one. */
   focus: DrWaelEmployee | null;
+  preferredDate?: string;
   cycleStart: string;
   cycleEnd: string;
   onClearFocus: () => void;
@@ -5637,7 +5659,9 @@ function QuickDecisions({
     ...askAll.filter((item) => !skipped.includes(key(item.day))),
     ...skipped.flatMap((k) => askAll.filter((item) => key(item.day) === k)),
   ];
-  const current = ask[0];
+  const current = ask.find((item) =>
+    item.day.date === preferredDate && !skipped.includes(key(item.day))
+  ) ?? ask[0];
   const left = clear.length + ask.length;
   const total = left + handled;
 
@@ -6517,7 +6541,7 @@ function SalariesTab({
   today,
   search,
   preview,
-  onAttendanceSaved,
+  onOpenDecision,
 }: {
   cycle: string;
   employees: DrWaelEmployee[];
@@ -6528,10 +6552,9 @@ function SalariesTab({
   today: string;
   search: string;
   preview: { current: PayrollPreview | null };
-  onAttendanceSaved: () => void;
+  onOpenDecision: (staffId: string, date?: string) => void;
 }) {
   const canReviewDay = useDayReviewAccess();
-  const [review, setReview] = useState<DayReview | null>(null);
   const [allRows, setRows] = useState<PayrollRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [exportProgress, setExportProgress] = useState<number | null>(null);
@@ -6757,8 +6780,8 @@ function SalariesTab({
   const pendingDaysByStaff = useMemo(() => {
     const result = new Map<string, DrWaelDay[]>();
     for (const day of attendanceDays) {
-      // Match the pending-day predicate and Cairo cutoff in delivery payroll.
-      if (day.date > today || (day.status !== 'pending_review' && !day.review)) continue;
+      // The inline decision queue handles completed shifts awaiting review.
+      if (day.date >= today || day.status === 'approved' || !day.review) continue;
       const days = result.get(day.staff_id) ?? [];
       days.push(day);
       result.set(day.staff_id, days);
@@ -6973,10 +6996,27 @@ function SalariesTab({
                 >
                   <Td className="font-bold text-indigo-600 dark:text-indigo-400">
                     {row ? (
-                      <button type="button" className="text-right hover:underline" onClick={() => setSelected(staffId)}>
+                      <button type="button" className="text-right hover:underline"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (canReviewDay && pendingDaysByStaff.has(staffId)) onOpenDecision(staffId);
+                          else setSelected(staffId);
+                        }}>
                         {byId.get(staffId)?.name}
                       </button>
                     ) : byId.get(staffId)?.name}
+                    {row && canReviewDay && pendingDaysByStaff.has(staffId) ? (
+                      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs">
+                        <button type="button" className="font-bold underline"
+                          onClick={(event) => { event.stopPropagation(); onOpenDecision(staffId); }}>
+                          اعتماد المعلّقات ({pendingDaysByStaff.get(staffId)?.length})
+                        </button>
+                        <button type="button" className={MUTED}
+                          onClick={(event) => { event.stopPropagation(); setSelected(staffId); }}>
+                          كشف المرتب
+                        </button>
+                      </div>
+                    ) : null}
                     {byId.get(staffId)?.active === false ? (
                       <span className="ms-1 align-middle"><Pill tone="gray">ساب الشغل</Pill></span>
                     ) : null}
@@ -7037,7 +7077,7 @@ function SalariesTab({
                                             aria-label={`راجع حضور ${name} يوم ${day.date}`}
                                             onClick={(event) => {
                                               event.stopPropagation();
-                                              setReview({ staffId, name, date: day.date });
+                                              onOpenDecision(staffId, day.date);
                                             }}
                                           >
                                             راجع <bdi>{day.date}</bdi>
@@ -7133,11 +7173,6 @@ function SalariesTab({
           ) : null}
         </SheetContent>
       </Sheet>
-      <DayReviewSheet
-        review={review}
-        onClose={() => setReview(null)}
-        onDecisionSaved={onAttendanceSaved}
-      />
     </div>
   );
 }
