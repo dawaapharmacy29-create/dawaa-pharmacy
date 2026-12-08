@@ -30,7 +30,15 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
-function VoiceRow({ v, today, onChanged }: { v: CustomerVoice; today: string; onChanged: () => void }) {
+function VoiceRow({
+  v,
+  today,
+  onChanged,
+}: {
+  v: CustomerVoice;
+  today: string;
+  onChanged: () => void;
+}) {
   const [closing, setClosing] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -73,7 +81,11 @@ function VoiceRow({ v, today, onChanged }: { v: CustomerVoice; today: string; on
         </p>
       ) : null}
       {open && !closing ? (
-        <button type="button" className="btn-secondary mt-1 py-1 text-xs" onClick={() => setClosing(true)}>
+        <button
+          type="button"
+          className="btn-secondary mt-1 py-1 text-xs"
+          onClick={() => setClosing(true)}
+        >
           اتحلّت
         </button>
       ) : null}
@@ -85,7 +97,12 @@ function VoiceRow({ v, today, onChanged }: { v: CustomerVoice; today: string; on
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
-          <button type="button" className="btn-primary py-1 text-xs" disabled={busy} onClick={() => void close()}>
+          <button
+            type="button"
+            className="btn-primary py-1 text-xs"
+            disabled={busy}
+            onClick={() => void close()}
+          >
             اقفلها
           </button>
         </div>
@@ -109,6 +126,7 @@ export default function CustomerFileDrawer({
   const [kind, setKind] = useState<VoiceKind>('thanks');
   const [body, setBody] = useState('');
   const [saving, setSaving] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(() => {
     loadCustomerFile(branch, code)
@@ -122,6 +140,7 @@ export default function CustomerFileDrawer({
     try {
       await addCustomerVoice(branch, code, kind, body);
       setBody('');
+      setAdding(false);
       toast.success('اتسجلت في ملفه');
       load();
     } catch (e) {
@@ -163,7 +182,13 @@ export default function CustomerFileDrawer({
               </a>
             ) : null}
             {wa ? (
-              <a className="btn-secondary p-2" href={wa} target="_blank" rel="noreferrer" aria-label="واتساب">
+              <a
+                className="btn-secondary p-2"
+                href={wa}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="واتساب"
+              >
                 <MessageCircle size={16} />
               </a>
             ) : null}
@@ -209,7 +234,10 @@ export default function CustomerFileDrawer({
               {file.items.length ? (
                 <div className="flex flex-wrap gap-1">
                   {file.items.map((i) => (
-                    <span key={i.name} className="rounded-full bg-[var(--dawaa-theme-surface)] px-2 py-1 text-xs font-bold">
+                    <span
+                      key={i.name}
+                      className="rounded-full bg-[var(--dawaa-theme-surface)] px-2 py-1 text-xs font-bold"
+                    >
                       {i.name} ×{i.n}
                     </span>
                   ))}
@@ -235,34 +263,44 @@ export default function CustomerFileDrawer({
               ) : (
                 <p className="text-xs opacity-70">لسه مفيش شكوى ولا شكر متسجل.</p>
               )}
-              <div className="mt-2 flex flex-wrap gap-2">
-                <select
-                  className="input-field w-auto py-1 text-sm"
-                  value={kind}
-                  onChange={(e) => setKind(e.target.value as VoiceKind)}
-                  aria-label="النوع"
-                >
-                  {(Object.keys(VOICE_LABELS) as VoiceKind[]).map((k) => (
-                    <option key={k} value={k}>
-                      {VOICE_LABELS[k]}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  className="input-field min-w-0 flex-1 py-1 text-sm"
-                  placeholder="قال إيه بالظبط؟"
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
-                />
+              {!adding ? (
                 <button
                   type="button"
-                  className="btn-primary py-1 text-sm"
-                  disabled={saving || !body.trim()}
-                  onClick={() => void add()}
+                  className="btn-secondary mt-2 py-1 text-xs"
+                  onClick={() => setAdding(true)}
                 >
-                  سجّل
+                  + سجّلي شكر أو شكوى أو طلب
                 </button>
-              </div>
+              ) : (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <select
+                    className="input-field w-auto py-1 text-sm"
+                    value={kind}
+                    onChange={(e) => setKind(e.target.value as VoiceKind)}
+                    aria-label="النوع"
+                  >
+                    {(Object.keys(VOICE_LABELS) as VoiceKind[]).map((k) => (
+                      <option key={k} value={k}>
+                        {VOICE_LABELS[k]}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    className="input-field min-w-0 flex-1 py-1 text-sm"
+                    placeholder="قال إيه بالظبط؟"
+                    value={body}
+                    onChange={(e) => setBody(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn-primary py-1 text-sm"
+                    disabled={saving || !body.trim()}
+                    onClick={() => void add()}
+                  >
+                    سجّل
+                  </button>
+                </div>
+              )}
             </section>
 
             <details className="rounded-2xl border border-[var(--dawaa-theme-border)] p-3">
@@ -272,8 +310,12 @@ export default function CustomerFileDrawer({
               </summary>
               <ul className="mt-2">
                 {file.contacts.map((c, i) => (
-                  <li key={`${c.queue_date}-${i}`} className="border-t border-[var(--dawaa-theme-border)] py-1 text-xs">
-                    <span className="font-black">{c.queue_date}</span> · {c.result_label ?? c.result}
+                  <li
+                    key={`${c.queue_date}-${i}`}
+                    className="border-t border-[var(--dawaa-theme-border)] py-1 text-xs"
+                  >
+                    <span className="font-black">{c.queue_date}</span> ·{' '}
+                    {c.result_label ?? c.result}
                     {c.staff ? ` · ${c.staff}` : ''}
                     {c.note ? <span className="block opacity-80">{c.note}</span> : null}
                   </li>
@@ -288,7 +330,10 @@ export default function CustomerFileDrawer({
                 </summary>
                 <ul className="mt-2">
                   {file.groups.map((g, i) => (
-                    <li key={`${g.request_day}-${i}`} className="border-t border-[var(--dawaa-theme-border)] py-1 text-xs">
+                    <li
+                      key={`${g.request_day}-${i}`}
+                      className="border-t border-[var(--dawaa-theme-border)] py-1 text-xs"
+                    >
                       <span className="font-black">{g.request_day}</span> · {g.doctor ?? '—'} ·{' '}
                       {GROUP_KIND_LABELS[g.kind ?? ''] ?? 'متابعة'}
                       {g.body ? <span className="block opacity-80">{g.body}</span> : null}

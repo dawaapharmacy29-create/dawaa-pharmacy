@@ -52,7 +52,12 @@ export type CustomerFile = {
     staff: string | null;
   }>;
   contacts_total: number;
-  groups: Array<{ request_day: string; doctor: string | null; kind: string | null; body: string | null }>;
+  groups: Array<{
+    request_day: string;
+    doctor: string | null;
+    kind: string | null;
+    body: string | null;
+  }>;
   voice: CustomerVoice[];
   points: { balance: number; last_credit: string | null } | null;
 };
