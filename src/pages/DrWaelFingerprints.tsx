@@ -5563,7 +5563,7 @@ function DevicePunchCorrection({ day, onSaved }: {
   day: DrWaelDay;
   onSaved: () => void;
 }) {
-  const [punches, setPunches] = useState<DrWaelPunch[] | null>(null);
+  const [punches, setPunches] = useState<Array<DrWaelPunch & { attendance_log_type?: string | null }> | null>(null);
   const [selected, setSelected] = useState('');
   const [reason, setReason] = useState('');
   const [replaceManual, setReplaceManual] = useState(false);
@@ -5571,16 +5571,17 @@ function DevicePunchCorrection({ day, onSaved }: {
   const [error, setError] = useState('');
   const punch = punches?.find((row) => row.event_id === selected);
   const isCheckout = (value?: string | null) => value === 'check_out' || value === 'out';
-  const correctedType = isCheckout(punch?.interpreted_type || punch?.punch_type) ? 'check_in' : 'check_out';
+  const correctedType = isCheckout(punch?.attendance_log_type) ? 'check_in' : 'check_out';
 
   const open = async () => {
     setBusy(true);
     setError('');
     try {
-      const rows = await fetchDrWaelDayPunches(day.date);
+      const rows: Array<DrWaelPunch & { attendance_log_type?: string | null }> =
+        await fetchDrWaelDayPunches(day.date);
       setPunches(rows.filter((row) => row.staff_id === day.staff_id && row.event_id &&
         ['accepted', 'manual_review'].includes(row.interpretation_status || '') &&
-        ['check_in', 'check_out', 'in', 'out'].includes(row.interpreted_type || row.punch_type || '')));
+        ['check_in', 'check_out'].includes(row.attendance_log_type || '')));
     } catch {
       setError('تعذّر تحميل بصمات الجهاز. جرّب تاني.');
     } finally {
@@ -5643,7 +5644,7 @@ function DevicePunchCorrection({ day, onSaved }: {
               <option value="">اختار البصمة</option>
               {punches.map((row) => (
                 <option key={row.event_id} value={row.event_id}>
-                  {cairoTime(row.punch_time)} · {isCheckout(row.interpreted_type || row.punch_type) ? 'انصراف' : 'حضور'}
+                  {cairoTime(row.punch_time)} · {isCheckout(row.attendance_log_type) ? 'انصراف' : 'حضور'}
                 </option>
               ))}
             </select>
