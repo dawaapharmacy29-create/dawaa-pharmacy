@@ -68,7 +68,9 @@ function Row({
   };
 
   const team = c.team_last;
-  const after = c.complaint_id ? c.complaint_team : null;
+  // الشكوى تتقفل من هنا بس لو العميل رد واتكلم مع الفريق؛ «اتبعتت رسالة» أو «اتبلغ الفرع» مش كفاية (اتقفلت كده
+  // شكوى 1923 غلط، 2026-12-08).
+  const after = c.complaint_id && c.complaint_team?.talked ? c.complaint_team : null;
   const closeAfterTeam = async () => {
     if (!c.complaint_id || !after) return;
     setSaving(true);
@@ -117,7 +119,7 @@ function Row({
           {after ? (
             <div className="mt-1 flex flex-wrap items-center gap-2 rounded-lg bg-[var(--dawaa-status-success-bg)] px-2 py-1 text-xs font-bold text-[var(--dawaa-status-success-text)]">
               <span>
-                الفريق كلّمه بعد الشكوى: {after.staff ?? '—'} {daysAgo(after.day, today)} ·{' '}
+                الفريق كلّمه بعد الشكوى ورد: {after.staff ?? '—'} {daysAgo(after.day, today)} ·{' '}
                 {after.result ?? '—'}
               </span>
               <button

@@ -27,7 +27,13 @@ export type LeadCustomer = {
   complaint_id?: string | null;
   complaint_at?: string | null;
   /** The team's latest call on or after the complaint day. */
-  complaint_team?: { day: string; result: string | null; staff: string | null } | null;
+  complaint_team?: {
+    day: string;
+    result: string | null;
+    staff: string | null;
+    /** The customer answered and talked (done_ok / will_buy); only then can she close the complaint from here. */
+    talked?: boolean;
+  } | null;
   team_last: {
     day: string;
     reach: string | null;
