@@ -6,8 +6,6 @@ import CsHint from '@/components/customerService/CsHint';
 import {
   QUALITY_DIMENSIONS,
   loadQuality,
-  missingScores,
-  qualityScore,
   saveQuality,
   type QualityData,
   type QualitySample,
@@ -302,32 +300,36 @@ function SampleCard({
   onToggle: () => void;
   onSaved: (s: QualitySample) => void;
 }) {
-  const [scores, setScores] = useState<QualityScores>({
-    s_message: s.s_message,
-    s_reply: s.s_reply,
-    s_record: s.s_record,
-    s_chance: s.s_chance,
-  });
+  // ٣ زراير بدل ٤ درجات من ٥ وخانتين (2026-12-08: ماكانتش بتتراجع خالص). الدرجة بتتحفظ زي ما هي: تمام = ٥،
+  // محتاجة تتحسن = ٣، غلط = ١ في التسجيل والفرصة، وفي الرسالة والرد كمان لو فيه محادثة.
   const [better, setBetter] = useState(s.better_note ?? '');
-  const [note, setNote] = useState(s.note ?? '');
   const [busy, setBusy] = useState(false);
-  const live = qualityScore(scores);
 
-  const save = async (status: 'done' | 'skipped' | 'pending') => {
-    if (status === 'done') {
-      const missing = missingScores(scores);
-      if (missing.length) {
-        toast.error(`قيّمي ${missing.join(' و')} الأول`);
-        return;
-      }
-    }
-    if (status === 'skipped' && !note.trim()) {
-      toast.error('اكتبي في الملاحظة ليه بتشيليها من العينة');
+  const save = async (status: 'done' | 'skipped' | 'pending', v?: 1 | 3 | 5) => {
+    const scores: QualityScores = {
+      s_message: v && s.chat ? v : null,
+      s_reply: v && s.chat ? v : null,
+      s_record: v ?? null,
+      s_chance: v ?? null,
+    };
+    if (status === 'done' && v !== 5 && !better.trim()) {
+      toast.error('اكتبي في سطر كان المفروض يحصل إيه');
       return;
     }
+    if (status === 'skipped' && !better.trim()) {
+      toast.error('اكتبي في السطر ليه بتشيليها من العينة');
+      return;
+    }
+    const note = status === 'skipped' ? better : (s.note ?? '');
     setBusy(true);
     try {
-      const { score } = await saveQuality(s.id, status, scores, better, note);
+      const { score } = await saveQuality(
+        s.id,
+        status,
+        scores,
+        status === 'done' ? better : '',
+        note
+      );
       const done = status === 'done';
       onSaved({
         ...s,
@@ -337,7 +339,7 @@ function SampleCard({
         s_reply: done ? scores.s_reply : null,
         s_record: done ? scores.s_record : null,
         s_chance: done ? scores.s_chance : null,
-        better_note: better.trim() || null,
+        better_note: done ? better.trim() || null : s.better_note,
         note: note.trim() || null,
       });
       toast.success(status === 'pending' ? 'رجعت للمستني' : 'اتحفظ');
@@ -429,67 +431,43 @@ function SampleCard({
             </details>
           ) : (
             <div className="text-[var(--dawaa-theme-muted)]">
-              مفيش محادثة متصدّرة للعميل ده: قيّمي التسجيل والفرصة بس، أو كلّمي العميل واسأليه.
+              مفيش محادثة: بصّي على اللي اتسجل في الشيت، وهل اشترى بعدها.
             </div>
           )}
-          <div className="space-y-2">
-            {QUALITY_DIMENSIONS.map((d) => (
-              <div key={d.key} className="flex flex-wrap items-center gap-2">
-                <div className="w-full min-w-0 sm:w-56">
-                  <div className="font-black">
-                    {d.label}
-                    {d.optional ? (
-                      <span className="font-bold text-[var(--dawaa-theme-muted)]">
-                        {' '}
-                        (لو فيه محادثة)
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="text-[11px] text-[var(--dawaa-theme-muted)]">{d.hint}</div>
-                </div>
-                <div className="flex gap-1">
-                  {[1, 2, 3, 4, 5].map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      className={`${scores[d.key] === v ? 'btn-primary' : 'btn-secondary'} h-8 w-8 rounded-full p-0`}
-                      onClick={() =>
-                        setScores((sc) => ({ ...sc, [d.key]: sc[d.key] === v ? null : v }))
-                      }
-                    >
-                      {v.toLocaleString('ar-EG')}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
+          <div className="text-[11px] text-[var(--dawaa-theme-muted)]">
+            تمام = التسجيل مطابق واستغلت المكالمة{s.chat ? '، والرسالة والرد كويسين' : ''}.
           </div>
-          <textarea
-            className="input min-h-16 w-full text-xs"
-            placeholder="كان ممكن يبقى أحسن إزاي؟ (الرسالة، الرد، العرض…)"
+          <div className="flex flex-wrap items-center gap-2">
+            <button className="btn-primary" disabled={busy} onClick={() => void save('done', 5)}>
+              {busy ? <Loader2 size={14} className="animate-spin" /> : null}
+              👍 تمام
+            </button>
+            <button className="btn-secondary" disabled={busy} onClick={() => void save('done', 3)}>
+              محتاجة تتحسن
+            </button>
+            <button
+              className="btn-secondary text-[var(--dawaa-status-danger-text)]"
+              disabled={busy}
+              onClick={() => void save('done', 1)}
+            >
+              غلط
+            </button>
+          </div>
+          <input
+            className="input h-9 w-full text-xs"
+            placeholder="كان المفروض يحصل إيه؟ (لازم مع «محتاجة تتحسن» و«غلط»)"
             value={better}
             maxLength={1000}
             onChange={(e) => setBetter(e.target.value)}
           />
-          <textarea
-            className="input min-h-12 w-full text-xs"
-            placeholder="ملاحظة (اختياري)"
-            value={note}
-            maxLength={1000}
-            onChange={(e) => setNote(e.target.value)}
-          />
           <div className="flex flex-wrap items-center gap-2">
-            <button className="btn-primary" disabled={busy} onClick={() => void save('done')}>
-              {busy ? <Loader2 size={14} className="animate-spin" /> : null}
-              احفظي التقييم{live != null ? ` (${n(live)})` : ''}
-            </button>
             {s.status === 'pending' ? (
               <button
-                className="btn-secondary"
+                className="text-[11px] font-bold text-[var(--dawaa-theme-muted)] underline"
                 disabled={busy}
                 onClick={() => void save('skipped')}
               >
-                شيليها من العينة
+                شيليها من العينة (اكتبي السبب في السطر)
               </button>
             ) : (
               <button
