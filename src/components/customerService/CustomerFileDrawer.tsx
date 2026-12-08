@@ -3,6 +3,11 @@ import { createPortal } from 'react-dom';
 import { Loader2, MessageCircle, Phone, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  followupLabel,
+  type LeadOutcome,
+  type LeadReach,
+} from '@/lib/customerServiceTasks/leadCustomers';
+import {
   GROUP_KIND_LABELS,
   STATE_LABELS,
   VOICE_LABELS,
@@ -309,6 +314,20 @@ export default function CustomerFileDrawer({
                 {p?.last_contact_day ? ` · آخر مرة ${daysAgo(p.last_contact_day, today)}` : ''}
               </summary>
               <ul className="mt-2">
+                {(file.lead_followups ?? []).map((f) => (
+                  <li
+                    key={f.created_at}
+                    className="border-t border-[var(--dawaa-theme-border)] py-1 text-xs"
+                  >
+                    <span className="font-black">{f.created_at.slice(0, 10)}</span> ·{' '}
+                    {followupLabel({
+                      reach: f.reach as LeadReach,
+                      outcome: f.outcome as LeadOutcome | null,
+                    })}
+                    {f.staff_name ? ` · ${f.staff_name} بنفسها` : ''}
+                    {f.note ? <span className="block opacity-80">{f.note}</span> : null}
+                  </li>
+                ))}
                 {file.contacts.map((c, i) => (
                   <li
                     key={`${c.queue_date}-${i}`}

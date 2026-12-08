@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Circle, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -19,6 +19,8 @@ import { loadQuality, type QualityData } from '@/lib/customerServiceTasks/qualit
 import { loadRouting, needsDecision } from '@/lib/customerServiceTasks/routing';
 import { loadOwnerNotes, unseenNotes } from '@/lib/customerServiceTasks/ownerNotes';
 import { useAuth } from '@/hooks/useAuth';
+
+const LeadCustomersCard = lazy(() => import('@/components/customerService/LeadCustomersCard'));
 
 // تبويب «النهارده» لمسئولة خدمة العملاء: ٣ حاجات كل يوم، وجنب كل واحدة رقمها الحي وزرار يفتحها. اللي خلص بيتلم تحت.
 
@@ -246,6 +248,11 @@ export default function CsLeadChecklist({
           </div>
         );
       })}
+
+      {/* العملاء المهمين: تحت الخطوات المفتوحة على طول، عشان دي المكالمات اللي هي بس تعملها. */}
+      <Suspense fallback={null}>
+        <LeadCustomersCard today={today} />
+      </Suspense>
 
       {finished.length ? (
         <details className="rounded-xl bg-[var(--dawaa-status-success-bg)] px-3 py-2">
