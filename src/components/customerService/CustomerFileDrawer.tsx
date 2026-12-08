@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Loader2, MessageCircle, Phone, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -134,9 +135,10 @@ export default function CustomerFileDrawer({
   const phone = p?.phone ?? null;
   const wa = phone ? `https://wa.me/2${phone.replace(/\D/g, '').replace(/^2/, '')}` : null;
 
-  return (
+  // على body: الصفحة جواها عناصر بـ transform بتخلّي fixed يتحسب منها بدل الشاشة.
+  return createPortal(
     <div
-      className="fixed inset-0 z-[150] flex justify-end bg-black/60"
+      className="fixed inset-0 z-[1000] flex justify-end bg-black/60"
       dir="rtl"
       role="dialog"
       aria-modal="true"
@@ -298,6 +300,7 @@ export default function CustomerFileDrawer({
           </div>
         ) : null}
       </aside>
-    </div>
+    </div>,
+    document.body
   );
 }

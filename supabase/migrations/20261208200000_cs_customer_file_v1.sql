@@ -238,3 +238,13 @@ grant execute on function public.dawaa_cs_voice_close_v1(uuid, text) to anon, au
 -- أصناف العميل في ملفه: من غير الفهرس ده النداء كان بياخد ~٢.٥ ثانية.
 create index if not exists sales_invoice_items_v21_code_branch_date_idx
   on public.sales_invoice_items_v21 (customer_code, branch, invoice_date desc) include (product_name);
+
+-- «بيشتري إيه» من غير سطور الخدمة (توصيل منزلي وخلافه).
+do $mig$
+declare d text := pg_get_functiondef('public.dawaa_cs_customer_file_v1(text, text)'::regprocedure);
+        a text := 'where i.customer_code = v_code and i.invoice_date > v_from and i.branch = p_branch';
+begin
+  if position('توصيل' in d) > 0 then return; end if;
+  if position(a in d) = 0 then raise exception 'anchor not found'; end if;
+  execute replace(d, a, a || $b$ and i.product_name !~ '(توصيل|خدمة|delivery)'$b$);
+end $mig$;
