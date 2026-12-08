@@ -4,14 +4,14 @@ import {toast} from 'sonner';
 import {supabase} from '@/supabaseClient';
 type Candidate={id:string;code:string;name:string;phone:string};
 type Row={fingerprint:string;branch:string;request_day:string;customer_name:string|null;customer_code:string|null;customer_phone:string|null;customer_id:string|null;candidate:Candidate|null;other_branch_code:boolean;blocked:boolean};
-export default function InventoryRequestIdentityReview({branch,q,onSaved}:{branch:string;q:string;onSaved:()=>void}){
+export default function InventoryRequestIdentityReview({branch,q,fingerprint='',onSaved}:{branch:string;q:string;fingerprint?:string;onSaved:()=>void}){
  const [rev,setRev]=useState(0),[state,setState]=useState<{key:string;rows?:Row[];error?:string}>();
  const [draft,setDraft]=useState<{r:Row;code:string;phone:string;note:string;checked:boolean}|null>(null),[busy,setBusy]=useState(false);
  const [paging,setPaging]=useState({key:'',page:1});
  const key=JSON.stringify([branch,rev]),current=state?.key===key?state:undefined;
  useEffect(()=>{let active=true;void(async()=>{try{const {data,error}=await supabase.rpc('list_inventory_request_identity_review_v1',{p_branch:branch||null});if(error)throw new Error(error.message);if(data?.complete!==true||!Array.isArray(data.rows))throw new Error('تعذر التحقق من بيانات الهوية');if(active)setState({key,rows:data.rows as Row[]});}catch(e){if(active)setState({key,error:e instanceof Error?e.message:String(e)});}})();return()=>{active=false;};},[key,branch]);
- const rows=(current?.rows??[]).filter(r=>[r.customer_name,r.customer_code,r.customer_phone,r.branch,r.candidate?.code,r.candidate?.name].join(' ').toLowerCase().includes(q.trim().toLowerCase())).sort((a,b)=>Number(!!b.candidate&&!b.blocked)-Number(!!a.candidate&&!a.blocked));
- const scope=JSON.stringify([key,q]),page=paging.key===scope?paging.page:1;
+ const rows=(current?.rows??[]).filter(r=>(!fingerprint||r.fingerprint===fingerprint)&&[r.customer_name,r.customer_code,r.customer_phone,r.branch,r.candidate?.code,r.candidate?.name].join(' ').toLowerCase().includes(q.trim().toLowerCase())).sort((a,b)=>Number(!!b.candidate&&!b.blocked)-Number(!!a.candidate&&!a.blocked));
+ const scope=JSON.stringify([key,q,fingerprint]),page=paging.key===scope?paging.page:1;
  async function save(){
   if(!draft||busy||!draft.checked||!draft.code.trim()||!draft.phone.trim()||!draft.note.trim())return;
   setBusy(true);try{const {data,error}=await supabase.rpc('review_inventory_request_identity_v1',{p_fingerprint:draft.r.fingerprint,p_old_id:draft.r.customer_id,p_old_code:draft.r.customer_code,p_old_phone:draft.r.customer_phone,p_new_code:draft.code.trim(),p_verified_phone:draft.phone.trim(),p_note:draft.note.trim()});if(error)throw new Error(error.message);if(data?.saved!==true)throw new Error('تعذر تأكيد الحفظ');setDraft(null);setRev(v=>v+1);onSaved();toast.success('تم حفظ الهوية بعد مراجعة التطابق وسجل التعديل');}catch(e){toast.error(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
