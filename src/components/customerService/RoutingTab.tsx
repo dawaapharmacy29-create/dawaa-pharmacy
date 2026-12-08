@@ -382,7 +382,10 @@ function FollowupCard({
   const [picked, setPicked] = useState<string | null>(null);
   const [note, setNote] = useState(f.lead_note ?? '');
   const [busy, setBusy] = useState('');
-  const team = members.filter((m) => !m.lead && m.id !== me);
+  // موظفة فرع الرسالة الأول وبلون واضح، والتانية جنبها لو محتاجة تحوّل.
+  const team = members
+    .filter((m) => !m.lead && m.id !== me)
+    .sort((a, b) => Number(b.branch === f.branch) - Number(a.branch === f.branch));
   const needsCustomer = state === 'needs_customer';
   const canAct = state === 'needs_customer' || state === 'in_sheet';
 
@@ -551,7 +554,7 @@ function FollowupCard({
               .map((m) => (
                 <button
                   key={m.id}
-                  className="btn-primary rounded-full px-3 py-1 text-xs"
+                  className={`${m.branch === f.branch ? 'btn-primary' : 'btn-secondary'} rounded-full px-3 py-1 text-xs`}
                   disabled={!!busy}
                   onClick={() => void act('team', m.id)}
                 >
