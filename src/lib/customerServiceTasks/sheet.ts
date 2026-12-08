@@ -160,7 +160,9 @@ function lastFollowup(t: DailyTask, c?: SheetContext): string {
   const what = t.last_contact ? `: ${t.last_contact}` : '';
   const by = t.last_followup_by ? `\nمع ${t.last_followup_by}` : '';
   const head = t.last_followup_date ? `يوم ${ddmm(t.last_followup_date)}${what}${by}` : '';
-  const tally = c?.calls ? `كلمناه ${c.calls} مرة · رد ${c.answered ?? 0}` : '';
+  // مرة واحدة باينة من السطر اللي فوق؛ العدد بيفرق من المرة التانية.
+  const tally =
+    c?.calls && (c.calls > 1 || !head) ? `كلمناه ${c.calls} مرة · رد ${c.answered ?? 0}` : '';
   return [head, tally].filter(Boolean).join('\n');
 }
 

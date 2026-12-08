@@ -66,7 +66,12 @@ export const BRANCH_OPTIONS = ['شكري', 'الشامي'] as const;
  * A follow-up (priority 1) has its own section whatever its source; a customer with no usable phone goes last.
  */
 export type SheetSectionKey = TaskSource | 'followup' | 'no_phone';
-export const SHEET_SECTIONS: Array<{ key: SheetSectionKey; title: string; todo: string; say: string }> = [
+export const SHEET_SECTIONS: Array<{
+  key: SheetSectionKey;
+  title: string;
+  todo: string;
+  say: string;
+}> = [
   {
     key: 'followup',
     title: 'متابعات ميعادها النهارده',
@@ -144,10 +149,16 @@ export function whatsappNumber(phone: string | null | undefined): string | null 
   return null;
 }
 
-export function sheetSectionOf(task: { priority: string; source: string; customer_phone: string | null }): SheetSectionKey {
+export function sheetSectionOf(task: {
+  priority: string;
+  source: string;
+  customer_phone: string | null;
+}): SheetSectionKey {
   if (!whatsappNumber(task.customer_phone)) return 'no_phone';
   if (task.priority === '1') return 'followup';
-  return (SHEET_SECTIONS.some((s) => s.key === task.source) ? task.source : 'lost') as SheetSectionKey;
+  return (
+    SHEET_SECTIONS.some((s) => s.key === task.source) ? task.source : 'lost'
+  ) as SheetSectionKey;
 }
 
 /**
@@ -163,7 +174,12 @@ export function cleanCustomerName(name: string, code?: string | null): string {
   const c = String(code ?? '').trim();
   if (/^\d+$/.test(c)) n = n.replace(new RegExp(`(^|\\D)${c}(?=\\D|$)`, 'g'), '$1 ');
   n = n.replace(/[()%]/g, ' ').replace(/(^|\s)ش(?=[\s.]|$)/g, '$1');
-  n = n.replace(/\s+/g, ' ').replace(/[.\s]+$/, '').trim();
+  n = n
+    .replace(/\s+/g, ' ')
+    .replace(/[.\s]+$/, '')
+    .trim();
+  // اسم اتحفظ كرقم (زي 6.66666666666666e+24) مالوش معنى للموظفة: نكتب «عميل» وكوده.
+  if (/\d/.test(n) && /^[\d.,+\-eE\s]+$/.test(n)) return c ? `عميل كود ${c}` : 'عميل من غير اسم';
   return n || String(name ?? '').trim();
 }
 
@@ -203,7 +219,8 @@ function valid(y: number, mo: number, d: number): string | null {
  * follow up. The single «result» the follow-up dates use is derived from them in the database.
  */
 type Choice = { code: string; label: string };
-const choices = (pairs: Array<[string, string]>): Choice[] => pairs.map(([code, label]) => ({ code, label }));
+const choices = (pairs: Array<[string, string]>): Choice[] =>
+  pairs.map(([code, label]) => ({ code, label }));
 
 export const CHANNEL_CHOICES = choices([
   ['call', 'مكالمة'],
@@ -259,7 +276,8 @@ export const OFFER_CHOICES = choices([
 
 export const choiceLabel = (list: Choice[], code: string | null | undefined) =>
   list.find((c) => c.code === code)?.label ?? null;
-const choiceCode = (list: Choice[], label: string) => list.find((c) => c.label === label)?.code ?? null;
+const choiceCode = (list: Choice[], label: string) =>
+  list.find((c) => c.label === label)?.code ?? null;
 
 /** The column titles of the structured sheet; the upload finds each answer by its title. */
 export const ANSWER_COLUMNS = {
@@ -317,14 +335,17 @@ export function readTaskSheets(
     0,
     tasks.slice(0, 12).findIndex((row) => {
       const cells = (row ?? []).map(text);
-      return cells.includes('id') && (cells.includes(ANSWER_COLUMNS.reach) || cells.includes('النتيجة'));
+      return (
+        cells.includes('id') && (cells.includes(ANSWER_COLUMNS.reach) || cells.includes('النتيجة'))
+      );
     })
   );
   const th = (tasks[headerAt] ?? []).map(text);
   const col = (name: string) => th.indexOf(name);
   const cId = col('id');
   const structured = col(ANSWER_COLUMNS.reach) >= 0;
-  const flag = (i: number, problem: string) => problems.push({ sheet: 'المكالمات', row: i + 1, problem });
+  const flag = (i: number, problem: string) =>
+    problems.push({ sheet: 'المكالمات', row: i + 1, problem });
 
   if (cId < 0 || (!structured && col('النتيجة') < 0)) {
     problems.push({
@@ -363,14 +384,18 @@ export function readTaskSheets(
         followup: raw.followup ? choiceCode(FOLLOWUP_CHOICES, raw.followup) : null,
         offer: raw.offer ? choiceCode(OFFER_CHOICES, raw.offer) : null,
       };
-      const unknown = (Object.keys(code) as Array<keyof typeof code>).filter((k) => raw[k] && !code[k]);
+      const unknown = (Object.keys(code) as Array<keyof typeof code>).filter(
+        (k) => raw[k] && !code[k]
+      );
       if (unknown.length) {
         flag(i, unknown.map((k) => `«${raw[k]}» مش من القايمة`).join('، '));
         return;
       }
       const reach = code.reach ?? 'answered';
-      if (reach !== 'answered' && code.outcome) flag(i, 'النتيجة بتتسجل بس لو العميل رد؛ اتسجل «' + raw.reach + '»');
-      if (code.outcome === 'complaint' && !code.reason) flag(i, 'الشكوى اتسجلت من غير سبب؛ اختار السبب المرة الجاية');
+      if (reach !== 'answered' && code.outcome)
+        flag(i, 'النتيجة بتتسجل بس لو العميل رد؛ اتسجل «' + raw.reach + '»');
+      if (code.outcome === 'complaint' && !code.reason)
+        flag(i, 'الشكوى اتسجلت من غير سبب؛ اختار السبب المرة الجاية');
       updates.push({
         id,
         channel: code.channel,
@@ -384,7 +409,11 @@ export function readTaskSheets(
       });
     });
   } else {
-    const [cResult, cNote, cNext] = [col('النتيجة'), col('ملاحظة'), col('المتابعة الجاية (اختياري)')];
+    const [cResult, cNote, cNext] = [
+      col('النتيجة'),
+      col('ملاحظة'),
+      col('المتابعة الجاية (اختياري)'),
+    ];
     tasks.forEach((row, i) => {
       if (i <= headerAt) return;
       const id = text(row?.[cId]);
