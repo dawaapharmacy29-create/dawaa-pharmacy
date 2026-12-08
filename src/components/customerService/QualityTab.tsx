@@ -18,6 +18,7 @@ import {
   REASON_CHOICES,
   CHANNEL_CHOICES,
   choiceLabel,
+  cleanCustomerName,
   sourceLabel,
 } from '@/lib/customerServiceTasks/tasks';
 
@@ -275,7 +276,12 @@ function TeamQuality({ data }: { data: QualityData }) {
               اتراجع {n(t.reviewed)}
               {t.pending ? ` · مستني ${n(t.pending)}` : ''}
             </div>
-            <div className="mt-2 flex flex-wrap gap-1">
+            {t.reviewed === 0 ? (
+              <div className="mt-2 text-[var(--dawaa-theme-muted)]">
+                لسه مفيش تقييم. الدرجة بتطلع من أول عينة تتقيّم تحت.
+              </div>
+            ) : null}
+            <div className={`mt-2 flex flex-wrap gap-1 ${t.reviewed === 0 ? 'hidden' : ''}`}>
               {QUALITY_DIMENSIONS.map((d) => (
                 <span key={d.key} className={chip}>
                   {d.label} {t[d.key] == null ? '—' : t[d.key]!.toLocaleString('ar-EG')}
@@ -371,7 +377,9 @@ function SampleCard({
       <button className="flex w-full items-center gap-2 p-3 text-right" onClick={onToggle}>
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-black">
-            {s.customer_name ?? s.customer_code ?? '—'}
+            {s.customer_name
+              ? cleanCustomerName(s.customer_name, s.customer_code)
+              : (s.customer_code ?? '—')}
           </div>
           <div className="text-[var(--dawaa-theme-muted)]">
             {s.branch.replace('فرع ', '')} · {s.staff_name ?? '—'} · {sourceLabel(s.source ?? '')}
