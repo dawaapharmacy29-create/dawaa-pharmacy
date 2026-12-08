@@ -12,9 +12,10 @@ import {
   type LeadCustomersData,
   type LeadOutcome,
   type LeadReach,
+  type LooseComplaint,
 } from '@/lib/customerServiceTasks/leadCustomers';
 import { cleanCustomerName, whatsappNumber } from '@/lib/customerServiceTasks/tasks';
-import { daysAgo } from '@/lib/customerServiceTasks/customerFile';
+import { closeCustomerVoice, daysAgo } from '@/lib/customerServiceTasks/customerFile';
 
 const CustomerFileDrawer = lazy(() => import('@/components/customerService/CustomerFileDrawer'));
 
@@ -31,11 +32,14 @@ function Row({
   today,
   onOpen,
   onSaved,
+  onClosed,
 }: {
   c: LeadCustomer;
   today: string;
   onOpen: () => void;
   onSaved: () => void;
+  /** Her complaint got closed here (the list itself refreshes overnight). */
+  onClosed: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [reach, setReach] = useState<LeadReach | null>(null);
@@ -64,6 +68,23 @@ function Row({
   };
 
   const team = c.team_last;
+  const after = c.complaint_id ? c.complaint_team : null;
+  const closeAfterTeam = async () => {
+    if (!c.complaint_id || !after) return;
+    setSaving(true);
+    try {
+      await closeCustomerVoice(
+        c.complaint_id,
+        `اتقفلت بعد مكالمة الفريق ${after.day}: ${after.result ?? '—'}`
+      );
+      toast.success('الشكوى اتقفلت');
+      onClosed();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'تعذر الحفظ');
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <li className="border-t border-[var(--dawaa-theme-border)] py-3 first:border-t-0">
       <div className="flex items-start gap-2">
@@ -93,7 +114,22 @@ function Row({
           <div className="mt-1 text-sm font-bold">
             {c.complaint ? `الشكوى: ${c.complaint}` : c.reason}
           </div>
-          {team ? (
+          {after ? (
+            <div className="mt-1 flex flex-wrap items-center gap-2 rounded-lg bg-[var(--dawaa-status-success-bg)] px-2 py-1 text-xs font-bold text-[var(--dawaa-status-success-text)]">
+              <span>
+                الفريق كلّمه بعد الشكوى: {after.staff ?? '—'} {daysAgo(after.day, today)} ·{' '}
+                {after.result ?? '—'}
+              </span>
+              <button
+                type="button"
+                className="btn-secondary px-2 py-0.5 text-xs"
+                disabled={saving}
+                onClick={() => void closeAfterTeam()}
+              >
+                اقفلي الشكوى
+              </button>
+            </div>
+          ) : team ? (
             <div className="mt-0.5 text-[11px] font-bold text-[var(--dawaa-theme-muted)]">
               الفريق: {team.staff ?? '—'} {daysAgo(team.day, today)} · {team.result ?? '—'}
             </div>
@@ -190,6 +226,56 @@ function Row({
   );
 }
 
+/** An open complaint with no customer code: she reads it and closes it with one line. */
+function LooseRow({
+  v,
+  today,
+  onClosed,
+}: {
+  v: LooseComplaint;
+  today: string;
+  onClosed: () => void;
+}) {
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const close = async () => {
+    setSaving(true);
+    try {
+      await closeCustomerVoice(v.id, note);
+      toast.success('الشكوى اتقفلت');
+      onClosed();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'تعذر الحفظ');
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <li className="space-y-1 border-t border-[var(--dawaa-theme-border)] py-2 first:border-t-0">
+      <div className="text-[11px] font-bold text-[var(--dawaa-theme-muted)]">
+        {short(v.branch)} · {daysAgo(v.at, today)}
+      </div>
+      <div className="whitespace-pre-line text-sm font-bold">{v.body ?? '—'}</div>
+      <div className="flex gap-2">
+        <input
+          className="input-field min-w-0 flex-1 text-sm"
+          placeholder="اتحلّت إزاي؟ (سطر)"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+        <button
+          type="button"
+          className="btn-secondary px-3 py-1 text-sm"
+          disabled={!note.trim() || saving}
+          onClick={() => void close()}
+        >
+          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : 'اقفليها'}
+        </button>
+      </div>
+    </li>
+  );
+}
+
 export default function LeadCustomersCard({
   today,
   onData,
@@ -202,6 +288,9 @@ export default function LeadCustomersCard({
   const [failed, setFailed] = useState(false);
   const [all, setAll] = useState(false);
   const [fileOf, setFileOf] = useState<{ branch: string; code: string } | null>(null);
+  // شكاوي اتقفلت هنا: القايمة نفسها بتتحدث بالليل، فبنخفيها من عندها لحد كده.
+  const [closed, setClosed] = useState<Set<string>>(() => new Set());
+  const hide = (key: string) => setClosed((s) => new Set(s).add(key));
 
   const load = useCallback(async () => {
     try {
@@ -234,7 +323,8 @@ export default function LeadCustomersCard({
       </div>
     );
 
-  const list = data.customers;
+  const list = data.customers.filter((c) => !closed.has(keyOf(c)));
+  const loose = data.loose.filter((v) => !closed.has(v.id));
   const complaints = list.filter((c) => c.state === 'complaint').length;
   const shown = all ? list : list.slice(0, SHOW);
   const m = data.month;
@@ -262,6 +352,7 @@ export default function LeadCustomersCard({
               today={today}
               onOpen={() => setFileOf({ branch: c.branch, code: c.code })}
               onSaved={() => void load()}
+              onClosed={() => hide(keyOf(c))}
             />
           ))}
         </ul>
@@ -274,6 +365,19 @@ export default function LeadCustomersCard({
         >
           {all ? 'اعرضي أقل' : `فاضل ${n(list.length - SHOW)} عميل`}
         </button>
+      ) : null}
+
+      {loose.length ? (
+        <details className="rounded-xl bg-[var(--dawaa-status-danger-bg)] px-3 py-2">
+          <summary className="cursor-pointer select-none text-xs font-black text-[var(--dawaa-status-danger-text)]">
+            شكاوي مفتوحة من غير كود عميل ({n(loose.length)})
+          </summary>
+          <ul className="mt-1">
+            {loose.map((v) => (
+              <LooseRow key={v.id} v={v} today={today} onClosed={() => hide(v.id)} />
+            ))}
+          </ul>
+        </details>
       ) : null}
 
       {data.recent.length ? (

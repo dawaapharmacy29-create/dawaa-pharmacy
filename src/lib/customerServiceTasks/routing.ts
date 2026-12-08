@@ -97,6 +97,19 @@ const num = (v: unknown) => {
   return Number.isFinite(n) ? n : 0;
 };
 
+/**
+ * WhatsApp sender names often carry a number before or after the name («579د علا سامي»، «د. اميره البدراوي 1»)
+ * when the sender is not linked to a staff account yet; show the name only.
+ */
+export function cleanDoctorName(name: string | null): string | null {
+  if (!name) return name;
+  const clean = name
+    .replace(/^[\d\s.]+/, '')
+    .replace(/[\s.]*\d+\s*$/, '')
+    .trim();
+  return clean || name;
+}
+
 export async function loadRouting(days = 3): Promise<RoutingData> {
   const { data, error } = await supabase.rpc('dawaa_cs_lead_inbox_v1', { p_days: days });
   if (error) throw fail(error.message);
@@ -106,6 +119,7 @@ export async function loadRouting(days = 3): Promise<RoutingData> {
     members: d.members ?? [],
     followups: (d.followups ?? []).map((f) => ({
       ...f,
+      doctor: cleanDoctorName(f.doctor),
       items: Array.isArray(f.items) ? f.items : null,
       invoices: Array.isArray(f.invoices)
         ? f.invoices.map((i) => ({ ...i, net: i.net == null ? null : num(i.net) }))
@@ -120,7 +134,7 @@ export async function loadRouting(days = 3): Promise<RoutingData> {
       waiting: num(r.waiting),
       stuck: num(r.stuck),
     })),
-    stuck: d.stuck ?? [],
+    stuck: (d.stuck ?? []).map((s) => ({ ...s, doctor: cleanDoctorName(s.doctor) })),
   };
 }
 

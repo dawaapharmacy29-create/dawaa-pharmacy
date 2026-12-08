@@ -78,7 +78,8 @@ export default function CsLeadChecklist({
       canCamera ? listReviewSamples(cycleStartOf(today)) : Promise.resolve([] as ReviewSample[]),
       loadLeadTicks(today),
       loadQuality(null),
-      loadRouting(1),
+      // نفس الـ٣ أيام اللي صفحة الجروبات بتفتح عليها، عشان الرقم هنا يطابق اللي هناك.
+      loadRouting(3),
     ]);
     setRouting(
       rt.status === 'fulfilled'
