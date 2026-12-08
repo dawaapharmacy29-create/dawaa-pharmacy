@@ -23,15 +23,28 @@ export default function DataHealthCenter() {
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
+  const [partial, setPartial] = useState(false);
+
   const load = () => {
     setLoading(true);
     setError(null);
     loadAppDataHealthSummary()
       .then((result) => {
+        const incomplete = result.length === 0 || result.some((item) => item.error || item.count === null);
+        setPartial(incomplete);
+        if (incomplete) {
+          // Never replace a previously available result with misleading zero counters.
+          setIssues((previous) => previous.length ? previous : result);
+          setError('بعض المؤشرات لم تصل. الأرقام المعروضة قد تكون قديمة أو غير مكتملة.');
+          return;
+        }
         setIssues(result);
         setLastUpdated(new Date().toLocaleString('ar-EG'));
       })
-      .catch((err) => setError(err instanceof Error ? err.message : 'تعذر تحميل صحة البيانات'))
+      .catch((err) => {
+        setPartial(true);
+        setError(err instanceof Error ? err.message : 'تعذر تحميل صحة البيانات');
+      })
       .finally(() => setLoading(false));
   };
 
@@ -60,7 +73,7 @@ export default function DataHealthCenter() {
               <p className="dawaa-caption mt-1 max-w-3xl leading-6">
                 مراجعة الربط بين الفواتير والعملاء والموظفين والنقاط، مع اختبار الجاهزية التشغيلية وتغطية صلاحيات الأدوار.
               </p>
-              {lastUpdated ? <div className="dawaa-caption mt-2 text-xs">آخر تحديث: {lastUpdated}</div> : null}
+              {lastUpdated ? <div className="dawaa-caption mt-2 text-xs">آخر تحميل مكتمل: {lastUpdated}</div> : null}
             </div>
           </div>
           <button
@@ -75,11 +88,16 @@ export default function DataHealthCenter() {
         </div>
       </section>
 
+      {partial || (loading && lastUpdated) ? (
+        <div role="status" className="dawaa-alert dawaa-alert--warning text-sm">
+          {lastUpdated ? 'عرض آخر تحميل مكتمل؛ المؤشرات ليست لحظية.' : 'المؤشرات غير مكتملة، ولا يمكن تأكيد حالة النظام الآن.'}
+        </div>
+      ) : null}
       <section className="grid gap-3 md:grid-cols-4">
-        <SummaryCard label="مشاكل مهمة" value={formatNumber(summary.actionableCount)} tone={summary.status} />
-        <SummaryCard label="مستوى حرج" value={formatNumber(summary.dangerCount)} tone="danger" />
-        <SummaryCard label="تحذيرات" value={formatNumber(summary.warningCount)} tone="warning" />
-        <SummaryCard label="سجلات تحتاج مراجعة" value={formatNumber(summary.totalRecords)} tone={summary.status} />
+        <SummaryCard label="مشاكل مهمة" value={lastUpdated ? formatNumber(summary.actionableCount) : '—'} tone={partial || !lastUpdated ? 'warning' : summary.status} />
+        <SummaryCard label="مستوى حرج" value={lastUpdated ? formatNumber(summary.dangerCount) : '—'} tone={partial || !lastUpdated ? 'warning' : 'danger'} />
+        <SummaryCard label="تحذيرات" value={lastUpdated ? formatNumber(summary.warningCount) : '—'} tone="warning" />
+        <SummaryCard label="سجلات تحتاج مراجعة" value={lastUpdated ? formatNumber(summary.totalRecords) : '—'} tone={partial || !lastUpdated ? 'warning' : summary.status} />
       </section>
 
       <OperationalReadinessPanel />
@@ -87,7 +105,7 @@ export default function DataHealthCenter() {
 
       {error ? <div className="dawaa-alert dawaa-alert--danger text-sm">{error}</div> : null}
 
-      {loading ? (
+      {loading && !issues.length ? (
         <div className="dawaa-card dawaa-card--soft p-8 text-center">
           <span className="dawaa-caption">جاري تحميل مؤشرات صحة البيانات...</span>
         </div>
