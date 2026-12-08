@@ -14,6 +14,7 @@ import PageSafetyBoundary from '@/components/system/PageSafetyBoundary';
 import AppHealthBanner from '@/components/system/AppHealthBanner';
 import DeploymentWatcher from '@/components/system/DeploymentWatcher';
 import ExecutiveDashboardRoute from '@/pages/ExecutiveDashboardRoute';
+import { rememberHomePath } from '@/lib/navigation/homePath';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -227,8 +228,8 @@ function ProtectedRoute({ children, permission }: { children: ReactNode; permiss
     if (isDoctorRole(user) && !checkPermission('view_executive_dashboard')) {
       // مسئولة خدمة العملاء (صيدلانية) بتفتح على التشيك ليست بتاعتها، مش لوحة الدكتور.
       if (checkPermission('customer_service_daily_tasks_manage'))
-        return <Navigate to="/customer-service-tasks" replace />;
-      return <Navigate to="/doctor-dashboard" replace />;
+        return <Navigate to={rememberHomePath('/customer-service-tasks')} replace />;
+      return <Navigate to={rememberHomePath('/doctor-dashboard')} replace />;
     }
     const canViewExecutive =
       isManagerRole(user) ||
@@ -236,8 +237,10 @@ function ProtectedRoute({ children, permission }: { children: ReactNode; permiss
       checkPermission('view_branch_dashboard');
     if (!isDoctorRole(user) && !canViewExecutive) {
       const landingPath = getRoleLandingPath(user.role);
-      if (landingPath) return <Navigate to={landingPath} replace />;
+      if (landingPath) return <Navigate to={rememberHomePath(landingPath)} replace />;
     }
+    // اللي بيفضل على «/» دي رئيسيته.
+    rememberHomePath('/');
   }
   if (
     !canAccessHRRoute(location.pathname, user.role) ||
