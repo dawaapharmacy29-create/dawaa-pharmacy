@@ -2017,6 +2017,9 @@ const SEPARATION_KINDS: Array<[DrWaelSeparationKind, string]> = [
 ];
 
 function leaveError(text: string): string {
+  if (text.includes('annual_leave_day_changed')) return 'حالة اليوم اتغيرت، حدّث الصفحة وراجعه';
+  if (text.includes('annual_leave_attendance_not_linked'))
+    return 'الإجازة ما اتحفظتش لأن ربطها بيوم الحضور ما اكتملش';
   if (text.includes('cannot_end_viewer')) return 'ماينفعش تعمل ترك عمل لحد من مديري الصفحة';
   if (text.includes('already_undone')) return 'القرار ده اترجع فيه بالفعل';
   if (text.includes('undo_too_late'))
@@ -5544,6 +5547,7 @@ function QuickDecisions({
   const [failed, setFailed] = useState<Record<string, string>>({});
   const [skipped, setSkipped] = useState<string[]>([]);
   const [confirming, setConfirming] = useState(false);
+  const [savingAnnualLeave, setSavingAnnualLeave] = useState(false);
   const [bulk, setBulk] = useState<{ at: number; total: number } | null>(null);
   const [handled, setHandled] = useState(0);
   const [origins, setOrigins] = useState<Record<string, ShiftOrigin>>({});
@@ -5641,18 +5645,26 @@ function QuickDecisions({
   const left = clear.length + ask.length;
   const total = left + handled;
 
-  const run = async (item: QuickItem, action: QuickAction) => {
+  const run = async (item: QuickItem, action: QuickAction | { type: 'annual_leave' }) => {
     const k = key(item.day);
     if (inFlight.current.has(k)) return false;
     inFlight.current.add(k);
-    setDone((d) => ({ ...d, [k]: true }));
+    if (action.type === 'annual_leave') setSavingAnnualLeave(true);
+    else setDone((d) => ({ ...d, [k]: true }));
     setFailed((f) => {
       const next = { ...f };
       delete next[k];
       return next;
     });
     try {
-      if (action.type === 'shift') {
+      if (action.type === 'annual_leave') {
+        const { error } = await supabase.rpc('dr_wael_approve_annual_leave_day_v1', {
+          p_staff_id: item.day.staff_id,
+          p_date: item.day.date,
+        });
+        if (error) throw new Error(leaveError(error.message));
+        setDone((d) => ({ ...d, [k]: true }));
+      } else if (action.type === 'shift') {
         await applyDrWaelShiftChange({
           staffId: item.day.staff_id,
           start: action.start,
@@ -5679,6 +5691,7 @@ function QuickDecisions({
       return false;
     } finally {
       inFlight.current.delete(k);
+      if (action.type === 'annual_leave') setSavingAnnualLeave(false);
     }
   };
 
@@ -5896,6 +5909,16 @@ function QuickDecisions({
               </button>
             ) : null}
           </div>
+          ) : null}
+          {current.day.resolution === 'absence_review' && !current.day.first_in && !current.day.last_out ? (
+            <button
+              type="button"
+              disabled={savingAnnualLeave}
+              onClick={() => void run(current, { type: 'annual_leave' })}
+              className={`min-h-[48px] w-full rounded-xl px-4 text-sm font-bold disabled:opacity-50 ${BUTTON_TONE.primary}`}
+            >
+              {savingAnnualLeave ? 'جارٍ ربط الإجازة بالحضور…' : 'اعتمد إجازة سنوية'}
+            </button>
           ) : null}
           <QuickShiftChange
             key={key(current.day)}
