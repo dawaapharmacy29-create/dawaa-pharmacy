@@ -8,6 +8,7 @@ import BranchTargetEditor from '@/components/dashboard/BranchTargetEditor';
 import { useAuth } from '@/hooks/useAuth';
 import { normalizeRole } from '@/lib/core/permissionSystem';
 import { assistantHomePath } from '@/lib/navigation/assistantHome';
+import { rememberHomePath } from '@/lib/navigation/homePath';
 
 const ReviewsInsightsHub = lazy(() => import('@/components/reviews/ReviewsInsightsHub'));
 
@@ -152,7 +153,7 @@ export default function LayoutRuntime({ children }: { children: React.ReactNode 
   }, [location.pathname, location.search]);
 
   if (isScopedAssistant && !assistantPathAllowed) {
-    return <Navigate to={assistantHomePath(checkPermission)} replace />;
+    return <Navigate to={rememberHomePath(assistantHomePath(checkPermission))} replace />;
   }
 
   return (

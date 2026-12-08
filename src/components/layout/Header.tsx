@@ -1,5 +1,6 @@
-import { Bell, Menu, Sun, Moon, Volume2, VolumeX, CheckCheck, ExternalLink, Settings2, Fingerprint } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { ArrowRight, Bell, Menu, Sun, Moon, Volume2, VolumeX, CheckCheck, ExternalLink, Settings2, Fingerprint } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { backTarget, homePath } from '@/lib/navigation/homePath';
 import { useTheme } from '@/hooks/useTheme';
 import { getCurrentCycle, getRemainingDays } from '@/lib/pharmacy-cycle';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -117,6 +118,10 @@ function isNotificationUnread(item: AppNotification) {
 
 export default function Header({ onMobileMenuOpen, title }: HeaderProps) {
   const navigate = useNavigate();
+  const location = useLocation();
+  // react-router بيحط رقم الصفحة في history.state.idx؛ صفر يعني الصفحة دي أول حاجة اتفتحت.
+  const historyIndex = (window.history.state as { idx?: number } | null)?.idx;
+  const back = backTarget(historyIndex, location.pathname, homePath());
   const { theme, setTheme } = useTheme();
   const [showNotifs, setShowNotifs] = useState(false);
   const [showNotifSettings, setShowNotifSettings] = useState(false);
@@ -190,6 +195,18 @@ export default function Header({ onMobileMenuOpen, title }: HeaderProps) {
       <button type="button" onClick={onMobileMenuOpen} className="dawaa-header-icon-button rounded-lg p-2 transition lg:hidden">
         <Menu size={20} />
       </button>
+      {back !== null ? (
+        <button
+          type="button"
+          onClick={() => (back === -1 ? navigate(-1) : navigate(back))}
+          className="dawaa-header-icon-button inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-black transition"
+          title={back === -1 ? 'ارجع للصفحة اللي قبلها' : 'ارجع للرئيسية'}
+          aria-label="رجوع"
+        >
+          <ArrowRight size={16} />
+          <span>رجوع</span>
+        </button>
+      ) : null}
       <h1 className="dawaa-header-title flex-1 truncate text-base font-black">{title}</h1>
 
       <button type="button" onClick={() => navigate('/attendance-report')} className="dawaa-button dawaa-button--primary px-3 py-2 text-xs font-black" title="تسجيل حضور / انصراف">
