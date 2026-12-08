@@ -378,9 +378,8 @@ function SheetTab({
   // المسئولة مش من الفريق بس ليها مهام بتاعتها (أهم العملاء اللي بيقلّوا والشكاوى المتأجلة).
   const leadId = settings.lead_staff_account_id ?? null;
   const isLead = !!leadId && leadId === settings.me;
-  const [who, setWho] = useState<string>(
-    isMember || isLead || !settings.can_manage ? settings.me : 'all'
-  );
+  // المسئولة بتفتح على الفريق كله: مهامها هي في «عملاءك المهمين» في تبويب النهارده، والشيت بتاعها فاضي.
+  const [who, setWho] = useState<string>(isMember || !settings.can_manage ? settings.me : 'all');
   // اللي ممكن تتنقل له مهمة مفتوحة: الفريق الشغال والمسئولة.
   const assignees = [
     ...(leadId ? [{ id: leadId, name: settings.lead_name ?? 'المسئولة' }] : []),
@@ -436,6 +435,25 @@ function SheetTab({
     return out;
   }, [tasks]);
   const doneCount = (tasks ?? []).filter((t) => t.result).length;
+  // في «الفريق كله»: كل واحدة خلّصت كام من شيتها، عشان تعرف مين محتاج مساعدة من غير ما تفتح التفاصيل.
+  const byPerson = useMemo(() => {
+    if (!all) return [];
+    const out = new Map<string, { n: number; done: number }>();
+    for (const t of tasks ?? []) {
+      const c = out.get(t.assigned_staff_id ?? '') ?? { n: 0, done: 0 };
+      c.n += 1;
+      if (t.result) c.done += 1;
+      out.set(t.assigned_staff_id ?? '', c);
+    }
+    return [...out].map(([id, c]) => ({
+      id,
+      name:
+        id === leadId
+          ? (settings.lead_name ?? 'المسئولة')
+          : (members.find((m) => m.staff_account_id === id)?.name ?? 'من غير مسئول'),
+      ...c,
+    }));
+  }, [all, tasks, leadId, members, settings.lead_name]);
 
   async function build() {
     setBusy('build');
@@ -711,7 +729,19 @@ function SheetTab({
           <EmptyState label="مفيش مهام لسه. دوس «جهّز مهام النهارده»." />
         ) : (
           <>
-            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {byPerson.length ? (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {byPerson.map((p) => (
+                  <MiniBox
+                    key={p.id}
+                    label={p.name}
+                    value={`${p.done} من ${p.n}`}
+                    tone={p.done === p.n ? 'green' : p.done === 0 ? 'amber' : 'cyan'}
+                  />
+                ))}
+              </div>
+            ) : null}
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {(Object.keys(SOURCE_LABELS) as Array<keyof typeof SOURCE_LABELS>)
                 .filter((s) => counts[s])
                 .map((s) => (

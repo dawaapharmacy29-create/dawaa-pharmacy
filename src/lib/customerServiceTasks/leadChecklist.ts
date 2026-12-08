@@ -119,7 +119,7 @@ export function leadChecklist(live: LeadLive, _today: string): LeadItemState[] {
         : rt.needsCustomer || rt.stuckRequests || soft
           ? [
               rt.needsCustomer ? `${n(rt.needsCustomer)} متابعة مهمة محتاجة عميل` : '',
-              rt.stuckRequests ? `${n(rt.stuckRequests)} طلب واقف أكتر من ٣ أيام` : '',
+              rt.stuckRequests ? `${n(rt.stuckRequests)} طلب واقف أكتر من ٣ أيام (آخر ٣٠ يوم)` : '',
               noCode ? `من غير كود: ${noCode}` : '',
             ]
               .filter(Boolean)
