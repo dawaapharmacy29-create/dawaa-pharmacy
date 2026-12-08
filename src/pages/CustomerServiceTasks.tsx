@@ -61,6 +61,7 @@ const IncubationTab = lazy(() => import('@/components/customerService/Incubation
 const QualityTab = lazy(() => import('@/components/customerService/QualityTab'));
 const RoutingTab = lazy(() => import('@/components/customerService/RoutingTab'));
 const LeadDashboardTab = lazy(() => import('@/components/customerService/LeadDashboardTab'));
+const CustomerFileDrawer = lazy(() => import('@/components/customerService/CustomerFileDrawer'));
 const tabFallback = (
   <div className="flex justify-center p-10">
     <Loader2 className="animate-spin" />
@@ -357,6 +358,8 @@ function SheetTab({
   csOnly: boolean;
 }) {
   const members = settings.members.filter((m) => m.staff_account_id);
+  // ملف العميل بيتفتح من اسمه في الجدول.
+  const [fileOf, setFileOf] = useState<{ branch: string; code: string } | null>(null);
   const isMember = members.some((m) => m.staff_account_id === settings.me);
   // المسئولة مش من الفريق بس ليها مهام بتاعتها (أهم العملاء اللي بيقلّوا والشكاوى المتأجلة).
   const leadId = settings.lead_staff_account_id ?? null;
@@ -716,7 +719,17 @@ function SheetTab({
                         <td className="p-2 whitespace-nowrap">{sourceLabel(t.source)}</td>
                         <td className="p-2 whitespace-nowrap">{t.branch.replace('فرع ', '')}</td>
                         <td className="p-2">
-                          {t.customer_name}
+                          {t.customer_code ? (
+                            <button
+                              type="button"
+                              className="font-bold text-[var(--dawaa-theme-primary)] underline-offset-2 hover:underline"
+                              onClick={() => setFileOf({ branch: t.branch, code: t.customer_code ?? '' })}
+                            >
+                              {t.customer_name}
+                            </button>
+                          ) : (
+                            t.customer_name
+                          )}
                           <span className="block text-xs opacity-60">
                             {t.customer_code} · {t.customer_phone ?? 'من غير رقم'}
                           </span>
@@ -760,6 +773,11 @@ function SheetTab({
           </>
         )}
       </Panel>
+      {fileOf ? (
+        <Suspense fallback={null}>
+          <CustomerFileDrawer branch={fileOf.branch} code={fileOf.code} onClose={() => setFileOf(null)} />
+        </Suspense>
+      ) : null}
     </div>
   );
 }
