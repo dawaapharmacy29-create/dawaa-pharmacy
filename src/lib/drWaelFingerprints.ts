@@ -2018,6 +2018,28 @@ export interface QuickPlan {
   ask: QuickItem[];
 }
 
+/** Review order only: never changes the action, hours, or classification. */
+export function orderQuickReview(items: readonly QuickItem[], heldKeys: ReadonlySet<string>): QuickItem[] {
+  const rank = (item: QuickItem) =>
+    item.day.resolution === 'schedule_conflict' || item.day.resolution === 'needs_event_review' ? 0
+      : heldKeys.has(`${item.day.staff_id}-${item.day.date}`) ? 1
+      : item.group === 'forgot' || item.group === 'shift' ? 2 : 3;
+  return [...items].sort((a, b) => rank(a) - rank(b)
+    || a.day.date.localeCompare(b.day.date) || a.day.staff_id.localeCompare(b.day.staff_id));
+}
+
+/** A change in any decision-relevant day field invalidates previously loaded holds. */
+export function quickReviewEvidenceKey(days: readonly DrWaelDay[], today: string): string {
+  return JSON.stringify(days.filter((day) => day.review && day.status !== 'approved' && day.date < today)
+    .map((day) => JSON.stringify([
+      day.staff_id, day.date, day.branch, day.resolution, day.status, day.punches,
+      day.first_in, day.last_out, day.scheduled_start, day.scheduled_end, day.hours,
+      day.payable_hours, day.late_minutes, day.early_leave_minutes, day.time_off,
+      day.missing_punch, day.other_branch,
+    ])).sort());
+}
+
+
 const shiftAction = (reading: PunchReading): QuickAction => ({
   type: 'shift',
   start: reading.start,

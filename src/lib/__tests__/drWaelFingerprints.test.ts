@@ -29,6 +29,8 @@ import {
   dayCreditNote,
   datesInPeriod,
   quickPlan,
+  orderQuickReview,
+  quickReviewEvidenceKey,
   type DrWaelDay,
   type PunchReading,
   readOpenDay,
@@ -1783,5 +1785,53 @@ describe('overtime evidence next to the decision', () => {
       'حدّث'
     );
     expect(overtimeDecisionErrorText(new Error('حاجة تانية'))).toBe('حاجة تانية');
+  });
+});
+
+describe('review command center regression guards', () => {
+  const openDay = (patch: Partial<DrWaelDay> = {}) =>
+    day({ review: true, status: 'pending', resolution: 'absence_review', ...patch });
+
+  it('prioritizes conflicting evidence, then held cases, without changing decisions', () => {
+    const days = [
+      openDay({ staff_id: 'old', date: '2026-11-01' }),
+      openDay({ staff_id: 'held', date: '2026-11-02' }),
+      openDay({ staff_id: 'conflict', date: '2026-11-03', resolution: 'schedule_conflict' }),
+    ];
+    const plan = quickPlan(days, '2026-11-05', new Map(), new Set(), () => 2);
+    const items = [...plan.clear, ...plan.ask];
+    const result = orderQuickReview(items, new Set(['held-2026-11-02']));
+    expect(result.map((item) => item.day.staff_id)).toEqual(['conflict', 'held', 'old']);
+    expect(result.every((item) => items.includes(item))).toBe(true);
+  });
+
+  it('keeps the oldest case first at equal priority and does not mutate the source', () => {
+    const plan = quickPlan([
+      openDay({ date: '2026-11-01' }),
+      openDay({ date: '2026-11-02' }),
+    ], '2026-11-05', new Map(), new Set(), () => 2);
+    const items = [...plan.clear, ...plan.ask];
+    const before = items.map((item) => item.day.date);
+    expect(orderQuickReview(items, new Set()).map((item) => item.day.date))
+      .toEqual(['2026-11-01', '2026-11-02']);
+    expect(items.map((item) => item.day.date)).toEqual(before);
+  });
+
+  it('invalidates evidence on a schedule or minute change, not on array identity', () => {
+    const a = openDay({ scheduled_start: '2026-11-01T08:00:00Z' });
+    const b = openDay({ date: '2026-11-02' });
+    const today = '2026-11-05';
+    const key = quickReviewEvidenceKey([a, b], today);
+    expect(quickReviewEvidenceKey([{ ...b }, { ...a }], today)).toBe(key);
+    expect(quickReviewEvidenceKey([{ ...a, late_minutes: 15 }, b], today)).not.toBe(key);
+    expect(quickReviewEvidenceKey([{ ...a, scheduled_start: '2026-11-01T09:00:00Z' }, b], today)).not.toBe(key);
+    expect(quickReviewEvidenceKey([{ ...a, status: 'approved' }, b], today)).not.toBe(key);
+  });
+
+  it('excludes today and already approved days from the evidence fingerprint', () => {
+    const a = openDay();
+    const today = '2026-11-05';
+    expect(quickReviewEvidenceKey([a, openDay({ date: today }), openDay({ status: 'approved' })], today))
+      .toBe(quickReviewEvidenceKey([a], today));
   });
 });
