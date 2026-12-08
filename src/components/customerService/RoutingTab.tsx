@@ -7,9 +7,11 @@ import CsHint, { CsFold } from '@/components/customerService/CsHint';
 import {
   followupState,
   guessName,
+  isSoft,
   loadRouting,
   needsDecision,
   routeFollowup,
+  skipMany,
   searchCustomers,
   type CustomerHit,
   type FollowupState,
@@ -69,9 +71,39 @@ export default function RoutingTab() {
     void load();
   }, [load]);
 
+  // «نطمّن» / متابعة عامة من غير عميل: بتتقفل مع بعض تحت، مش كارت كارت (كانوا ١٢٣ كارت 2026-12-08).
+  const softRows = useMemo(
+    () =>
+      needsDecision((data?.followups ?? []).filter((f) => !branch || f.branch === branch)).filter(
+        isSoft
+      ),
+    [data, branch]
+  );
+  const [softNote, setSoftNote] = useState('نطمّن من غير كود عميل');
+  const [skipping, setSkipping] = useState(false);
+  const closeSoft = async () => {
+    if (!softNote.trim()) {
+      toast.error('اكتبي السبب');
+      return;
+    }
+    setSkipping(true);
+    try {
+      const done = await skipMany(
+        softRows.map((f) => f.fingerprint),
+        softNote.trim()
+      );
+      toast.success(`اتقفل ${n(done)}`);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSkipping(false);
+    }
+  };
+
   const rows = useMemo(() => {
     const all = (data?.followups ?? []).filter((f) => !branch || f.branch === branch);
-    if (view === 'needs') return needsDecision(all);
+    if (view === 'needs') return needsDecision(all).filter((f) => !isSoft(f));
     if (view === 'sheet') return all.filter((f) => followupState(f) === 'in_sheet');
     return all;
   }, [data, view, branch]);
@@ -96,6 +128,8 @@ export default function RoutingTab() {
     (acc, f) => ({ ...acc, [followupState(f)]: (acc[followupState(f)] ?? 0) + 1 }),
     {} as Partial<Record<FollowupState, number>>
   );
+
+  const softAll = needsDecision(data.followups).filter(isSoft).length;
 
   const onRouted = (fp: string, patch: Partial<RoutingFollowup>) =>
     setData((d) =>
@@ -138,25 +172,21 @@ export default function RoutingTab() {
           </div>
         </div>
         <CsHint className="mt-2">
-          كل متابعة الدكتور كتبها في الجروب لازم تروح لحد. اللي فيها كود أو رقم العميل بتنزل لوحدها
-          في شيت الفرع، وتقدري تحوّليها لحد تاني. اللي من غير عميل (وهي الأغلب) مابتنزلش في أي شيت
-          لحد ما تختاري العميل: البرنامج بيعرضلك فواتير نفس الدكتور في الساعة اللي قبل الرسالة،
-          قارنيها بكلام الدكتور واختاري، أو اكتبي الكود. ولو مش محتاجة متابعة اكتبي ليه. التوجيه
-          اللي بتكتبيه بيظهر للي هتتابع في الشيت.
+          اللي فيها كود أو رقم بتنزل في الشيت لوحدها. المهمة (علاج، صنف ناقص، شكوى، تسجيل) اختاري
+          عميلها وابعتيها لحد. رسايل «نطمّن» من غير عميل اقفليها كلها مرة واحدة تحت.
         </CsHint>
         <div className="mt-3 flex flex-wrap gap-2 text-xs font-bold">
           <span
             className={`${chip} ${counts.needs_customer ? 'text-[var(--dawaa-status-danger-text)]' : ''}`}
           >
-            من غير عميل {n(counts.needs_customer ?? 0)}
+            مهمة من غير عميل {n((counts.needs_customer ?? 0) - softAll)}
           </span>
+          <span className={chip}>نطمّن من غير عميل {n(softAll)}</span>
           <span className={chip}>في الشيتات {n(counts.in_sheet ?? 0)}</span>
           <span className={chip}>اتعملت {n(counts.done ?? 0)}</span>
           <span className={chip}>اتشالت {n(counts.skipped ?? 0)}</span>
         </div>
       </Panel>
-
-      <RequestsPanel data={data} />
 
       <Panel>
         <div className="flex flex-wrap items-center gap-1">
@@ -209,6 +239,48 @@ export default function RoutingTab() {
           </p>
         ) : null}
       </Panel>
+
+      {view === 'needs' && softRows.length ? (
+        <Panel>
+          <CsFold
+            title="نطمّن ومتابعة عامة من غير عميل"
+            meta={`${n(softRows.length)} رسالة · مفيش كود ولا رقم، فمش هتتعمل`}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                className="input h-9 min-w-0 flex-1 text-sm"
+                value={softNote}
+                onChange={(e) => setSoftNote(e.target.value)}
+                aria-label="السبب"
+              />
+              <button
+                className="btn-primary h-9 text-sm"
+                onClick={() => void closeSoft()}
+                disabled={skipping}
+              >
+                {skipping ? <Loader2 size={16} className="animate-spin" /> : null}
+                اقفلي الـ {n(softRows.length)} مرة واحدة
+              </button>
+            </div>
+            <p className="mt-1 text-xs font-bold text-[var(--dawaa-theme-muted)]">
+              لو فيه واحدة مهمة، ابعتيها لحد من تحت الأول وبعدين اقفلي الباقي.
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-2 lg:grid-cols-2">
+              {softRows.slice(0, 40).map((f) => (
+                <FollowupCard
+                  key={f.fingerprint}
+                  f={f}
+                  me={data.me}
+                  members={data.members}
+                  onRouted={onRouted}
+                />
+              ))}
+            </div>
+          </CsFold>
+        </Panel>
+      ) : null}
+
+      <RequestsPanel data={data} />
     </div>
   );
 }

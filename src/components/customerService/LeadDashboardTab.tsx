@@ -164,14 +164,22 @@ export default function LeadDashboardTab() {
 
       <PeopleTable data={data} />
       <DaysStrip data={data} />
-      <DoctorCodesPanel data={data} />
-      <Incubation data={data} />
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Requests data={data} />
-        <LeadWork data={data} />
-      </div>
-      <DailyReportPanel />
+      {/* الباقي مقفول لحد ما تفتحه (2026-12-08): الصفحة كانت ٧ أجزاء ورا بعض. */}
+      <details className="group space-y-4">
+        <summary className="dawaa-card cursor-pointer select-none p-3 text-sm font-black">
+          تفاصيل أكتر: الدكاترة من غير كود، الحضانة، الطلبات، شغلك، تقرير امبارح
+        </summary>
+        <div className="mt-4 space-y-4">
+          <DoctorCodesPanel data={data} />
+          <Incubation data={data} />
+          <div className="grid gap-4 md:grid-cols-2">
+            <Requests data={data} />
+            <LeadWork data={data} />
+          </div>
+          <DailyReportPanel />
+        </div>
+      </details>
       <MorePages />
     </div>
   );

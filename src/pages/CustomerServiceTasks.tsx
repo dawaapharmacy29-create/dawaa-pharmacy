@@ -210,7 +210,7 @@ export default function CustomerServiceTasks() {
     { key: 'route', label: 'الجروبات' },
     { key: 'quality', label: 'الجودة' },
     { key: 'board', label: 'الفريق' },
-    { key: 'mine', label: 'مكالماتي' },
+    { key: 'mine', label: 'الشيتات' },
   ];
   // الأهم الأول: التشيك ليست والشيت والجروبات، والباقي بعدهم في نفس السطر.
   const allTabs: Array<{ key: string; label: string; href?: string }> = [

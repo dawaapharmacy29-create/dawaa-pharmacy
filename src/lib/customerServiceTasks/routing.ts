@@ -220,7 +220,7 @@ export function guessName(body: string): string | null {
 }
 
 /** «نطمّن» / general / congrats: nice to make, but never worth her picking the customer by hand. */
-const SOFT_KINDS = new Set<FollowupKind | null>(['health', 'general', 'congrats', null]);
+export const SOFT_KINDS = new Set<FollowupKind | null>(['health', 'general', 'congrats', null]);
 
 /** The groups item of her day: the follow-ups that matter, the soft ones, and who sends without a code. */
 export function routingSummary(rows: RoutingFollowup[]): {
@@ -234,10 +234,23 @@ export function routingSummary(rows: RoutingFollowup[]): {
     const d = (f.doctor ?? '').trim() || '—';
     by.set(d, (by.get(d) ?? 0) + 1);
   }
-  const soft = open.filter((f) => SOFT_KINDS.has(f.kind)).length;
+  const soft = open.filter(isSoft).length;
   return {
     needsCustomer: open.length - soft,
     soft,
     noCode: [...by].map(([doctor, n]) => ({ doctor, n })).sort((a, b) => b.n - a.n),
   };
+}
+
+/** A «نطمّن» / general message: closed in bulk, never one by one. */
+export const isSoft = (f: Pick<RoutingFollowup, 'kind'>) => SOFT_KINDS.has(f.kind);
+
+/** «مش محتاجة» for many messages at once (only the ones with no task and no decision yet). */
+export async function skipMany(fingerprints: string[], note: string): Promise<number> {
+  const { data, error } = await supabase.rpc('dawaa_cs_lead_route_skip_many_v1', {
+    p_fingerprints: fingerprints,
+    p_note: note,
+  });
+  if (error) throw fail(error.message);
+  return Number((data as { skipped?: number } | null)?.skipped ?? 0);
 }

@@ -224,7 +224,7 @@ export const CS_LEAD_GROUPS: NavGroup[] = [
     { path: '/customer-service-tasks?tab=route', icon: PackageSearch, label: 'الجروبات', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=quality', icon: ClipboardCheck, label: 'الجودة', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=board', icon: BarChart3, label: 'الفريق', permission: CS_LEAD_KEY },
-    { path: '/customer-service-tasks?tab=mine', icon: FileSpreadsheet, label: 'مكالماتي', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=mine', icon: FileSpreadsheet, label: 'الشيتات', permission: CS_LEAD_KEY },
     { path: '/weekly-reviews', icon: Star, label: 'الكاميرا', permission: 'evaluation_camera_reviews' },
   ]},
   { title: 'أيام الفرع', icon: UserCheck, items: [
