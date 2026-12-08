@@ -151,6 +151,24 @@ export async function buildTodayTasks(): Promise<BuildResult> {
   return data as BuildResult;
 }
 
+/** What the sheet adds per task when it is downloaded (dawaa_cs_sheet_context_v1); missing keys mean nothing to say. */
+export type SheetContext = {
+  items?: string[];
+  doctor?: string;
+  cashback?: number;
+  complaint?: string;
+  vip?: boolean;
+  calls?: number;
+  answered?: number;
+};
+
+export async function loadSheetContext(ids: string[]): Promise<Record<string, SheetContext>> {
+  if (!ids.length) return {};
+  const { data, error } = await supabase.rpc('dawaa_cs_sheet_context_v1', { p_ids: ids });
+  if (error) throw fail(error.message);
+  return (data ?? {}) as Record<string, SheetContext>;
+}
+
 export async function listTasks(
   day: string,
   opts: { staffAccountId?: string | null; all?: boolean } = {}

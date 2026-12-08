@@ -1,4 +1,4 @@
-import type { DailyTask } from './api';
+import type { DailyTask, SheetContext } from './api';
 import {
   ANSWER_COLUMNS,
   BRANCH_OPTIONS,
@@ -155,14 +155,42 @@ function lastPurchase(t: DailyTask): string {
   return `يوم ${ddmm(t.last_purchase_date)} بـ ${amount} ج${avgLine}`;
 }
 
-function lastFollowup(t: DailyTask): string {
-  if (!t.last_followup_date) return 'أول مرة نكلّمه';
+function lastFollowup(t: DailyTask, c?: SheetContext): string {
+  if (!t.last_followup_date && !c?.calls) return 'أول مرة نكلّمه';
   const what = t.last_contact ? `: ${t.last_contact}` : '';
   const by = t.last_followup_by ? `\nمع ${t.last_followup_by}` : '';
-  return `يوم ${ddmm(t.last_followup_date)}${what}${by}`;
+  const head = t.last_followup_date ? `يوم ${ddmm(t.last_followup_date)}${what}${by}` : '';
+  const tally = c?.calls ? `كلمناه ${c.calls} مرة · رد ${c.answered ?? 0}` : '';
+  return [head, tally].filter(Boolean).join('\n');
 }
 
-const fill = (argb: string) => ({ type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb } });
+/** The customer's usual items, one per line, cut short so the row stays readable. */
+export function boughtItems(c?: SheetContext): string {
+  return (c?.items ?? [])
+    .slice(0, 3)
+    .map((name) => (name.length > 28 ? `${name.slice(0, 27)}…` : name))
+    .join('\n');
+}
+
+/** What to keep in mind before calling: important customer, an open complaint, cashback to offer, his usual doctor. */
+export function watchOut(c?: SheetContext): string {
+  if (!c) return '';
+  const lines: string[] = [];
+  if (c.vip) lines.push('⭐ عميل مهم');
+  if (c.complaint)
+    lines.push(
+      `⚠ شكوى مفتوحة: ${c.complaint.length > 50 ? `${c.complaint.slice(0, 49)}…` : c.complaint}`
+    );
+  if ((c.cashback ?? 0) >= 20) lines.push(`💰 رصيد كاش باك ${Math.round(c.cashback ?? 0)} ج`);
+  if (c.doctor) lines.push(`بيتعامل مع ${c.doctor}`);
+  return lines.join('\n');
+}
+
+const fill = (argb: string) => ({
+  type: 'pattern' as const,
+  pattern: 'solid' as const,
+  fgColor: { argb },
+});
 const RTL = { readingOrder: 'rtl' as const, vertical: 'middle' as const };
 
 // ─── «العملاء الجداد»: الشيت الأول ─────────────────────────────────────────────────────────────────────────────
@@ -283,7 +311,12 @@ function addOnboardingSheet(
     const cell = ws.getCell(r, from);
     cell.value = value;
     cell.font = { bold: o.bold ?? false, size: o.size ?? 11, color: { argb: o.color ?? INK } };
-    cell.alignment = { ...RTL, horizontal: o.align ?? 'right', wrapText: true, indent: o.align ? 0 : 1 };
+    cell.alignment = {
+      ...RTL,
+      horizontal: o.align ?? 'right',
+      wrapText: true,
+      indent: o.align ? 0 : 1,
+    };
     if (o.fill) cell.fill = fill(o.fill);
   };
 
@@ -396,7 +429,11 @@ function addOnboardingSheet(
         ]
           .filter(Boolean)
           .join('\n');
-        const left = onboardingLeft(t.source, { code: codeValue, saved: o.saved, welcome: o.welcome });
+        const left = onboardingLeft(t.source, {
+          code: codeValue,
+          saved: o.saved,
+          welcome: o.welcome,
+        });
         const R = (k: string) => `${letter(k)}${r}`;
         const welcomeOk = `OR(${R('welcome')}="اتبعتت",${R('welcome')}="مالوش واتساب")`;
         const values: Record<string, unknown> = {
@@ -527,7 +564,9 @@ export async function buildTaskWorkbook(
   allTasks: DailyTask[],
   day: string,
   owner: string,
-  onboarding: OnboardingTask[] = []
+  onboarding: OnboardingTask[] = [],
+  context: Record<string, SheetContext> = {},
+  progress = ''
 ): Promise<Blob> {
   const ExcelJS = await import('exceljs');
   const wb = new ExcelJS.Workbook();
@@ -551,6 +590,8 @@ export async function buildTaskWorkbook(
     { key: 'why', header: 'ليه بنكلّمه', width: 28 },
     { key: 'bought', header: 'آخر شرا', width: 19 },
     { key: 'last', header: 'آخر متابعة', width: 21 },
+    { key: 'items', header: 'بيشتري إيه', width: 26 },
+    { key: 'watch', header: 'خد بالك', width: 26 },
     { key: 'channel', header: ANSWER_COLUMNS.channel, width: 13, answer: true },
     { key: 'reach', header: ANSWER_COLUMNS.reach, width: 16, answer: true },
     { key: 'outcome', header: ANSWER_COLUMNS.outcome, width: 26, answer: true },
@@ -565,7 +606,15 @@ export async function buildTaskWorkbook(
   const letter = (n: number) => ws.getColumn(n).letter;
 
   const ws = wb.addWorksheet(TASKS_SHEET, {
-    views: [{ rightToLeft: true, state: 'frozen', ySplit: HEADER_ROW, xSplit: col('name'), zoomScale: 100 }],
+    views: [
+      {
+        rightToLeft: true,
+        state: 'frozen',
+        ySplit: HEADER_ROW,
+        xSplit: col('name'),
+        zoomScale: 100,
+      },
+    ],
     pageSetup: {
       orientation: 'landscape',
       fitToPage: true,
@@ -595,13 +644,28 @@ export async function buildTaskWorkbook(
     from: number,
     to: number,
     text: string,
-    opts: { size?: number; bold?: boolean; fill?: string; color?: string; align?: 'right' | 'center' }
+    opts: {
+      size?: number;
+      bold?: boolean;
+      fill?: string;
+      color?: string;
+      align?: 'right' | 'center';
+    }
   ) => {
     if (to > from) ws.mergeCells(row, from, row, to);
     const cell = ws.getCell(row, from);
     cell.value = text;
-    cell.font = { bold: opts.bold ?? false, size: opts.size ?? 11, color: { argb: opts.color ?? INK } };
-    cell.alignment = { ...RTL, horizontal: opts.align ?? 'right', wrapText: true, indent: opts.align ? 0 : 1 };
+    cell.font = {
+      bold: opts.bold ?? false,
+      size: opts.size ?? 11,
+      color: { argb: opts.color ?? INK },
+    };
+    cell.alignment = {
+      ...RTL,
+      horizontal: opts.align ?? 'right',
+      wrapText: true,
+      indent: opts.align ? 0 : 1,
+    };
     if (opts.fill) cell.fill = fill(opts.fill);
   };
 
@@ -614,12 +678,18 @@ export async function buildTaskWorkbook(
     color: 'FFFFFFFF',
   });
   ws.getRow(1).height = 32;
-  band(2, 2, last, `${dayTitle(day)}  ·  ${tasks.length} مكالمة النهارده، ابدأ من أول قسم وانزل بالترتيب`, {
-    size: 12,
-    bold: true,
-    fill: TEAL_SOFT,
-    color: TEAL_DARK,
-  });
+  band(
+    2,
+    2,
+    last,
+    `${dayTitle(day)}  ·  ${tasks.length} مكالمة النهارده، ابدأ من أول قسم وانزل بالترتيب${progress ? `  ·  ${progress}` : ''}`,
+    {
+      size: 12,
+      bold: true,
+      fill: TEAL_SOFT,
+      color: TEAL_DARK,
+    }
+  );
   ws.getRow(2).height = 24;
   band(
     3,
@@ -701,7 +771,9 @@ export async function buildTaskWorkbook(
         wa: wa ? { text: 'افتح واتساب', hyperlink: `https://wa.me/${wa}` } : '',
         why: shortReason(t.reason) + (t.attempt_no > 1 ? `\nمحاولة رقم ${t.attempt_no}` : ''),
         bought: lastPurchase(t),
-        last: lastFollowup(t),
+        last: lastFollowup(t, context[t.id]),
+        items: boughtItems(context[t.id]),
+        watch: watchOut(context[t.id]),
         channel: choiceLabel(CHANNEL_CHOICES, t.contact_channel) ?? '',
         reach: choiceLabel(REACH_CHOICES, t.reach) ?? '',
         outcome: choiceLabel(OUTCOME_CHOICES, t.outcome) ?? '',
@@ -741,10 +813,21 @@ export async function buildTaskWorkbook(
       row.getCell(col('code')).alignment = { ...RTL, horizontal: 'center' };
       row.getCell(col('phone')).alignment = { vertical: 'middle', horizontal: 'center' };
       row.getCell(col('wa')).alignment = { ...RTL, horizontal: 'center' };
-      if (wa) row.getCell(col('wa')).font = { color: { argb: 'FF0B7A3B' }, underline: true, bold: true, size: 11 };
-      row.getCell(firstAnswer).border = { ...BORDER, right: { style: 'medium', color: { argb: GOLD } } };
+      if (wa)
+        row.getCell(col('wa')).font = {
+          color: { argb: 'FF0B7A3B' },
+          underline: true,
+          bold: true,
+          size: 11,
+        };
+      row.getCell(firstAnswer).border = {
+        ...BORDER,
+        right: { style: 'medium', color: { argb: GOLD } },
+      };
       const lines = Math.max(
-        ...['why', 'bought', 'last'].map((k) => String(values[k] ?? '').split('\n').length),
+        ...['why', 'bought', 'last', 'items', 'watch'].map(
+          (k) => String(values[k] ?? '').split('\n').length
+        ),
         cleanCustomerName(t.customer_name, t.customer_code).length > 22 ? 2 : 1
       );
       row.height = Math.max(32, 16 * lines + 6);
@@ -766,17 +849,29 @@ export async function buildTaskWorkbook(
     });
   }
   r += 2;
-  band(r, 2, last, '✔  خلصت؟ احفظ الملف، وافتح صفحة «شيت مهام اليوم» ودوس «ارفع الشيت بعد الشغل». أي صف من غير «رد؟» بيرجعلك بكرة.', {
-    bold: true,
-    size: 12,
-    fill: TEAL_SOFT,
-    color: TEAL_DARK,
-  });
+  band(
+    r,
+    2,
+    last,
+    '✔  خلصت؟ احفظ الملف، وافتح صفحة «شيت مهام اليوم» ودوس «ارفع الشيت بعد الشغل». أي صف من غير «رد؟» بيرجعلك بكرة.',
+    {
+      bold: true,
+      size: 12,
+      fill: TEAL_SOFT,
+      color: TEAL_DARK,
+    }
+  );
   ws.getRow(r).height = 26;
-  band(r + 1, 2, last, 'الصف بيخضر لوحده لما تختار «رد؟». متغيرش عناوين الأعمدة. الكلام اللي تبدأ بيه كل مكالمة في شيت «اقرأني».', {
-    size: 10,
-    color: 'FF6B7280',
-  });
+  band(
+    r + 1,
+    2,
+    last,
+    'الصف بيخضر لوحده لما تختار «رد؟». متغيرش عناوين الأعمدة. الكلام اللي تبدأ بيه كل مكالمة في شيت «اقرأني».',
+    {
+      size: 10,
+      color: 'FF6B7280',
+    }
+  );
 
   const cs = wb.addWorksheet(CASES_SHEET, {
     views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }],
@@ -798,7 +893,11 @@ export async function buildTaskWorkbook(
       cell.alignment = { ...RTL, horizontal: 'right', wrapText: true };
     }
     cs.getRow(row).height = 24;
-    cs.getCell(row, 1).dataValidation = { type: 'list', allowBlank: true, formulae: [listOf(BRANCH_OPTIONS)] };
+    cs.getCell(row, 1).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: [listOf(BRANCH_OPTIONS)],
+    };
     cs.getCell(row, 7).dataValidation = { type: 'list', allowBlank: true, formulae: [resultsList] };
     cs.getCell(row, 9).numFmt = 'dd/mm/yyyy';
   }
@@ -807,11 +906,19 @@ export async function buildTaskWorkbook(
   help.getColumn(1).width = 28;
   help.getColumn(2).width = 95;
   const lines: Array<[string, string, boolean?]> = [
-    ['شيت مهام اليوم', `${owner} · ${branchText} · ${dayTitle(day)} · ${tasks.length} مكالمة`, true],
+    [
+      'شيت مهام اليوم',
+      `${owner} · ${branchText} · ${dayTitle(day)} · ${tasks.length} مكالمة`,
+      true,
+    ],
     ['', ''],
     ...(onboarding.length
       ? ([
-          ['العملاء الجداد (الشيت الأول)', `${onboarding.length} عميل · ابدأ بيهم قبل المكالمات`, true],
+          [
+            'العملاء الجداد (الشيت الأول)',
+            `${onboarding.length} عميل · ابدأ بيهم قبل المكالمات`,
+            true,
+          ],
           [
             'مش متكود (الشامي غالبًا)',
             'الدكتور كتب اسمه ورقمه في ملاحظة الفاتورة. افتح بي كونكت ← عميل جديد بالاسم والرقم ← احفظ، واكتب الكود في ①.',
@@ -835,20 +942,32 @@ export async function buildTaskWorkbook(
       : []),
     ['إزاي تملا الصف', 'اختار من السهم ▾ في الخانات الصفرا بس، بالترتيب:', true],
     [ANSWER_COLUMNS.channel, 'كلمته مكالمة ولا واتساب ولا الاتنين.'],
-    [ANSWER_COLUMNS.reach, 'رد ولا لأ. لو مردش أو مشغول أو مقفول السيستم يرجّعه بكرة لوحده (لحد ٣ مرات).'],
+    [
+      ANSWER_COLUMNS.reach,
+      'رد ولا لأ. لو مردش أو مشغول أو مقفول السيستم يرجّعه بكرة لوحده (لحد ٣ مرات).',
+    ],
     [ANSWER_COLUMNS.outcome, 'بس لو رد: إيه اللي حصل في المكالمة.'],
-    [ANSWER_COLUMNS.reason, 'لو قلّل أو بطّل أو عنده شكوى أو مش محتاج: ليه. ولو مفيش مشكلة اختار «مفيش مشكلة».'],
+    [
+      ANSWER_COLUMNS.reason,
+      'لو قلّل أو بطّل أو عنده شكوى أو مش محتاج: ليه. ولو مفيش مشكلة اختار «مفيش مشكلة».',
+    ],
     [ANSWER_COLUMNS.followup, 'سيبها فاضية أو «السيستم يحدد»، إلا لو العميل طلب ميعاد معين.'],
     [
       ANSWER_COLUMNS.offer,
       'لو هتدي العميل كوبون أو توصيل مجاني. الكوبون بيتعمل على كود العميل في برنامج البيع، وصلاحيته 10 أيام، وأقصى 200 ج للعميل في الدورة. ادّيه للي محتاج سبب يرجع: بطّل، قلّل، جديد، أو عنده شكوى. المنتظم مش محتاج كوبون.',
     ],
-    [ANSWER_COLUMNS.note, 'الخانة الوحيدة اللي بتكتب فيها: اسم الصنف اللي طلبه أو حاجة مهمة في سطر.'],
+    [
+      ANSWER_COLUMNS.note,
+      'الخانة الوحيدة اللي بتكتب فيها: اسم الصنف اللي طلبه أو حاجة مهمة في سطر.',
+    ],
     ['', ''],
     ['تبدأ الكلام إزاي', '', true],
     ...SHEET_SECTIONS.filter((s) => s.say).map((s) => [s.title, `«${s.say}»`] as [string, string]),
     ['', ''],
-    ['حالات الدكاترة', 'أي حالة الدكتور نزّلها على الجروب: اكتبها في شيت «حالات الدكاترة» (الفرع والكود والمطلوب لازم).'],
+    [
+      'حالات الدكاترة',
+      'أي حالة الدكتور نزّلها على الجروب: اكتبها في شيت «حالات الدكاترة» (الفرع والكود والمطلوب لازم).',
+    ],
     ['تحذير', 'متغيرش عناوين الأعمدة ومتمسحش العمود المخفي، عشان الرفع يعرف كل صف.'],
     ['', ''],
     ['نتايج حالات الدكاترة', '', true],
@@ -856,7 +975,11 @@ export async function buildTaskWorkbook(
   ];
   lines.forEach(([a, b, title]) => {
     const row = help.addRow([a, b]);
-    row.getCell(1).font = { bold: true, size: title ? 13 : 11, color: { argb: title ? TEAL_DARK : INK } };
+    row.getCell(1).font = {
+      bold: true,
+      size: title ? 13 : 11,
+      color: { argb: title ? TEAL_DARK : INK },
+    };
     row.getCell(1).alignment = { ...RTL, horizontal: 'right', wrapText: true };
     row.getCell(2).alignment = { ...RTL, horizontal: 'right', wrapText: true };
     if (title) {
