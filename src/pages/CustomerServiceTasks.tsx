@@ -61,6 +61,8 @@ const IncubationTab = lazy(() => import('@/components/customerService/Incubation
 const QualityTab = lazy(() => import('@/components/customerService/QualityTab'));
 const RoutingTab = lazy(() => import('@/components/customerService/RoutingTab'));
 const LeadDashboardTab = lazy(() => import('@/components/customerService/LeadDashboardTab'));
+const FocusTab = lazy(() => import('@/components/customerService/FocusTab'));
+const CustomerFileDrawer = lazy(() => import('@/components/customerService/CustomerFileDrawer'));
 const tabFallback = (
   <div className="flex justify-center p-10">
     <Loader2 className="animate-spin" />
@@ -68,6 +70,7 @@ const tabFallback = (
 );
 
 type PageTab =
+  | 'focus'
   | 'mine'
   | 'lead'
   | 'files'
@@ -83,6 +86,7 @@ type PageTab =
   | 'route'
   | 'board';
 const PAGE_TABS: PageTab[] = [
+  'focus',
   'mine',
   'lead',
   'files',
@@ -160,14 +164,17 @@ export default function CustomerServiceTasks() {
   // رقم فاتورة يتكتب في البحث على طول (جاي من صفحة مشاكل المشتريات).
   const reviewSearch = (searchParams.get('reviewSearch') ?? '').slice(0, 40);
   const askedTab = searchParams.get('tab') as PageTab;
+  // موظفة خدمة العملاء (هاجر/هبه) بتفتح على «شغلي النهارده»: عميل واحد في المرة.
+  const isMember = !!settings?.members.some((m) => m.staff_account_id === settings.me);
+  const homeTab: PageTab = csOnly ? 'lead' : isMember ? 'focus' : 'mine';
   const tab: PageTab =
-    PAGE_TABS.includes(askedTab) && !(csOnly && purchaseTabs.includes(askedTab))
+    PAGE_TABS.includes(askedTab) &&
+    !(csOnly && purchaseTabs.includes(askedTab)) &&
+    !(askedTab === 'focus' && !isMember)
       ? askedTab
-      : csOnly
-        ? 'lead'
-        : 'mine';
+      : homeTab;
   const setTab = (next: PageTab) =>
-    setSearchParams(next === (csOnly ? 'lead' : 'mine') ? {} : { tab: next }, { replace: true });
+    setSearchParams(next === homeTab ? {} : { tab: next }, { replace: true });
 
   const reloadSettings = useCallback(async () => {
     try {
@@ -205,6 +212,7 @@ export default function CustomerServiceTasks() {
   ];
   // الأهم الأول: التشيك ليست والشيت والجروبات، والباقي بعدهم في نفس السطر.
   const allTabs: Array<{ key: string; label: string; href?: string }> = [
+    ...(isMember ? [{ key: 'focus', label: 'شغلي النهارده' }] : []),
     ...(settings.can_manage
       ? [
           { key: 'lead', label: 'التشيك ليست' },
@@ -264,7 +272,11 @@ export default function CustomerServiceTasks() {
           )}
         </nav>
       </div>
-      {tab === 'lead' && settings.can_manage ? (
+      {tab === 'focus' && isMember ? (
+        <Suspense fallback={tabFallback}>
+          <FocusTab today={today} me={settings.me} />
+        </Suspense>
+      ) : tab === 'lead' && settings.can_manage ? (
         <CsLeadChecklist today={today} settings={settings} />
       ) : tab === 'competition' ? (
         <CsCompetitionTab />
@@ -357,6 +369,8 @@ function SheetTab({
   csOnly: boolean;
 }) {
   const members = settings.members.filter((m) => m.staff_account_id);
+  // ملف العميل بيتفتح من اسمه في الجدول.
+  const [fileOf, setFileOf] = useState<{ branch: string; code: string } | null>(null);
   const isMember = members.some((m) => m.staff_account_id === settings.me);
   // المسئولة مش من الفريق بس ليها مهام بتاعتها (أهم العملاء اللي بيقلّوا والشكاوى المتأجلة).
   const leadId = settings.lead_staff_account_id ?? null;
@@ -716,7 +730,17 @@ function SheetTab({
                         <td className="p-2 whitespace-nowrap">{sourceLabel(t.source)}</td>
                         <td className="p-2 whitespace-nowrap">{t.branch.replace('فرع ', '')}</td>
                         <td className="p-2">
-                          {t.customer_name}
+                          {t.customer_code ? (
+                            <button
+                              type="button"
+                              className="font-bold text-[var(--dawaa-theme-primary)] underline-offset-2 hover:underline"
+                              onClick={() => setFileOf({ branch: t.branch, code: t.customer_code ?? '' })}
+                            >
+                              {t.customer_name}
+                            </button>
+                          ) : (
+                            t.customer_name
+                          )}
                           <span className="block text-xs opacity-60">
                             {t.customer_code} · {t.customer_phone ?? 'من غير رقم'}
                           </span>
@@ -760,6 +784,11 @@ function SheetTab({
           </>
         )}
       </Panel>
+      {fileOf ? (
+        <Suspense fallback={null}>
+          <CustomerFileDrawer branch={fileOf.branch} code={fileOf.code} onClose={() => setFileOf(null)} />
+        </Suspense>
+      ) : null}
     </div>
   );
 }
