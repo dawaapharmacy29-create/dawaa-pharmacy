@@ -59,6 +59,14 @@ export type CustomerFile = {
     body: string | null;
   }>;
   voice: CustomerVoice[];
+  /** مكالمات د علياء بنفسها للعميل (cs_lead_followups_v1). */
+  lead_followups?: Array<{
+    reach: string;
+    outcome: string | null;
+    note: string | null;
+    staff_name: string | null;
+    created_at: string;
+  }>;
   points: { balance: number; last_credit: string | null } | null;
 };
 
