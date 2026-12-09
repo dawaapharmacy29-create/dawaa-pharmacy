@@ -47,7 +47,6 @@ const CustomerDataReview = lazy(() => import('@/pages/CustomerDataReview'));
 const CustomerCashback = lazy(() => import('@/pages/CustomerCashback'));
 const CustomerPointsLedger = lazy(() => import('@/pages/CustomerPointsLedger'));
 const WelcomeMessages = lazy(() => import('@/pages/WelcomeMessages'));
-const CustomerWelcome = lazy(() => import('@/pages/CustomerWelcome'));
 const CustomerCoding = lazy(() => import('@/pages/CustomerCoding'));
 const QuickReplies = lazy(() => import('@/pages/QuickReplies'));
 const StaffDailyChecklist = lazy(() => import('@/pages/StaffDailyChecklist'));
@@ -586,7 +585,15 @@ function AppRoutes() {
       <Route
         path="/customer-welcome"
         element={
-          <ProtectedRoute>{routeSuspense(<CustomerWelcome />, 'ترحيب العملاء')}</ProtectedRoute>
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="ترحيب العملاء"
+                reason="دي كانت نسخة قديمة من مهام الترحيب ومكانتش ظاهرة في أي منيو. العملاء الجدد ورسالة الترحيب بقوا في الشيت اليومي جوه مهام خدمة العملاء."
+              />,
+              'ترحيب العملاء'
+            )}
+          </ProtectedRoute>
         }
       />
       <Route
