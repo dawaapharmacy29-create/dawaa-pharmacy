@@ -316,7 +316,7 @@ export default function ConsolidatedReports({
           <span className={`treasury-badge ${stale ? 'treasury-warning' : ''}`}>
             {stale ? 'المزامنة تحتاج مراجعة' : 'متصل بدواء بيلز'} · {timeLabel(report.synced_at)}
           </span>
-          <span className="treasury-badge">تزامن تلقائي كل ١٥ دقيقة</span>
+          <span className="treasury-badge">تزامن تلقائي الساعة ٢ الضهر و٢ بالليل</span>
         </div>
         <div className="flex flex-wrap gap-2 mt-4">
           <button className="treasury-button" disabled={loading} onClick={() => void load(month)}>
@@ -355,7 +355,7 @@ export default function ConsolidatedReports({
           البيانات المعروضة من آخر مزامنة ناجحة.{' '}
           {report.last_error
             ? 'تعذر تحديث المصدر؛ راجع الاتصال بدواء بيلز.'
-            : 'لم تصل مزامنة ناجحة خلال الساعة الأخيرة.'}
+            : 'فاتت مزامنة من المزامنات المجدولة (٢ الضهر و٢ بالليل).'}
         </div>
       )}
       <section className="grid md:grid-cols-4 gap-3" aria-label="أرصدة الخزن الحالية">

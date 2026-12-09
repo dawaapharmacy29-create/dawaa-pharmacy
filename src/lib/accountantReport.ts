@@ -106,11 +106,14 @@ export function categoryBreakdown(transactions: AccountantTransaction[], vault: 
   return { rows, total };
 }
 
-/** The sync is stale after an hour without a successful run (it runs every 15 minutes). */
+/** Hours between two scheduled treasury syncs (2 AM and 2 PM Cairo, cron dawaa-base44-accountant-sync). */
+export const ACCOUNTANT_SYNC_INTERVAL_HOURS = 12;
+
+/** The sync is stale once a scheduled run was missed: an hour past the next run's due time. */
 export const accountantSyncStale = (syncedAt: string | null, now = Date.now()) =>
   !syncedAt ||
   !Number.isFinite(Date.parse(syncedAt)) ||
-  now - new Date(syncedAt).getTime() > 3600e3;
+  now - new Date(syncedAt).getTime() > (ACCOUNTANT_SYNC_INTERVAL_HOURS + 1) * 3600e3;
 
 export type AccountantReportScope = 'all' | 'shokry';
 

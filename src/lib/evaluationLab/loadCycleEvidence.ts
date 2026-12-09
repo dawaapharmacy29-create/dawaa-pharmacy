@@ -493,7 +493,7 @@ export async function loadCycleEvidence(cycle: LabCycle, options: { actorId?: st
     .gte('created_at', startAt).lt('created_at', endAt) as unknown as PageQuery, 10000, 'customer_requests');
   const fulfillmentLoad = requestsLoad.then((rows) => loadFulfillment(rows, startAt, endAt));
 
-  const [staffRows, aliasRows, invoiceRows, reviewRows, attendanceRows, requestRows, purchaseRows, targetRows, followupProbe, checklistProbe, ratingProbe] = await Promise.all([
+  const [staffRows, aliasRows, invoiceRows, reviewRows, attendanceRows, requestRows, targetRows, followupProbe, checklistProbe, ratingProbe] = await Promise.all([
     pages(() => supabase.from('staff').select('id,name,role,branch,active,is_active') as unknown as PageQuery, 2000, 'staff'),
     pages(() => supabase.from('staff_identity_aliases').select('id,staff_id,normalized_alias,active').eq('active', true) as unknown as PageQuery, 5000, 'aliases'),
     // invoice_date (Cairo boundaries), verified identical to sale_date for this table (0 rows differ).
@@ -503,10 +503,6 @@ export async function loadCycleEvidence(cycle: LabCycle, options: { actorId?: st
       .gte('attendance_date', cycle.start).lt('attendance_date', cycle.endExclusive),
       'id,staff_id,attendance_date,status,resolution_status,first_in,last_out,late_minutes,scheduled_start_at,scheduled_end_at,total_hours,branch', 10000, 'attendance', ['staff_id', 'attendance_date']),
     requestsLoad,
-    // Client sessions may not read this table; its axis then reports "not measurable" instead of failing the cycle.
-    pages(() => supabase.from('base44_purchase_invoice_sync')
-      .select('id,entered_by_staff_id,invoice_date')
-      .gte('invoice_date', cycle.start).lt('invoice_date', cycle.endExclusive) as unknown as PageQuery, 20000, 'purchases').catch(() => null),
     pages(() => supabase.from('branch_sales_targets').select('id,branch_name,target_amount,active').eq('active', true) as unknown as PageQuery, 100, 'targets'),
     supabase.from('daily_followups').select('id', { count: 'exact', head: true }).gte('created_at', startAt).lt('created_at', endAt),
     // Activity probes: a source with no rows in the cycle is dormant (its axis is not measurable, never 0).
@@ -612,9 +608,9 @@ export async function loadCycleEvidence(cycle: LabCycle, options: { actorId?: st
     groupRequests,
     reviewScores: reviewSamples.scores,
     cycleTargets: reviewSamples.targets,
-    purchases: purchaseInvoices
-      ? purchaseInvoices.map((row) => ({ enteredByStaffId: row.enteredByStaffId }))
-      : purchaseRows ? purchaseRows.map((row) => ({ enteredByStaffId: text(row.entered_by_staff_id) || null })) : null,
+    // Purchases come only from the ePlus upload (purchase_invoices). The old Base44 copy was retired 2026-12-09
+    // and its read timed out on every lab load, so it is no longer a fallback.
+    purchases: purchaseInvoices ? purchaseInvoices.map((row) => ({ enteredByStaffId: row.enteredByStaffId })) : null,
     targets: targetRows.map((row) => ({ branch: text(row.branch_name), targetAmount: num(row.target_amount) })),
     dormantSources: [
       ...((followupProbe.count ?? 0) === 0 ? ['followups'] : []),

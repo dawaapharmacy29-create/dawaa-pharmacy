@@ -21,10 +21,11 @@ describe('accountant report', () => {
     expect(categoryBreakdown(rows, 'shokry').total.diff).toBe(30);
   });
 
-  it('flags a sync older than an hour', () => {
+  it('flags a sync only after a scheduled twice-daily run was missed', () => {
     const now = Date.parse('2026-11-01T12:00:00Z');
     expect(accountantSyncStale(null, now)).toBe(true);
     expect(accountantSyncStale('2026-11-01T11:30:00Z', now)).toBe(false);
-    expect(accountantSyncStale('2026-11-01T10:30:00Z', now)).toBe(true);
+    expect(accountantSyncStale('2026-11-01T00:04:00Z', now)).toBe(false);
+    expect(accountantSyncStale('2026-10-31T22:30:00Z', now)).toBe(true);
   });
 });
