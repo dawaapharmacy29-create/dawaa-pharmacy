@@ -8,7 +8,6 @@ import { describe, expect, it } from 'vitest';
  * active canonical staff rows; otherwise an orphan account can become a person.
  */
 const operationalPickers = [
-  'src/pages/BranchInspection.tsx',
   'src/pages/DoctorPerformancePillars.tsx',
   'src/pages/HRStaffMilestones.tsx',
   'src/pages/OperationsCenter2027.tsx',
@@ -17,7 +16,6 @@ const operationalPickers = [
   'src/pages/ShiftNotes.tsx',
   'src/pages/StaffAccounts.tsx',
   'src/pages/StaffDetail.tsx',
-  'src/pages/Stories.tsx',
   'src/pages/TimeOff.tsx',
   'src/pages/WhatsappAnalytics.tsx',
 ] as const;

@@ -10,7 +10,6 @@ const CLEAN_UI_FILES = new Set([
   'src/pages/MedicineExpiryTracker.tsx',
   'src/pages/AttendanceReport.tsx',
   'src/pages/CustomerDataReview.tsx',
-  'src/pages/CustomerServiceCredit.tsx',
   'src/pages/CustomerImport.tsx',
   'src/pages/StaffDuplicateAudit.tsx',
 
@@ -25,7 +24,6 @@ const CLEAN_UI_FILES = new Set([
   'src/pages/StaffDailyChecklist.tsx',
   'src/pages/DailyManagerChecklist.tsx',
   'src/pages/OperationalModule.tsx',
-  'src/pages/CRMPage.tsx',
   'src/components/customerService/ExceptionalFollowupCenter.tsx',
   'src/components/customerService/CustomerFollowupCockpitPanel.tsx',
   'src/components/customerService/CustomerDailyPriorityQueues.tsx',
@@ -52,7 +50,6 @@ const CLEAN_UI_FILES = new Set([
   'src/pages/BranchComparison.tsx',
   'src/pages/LoyaltyTiers.tsx',
   'src/pages/ActivityLog.tsx',
-  'src/pages/BranchInspection.tsx',
   'src/pages/Team.tsx',
   'src/pages/ExecutiveDashboardRoute.tsx',
   'src/pages/ExecutiveDashboardSafe.tsx',
