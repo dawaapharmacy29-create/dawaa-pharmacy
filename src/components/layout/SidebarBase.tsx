@@ -126,23 +126,17 @@ export const GROUPS: NavGroup[] = [
   { title: 'الفواتير والمشتريات', icon: FileSpreadsheet, items: [
     { path: '/invoices', icon: FileSpreadsheet, label: 'استيراد فواتير المبيعات', permission: 'view_invoices' },
     { path: '/internal-codes', icon: BarChart3, label: 'الأكواد الداخلية', permission: 'view_sales_reports' },
-    { path: '/purchases', icon: FileSpreadsheet, label: 'المشتريات', permission: 'view_purchases' },
     { path: '/purchase-review', icon: WalletCards, label: 'مراجعة المشتريات', allowedRoles: ['general_manager', 'executive_manager', 'admin'] },
     { path: '/purchase-problems', icon: AlertTriangle, label: 'مشاكل المشتريات والتحويلات', allowedRoles: ['general_manager', 'executive_manager', 'admin'] },
     { path: '/uncoded-invoices', icon: FileSpreadsheet, label: 'الفواتير اللي مش متكودة', allowedRoles: ['general_manager', 'executive_manager', 'admin'] },
     { path: '/inventory-stock', icon: Package, label: 'رصيد المخازن', allowedRoles: ['general_manager', 'executive_manager', 'admin'] },
     { path: '/stock-liberation', icon: AlertTriangle, label: 'تحرير المخزون: الرواكد والإكسبير', allowedRoles: ['general_manager', 'executive_manager', 'admin'] },
-    { path: '/purchase-invoice-entry', icon: FileSpreadsheet, label: 'إدخال فاتورة مشتريات', allowedRoles: ['assistant'] },
-    { path: '/purchase-invoice-review', icon: ClipboardCheck, label: 'مراجعة فواتير المشتريات', excludeRoles: ['pharmacist', 'assistant', 'customer_service_manager'] },
-    { path: '/purchase-invoice-accuracy', icon: FileSpreadsheet, label: 'دقة إدخال فواتير المشتريات', allowedRoles: ['assistant', 'customer_service_manager', 'general_manager', 'branches_manager'] },
     { path: '/purchase-cycle-report', icon: PackageSearch, label: 'تقرير دورة المشتريات', permission: 'view_purchases' },
     { path: '/shift-handovers', icon: Clock, label: 'تسليم الشيفتات', excludeRoles: ['branch_manager'] },
   ]},
 
   { title: 'المخزون وتشغيل الصيدلية', icon: Store, items: [
     { path: '/shortages', icon: PackageSearch, label: 'النواقص', permission: 'view_shortages' },
-    { path: '/stagnant-medicines', icon: Package, label: 'الرواكد', permission: 'view_stagnant_medicines' },
-    { path: '/medicine-expiry', icon: AlertTriangle, label: 'متابعة الصلاحية', permission: 'view_expiry_tracker' },
     { path: '/inventory-counts', icon: ClipboardList, label: 'الجرد', permission: 'view_inventory' },
     { path: '/pharmacy-zone-tasks', icon: ClipboardList, label: 'الرص والجرد اليومي', allowedRoles: ['assistant', 'delivery'] },
     { path: '/branch-checklist-review', icon: ClipboardCheck, label: 'مراجعة النظافة والرص والجرد', excludeRoles: ['pharmacist', 'assistant', 'customer_service_manager', 'branch_manager'] },
@@ -178,7 +172,6 @@ export const PHARMACIST_GROUPS: NavGroup[] = [
     { path: '/schedule', icon: Calendar, label: 'الجدول والشيفتات', permission: 'view_schedule' },
   ]},
   { title: 'الأصناف', icon: Store, items: [
-    { path: '/stagnant-medicines', icon: Package, label: 'الرواكد', permission: 'view_stagnant_medicines' },
     { path: '/incentive-medicines', icon: Sparkles, label: 'أصناف الحافز', permission: 'view_incentive_medicines' },
   ]},
   { title: 'أدائي وحافزي', icon: Star, items: [
@@ -198,7 +191,7 @@ export const BRANCH_MANAGER_GROUPS: NavGroup[] = [
   // /monthly-report-360 stays for a manager given its permission (it has no other way in).
   { title: 'يومي', icon: LayoutDashboard, items: managerItems('/', '/customer-service', '/reviews') },
   { title: 'فريقي', icon: Users, items: managerItems('/attendance-report', '/time-off') },
-  { title: 'الفرع', icon: Store, items: managerItems('/shortages', '/stagnant-medicines', '/medicine-expiry', '/monthly-report-360') },
+  { title: 'الفرع', icon: Store, items: managerItems('/shortages', '/monthly-report-360') },
 ];
 
 // مسئولة خدمة العملاء (د علياء، صاحب الصيدلية 2026-12-05): صيدلانية بتحضر الفرع يومين والباقي على نظام خدمة العملاء.
@@ -260,12 +253,10 @@ const ROLE_GROUPS: Record<string, NavGroup[]> = {
     { title: 'الفريق', icon: Users, items: managerItems('/schedule', '/attendance-report', '/points') },
   ],
   procurement_manager: [
-    { title: 'المشتريات', icon: FileSpreadsheet, items: managerItems('/purchases') },
-    { title: 'المخزون', icon: Store, items: managerItems('/shortages', '/stagnant-medicines', '/medicine-expiry', '/inventory-counts') },
+    { title: 'المخزون', icon: Store, items: managerItems('/shortages', '/inventory-counts') },
   ],
   inventory_assistant: [
-    { title: 'المخزون', icon: Store, items: managerItems('/shortages', '/inventory-counts', '/medicine-expiry') },
-    { title: 'المشتريات', icon: FileSpreadsheet, items: managerItems('/purchases') },
+    { title: 'المخزون', icon: Store, items: managerItems('/shortages', '/inventory-counts') },
     { title: 'حسابي', icon: UserCheck, items: managerItems('/my-attendance') },
   ],
   delivery: [{ title: 'يومي', icon: ClipboardList, items: managerItems('/pharmacy-zone-tasks', '/my-attendance', '/operations-center') }],

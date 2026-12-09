@@ -54,9 +54,6 @@ const StaffDailyChecklist = lazy(() => import('@/pages/StaffDailyChecklist'));
 const AssistantOperationalLog = lazy(() => import('@/pages/AssistantOperationalLog'));
 const AssistantOperationalBonus = lazy(() => import('@/pages/AssistantOperationalBonus'));
 const PharmacyZoneTasks = lazy(() => import('@/pages/PharmacyZoneTasks'));
-const PurchaseInvoiceAccuracy = lazy(() => import('@/pages/PurchaseInvoiceAccuracy'));
-const PurchaseInvoiceEntry = lazy(() => import('@/pages/PurchaseInvoiceEntry'));
-const PurchaseInvoiceReview = lazy(() => import('@/pages/PurchaseInvoiceReview'));
 const PurchaseCycleReport = lazy(() => import('@/pages/PurchaseCycleReport'));
 const PurchaseReview = lazy(() => import('@/pages/PurchaseReview'));
 const PurchaseProblems = lazy(() => import('@/pages/PurchaseProblems'));
@@ -84,7 +81,6 @@ const MonthlyIncentiveReport = lazy(() => import('@/pages/MonthlyIncentiveReport
 const TimeOff = lazy(() => import('@/pages/TimeOff'));
 const MyAttendance = lazy(() => import('@/pages/MyAttendance'));
 const DoctorDashboard = lazy(() => import('@/pages/DoctorDashboardEnhanced'));
-const StagnantMedicines = lazy(() => import('@/pages/StagnantMedicines'));
 const IncentiveMedicines = lazy(() => import('@/pages/IncentiveMedicines'));
 const StaffAccounts = lazy(() => import('@/pages/StaffAccounts'));
 const StaffDuplicateAudit = lazy(() => import('@/pages/StaffDuplicateAudit'));
@@ -102,14 +98,12 @@ const CustomerServiceManagerDashboard = lazy(
 const RolesPermissions = lazy(() => import('@/pages/RolesPermissions'));
 const InventoryCounts = lazy(() => import('@/pages/InventoryCounts'));
 const Shortages = lazy(() => import('@/pages/Shortages'));
-const Purchases = lazy(() => import('@/pages/Purchases'));
 const ShiftHandovers = lazy(() => import('@/pages/ShiftHandovers'));
 const ConsolidatedReports = lazy(() => import('@/pages/ConsolidatedReports'));
 const DrWaelFingerprints = lazy(() => import('@/pages/DrWaelFingerprints'));
 const WhatsappAnalytics = lazy(() => import('@/pages/WhatsappAnalytics'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 const RetiredSurfacePage = lazy(() => import('@/components/system/RetiredSurfacePage'));
-const MedicineExpiryTracker = lazy(() => import('@/pages/MedicineExpiryTracker'));
 const AttendanceReport = lazy(() => import('@/pages/AttendanceReport'));
 const LoyaltyTiers = lazy(() => import('@/pages/LoyaltyTiers'));
 const DailyCommand = lazy(() => import('@/pages/DailyCommand'));
@@ -121,7 +115,6 @@ const HRStaffMilestones = lazy(() => import('@/pages/HRStaffMilestones'));
 const HRDataQuality = lazy(() => import('@/pages/HRDataQuality'));
 const HRReportsHub = lazy(() => import('@/pages/HRReportsHub'));
 const HRSettings = lazy(() => import('@/pages/HRSettings'));
-const SupplierPerformance = lazy(() => import('@/pages/SupplierPerformance'));
 const ReportsCenter = lazy(() => import('@/pages/ReportsCenter'));
 const MonthlyPerformanceReport360 = lazy(() => import('@/pages/MonthlyPerformanceReport360'));
 const Diagnostics = lazy(() => import('@/pages/Diagnostics'));
@@ -644,7 +637,13 @@ function AppRoutes() {
         path="/purchase-invoice-accuracy"
         element={
           <ProtectedRoute>
-            {routeSuspense(<PurchaseInvoiceAccuracy />, 'دقة إدخال فواتير المشتريات')}
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="دقة إدخال فواتير المشتريات"
+                reason="كانت بتراجع دقة إدخال فواتير Base44، والمزامنة دي اتقفلت."
+              />,
+              'دقة إدخال فواتير المشتريات'
+            )}
           </ProtectedRoute>
         }
       />
@@ -652,7 +651,13 @@ function AppRoutes() {
         path="/purchase-invoice-entry"
         element={
           <ProtectedRoute>
-            {routeSuspense(<PurchaseInvoiceEntry />, 'تسجيل فاتورة مشتريات')}
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="إدخال فاتورة مشتريات"
+                reason="مفيش ولا فاتورة اتسجلت منها. المشتريات بقت من شيت الإكسل في صفحة مراجعة المشتريات."
+              />,
+              'تسجيل فاتورة مشتريات'
+            )}
           </ProtectedRoute>
         }
       />
@@ -660,7 +665,13 @@ function AppRoutes() {
         path="/purchase-invoice-review"
         element={
           <ProtectedRoute>
-            {routeSuspense(<PurchaseInvoiceReview />, 'مراجعة فواتير المشتريات')}
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="مراجعة فواتير المشتريات"
+                reason="ولا فاتورة اتراجعت منها خالص. المراجعة بقت في صفحة مراجعة المشتريات."
+              />,
+              'مراجعة فواتير المشتريات'
+            )}
           </ProtectedRoute>
         }
       />
@@ -870,7 +881,17 @@ function AppRoutes() {
       />
       <Route
         path="/stagnant-medicines"
-        element={<ProtectedRoute>{routeSuspense(<StagnantMedicines />, 'الرواكد')}</ProtectedRoute>}
+        element={
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="الأدوية الرواكد"
+                reason="جدول الرواكد فاضي، ومتسجلش فيه ولا صنف. الرواكد والإكسبير بقوا في صفحة تحرير المخزون من شيت المخزن."
+              />,
+              'الرواكد'
+            )}
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/incentive-medicines"
@@ -970,7 +991,17 @@ function AppRoutes() {
       />
       <Route
         path="/purchases"
-        element={<ProtectedRoute>{routeSuspense(<Purchases />, 'المشتريات')}</ProtectedRoute>}
+        element={
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="المشتريات"
+                reason="كانت بتعرض فواتير مشتريات DawaaWael اللي جاية من Base44، والمزامنة دي اتقفلت. المشتريات بقت من شيت الإكسل في صفحة مراجعة المشتريات."
+              />,
+              'المشتريات'
+            )}
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/accessories"
@@ -1028,7 +1059,15 @@ function AppRoutes() {
       <Route
         path="/medicine-expiry"
         element={
-          <ProtectedRoute>{routeSuspense(<MedicineExpiryTracker />, 'الصلاحية')}</ProtectedRoute>
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="متابعة صلاحية الأدوية"
+                reason="كانت بتقرا من نفس جدول الرواكد الفاضي. الإكسبير بقى في صفحة تحرير المخزون من شيت المخزن."
+              />,
+              'الصلاحية'
+            )}
+          </ProtectedRoute>
         }
       />
       <Route
@@ -1144,7 +1183,15 @@ function AppRoutes() {
       <Route
         path="/supplier-performance"
         element={
-          <ProtectedRoute>{routeSuspense(<SupplierPerformance />, 'أداء الموردين')}</ProtectedRoute>
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="أداء الموردين"
+                reason="كانت بتقرا من جدول purchases اللي مش موجود في قاعدة البيانات، فمكانتش بتعرض أي حاجة."
+              />,
+              'أداء الموردين'
+            )}
+          </ProtectedRoute>
         }
       />
       <Route

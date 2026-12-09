@@ -73,9 +73,6 @@ const TEAM_DAWAA_ASSISTANT_ALLOWED_PATHS = new Set([
   '/quick-replies',
   '/welcome-messages',
   '/customer-points-ledger',
-  // تسجيل الفواتير
-  '/purchase-invoice-entry',
-  '/purchase-invoice-accuracy',
   // يومهم وحسابهم
   '/my-daily-checklist',
   '/assistant-operational-log',

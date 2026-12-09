@@ -68,7 +68,6 @@ export const AGENDA_ITEM_LABELS: Record<
   purchases_review: {
     title: 'فواتير مشتريات مستنية مراجعتك',
     action: 'راجع الفاتورة واعتمدها',
-    link: '/purchase-invoice-review',
   },
   weekly_inventory: { title: 'جرد الأسبوع', action: '', link: '/inventory-counts' },
   big_customers: { title: 'عملاء اشتروا بـ 500 ج أو أكتر', action: 'مكالمة شكر ومتابعة' },
