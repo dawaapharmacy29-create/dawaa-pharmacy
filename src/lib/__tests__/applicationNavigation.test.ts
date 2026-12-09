@@ -112,7 +112,8 @@ describe('customer service lead menu (د علياء)', () => {
 
   it('other pharmacists keep the doctor menu without customer service', () => {
     const paths = menuGroupsFor('pharmacist', true).main.flatMap((group) => group.items.map((item) => item.path));
-    expect(paths).toContain('/stagnant-medicines');
+    // 2026-12-09: the stagnant medicines page was retired (its table never held a row).
+    expect(paths).toContain('/incentive-medicines');
     expect(paths.some((path) => path.startsWith('/customer-service-tasks'))).toBe(false);
   });
 });
@@ -221,7 +222,8 @@ describe('short menu per role', () => {
   it('builds the manager menu from the main one, with every page found', () => {
     const items = BRANCH_MANAGER_GROUPS.flatMap((group) => group.items);
     const main = GROUPS.flatMap((group) => group.items);
-    expect(items).toHaveLength(9);
+    // 2026-12-09: the stagnant and expiry pages were retired (the stagnant table never held a row).
+    expect(items).toHaveLength(7);
     for (const item of items) expect(main).toContain(item);
   });
 
@@ -396,11 +398,12 @@ describe('customer service team allowed pages', () => {
   const block = layout.slice(layout.indexOf('TEAM_DAWAA_ASSISTANT_ALLOWED_PATHS = new Set(['));
   const allowed = [...block.slice(0, block.indexOf(']);')).matchAll(/'([^']+)'/g)].map((m) => m[1]);
 
-  it('opens only the competition, invoice entry and customer service pages, plus their own day', () => {
-    for (const path of ['/customers', '/customer-service', '/purchases', '/pharmacy-zone-tasks', '/customer-monthly-performance', '/customer-cashback']) {
+  it('opens only the competition and customer service pages, plus their own day', () => {
+    // 2026-12-09: invoice entry was retired too; purchases come from the Excel upload on /purchase-review.
+    for (const path of ['/purchase-invoice-entry', '/purchase-invoice-accuracy', '/customers', '/customer-service', '/purchases', '/pharmacy-zone-tasks', '/customer-monthly-performance', '/customer-cashback']) {
       expect(allowed).not.toContain(path);
     }
-    for (const path of ['/customer-service-tasks', '/purchase-invoice-entry', '/customer-requests', '/points', '/schedule']) {
+    for (const path of ['/customer-service-tasks', '/customer-requests', '/points', '/schedule']) {
       expect(allowed).toContain(path);
     }
   });

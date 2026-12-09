@@ -50,7 +50,7 @@ export type ManagerScoreBreakdown = {
 const COVERAGE_META: Record<string, { label: string; route: string }> = {
   sales: { label: 'المبيعات والفواتير', route: '/invoices' },
   targets: { label: 'تارجت الدورة', route: '/daily-target' },
-  purchases: { label: 'المشتريات', route: '/purchases' },
+  purchases: { label: 'المشتريات', route: '/purchase-review' },
   inventory: { label: 'الجرد والمخزون', route: '/inventory-counts' },
   followups: { label: 'متابعات العملاء', route: '/customer-service' },
   attendance: { label: 'الحضور والبصمة', route: '/attendance-report' },

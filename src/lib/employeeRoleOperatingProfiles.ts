@@ -253,7 +253,7 @@ const pharmacist: EmployeeRoleOperatingProfile = {
     ['avg_invoice', 'مراجعة متوسط الفاتورة', 'راجع متوسطك مقارنة بالفرع.', 'high', '/staff-dashboard'],
     ['uncoded', 'مراجعة فواتيرك بدون كود', 'تابع الفواتير غير المرتبطة بعميل.', 'high', '/customer-coding'],
     ['reviews', 'مراجعة تقييمات المحادثات', 'راجع أي تقييم سلبي مرتبط بك.', 'normal', '/reviews'],
-    ['cross_sell', 'مراجعة فرص Cross Sell', 'اختر فرص بيع إضافي مناسبة بدون ضغط.', 'normal', '/stagnant-medicines'],
+    ['cross_sell', 'مراجعة فرص Cross Sell', 'اختر فرص بيع إضافي مناسبة بدون ضغط.', 'normal', '/incentive-medicines'],
     ['welcome', 'تسجيل رسالة ترحيبية مطلوبة', 'سجل الترحيب عند الحاجة.', 'normal', '/welcome-messages'],
   ]),
   kpis: ['إجمالي المبيعات', 'متوسط الفاتورة', 'جودة خدمة العميل/المحادثات', 'بيع الرواكد واللستة', 'تسجيل العملاء وربط الفواتير', 'الالتزام بالحضور والنظافة'],

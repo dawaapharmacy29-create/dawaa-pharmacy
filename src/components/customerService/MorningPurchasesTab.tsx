@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Check,
   CheckCheck,
   ListTree,
   Loader2,
   Pencil,
-  Plus,
   RefreshCw,
   Search,
   TriangleAlert,
@@ -415,12 +413,6 @@ export default function MorningPurchasesTab({
             >
               <RefreshCw size={15} />
             </button>
-            <Link
-              to="/purchase-invoice-entry"
-              className="btn-secondary !px-2 !py-1 inline-flex items-center gap-1 text-sm"
-            >
-              <Plus size={15} /> فاتورة مش موجودة؟
-            </Link>
           </div>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">

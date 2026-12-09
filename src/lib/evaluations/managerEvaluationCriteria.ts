@@ -164,7 +164,7 @@ export const EVALUATION_CRITERIA: Record<EvaluationType, EvaluationCriterion[]> 
     },
     {
       key: 'purchases', label: 'مراجعة المشتريات والموردين', weight: 0.08, mode: 'checklist', checklistTaskKey: 'purchases_review',
-      sourceRoute: '/purchases', sourceLabel: 'المشتريات',
+      sourceRoute: '/purchase-review', sourceLabel: 'المشتريات',
     },
     {
       key: 'inventory', label: 'متابعة الجرد والمخزون', weight: 0.03, mode: 'checklist', checklistTaskKey: 'inventory_review',
@@ -182,7 +182,7 @@ export const EVALUATION_CRITERIA: Record<EvaluationType, EvaluationCriterion[]> 
     },
     {
       key: 'expiry_compliance', label: 'مراجعة الأصناف القريبة من الانتهاء والإكسباير', weight: 0.04, mode: 'checklist', checklistTaskKey: 'expiry_check',
-      sourceRoute: '/medicine-expiry', sourceLabel: 'الصلاحية',
+      sourceRoute: '/stock-liberation', sourceLabel: 'الصلاحية',
     },
     {
       key: 'shift_briefing', label: 'تسليم الشيفت والتجميعة اليومية مع الفريق', weight: 0.03, mode: 'checklist', checklistTaskKey: 'team_briefing',
@@ -222,7 +222,7 @@ export const EVALUATION_CRITERIA: Record<EvaluationType, EvaluationCriterion[]> 
     },
     {
       key: 'purchases_speed', label: 'سرعة المشتريات وتوافر الأصناف', weight: 0.07, mode: 'checklist', checklistTaskKey: 'purchases_speed_availability_review',
-      sourceRoute: '/purchases', sourceLabel: 'المشتريات',
+      sourceRoute: '/purchase-review', sourceLabel: 'المشتريات',
     },
     {
       key: 'shift_notes_compliance', label: 'متابعة وتنفيذ ملاحظات الشيفتات', weight: 0.05, mode: 'checklist', checklistTaskKey: 'shift_notes_compliance_review',

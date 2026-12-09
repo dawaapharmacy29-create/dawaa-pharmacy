@@ -7,7 +7,6 @@ const SRC = path.join(ROOT, 'src');
 const rows = [];
 const CANONICAL_PALETTE = 'src/styles/dawaa-theme-palettes.css';
 const CLEAN_UI_FILES = new Set([
-  'src/pages/MedicineExpiryTracker.tsx',
   'src/pages/AttendanceReport.tsx',
   'src/pages/CustomerDataReview.tsx',
   'src/pages/CustomerImport.tsx',
@@ -16,7 +15,6 @@ const CLEAN_UI_FILES = new Set([
   'src/styles/customerServiceTheme.css',
   'src/styles/dashboard-theme-scopes.css',
   'src/pages/Customers.tsx',
-  'src/pages/StagnantMedicines.tsx',
   'src/pages/StaffMonthlyEvaluationGeneral.tsx',
   'src/pages/CustomerMonthlyPerformance.tsx',
   'src/pages/CustomerServiceDoctorEvaluation.tsx',
@@ -44,7 +42,6 @@ const CLEAN_UI_FILES = new Set([
   'src/pages/CustomerRequests.tsx',
   'src/pages/DataHealthCenter.tsx',
   'src/pages/OperationsCenter2027.tsx',
-  'src/pages/Purchases.tsx',
   'src/pages/Analytics.tsx',
   'src/pages/StaffPayroll.tsx',
   'src/pages/BranchComparison.tsx',

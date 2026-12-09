@@ -406,7 +406,7 @@ async function loadOperationalTracking(errorsBySection: Record<string, string>) 
       targetKeys: ['target_min_quantity', 'quantity_available', 'total_quantity'],
       soldKeys: ['sold_quantity', 'dispensed_quantity'],
       responsibleKeys: ['responsible_doctor_name', 'responsible_doctor'],
-      route: '/stagnant-medicines',
+      route: '/stock-liberation',
       source: 'stagnant_medicines',
     }),
     fetchTrackingTable({
