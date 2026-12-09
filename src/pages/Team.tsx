@@ -207,9 +207,6 @@ export default function Team() {
           assistants: presence.assistants.map(fromPresence),
           delivery: presence.delivery.map(fromPresence),
           total: presence.total,
-          debug: presence.debug
-            ? `${presence.debug.todayArabic} — ${presence.debug.fetchedShiftCount} شيفت / ${presence.debug.attendanceCount} حضور — ${presence.debug.source}`
-            : undefined,
         });
       })
       .catch(() => {
@@ -271,7 +268,9 @@ export default function Team() {
   const assistants = onShiftNow.filter((e) => e.role === 'مساعد');
   const deliveryNow = onShiftNow.filter((e) => e.role === 'توصيل');
 
-  const liveCards = (livePresence?.total
+  // The live list comes from current_shift_presence_v1 (published schedule + real punches); the local schedule list
+  // is only a fallback when that call fails.
+  const liveCards = (livePresence
     ? [
         { title: 'صيادلة على الشيفت', list: livePresence.doctors },
         { title: 'مساعدون على الشيفت', list: livePresence.assistants },
