@@ -91,7 +91,9 @@ if (!routeIsCanonical && !routeIsKnownLegacy) {
 const sidebar = fs.readFileSync(sidebarPath, 'utf8');
 const sidebarIsCanonical = /path:\s*['"]\/incentive-governance['"][\s\S]{0,180}permission:\s*['"]manage_incentives['"]/.test(sidebar);
 const sidebarIsKnownLegacy = /path:\s*['"]\/incentive-governance['"][\s\S]{0,180}permission:\s*['"]manage_payroll['"]/.test(sidebar);
-if (!sidebarIsCanonical && !sidebarIsKnownLegacy) {
+// The incentive governance page was retired 2026-12-09 (no cycle ever opened), so the sidebar may carry no item.
+const sidebarHasItem = /path:\s*['"]\/incentive-governance['"]/.test(sidebar);
+if (sidebarHasItem && !sidebarIsCanonical && !sidebarIsKnownLegacy) {
   failures.push('Sidebar incentive governance permission changed outside the known/canonical contract.');
 } else if (sidebarIsKnownLegacy) {
   warnings.push(`${sidebarPath}: incentive governance item still uses manage_payroll; migrate to manage_incentives with a safe patch.`);
