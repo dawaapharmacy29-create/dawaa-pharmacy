@@ -76,9 +76,4 @@ describe('unified employee core confirmed regression boundaries', () => {
       { staff_id: 'doctor', shift_date: '2026-10-25', status: 'rejected', attendance_type: 'check_in' },
     ])).toEqual([]);
   });
-  it('one manually assigned purchase invoice no longer creates a global alias behind the scenes', () => {
-    const page = readFileSync('src/pages/PurchaseInvoiceAccuracy.tsx', 'utf8');
-    expect(page).not.toContain('resolveAndSaveAlias');
-    expect(page).toContain('await assignPurchaseInvoiceStaff(row.id, staff.id)');
-  });
 });

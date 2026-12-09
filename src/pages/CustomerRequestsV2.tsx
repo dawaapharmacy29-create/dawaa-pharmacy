@@ -90,8 +90,6 @@ export default function CustomerRequestsV2() {
           <CustomerRequestWarehousePanel branch={effectiveAnalyticsBranch} />
           <section className="grid gap-3 md:grid-cols-3">
             <RouteCard to="/shortages" title="النواقص" description="فتح قائمة النواقص المرتبطة بالتوفير ومراجعة الأصناف غير المتاحة." />
-            <RouteCard to="/purchases" title="المشتريات" description="متابعة مسار الشراء والموردين بدون تكرار بيانات طلب العميل." />
-            <RouteCard to="/supplier-performance" title="أداء الموردين" description="مراجعة مصادر التوفير والأداء من المسار التحليلي المتخصص." />
           </section>
         </div>
         </Suspense>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, Award, Calendar, CheckCircle2, ClipboardList, CreditCard, Gift,
+  AlertTriangle, Award, Calendar, CheckCircle2, ClipboardList, Gift,
   Heart, MessageCircle, Package, RefreshCw, Sparkles, Star, Trophy, Users,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -14,7 +14,6 @@ const QUICK_LINKS = [
   { label: 'طلبات العملاء', icon: Package, tone: 'requests', path: '/customer-requests' },
   { label: 'نقاط العملاء', icon: Gift, tone: 'points', path: '/customer-points-ledger' },
   { label: 'جدولي', icon: Calendar, tone: 'schedule', path: '/schedule' },
-  { label: 'كريدت خدمة العملاء', icon: CreditCard, tone: 'credit', path: '/customer-service-credit' },
   { label: 'تقييمي الشهري', icon: Award, tone: 'evaluation', path: '/staff-monthly-evaluation' },
 ] as const;
 

@@ -123,7 +123,7 @@ describe('customer service lead checklist (3 things a day)', () => {
     expect(byKey(base).groups.metric).toBeNull();
     const items = byKey({ ...base, routing: { needsCustomer: 12, stuckRequests: 31 } });
     expect(items.groups.metric).toBe(
-      ['١٢ متابعة مهمة محتاجة عميل', '٣١ طلب واقف أكتر من ٣ أيام'].join('\n')
+      ['١٢ متابعة مهمة محتاجة عميل', '٣١ طلب واقف أكتر من ٣ أيام (آخر ٣٠ يوم)'].join('\n')
     );
     expect(items.groups.urgent).toBe(true);
     expect(byKey({ ...base, routing: { needsCustomer: 0, stuckRequests: 0 } }).groups.auto).toBe(

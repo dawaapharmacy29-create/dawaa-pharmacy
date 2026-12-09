@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/supabaseClient', () => ({ supabase: {} }));
 
-import { followupState, guessName, needsDecision, type RoutingFollowup } from '../routing';
+import {
+  cleanDoctorName,
+  followupState,
+  guessName,
+  needsDecision,
+  type RoutingFollowup,
+} from '../routing';
 
 const row = (patch: Partial<RoutingFollowup>): RoutingFollowup => ({
   fingerprint: 'f',
@@ -66,5 +72,19 @@ describe('the customer name in the doctor message', () => {
   it('says nothing when there is no title', () => {
     expect(guessName('ولادها عندهم كحه ومكرره دول نطمن عليهم')).toBeNull();
     expect(guessName('بنتها تعبانه')).toBeNull();
+  });
+});
+
+describe('cleanDoctorName', () => {
+  it('drops the number WhatsApp keeps before or after the name', () => {
+    expect(cleanDoctorName('579د علا سامي')).toBe('د علا سامي');
+    expect(cleanDoctorName('د. اميره البدراوي 1')).toBe('د. اميره البدراوي');
+    expect(cleanDoctorName('د/محمد وليد 19744')).toBe('د/محمد وليد');
+    expect(cleanDoctorName('د وليد9400')).toBe('د وليد');
+  });
+  it('keeps a plain name and never empties one', () => {
+    expect(cleanDoctorName('د دنيا')).toBe('د دنيا');
+    expect(cleanDoctorName('12345')).toBe('12345');
+    expect(cleanDoctorName(null)).toBeNull();
   });
 });

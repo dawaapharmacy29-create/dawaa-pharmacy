@@ -1115,7 +1115,7 @@ const ROLE_LANDING_PATHS: Partial<Record<RoleKey, string>> = {
   inventory_assistant: '/inventory-counts',
   customer_service: '/customer-service',
   customer_service_manager: '/customer-service-dashboard',
-  procurement_manager: '/purchases',
+  procurement_manager: '/purchase-review',
 };
 
 export function getRoleLandingPath(role: unknown): string | null {

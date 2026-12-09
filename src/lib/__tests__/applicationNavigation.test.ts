@@ -112,7 +112,8 @@ describe('customer service lead menu (د علياء)', () => {
 
   it('other pharmacists keep the doctor menu without customer service', () => {
     const paths = menuGroupsFor('pharmacist', true).main.flatMap((group) => group.items.map((item) => item.path));
-    expect(paths).toContain('/stagnant-medicines');
+    // 2026-12-09: the stagnant medicines page was retired (its table never held a row).
+    expect(paths).toContain('/incentive-medicines');
     expect(paths.some((path) => path.startsWith('/customer-service-tasks'))).toBe(false);
   });
 });
@@ -221,7 +222,8 @@ describe('short menu per role', () => {
   it('builds the manager menu from the main one, with every page found', () => {
     const items = BRANCH_MANAGER_GROUPS.flatMap((group) => group.items);
     const main = GROUPS.flatMap((group) => group.items);
-    expect(items).toHaveLength(9);
+    // 2026-12-09: the stagnant and expiry pages were retired (the stagnant table never held a row).
+    expect(items).toHaveLength(7);
     for (const item of items) expect(main).toContain(item);
   });
 
@@ -252,7 +254,8 @@ describe('short menu per role', () => {
   });
 
   it('keeps the pages a role has no other way to reach', () => {
-    expect(paths('pharmacist')).toContain('/point-appeals');
+    // 2026-12-09: the appeals page was retired (no appeal ever filed), so no menu carries it any more.
+    expect(paths('pharmacist')).not.toContain('/point-appeals');
     expect(paths('pharmacist')).toContain('/monthly-report-360');
     // Owner 2026-11-14: the weekly points pages left the branch manager's menu (the monthly evaluation replaced them).
     expect(paths('branch_manager')).not.toContain('/point-appeals');
@@ -279,9 +282,15 @@ describe('short menu per role', () => {
   it('opens the customer service team on the daily sheet, with the old big pages off their menu', () => {
     const alpha = assistantPaths(everyPermission, ALPHA);
     expect(alpha[0]).toBe('/customer-service-tasks');
-    for (const path of ['/assistant-operational-log', '/customer-service', '/customers', '/purchases']) {
+    for (const path of ['/assistant-operational-log', '/customer-service', '/customers']) {
       expect(alpha).not.toContain(path);
       expect(assistantPaths(everyPermission)).toContain(path);
+      expect(routeExists(path)).toBe(true);
+    }
+    // The Base44-era purchases pages left every assistant's menu; purchases come from the ePlus files now.
+    for (const path of ['/purchases', '/purchase-invoice-entry']) {
+      expect(alpha).not.toContain(path);
+      expect(assistantPaths(everyPermission)).not.toContain(path);
       expect(routeExists(path)).toBe(true);
     }
     expect(alpha.slice(1, 4)).toEqual([
@@ -319,14 +328,14 @@ describe('short menu per role', () => {
     );
     expect(own).toContain('/schedule');
     expect(own).toContain('/points');
-    expect(own).toHaveLength(6);
+    expect(own).toHaveLength(5);
     expect(read('src/pages/Points.tsx')).toMatch(/isDoctorRole(user) || normalizeRole(user?.role) === 'assistant'/);
   });
 
   it('still narrows the short menu by the account permissions', () => {
     expect(assistantPaths(['view_dashboard'])).not.toContain('/purchases');
     expect(assistantPaths(['view_dashboard'])).not.toContain('/points');
-    expect(assistantPaths(['view_dashboard'])).toContain('/purchase-invoice-entry');
+    expect(assistantPaths(['view_dashboard'])).toContain('/my-daily-checklist');
   });
 });
 
@@ -389,11 +398,12 @@ describe('customer service team allowed pages', () => {
   const block = layout.slice(layout.indexOf('TEAM_DAWAA_ASSISTANT_ALLOWED_PATHS = new Set(['));
   const allowed = [...block.slice(0, block.indexOf(']);')).matchAll(/'([^']+)'/g)].map((m) => m[1]);
 
-  it('opens only the competition, invoice entry and customer service pages, plus their own day', () => {
-    for (const path of ['/customers', '/customer-service', '/purchases', '/pharmacy-zone-tasks', '/customer-monthly-performance', '/customer-cashback']) {
+  it('opens only the competition and customer service pages, plus their own day', () => {
+    // 2026-12-09: invoice entry was retired too; purchases come from the Excel upload on /purchase-review.
+    for (const path of ['/purchase-invoice-entry', '/purchase-invoice-accuracy', '/customers', '/customer-service', '/purchases', '/pharmacy-zone-tasks', '/customer-monthly-performance', '/customer-cashback']) {
       expect(allowed).not.toContain(path);
     }
-    for (const path of ['/customer-service-tasks', '/purchase-invoice-entry', '/customer-requests', '/points', '/schedule']) {
+    for (const path of ['/customer-service-tasks', '/customer-requests', '/points', '/schedule']) {
       expect(allowed).toContain(path);
     }
   });

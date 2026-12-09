@@ -1,12 +1,26 @@
-import { useQuery } from '@tanstack/react-query';
-import { RefreshCw, Truck } from 'lucide-react';
-import { readDeliveryInvoiceSyncStatus } from '@/lib/invoices/deliveryInvoiceSync';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { RefreshCw, Send, Truck } from 'lucide-react';
+import {
+  readDeliveryInvoiceSyncStatus,
+  requestDeliveryInvoiceSyncNow,
+} from '@/lib/invoices/deliveryInvoiceSync';
+const REQUEST_MESSAGES = {
+  started: 'المزامنة بدأت، والنتيجة هتظهر هنا خلال دقيقة أو اتنين.',
+  running: 'فيه مزامنة شغالة دلوقتي، النتيجة هتظهر هنا لما تخلص.',
+  fresh: 'المطابقة لسه متحدثة من أقل من دقيقتين.',
+} as const;
 export function DeliveryInvoiceSyncStatus() {
+  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ['delivery-invoice-sync-status'],
     queryFn: readDeliveryInvoiceSyncStatus,
-    refetchInterval: 15000,
-    staleTime: 10000,
+    refetchInterval: 60000,
+    staleTime: 30000,
+  });
+  const syncNow = useMutation({
+    mutationFn: requestDeliveryInvoiceSyncNow,
+    onSettled: () =>
+      void queryClient.invalidateQueries({ queryKey: ['delivery-invoice-sync-status'] }),
   });
   const status = query.data,
     queued = status && status.revision > status.processed_revision;
@@ -17,20 +31,40 @@ export function DeliveryInvoiceSyncStatus() {
           <Truck size={18} />
           مطابقة الدليفري التلقائية
         </h3>
-        <button
-          type="button"
-          className="dawaa-button"
-          onClick={() => void query.refetch()}
-          disabled={query.isFetching}
-        >
-          <RefreshCw size={16} />
-          <span className="sr-only">تحديث حالة المطابقة</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="dawaa-button"
+            onClick={() => syncNow.mutate()}
+            disabled={syncNow.isPending}
+          >
+            <Send size={16} />
+            زامن دلوقتي
+          </button>
+          <button
+            type="button"
+            className="dawaa-button"
+            onClick={() => void query.refetch()}
+            disabled={query.isFetching}
+          >
+            <RefreshCw size={16} />
+            <span className="sr-only">تحديث حالة المطابقة</span>
+          </button>
+        </div>
       </div>
       <p className="text-sm dawaa-caption">
-        فواتير الدورة المفتوحة المحفوظة والصحيحة تُرسل تلقائيًا بعد الحفظ خلال دقائق. الأوردرات
-        الجديدة تُراجع دوريًا، والاعتمادات اليدوية محفوظة.
+        فواتير الدورة المفتوحة المحفوظة والصحيحة بتتبعت للدليفري تلقائيًا بعد رفعها بدقايق، وكل يوم
+        الساعة 9 الصبح. الاعتمادات اليدوية محفوظة.
       </p>
+      {syncNow.isError ? (
+        <p role="alert" className="text-sm">
+          {syncNow.error instanceof Error ? syncNow.error.message : 'تعذر بدء المزامنة مع الدليفري'}
+        </p>
+      ) : syncNow.data ? (
+        <p role="status" className="text-sm">
+          {REQUEST_MESSAGES[syncNow.data]}
+        </p>
+      ) : null}
       {query.isError ? (
         <p role="alert">
           تعذر قراءة حالة المطابقة. حفظ الفواتير مستقل عن اتصال الدليفري.

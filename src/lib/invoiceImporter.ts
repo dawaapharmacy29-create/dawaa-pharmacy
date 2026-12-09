@@ -1522,33 +1522,8 @@ export async function importCustomersToDB(
         Number(result.invalidPhones || result.invalid_phones || 0);
     }
 
-    if (uniqueCustomerCodes.length) {
-      try {
-        let generatedTasks = 0;
-        for (const codeChunk of chunkArray(uniqueCustomerCodes, 500)) {
-          const { data, error } = await supabase.rpc('generate_customer_welcome_tasks_for_codes', {
-            p_customer_codes: codeChunk,
-          });
-          if (error) {
-            const fallback = await supabase.rpc('generate_customer_welcome_tasks_v6', {
-              p_target_date: new Date().toISOString().slice(0, 10),
-            });
-            if (fallback.error) throw error;
-            generatedTasks += Number(fallback.data || 0);
-          } else {
-            generatedTasks += Number(data || 0);
-          }
-        }
-        summary.summaryRefreshMessage = `تم تحديث العملاء بأمان، وتم إنشاء ${generatedTasks.toLocaleString('ar-EG')} مهمة ترحيب جديدة للعملاء الجدد/المحدثين.`;
-      } catch (error) {
-        summary.schemaWarnings = [
-          ...(summary.schemaWarnings || []),
-          'تعذر إنشاء مهام الرسائل الترحيبية تلقائيًا. تأكد من تشغيل migration generate_customer_welcome_tasks_for_codes.',
-        ];
-        summary.summaryRefreshMessage =
-          'تم تحديث العملاء، وتعذر إنشاء بعض مهام الرسائل الترحيبية تلقائيًا.';
-      }
-    }
+    // New customers reach the customer service team through the daily sheet (customer_service_daily_queue_items,
+    // source new_customer). The old customer_welcome_tasks copy was retired 2026-12-09: no menu showed it.
 
     // WhatsApp conversations saved before their customer existed are linked once, by unique code:
     // the imported codes, then every still-unlinked coded source (customers added earlier or by

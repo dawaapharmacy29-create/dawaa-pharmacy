@@ -83,14 +83,8 @@ export const ASSISTANT_GROUPS: AssistantNavGroup[] = [
       { path: '/schedule', label: 'جدولي والشيفتات', icon: Calendar, permission: 'view_schedule' },
     ],
   },
-  {
-    title: 'المشتريات',
-    items: [
-      { path: '/purchases', label: 'المشتريات', icon: FileSpreadsheet, permission: 'view_purchases', excludeStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
-      { path: '/purchase-invoice-entry', label: 'تسجيل فاتورة مشتريات', icon: FileSpreadsheet, permission: 'view_dashboard' },
-      // «دقة إدخال الفواتير» اتشالت من قايمة الفريق: أخطاء التسجيل بقت بتتسجل في مراجعة الصبح وتروح للمدير العام بس.
-    ],
-  },
+  // «المشتريات» و«تسجيل فاتورة مشتريات» اتشالوا من القايمة 9/12/2026: المشتريات بقت من ملفات ePlus اللي بتترفع
+  // الصبح (مراجعة المشتريات ومراجعة الصبح)، ومزامنة دواء وائل وقفت. الصفحات موجودة لسه بالرابط.
   {
     title: 'حسابي',
     items: [

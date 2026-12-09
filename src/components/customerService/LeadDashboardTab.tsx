@@ -164,14 +164,22 @@ export default function LeadDashboardTab() {
 
       <PeopleTable data={data} />
       <DaysStrip data={data} />
-      <DoctorCodesPanel data={data} />
-      <Incubation data={data} />
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Requests data={data} />
-        <LeadWork data={data} />
-      </div>
-      <DailyReportPanel />
+      {/* الباقي مقفول لحد ما تفتحه (2026-12-08): الصفحة كانت ٧ أجزاء ورا بعض. */}
+      <details className="group space-y-4">
+        <summary className="dawaa-card cursor-pointer select-none p-3 text-sm font-black">
+          تفاصيل أكتر: الدكاترة من غير كود، الحضانة، الطلبات، شغلك، تقرير امبارح
+        </summary>
+        <div className="mt-4 space-y-4">
+          <DoctorCodesPanel data={data} />
+          <Incubation data={data} />
+          <div className="grid gap-4 md:grid-cols-2">
+            <Requests data={data} />
+            <LeadWork data={data} />
+          </div>
+          <DailyReportPanel />
+        </div>
+      </details>
       <MorePages />
     </div>
   );
@@ -258,84 +266,88 @@ function PeopleTable({ data }: { data: DashboardData }) {
             </tr>
           </thead>
           <tbody>
-            {data.people.map((x) => {
-              const done = pct(x.done, x.tasks);
-              const flags = personFlags(x);
-              return (
-                <tr
-                  key={x.staff_account_id}
-                  className="border-t border-[var(--dawaa-theme-border)] align-top"
-                >
-                  <td className="p-2">
-                    <div className="font-black">
-                      {x.name}
-                      {x.is_lead && <span className={`mr-1 text-[11px] ${muted}`}>(انتي)</span>}
-                      {!x.active && (
-                        <span className="mr-1 rounded-full bg-[var(--dawaa-theme-surface-2)] px-2 py-0.5 text-[11px] font-black">
-                          سابت الشغل
-                        </span>
-                      )}
-                    </div>
-                    {flags.map((f) => (
-                      <div
-                        key={f.text}
-                        className={`mt-0.5 flex items-center gap-1 text-[11px] font-bold ${f.tone === 'danger' ? 'text-[var(--dawaa-status-danger-text)]' : 'text-[var(--dawaa-status-warning-text)]'}`}
-                      >
-                        <AlertTriangle size={12} />
-                        {f.text}
+            {/* سطر المسئولة اتشال: نصيبها من الشيت راح للفريق (#950)، فكان بيبان «٠ من ٣٥» من مهام قديمة.
+                شغلها في «شغلك انتي» تحت. */}
+            {data.people
+              .filter((x) => !x.is_lead)
+              .map((x) => {
+                const done = pct(x.done, x.tasks);
+                const flags = personFlags(x);
+                return (
+                  <tr
+                    key={x.staff_account_id}
+                    className="border-t border-[var(--dawaa-theme-border)] align-top"
+                  >
+                    <td className="p-2">
+                      <div className="font-black">
+                        {x.name}
+                        {x.is_lead && <span className={`mr-1 text-[11px] ${muted}`}>(انتي)</span>}
+                        {!x.active && (
+                          <span className="mr-1 rounded-full bg-[var(--dawaa-theme-surface-2)] px-2 py-0.5 text-[11px] font-black">
+                            سابت الشغل
+                          </span>
+                        )}
                       </div>
-                    ))}
-                  </td>
-                  <td className="p-2">
-                    <div className={`font-black ${x.is_lead ? '' : tone(done, 80, 50)}`}>
-                      {p(done)}
-                    </div>
-                    <div className={`text-[11px] ${muted}`}>
-                      {n(x.done)} من {n(x.tasks)}
-                    </div>
-                    <Bar value={done} />
-                  </td>
-                  <td className="p-2">
-                    <div className="font-black">{p(pct(x.reached, x.done))}</div>
-                    <div className={`text-[11px] ${muted}`}>{n(x.reached)}</div>
-                  </td>
-                  <td className="p-2 font-black">{n(x.bought_after)}</td>
-                  <td className="p-2">
-                    {x.doctor_tasks ? (
-                      `${n(x.doctor_done)} من ${n(x.doctor_tasks)}`
-                    ) : (
-                      <span className={muted}>—</span>
-                    )}
-                  </td>
-                  <td className="p-2">
-                    {x.inc_tasks ? (
-                      <>
-                        {n(x.inc_done)} من {n(x.inc_tasks)}
-                        <div className={`text-[11px] ${muted}`}>ردوا {n(x.inc_reached)}</div>
-                      </>
-                    ) : (
-                      <span className={muted}>—</span>
-                    )}
-                  </td>
-                  <td className="p-2">
-                    {x.routed ? (
-                      `${n(x.routed_done)} من ${n(x.routed)}`
-                    ) : (
-                      <span className={muted}>—</span>
-                    )}
-                  </td>
-                  <td className="p-2">
-                    <div className={`font-black ${tone(x.quality, 80, 60)}`}>
-                      {x.quality == null ? '—' : n(x.quality)}
-                    </div>
-                    {x.quality_n > 0 && (
-                      <div className={`text-[11px] ${muted}`}>{n(x.quality_n)} متقيّمة</div>
-                    )}
-                  </td>
-                  <td className="p-2">{n(x.days_worked)}</td>
-                </tr>
-              );
-            })}
+                      {flags.map((f) => (
+                        <div
+                          key={f.text}
+                          className={`mt-0.5 flex items-center gap-1 text-[11px] font-bold ${f.tone === 'danger' ? 'text-[var(--dawaa-status-danger-text)]' : 'text-[var(--dawaa-status-warning-text)]'}`}
+                        >
+                          <AlertTriangle size={12} />
+                          {f.text}
+                        </div>
+                      ))}
+                    </td>
+                    <td className="p-2">
+                      <div className={`font-black ${x.is_lead ? '' : tone(done, 80, 50)}`}>
+                        {p(done)}
+                      </div>
+                      <div className={`text-[11px] ${muted}`}>
+                        {n(x.done)} من {n(x.tasks)}
+                      </div>
+                      <Bar value={done} />
+                    </td>
+                    <td className="p-2">
+                      <div className="font-black">{p(pct(x.reached, x.done))}</div>
+                      <div className={`text-[11px] ${muted}`}>{n(x.reached)}</div>
+                    </td>
+                    <td className="p-2 font-black">{n(x.bought_after)}</td>
+                    <td className="p-2">
+                      {x.doctor_tasks ? (
+                        `${n(x.doctor_done)} من ${n(x.doctor_tasks)}`
+                      ) : (
+                        <span className={muted}>—</span>
+                      )}
+                    </td>
+                    <td className="p-2">
+                      {x.inc_tasks ? (
+                        <>
+                          {n(x.inc_done)} من {n(x.inc_tasks)}
+                          <div className={`text-[11px] ${muted}`}>ردوا {n(x.inc_reached)}</div>
+                        </>
+                      ) : (
+                        <span className={muted}>—</span>
+                      )}
+                    </td>
+                    <td className="p-2">
+                      {x.routed ? (
+                        `${n(x.routed_done)} من ${n(x.routed)}`
+                      ) : (
+                        <span className={muted}>—</span>
+                      )}
+                    </td>
+                    <td className="p-2">
+                      <div className={`font-black ${tone(x.quality, 80, 60)}`}>
+                        {x.quality == null ? '—' : n(x.quality)}
+                      </div>
+                      {x.quality_n > 0 && (
+                        <div className={`text-[11px] ${muted}`}>{n(x.quality_n)} متقيّمة</div>
+                      )}
+                    </td>
+                    <td className="p-2">{n(x.days_worked)}</td>
+                  </tr>
+                );
+              })}
           </tbody>
         </table>
       </div>

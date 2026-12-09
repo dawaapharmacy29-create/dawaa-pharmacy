@@ -23,6 +23,17 @@ export type LeadCustomer = {
   spend_365: number | null;
   priority: number;
   complaint: string | null;
+  /** The open complaint (missing until the database update lands). */
+  complaint_id?: string | null;
+  complaint_at?: string | null;
+  /** The team's latest call on or after the complaint day. */
+  complaint_team?: {
+    day: string;
+    result: string | null;
+    staff: string | null;
+    /** The customer answered and talked (done_ok / will_buy); only then can she close the complaint from here. */
+    talked?: boolean;
+  } | null;
   team_last: {
     day: string;
     reach: string | null;
@@ -42,8 +53,12 @@ export type LeadFollowup = {
   returned: boolean;
 };
 
+/** An open complaint written without a customer code, so it has no row in her list. */
+export type LooseComplaint = { id: string; branch: string; body: string | null; at: string };
+
 export type LeadCustomersData = {
   customers: LeadCustomer[];
+  loose: LooseComplaint[];
   month: { called: number; answered: number; returned: number };
   recent: LeadFollowup[];
 };
@@ -89,6 +104,7 @@ export async function loadLeadCustomers(): Promise<LeadCustomersData> {
   const d = (data ?? {}) as Partial<LeadCustomersData>;
   return {
     customers: d.customers ?? [],
+    loose: d.loose ?? [],
     month: d.month ?? { called: 0, answered: 0, returned: 0 },
     recent: d.recent ?? [],
   };
