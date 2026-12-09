@@ -86,8 +86,6 @@ const StaffDuplicateAudit = lazy(() => import('@/pages/StaffDuplicateAudit'));
 const PayrollManagement = lazy(() => import('@/pages/PayrollManagement'));
 const PenaltyIncentiveManagement = lazy(() => import('@/pages/PenaltyIncentiveManagement'));
 const DoctorPerformancePillars = lazy(() => import('@/pages/DoctorPerformancePillars'));
-const DoctorQualitySummary = lazy(() => import('@/pages/DoctorQualitySummary'));
-const WeeklyManagerEvaluation = lazy(() => import('@/pages/WeeklyManagerEvaluation'));
 const DailyManagerChecklist = lazy(() => import('@/pages/DailyManagerChecklist'));
 const CustomerMonthlyPerformance = lazy(() => import('@/pages/CustomerMonthlyPerformance'));
 const StaffDashboard = lazy(() => import('@/pages/StaffDashboard'));
@@ -107,7 +105,6 @@ const AttendanceReport = lazy(() => import('@/pages/AttendanceReport'));
 const LoyaltyTiers = lazy(() => import('@/pages/LoyaltyTiers'));
 const DailyCommand = lazy(() => import('@/pages/DailyCommand'));
 const DailyTarget = lazy(() => import('@/pages/DailyTarget'));
-const EmployeeKpi = lazy(() => import('@/pages/EmployeeKpi'));
 const EmployeeOperatingSystem = lazy(() => import('@/pages/EmployeeOperatingSystem'));
 const HRWorkforceCenter = lazy(() => import('@/pages/HRWorkforceCenter'));
 const HRStaffMilestones = lazy(() => import('@/pages/HRStaffMilestones'));
@@ -409,7 +406,13 @@ function AppRoutes() {
         path="/doctor-quality-summary"
         element={
           <ProtectedRoute>
-            {routeSuspense(<DoctorQualitySummary />, 'ملخص أداء الدكاترة')}
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="ملخص أداء الدكاترة"
+                reason="محدش فتحها في آخر أسبوع. جودة المحادثات بتتراجع من المراجعات الأسبوعية وتقييم المحادثات، والتقييم الرسمي في التقييم الشهري."
+              />,
+              'ملخص أداء الدكاترة'
+            )}
           </ProtectedRoute>
         }
       />
@@ -417,7 +420,13 @@ function AppRoutes() {
         path="/weekly-evaluation/:type"
         element={
           <ProtectedRoute>
-            {routeSuspense(<WeeklyManagerEvaluation />, 'التقييم الأسبوعي')}
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="تقييم المديرين وفريق خدمة العملاء"
+                reason="اتسجل فيها تقييمين بس من ساعة ما اتعملت، آخرهم في أغسطس. تقييم مديري الفروع بقى في المختبر، وتقييم الفريق في التقييم الشهري."
+              />,
+              'التقييم الأسبوعي'
+            )}
           </ProtectedRoute>
         }
       />
@@ -1141,7 +1150,17 @@ function AppRoutes() {
       />
       <Route
         path="/employee-kpi"
-        element={<ProtectedRoute>{routeSuspense(<EmployeeKpi />, 'مؤشرات الموظف')}</ProtectedRoute>}
+        element={
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="مؤشرات الموظفين"
+                reason="محدش فتحها في آخر أسبوع، وكانت بتحسب ملخص تقيل على قاعدة البيانات. مؤشرات الموظف في التقييم الشهري وملف الموظف."
+              />,
+              'مؤشرات الموظف'
+            )}
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/hr-workforce"
