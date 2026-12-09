@@ -79,9 +79,6 @@ export const GROUPS: NavGroup[] = [
     { path: '/performance-pillars', icon: BarChart3, label: 'مؤشر الأداء الشامل', excludeRoles: ['customer_service_manager', 'branch_manager'] },
     { path: '/staff-monthly-evaluation', icon: Star, label: 'التقييم الشهري للدكاترة وخدمة العملاء', permission: 'view_shift_performance', excludeRoles: ['customer_service_manager'] },
     { path: '/staff-monthly-evaluation', icon: Star, label: 'تقييم الدكاترة من خدمة العملاء', permission: 'view_shift_performance', allowedRoles: ['customer_service_manager'] },
-    { path: '/weekly-evaluation/branch_manager', icon: ClipboardCheck, label: 'تقييم مدير الفرع', excludeRoles: ['branch_manager', 'customer_service_manager'] },
-    { path: '/weekly-evaluation/branches_manager', icon: ClipboardCheck, label: 'تقييم مدير الفروع', excludeRoles: ['branch_manager', 'customer_service_manager'] },
-    { path: '/weekly-evaluation/customer_service', icon: ClipboardCheck, label: 'تقييم فريق خدمة العملاء ودواء ألفا', excludeRoles: ['branch_manager', 'customer_service_manager'] },
   ]},
 
   // المتابعة السريعة إجراء (زر أعلى القائمة يفتح نافذة داخل مركز خدمة العملاء) وليست صفحة مستقلة.

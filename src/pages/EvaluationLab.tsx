@@ -316,16 +316,16 @@ function SourceStrip({ evidence }: { evidence: LabEvidence }) {
   );
 }
 
-// Every evaluation track and where it lives today. The current monthly evaluation stays the official
+// Every evaluation track and where it lives today. The weekly manager evaluation pages were retired 2026-12-09
+// (two entries ever, the last in August): the managers are read in the lab. The current monthly evaluation stays the official
 // one for everybody; the lab only adds a trial reading for the families it covers.
 const EVALUATION_TRACKS: { label: string; inLab: boolean; current: { path: string; label: string }[] }[] = [
   { label: 'الصيادلة', inLab: true, current: [{ path: '/staff-monthly-evaluation', label: 'التقييم الشهري' }] },
   { label: 'المساعدون', inLab: true, current: [{ path: '/staff-monthly-evaluation', label: 'التقييم الشهري' }] },
   { label: 'الدليفري', inLab: true, current: [{ path: '/staff-monthly-evaluation', label: 'التقييم الشهري' }] },
-  { label: 'مديرو الفروع', inLab: true, current: [{ path: '/weekly-evaluation/branch_manager', label: 'تقييم مدير الفرع' }] },
-  { label: 'مدير الفروع', inLab: true, current: [{ path: '/weekly-evaluation/branches_manager', label: 'تقييم مدير الفروع' }] },
+  { label: 'مديرو الفروع', inLab: true, current: [] },
+  { label: 'مدير الفروع', inLab: true, current: [] },
   { label: 'خدمة العملاء ودواء ألفا', inLab: false, current: [
-    { path: '/weekly-evaluation/customer_service', label: 'تقييم الفريق' },
     { path: '/staff-monthly-evaluation', label: 'التقييم الشهري' },
   ] },
   { label: 'مسؤول الشيفت والمشتريات', inLab: false, current: [{ path: '/staff-monthly-evaluation', label: 'التقييم الشهري' }] },

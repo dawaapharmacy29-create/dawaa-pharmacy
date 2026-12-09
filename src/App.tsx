@@ -86,7 +86,6 @@ const StaffDuplicateAudit = lazy(() => import('@/pages/StaffDuplicateAudit'));
 const PayrollManagement = lazy(() => import('@/pages/PayrollManagement'));
 const PenaltyIncentiveManagement = lazy(() => import('@/pages/PenaltyIncentiveManagement'));
 const DoctorPerformancePillars = lazy(() => import('@/pages/DoctorPerformancePillars'));
-const WeeklyManagerEvaluation = lazy(() => import('@/pages/WeeklyManagerEvaluation'));
 const DailyManagerChecklist = lazy(() => import('@/pages/DailyManagerChecklist'));
 const CustomerMonthlyPerformance = lazy(() => import('@/pages/CustomerMonthlyPerformance'));
 const StaffDashboard = lazy(() => import('@/pages/StaffDashboard'));
@@ -421,7 +420,13 @@ function AppRoutes() {
         path="/weekly-evaluation/:type"
         element={
           <ProtectedRoute>
-            {routeSuspense(<WeeklyManagerEvaluation />, 'التقييم الأسبوعي')}
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="تقييم المديرين وفريق خدمة العملاء"
+                reason="اتسجل فيها تقييمين بس من ساعة ما اتعملت، آخرهم في أغسطس. تقييم مديري الفروع بقى في المختبر، وتقييم الفريق في التقييم الشهري."
+              />,
+              'التقييم الأسبوعي'
+            )}
           </ProtectedRoute>
         }
       />
