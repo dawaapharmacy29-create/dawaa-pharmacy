@@ -348,7 +348,13 @@ export default function ShiftHandovers() {
       ),
     [rows]
   );
-  const syncStale = lastSync ? Date.now() - Date.parse(lastSync) > 60 * 60 * 1000 : true;
+  // The sync runs hourly at :08 from 9 AM to 1 AM Cairo (cron dawaa-base44-shift-delivery-sync): late means a
+  // missed run, so two hours by day, and through the quiet night hours until the 9 AM run.
+  const cairoHour = Number(
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', hourCycle: 'h23' }).format(new Date()),
+  );
+  const syncGraceHours = cairoHour >= 2 && cairoHour <= 9 ? 9 : 2;
+  const syncStale = lastSync ? Date.now() - Date.parse(lastSync) > syncGraceHours * 60 * 60 * 1000 : true;
 
   const exportExcel = async () => {
     const XLSX = await import('xlsx');
@@ -671,7 +677,7 @@ export default function ShiftHandovers() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="dawaa-title text-2xl">تسليم الشيفتات</h1>
-            <p className="dawaa-caption mt-1 font-bold">من دواء وائل · بيتحدث كل ربع ساعة</p>
+            <p className="dawaa-caption mt-1 font-bold">من دواء وائل · بيتحدث كل ساعة من ٩ الصبح لـ ١ بالليل</p>
             <p
               className="mt-1 text-xs font-bold"
               style={{
