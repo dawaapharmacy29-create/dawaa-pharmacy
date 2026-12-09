@@ -3,7 +3,7 @@ import { resolveAccountantSnapshot } from './snapshot.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 // مزامنة دفتر الخزن من تطبيق دواء بيلز (AccountantVault + AccountantTransaction) → accountant_*.
-// تعمل كل 15 دقيقة عن طريق pg_cron + pg_net. دواء بيلز اتنقل من بيز٤٤ لـ Lovable يوم 14/11/2026، فالمزامنة
+// تعمل الساعة 2 الضهر و2 بالليل عن طريق pg_cron + pg_net (20261209100000_integration_sync_cadence_stage1_v1). دواء بيلز اتنقل من بيز٤٤ لـ Lovable يوم 14/11/2026، فالمزامنة
 // بتقرا من صفحة القراءة بس اللي في التطبيق الجديد (نفس شكل سجلات بيز٤٤) بمفتاح dawaabills_export_key.
 // SOURCE = 'base44' بيرجّع القراءة من بيز٤٤ زي الأول.
 const SOURCE: 'lovable' | 'base44' = 'lovable';

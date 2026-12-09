@@ -1,23 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { loadInvoiceLines, type InvoiceLine } from '@/lib/purchaseReview/invoiceLines';
 
 // تفاصيل فاتورة الشراء صنف صنف (من تقرير المشتريات لما يترفع بالأصناف).
+// Shared cache per invoice: the table remounts whenever its row re-renders open, and on 8/12 one open
+// invoice was read ~2,400 times in 8 minutes. The lines only change when a new purchases file is uploaded.
 
 const money = (v: number) => v.toLocaleString('ar-EG', { maximumFractionDigits: 2 });
 
 export default function InvoiceLinesTable({ store, serial }: { store: string; serial: string }) {
-  const [lines, setLines] = useState<InvoiceLine[] | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let live = true;
-    loadInvoiceLines(store, serial)
-      .then((l) => live && setLines(l))
-      .catch((e) => live && setError(e instanceof Error ? e.message : String(e)));
-    return () => {
-      live = false;
-    };
-  }, [store, serial]);
+  const query = useQuery<InvoiceLine[]>({
+    queryKey: ['purchase-invoice-lines', store, serial],
+    queryFn: () => loadInvoiceLines(store, serial),
+    staleTime: 10 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
+  const lines = query.data ?? null;
+  const error = query.error
+    ? query.error instanceof Error
+      ? query.error.message
+      : String(query.error)
+    : '';
 
   if (error) return <p className="p-2 text-xs text-[var(--dawaa-status-danger-text)]">{error}</p>;
   if (!lines)

@@ -2,7 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 // مزامنة تسليمات الشيفت من بيز٤٤ (ShiftDelivery) → shift_handovers.
-// تعمل كل 15 دقيقة عن طريق pg_cron + pg_net، بنفس مفتاح مزامنة المشتريات (personal access token).
+// تعمل كل ساعة من 9 الصبح لـ 1 بالليل عن طريق pg_cron + pg_net، بنفس مفتاح مزامنة المشتريات (personal access token).
 const BASE44_APP_ID = "6a11bdb86cda73e6c2a7fde4";
 const BASE44_API_BASE = "https://app.base44.com/api/apps";
 // Base44 names the branches «دواء شكري» / «دواء الشامي»; the pharmacy system uses «فرع ...».
