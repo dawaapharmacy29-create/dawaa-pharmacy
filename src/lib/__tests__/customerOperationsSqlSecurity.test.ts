@@ -82,16 +82,7 @@ describe('customer operations SQL security boundary', () => {
     expect(reviewIncubationMigration).toContain('set search_path to pg_catalog, auth');
   });
 
-  it('keeps the active CRM and incubation UI on authenticated-only, minimal grants', () => {
-    const crmPage = readFileSync(resolve(root, 'src/pages/CRMPage.tsx'), 'utf8');
-    const incubationPage = readFileSync(resolve(root, 'src/pages/CustomerIncubation.tsx'), 'utf8');
-
-    expect(crmPage).toContain("const REQUESTS_TABLE = 'crm_requests'");
-    expect(crmPage).toContain("const TIMELINE_TABLE = 'crm_timeline'");
-    expect(incubationPage).toContain(".from('dawaa_incubation_candidates_v1')");
-    expect(incubationPage).toContain(".from('customer_incubation_cases')");
-    expect(incubationPage).toContain(".from('customer_incubation_steps')");
-
+  it('keeps CRM and incubation tables on authenticated-only, minimal grants', () => {
     for (const grant of [
       'grant select, update on table public.crm_requests to authenticated;',
       'grant select, insert on table public.crm_timeline to authenticated;',

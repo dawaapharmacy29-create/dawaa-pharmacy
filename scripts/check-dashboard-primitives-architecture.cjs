@@ -29,7 +29,7 @@ const LEGACY_BASELINE = {
   SectionTitle: new Set([]),
   KpiCard: new Set(['src/pages/Customer360.tsx']),
   MiniBox: new Set([]),
-  EmptyState: new Set(['src/pages/CRMPage.tsx']),
+  EmptyState: new Set([]),
 };
 
 function walk(dir, out = []) {

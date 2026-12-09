@@ -44,7 +44,6 @@ export const GROUPS: NavGroup[] = [
     { path: '/daily-command', icon: Target, label: 'مراجعتي اليومية', allowedRoles: ['general_manager', 'admin', 'executive_manager'] },
     { path: '/daily-command', icon: Target, label: 'الأمر اليومي', allowedRoles: ['branches_manager'] },
     { path: '/operations-center', icon: BellRing, label: 'مركز المهام والتنبيهات', permission: 'view_operations' },
-    { path: '/branch-inspection', icon: ClipboardList, label: 'متابعة ومرور الفروع', permission: 'view_branch_inspection' },
   ]},
 
   { title: 'الموارد البشرية', icon: UserCheck, items: [
@@ -70,8 +69,6 @@ export const GROUPS: NavGroup[] = [
     { path: '/monthly-incentive-report', icon: Wallet, label: 'ملخص الحوافز الشهري' },
     { path: '/points', icon: Star, label: 'نقاط الأداء', permission: 'view_points' },
     { path: '/penalty-incentive', icon: AlertTriangle, label: 'الجزاءات والمكافآت', permission: 'view_penalty_management' },
-    { path: '/point-appeals', icon: AlertTriangle, label: 'اعتراضات النقاط' },
-    { path: '/incentive-governance', icon: ShieldCheck, label: 'اعتماد الحوافز', permission: 'manage_incentives' },
     { path: '/assistant-operational-bonus', icon: Sparkles, label: 'المكافآت الاستثنائية', permission: 'manage_incentives' },
     { path: '/quarterly-incentives', icon: Crown, label: 'نظام وقواعد الحافز', permission: 'view_quarterly_incentives' },
   ]},
@@ -82,7 +79,6 @@ export const GROUPS: NavGroup[] = [
     { path: '/weekly-reviews', icon: Star, label: 'المراجعات الأسبوعية (جودة البيع والمحادثات)', permission: ['manage_evaluation_rules', 'evaluation_camera_reviews'] },
     { path: '/performance-pillars', icon: BarChart3, label: 'مؤشر الأداء الشامل', excludeRoles: ['customer_service_manager', 'branch_manager'] },
     { path: '/doctor-quality-summary', icon: Star, label: 'ملخص أداء الدكاترة', excludeRoles: ['pharmacist', 'customer_service_manager'] },
-    { path: '/shift-performance', icon: ClipboardList, label: 'تقييم أداء الشيفتات', permission: 'view_shift_performance', excludeRoles: ['customer_service_manager'] },
     { path: '/staff-monthly-evaluation', icon: Star, label: 'التقييم الشهري للدكاترة وخدمة العملاء', permission: 'view_shift_performance', excludeRoles: ['customer_service_manager'] },
     { path: '/staff-monthly-evaluation', icon: Star, label: 'تقييم الدكاترة من خدمة العملاء', permission: 'view_shift_performance', allowedRoles: ['customer_service_manager'] },
     { path: '/weekly-evaluation/branch_manager', icon: ClipboardCheck, label: 'تقييم مدير الفرع', excludeRoles: ['branch_manager', 'customer_service_manager'] },
@@ -139,10 +135,7 @@ export const GROUPS: NavGroup[] = [
     { path: '/purchase-invoice-entry', icon: FileSpreadsheet, label: 'إدخال فاتورة مشتريات', allowedRoles: ['assistant'] },
     { path: '/purchase-invoice-review', icon: ClipboardCheck, label: 'مراجعة فواتير المشتريات', excludeRoles: ['pharmacist', 'assistant', 'customer_service_manager'] },
     { path: '/purchase-invoice-accuracy', icon: FileSpreadsheet, label: 'دقة إدخال فواتير المشتريات', allowedRoles: ['assistant', 'customer_service_manager', 'general_manager', 'branches_manager'] },
-    { path: '/purchase-returns', icon: PackageX, label: 'مرتجعات المشتريات', permission: 'view_purchases' },
     { path: '/purchase-cycle-report', icon: PackageSearch, label: 'تقرير دورة المشتريات', permission: 'view_purchases' },
-    { path: '/supplier-accounts', icon: WalletCards, label: 'حسابات الموردين', permission: 'view_purchases' },
-    { path: '/purchase-order-log', icon: ClipboardList, label: 'سجل الطلبيات', permission: 'view_purchases' },
     { path: '/shift-handovers', icon: Clock, label: 'تسليم الشيفتات', excludeRoles: ['branch_manager'] },
   ]},
 
@@ -151,9 +144,6 @@ export const GROUPS: NavGroup[] = [
     { path: '/stagnant-medicines', icon: Package, label: 'الرواكد', permission: 'view_stagnant_medicines' },
     { path: '/medicine-expiry', icon: AlertTriangle, label: 'متابعة الصلاحية', permission: 'view_expiry_tracker' },
     { path: '/inventory-counts', icon: ClipboardList, label: 'الجرد', permission: 'view_inventory' },
-    { path: '/shelf-organization', icon: ClipboardList, label: 'تنظيم ورص الأرفف', permission: ['view_inventory','view_operations'], excludeRoles: ['branch_manager'] },
-    { path: '/supplies', icon: PackageSearch, label: 'متابعة المستلزمات', permission: ['view_supplies','view_inventory'] },
-    { path: '/accessories', icon: Package, label: 'متابعة الإكسسوارات', permission: ['view_operations','view_inventory'] },
     { path: '/pharmacy-zone-tasks', icon: ClipboardList, label: 'الرص والجرد اليومي', allowedRoles: ['assistant', 'delivery'] },
     { path: '/branch-checklist-review', icon: ClipboardCheck, label: 'مراجعة النظافة والرص والجرد', excludeRoles: ['pharmacist', 'assistant', 'customer_service_manager', 'branch_manager'] },
   ]},
@@ -194,7 +184,6 @@ export const PHARMACIST_GROUPS: NavGroup[] = [
   { title: 'أدائي وحافزي', icon: Star, items: [
     { path: '/points', icon: Star, label: 'نقاطي وحافزي', permission: 'view_points' },
     { path: '/monthly-report-360', icon: BarChart3, label: 'تقريري الشهري 360°', permission: 'view_doctor_dashboard' },
-    { path: '/point-appeals', icon: AlertTriangle, label: 'اعتراضاتي على النقاط' },
   ]},
 ];
 
@@ -271,12 +260,12 @@ const ROLE_GROUPS: Record<string, NavGroup[]> = {
     { title: 'الفريق', icon: Users, items: managerItems('/schedule', '/attendance-report', '/points') },
   ],
   procurement_manager: [
-    { title: 'المشتريات', icon: FileSpreadsheet, items: managerItems('/purchases', '/supplier-accounts', '/purchase-order-log', '/purchase-returns') },
+    { title: 'المشتريات', icon: FileSpreadsheet, items: managerItems('/purchases') },
     { title: 'المخزون', icon: Store, items: managerItems('/shortages', '/stagnant-medicines', '/medicine-expiry', '/inventory-counts') },
   ],
   inventory_assistant: [
-    { title: 'المخزون', icon: Store, items: managerItems('/shortages', '/inventory-counts', '/medicine-expiry', '/shelf-organization') },
-    { title: 'المشتريات', icon: FileSpreadsheet, items: managerItems('/purchases', '/purchase-returns') },
+    { title: 'المخزون', icon: Store, items: managerItems('/shortages', '/inventory-counts', '/medicine-expiry') },
+    { title: 'المشتريات', icon: FileSpreadsheet, items: managerItems('/purchases') },
     { title: 'حسابي', icon: UserCheck, items: managerItems('/my-attendance') },
   ],
   delivery: [{ title: 'يومي', icon: ClipboardList, items: managerItems('/pharmacy-zone-tasks', '/my-attendance', '/operations-center') }],

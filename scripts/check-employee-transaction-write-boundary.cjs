@@ -367,8 +367,10 @@ for (const token of [
   }
 }
 
-const appealPage = fs.readFileSync(path.join(SRC, 'pages/PointAppeals.tsx'), 'utf8');
-if (!/\.rpc\(\s*['"]review_point_appeal_v1['"]/.test(appealPage)) {
+// The appeals page was retired 2026-12-09 (no appeal ever filed); the RPC boundary above stays guarded.
+const appealPagePath = path.join(SRC, 'pages/PointAppeals.tsx');
+const appealPage = fs.existsSync(appealPagePath) ? fs.readFileSync(appealPagePath, 'utf8') : null;
+if (appealPage !== null && !/\.rpc\(\s*['"]review_point_appeal_v1['"]/.test(appealPage)) {
   console.error('\nEmployee points appeal boundary failed: UI must use the atomic review RPC.');
   process.exit(1);
 }

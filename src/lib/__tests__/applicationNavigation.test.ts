@@ -252,7 +252,8 @@ describe('short menu per role', () => {
   });
 
   it('keeps the pages a role has no other way to reach', () => {
-    expect(paths('pharmacist')).toContain('/point-appeals');
+    // 2026-12-09: the appeals page was retired (no appeal ever filed), so no menu carries it any more.
+    expect(paths('pharmacist')).not.toContain('/point-appeals');
     expect(paths('pharmacist')).toContain('/monthly-report-360');
     // Owner 2026-11-14: the weekly points pages left the branch manager's menu (the monthly evaluation replaced them).
     expect(paths('branch_manager')).not.toContain('/point-appeals');

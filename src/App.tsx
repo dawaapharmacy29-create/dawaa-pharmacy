@@ -29,7 +29,6 @@ const queryClient = new QueryClient({
 
 const Login = lazy(() => import('@/pages/Login'));
 const BranchComparison = lazy(() => import('@/pages/BranchComparison'));
-const BranchInspection = lazy(() => import('@/pages/BranchInspection'));
 const EvaluationRules2027 = lazy(() => import('@/pages/EvaluationRules2027'));
 const EvaluationLab = lazy(() => import('@/pages/EvaluationLab'));
 const WeeklyReviews = lazy(() => import('@/pages/WeeklyReviews'));
@@ -44,11 +43,8 @@ const CustomerImport = lazy(() => import('@/pages/CustomerImport'));
 const CustomerService = lazy(() => import('@/pages/SmartCustomerService'));
 const CustomerRequests = lazy(() => import('@/pages/CustomerRequests'));
 const OwnerReviewPages = lazy(() => import('@/pages/OwnerReviewPages'));
-const CustomerIncubation = lazy(() => import('@/pages/CustomerIncubation'));
 const CustomerDataReview = lazy(() => import('@/pages/CustomerDataReview'));
-const CRMPage = lazy(() => import('@/pages/CRMPage'));
 const CustomerCashback = lazy(() => import('@/pages/CustomerCashback'));
-const CustomerServiceCredit = lazy(() => import('@/pages/CustomerServiceCredit'));
 const CustomerPointsLedger = lazy(() => import('@/pages/CustomerPointsLedger'));
 const WelcomeMessages = lazy(() => import('@/pages/WelcomeMessages'));
 const CustomerWelcome = lazy(() => import('@/pages/CustomerWelcome'));
@@ -61,15 +57,12 @@ const PharmacyZoneTasks = lazy(() => import('@/pages/PharmacyZoneTasks'));
 const PurchaseInvoiceAccuracy = lazy(() => import('@/pages/PurchaseInvoiceAccuracy'));
 const PurchaseInvoiceEntry = lazy(() => import('@/pages/PurchaseInvoiceEntry'));
 const PurchaseInvoiceReview = lazy(() => import('@/pages/PurchaseInvoiceReview'));
-const PurchaseReturns = lazy(() => import('@/pages/PurchaseReturns'));
 const PurchaseCycleReport = lazy(() => import('@/pages/PurchaseCycleReport'));
 const PurchaseReview = lazy(() => import('@/pages/PurchaseReview'));
 const PurchaseProblems = lazy(() => import('@/pages/PurchaseProblems'));
 const UncodedInvoicesAnalysis = lazy(() => import('@/pages/UncodedInvoicesAnalysis'));
 const InventoryStock = lazy(() => import('@/pages/InventoryStock'));
 const StockLiberation = lazy(() => import('@/pages/StockLiberation'));
-const SupplierAccounts = lazy(() => import('@/pages/SupplierAccounts'));
-const PurchaseOrderLog = lazy(() => import('@/pages/PurchaseOrderLog'));
 const BranchChecklistReview = lazy(() => import('@/pages/BranchChecklistReview'));
 const DoctorCompetition = lazy(() => import('@/pages/DoctorCompetition'));
 const Team = lazy(() => import('@/pages/Team'));
@@ -84,7 +77,6 @@ const Reviews = lazy(() => import('@/pages/ReviewsEnhanced'));
 const SalesIntelligenceQA = lazy(() => import('@/pages/SalesIntelligenceQA'));
 const SalesIntelligenceQACaseDetail = lazy(() => import('@/pages/SalesIntelligenceQACaseDetail'));
 const WhatsAppSmartFolderWatcher = lazy(() => import('@/pages/WhatsAppSmartFolderWatcher'));
-const ShiftPerformance = lazy(() => import('@/pages/ShiftPerformance'));
 const ShiftNotes = lazy(() => import('@/pages/ShiftNotes'));
 const StaffDetail = lazy(() => import('@/pages/StaffDetail'));
 const StaffMonthlyEvaluation = lazy(() => import('@/pages/StaffMonthlyEvaluation'));
@@ -97,9 +89,7 @@ const IncentiveMedicines = lazy(() => import('@/pages/IncentiveMedicines'));
 const StaffAccounts = lazy(() => import('@/pages/StaffAccounts'));
 const StaffDuplicateAudit = lazy(() => import('@/pages/StaffDuplicateAudit'));
 const PayrollManagement = lazy(() => import('@/pages/PayrollManagement'));
-const IncentiveGovernance = lazy(() => import('@/pages/IncentiveGovernance'));
 const PenaltyIncentiveManagement = lazy(() => import('@/pages/PenaltyIncentiveManagement'));
-const PointAppeals = lazy(() => import('@/pages/PointAppeals'));
 const DoctorPerformancePillars = lazy(() => import('@/pages/DoctorPerformancePillars'));
 const DoctorQualitySummary = lazy(() => import('@/pages/DoctorQualitySummary'));
 const WeeklyManagerEvaluation = lazy(() => import('@/pages/WeeklyManagerEvaluation'));
@@ -110,18 +100,12 @@ const CustomerServiceManagerDashboard = lazy(
   () => import('@/pages/CustomerServiceManagerDashboard')
 );
 const RolesPermissions = lazy(() => import('@/pages/RolesPermissions'));
-const ShelfOrganization = lazy(() => import('@/pages/ShelfOrganization'));
 const InventoryCounts = lazy(() => import('@/pages/InventoryCounts'));
 const Shortages = lazy(() => import('@/pages/Shortages'));
-const Supplies = lazy(() => import('@/pages/Supplies'));
 const Purchases = lazy(() => import('@/pages/Purchases'));
 const ShiftHandovers = lazy(() => import('@/pages/ShiftHandovers'));
 const ConsolidatedReports = lazy(() => import('@/pages/ConsolidatedReports'));
 const DrWaelFingerprints = lazy(() => import('@/pages/DrWaelFingerprints'));
-const Accessories = lazy(() => import('@/pages/Accessories'));
-const Offers = lazy(() => import('@/pages/Offers'));
-const Stories = lazy(() => import('@/pages/Stories'));
-const Training = lazy(() => import('@/pages/Training'));
 const WhatsappAnalytics = lazy(() => import('@/pages/WhatsappAnalytics'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 const RetiredSurfacePage = lazy(() => import('@/components/system/RetiredSurfacePage'));
@@ -130,9 +114,6 @@ const AttendanceReport = lazy(() => import('@/pages/AttendanceReport'));
 const LoyaltyTiers = lazy(() => import('@/pages/LoyaltyTiers'));
 const DailyCommand = lazy(() => import('@/pages/DailyCommand'));
 const DailyTarget = lazy(() => import('@/pages/DailyTarget'));
-const RefillReminders = lazy(() => import('@/pages/RefillReminders'));
-const CustomerHealthProfile = lazy(() => import('@/pages/CustomerHealthProfile'));
-const ExpiryDiscounts = lazy(() => import('@/pages/ExpiryDiscounts'));
 const EmployeeKpi = lazy(() => import('@/pages/EmployeeKpi'));
 const EmployeeOperatingSystem = lazy(() => import('@/pages/EmployeeOperatingSystem'));
 const HRWorkforceCenter = lazy(() => import('@/pages/HRWorkforceCenter'));
@@ -143,7 +124,6 @@ const HRSettings = lazy(() => import('@/pages/HRSettings'));
 const SupplierPerformance = lazy(() => import('@/pages/SupplierPerformance'));
 const ReportsCenter = lazy(() => import('@/pages/ReportsCenter'));
 const MonthlyPerformanceReport360 = lazy(() => import('@/pages/MonthlyPerformanceReport360'));
-const StockAlerts = lazy(() => import('@/pages/StockAlerts'));
 const Diagnostics = lazy(() => import('@/pages/Diagnostics'));
 
 function PageLoadingFallback({ pageName }: { pageName: string }) {
@@ -378,7 +358,15 @@ function AppRoutes() {
       <Route
         path="/branch-inspection"
         element={
-          <ProtectedRoute>{routeSuspense(<BranchInspection />, 'مرور مدير الفروع')}</ProtectedRoute>
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="متابعة ومرور الفروع"
+                reason="آخر مرور اتسجل فيها كان 16/8/2026 (7 مرات كلهم)."
+              />,
+              'مرور مدير الفروع'
+            )}
+          </ProtectedRoute>
         }
       />
       <Route
@@ -406,7 +394,15 @@ function AppRoutes() {
       <Route
         path="/point-appeals"
         element={
-          <ProtectedRoute>{routeSuspense(<PointAppeals />, 'اعتراضات النقاط')}</ProtectedRoute>
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="اعتراضات النقاط"
+                reason="متسجلش فيها ولا اعتراض. النقاط الأسبوعية اتبدلت بالتقييم الشهري."
+              />,
+              'اعتراضات النقاط'
+            )}
+          </ProtectedRoute>
         }
       />
       <Route
@@ -527,7 +523,15 @@ function AppRoutes() {
       <Route
         path="/customer-incubation"
         element={
-          <ProtectedRoute>{routeSuspense(<CustomerIncubation />, 'احتضان العملاء')}</ProtectedRoute>
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="حضانة العملاء"
+                reason="آخر حالة اتسجلت فيها كانت في يونيو. الحضانة دلوقتي جوه مهام خدمة العملاء."
+              />,
+              'احتضان العملاء'
+            )}
+          </ProtectedRoute>
         }
       />
       <Route
@@ -540,7 +544,17 @@ function AppRoutes() {
       />
       <Route
         path="/crm"
-        element={<ProtectedRoute>{routeSuspense(<CRMPage />, 'CRM')}</ProtectedRoute>}
+        element={
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="طلبات CRM"
+                reason="متسجلش فيها ولا طلب. طلبات العملاء بتتسجل وتتابع من صفحة طلبات العملاء."
+              />,
+              'CRM'
+            )}
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/customer-cashback"
@@ -552,7 +566,13 @@ function AppRoutes() {
         path="/customer-service-credit"
         element={
           <ProtectedRoute>
-            {routeSuspense(<CustomerServiceCredit />, 'رصيد خدمة العملاء')}
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="كريديت خدمة العملاء"
+                reason="متسجلتش فيها ولا حركة كريديت. المسابقة والكريديت جوه مهام خدمة العملاء."
+              />,
+              'رصيد خدمة العملاء'
+            )}
           </ProtectedRoute>
         }
       />
@@ -648,7 +668,13 @@ function AppRoutes() {
         path="/purchase-returns"
         element={
           <ProtectedRoute>
-            {routeSuspense(<PurchaseReturns />, 'مرتجعات المشتريات')}
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="مرتجعات المشتريات"
+                reason="متسجلش فيها ولا مرتجع. المشتريات بتتراجع من صفحة مراجعة المشتريات."
+              />,
+              'مرتجعات المشتريات'
+            )}
           </ProtectedRoute>
         }
       />
@@ -696,7 +722,13 @@ function AppRoutes() {
         path="/supplier-accounts"
         element={
           <ProtectedRoute>
-            {routeSuspense(<SupplierAccounts />, 'حسابات الموردين')}
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="حسابات الموردين"
+                reason="متسجلش فيها ولا دفعة لمورد. المستحقات بتظهر في صفحة مراجعة المشتريات."
+              />,
+              'حسابات الموردين'
+            )}
           </ProtectedRoute>
         }
       />
@@ -704,7 +736,10 @@ function AppRoutes() {
         path="/purchase-order-log"
         element={
           <ProtectedRoute>
-            {routeSuspense(<PurchaseOrderLog />, 'سجل الطلبيات')}
+            {routeSuspense(
+              <RetiredSurfacePage title="سجل الطلبيات" reason="متسجلش فيها ولا طلبية." />,
+              'سجل الطلبيات'
+            )}
           </ProtectedRoute>
         }
       />
@@ -790,7 +825,15 @@ function AppRoutes() {
       <Route
         path="/shift-performance"
         element={
-          <ProtectedRoute>{routeSuspense(<ShiftPerformance />, 'تقييم الشيفت')}</ProtectedRoute>
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="تقييم أداء الشيفتات"
+                reason="متسجلش فيها ولا تقييم شيفت."
+              />,
+              'تقييم الشيفت'
+            )}
+          </ProtectedRoute>
         }
       />
       <Route
@@ -857,7 +900,13 @@ function AppRoutes() {
         path="/incentive-governance"
         element={
           <ProtectedRoute>
-            {routeSuspense(<IncentiveGovernance />, 'اعتماد الحوافز')}
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="اعتماد الحوافز"
+                reason="متفتحتش فيها ولا دورة حوافز. الحوافز بتتراجع من التقييم الشهري والرواتب."
+              />,
+              'اعتماد الحوافز'
+            )}
           </ProtectedRoute>
         }
       />
@@ -886,7 +935,15 @@ function AppRoutes() {
       <Route
         path="/shelf-organization"
         element={
-          <ProtectedRoute>{routeSuspense(<ShelfOrganization />, 'تنظيم الأرفف')}</ProtectedRoute>
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="تنظيم ورص الأرفف"
+                reason="آخر مهمة اتسجلت فيها كانت 4/6/2026. الرص اليومي في صفحة الرص والجرد اليومي."
+              />,
+              'تنظيم الأرفف'
+            )}
+          </ProtectedRoute>
         }
       />
       <Route
@@ -899,7 +956,17 @@ function AppRoutes() {
       />
       <Route
         path="/supplies"
-        element={<ProtectedRoute>{routeSuspense(<Supplies />, 'المستلزمات')}</ProtectedRoute>}
+        element={
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="متابعة المستلزمات"
+                reason="آخر صنف اتسجل فيها كان 6/6/2026 (صنف واحد بس)."
+              />,
+              'المستلزمات'
+            )}
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/purchases"
@@ -907,19 +974,50 @@ function AppRoutes() {
       />
       <Route
         path="/accessories"
-        element={<ProtectedRoute>{routeSuspense(<Accessories />, 'الإكسسوارات')}</ProtectedRoute>}
+        element={
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage title="متابعة الإكسسوارات" reason="متسجلش فيها ولا صنف." />,
+              'الإكسسوارات'
+            )}
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/offers"
-        element={<ProtectedRoute>{routeSuspense(<Offers />, 'العروض')}</ProtectedRoute>}
+        element={
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage title="العروض" reason="متسجلش فيها ولا عرض من ساعة ما اتعملت." />,
+              'العروض'
+            )}
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/stories"
-        element={<ProtectedRoute>{routeSuspense(<Stories />, 'القصص')}</ProtectedRoute>}
+        element={
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="الاستوريز"
+                reason="متسجلش فيها ولا استوري من ساعة ما اتعملت."
+              />,
+              'القصص'
+            )}
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/training"
-        element={<ProtectedRoute>{routeSuspense(<Training />, 'التدريب')}</ProtectedRoute>}
+        element={
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage title="التدريب" reason="متسجلش فيها ولا موديول تدريب." />,
+              'التدريب'
+            )}
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/whatsapp-analytics"
@@ -957,20 +1055,42 @@ function AppRoutes() {
         path="/refill-reminders"
         element={
           <ProtectedRoute>
-            {routeSuspense(<RefillReminders />, 'تذكير إعادة الشراء')}
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="متابعة إعادة صرف الدواء"
+                reason="كانت بتقرا من جدول customer_medication_cycles اللي مش موجود في قاعدة البيانات، فمكانتش بتعرض أي حاجة."
+              />,
+              'تذكير إعادة الشراء'
+            )}
           </ProtectedRoute>
         }
       />
       <Route
         path="/customer-health/:id"
         element={
-          <ProtectedRoute>{routeSuspense(<CustomerHealthProfile />, 'الملف الصحي')}</ProtectedRoute>
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="البطاقة الصحية للعميل"
+                reason="كانت بتقرا من جدول customer_health_profiles اللي مش موجود في قاعدة البيانات. ملف العميل الكامل في صفحة العملاء."
+              />,
+              'الملف الصحي'
+            )}
+          </ProtectedRoute>
         }
       />
       <Route
         path="/expiry-discounts"
         element={
-          <ProtectedRoute>{routeSuspense(<ExpiryDiscounts />, 'خصومات الصلاحية')}</ProtectedRoute>
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="عروض الأدوية قريبة الانتهاء"
+                reason="متسجلش فيها ولا صنف. الرواكد والإكسبير بيتتابعوا من صفحة تحرير المخزون."
+              />,
+              'خصومات الصلاحية'
+            )}
+          </ProtectedRoute>
         }
       />
       <Route
@@ -1044,7 +1164,15 @@ function AppRoutes() {
       <Route
         path="/stock-alerts"
         element={
-          <ProtectedRoute>{routeSuspense(<StockAlerts />, 'تنبيهات المخزون')}</ProtectedRoute>
+          <ProtectedRoute>
+            {routeSuspense(
+              <RetiredSurfacePage
+                title="تنبيهات المخزون"
+                reason="كانت بتقرا من جدول stock_reorder_alerts اللي مش موجود في قاعدة البيانات. الرصيد والنواقص في صفحة رصيد المخازن."
+              />,
+              'تنبيهات المخزون'
+            )}
+          </ProtectedRoute>
         }
       />
       <Route

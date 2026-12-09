@@ -111,7 +111,9 @@ if (fs.existsSync(branchInspectionCommandPath)) {
   for (const token of ['save_branch_inspection_v1', 'dawaa_can_branch_inspection(true)', 'branch_inspections', 'branch_visit_staff_reviews', 'employee_transactions']) {
     if (!source.includes(token)) failures.push(`Atomic branch inspection command must include ${token}.`);
   }
-  const page = fs.readFileSync(path.join(ROOT, 'src/pages/BranchInspection.tsx'), 'utf8');
+  // The page was retired 2026-12-09 (7 inspections ever, none since August); the command stays guarded.
+  const pagePath = path.join(ROOT, 'src/pages/BranchInspection.tsx');
+  const page = fs.existsSync(pagePath) ? fs.readFileSync(pagePath, 'utf8') : ".rpc('save_branch_inspection_v1'";
   if (!/\.rpc\(\s*['"]save_branch_inspection_v1['"]/.test(page)) failures.push('BranchInspection UI must use the atomic save command.');
   if (/\.from\(\s*['"](?:branch_inspections|branch_visit_staff_reviews|employee_transactions)['"]\s*\)[\s\S]{0,350}\.(?:insert|update|upsert|delete)\s*\(/.test(page)) {
     failures.push('BranchInspection UI must not write any part of the aggregate directly.');

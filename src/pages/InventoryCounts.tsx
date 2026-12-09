@@ -80,7 +80,7 @@ export default function InventoryCounts() {
       </div>
       <nav aria-label="أقسام الجرد" className="mt-5 flex flex-wrap gap-2 border-t border-[var(--dawaa-theme-border)] pt-3">
         {nav.map(({key,label,icon:Icon})=><button type="button" aria-current={activeView===key?'page':undefined} key={key} onClick={()=>chooseView(key)} className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-bold transition-colors ${activeView===key?'border-[var(--dawaa-theme-accent-border)] bg-[var(--dawaa-theme-soft)] text-[var(--dawaa-theme-heading)]':'border-transparent text-[var(--dawaa-theme-muted)] hover:bg-[var(--dawaa-theme-soft)]'}`}><Icon className="h-4 w-4"/>{label}</button>)}
-        <Link to={canManage?'/shelf-organization':'/pharmacy-zone-tasks'} className={buttonClass}><Layers className="h-4 w-4"/>الرص والأرفف<ArrowUpLeft className="h-3 w-3"/></Link>
+        <Link to='/pharmacy-zone-tasks' className={buttonClass}><Layers className="h-4 w-4"/>الرص والأرفف<ArrowUpLeft className="h-3 w-3"/></Link>
         {branch?<button type="button" aria-current={activeView==='archive'?'page':undefined} onClick={()=>setView('archive')} className={buttonClass}><Archive className="h-4 w-4"/>الجرد الأسبوعي السابق</button>:null}
       </nav>
     </Panel>

@@ -50,7 +50,6 @@ for (const path of [
 
 for (const path of [
   'src/components/customerService/DoctorPerformanceAnalysis.tsx',
-  'src/pages/BranchInspection.tsx',
 ]) {
   addEslintDirective(path, 'react/no-unescaped-entities');
 }
