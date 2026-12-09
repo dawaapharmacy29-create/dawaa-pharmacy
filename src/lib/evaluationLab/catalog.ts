@@ -9,7 +9,8 @@ export type LabFamily = 'doctor' | 'assistant' | 'delivery' | 'branch_manager' |
 export type LabVersion = 'v6.0' | 'v6.1' | 'v6.2' | 'v6.3' | 'v6.4' | 'v6.5' | 'v6.6' | 'v6.7' | 'v6.8' | 'v6.9' | 'v7.0' | 'v7.1';
 export const LAB_CURRENT_VERSION: LabVersion = 'v7.1';
 /** The version the doctor dashboard (doctor-evaluation-v6 edge function) is built from; moves only when the owner publishes a lab version. */
-export const LAB_PUBLISHED_VERSION: LabVersion = 'v7.0';
+// Owner 2026-12-10: the dashboard always follows the newest lab version.
+export const LAB_PUBLISHED_VERSION: LabVersion = 'v7.1';
 export const LAB_PREVIOUS_VERSION: Record<LabVersion, LabVersion | null> = { 'v6.0': null, 'v6.1': 'v6.0', 'v6.2': 'v6.1', 'v6.3': 'v6.2', 'v6.4': 'v6.3', 'v6.5': 'v6.4', 'v6.6': 'v6.5', 'v6.7': 'v6.6', 'v6.8': 'v6.7', 'v6.9': 'v6.8', 'v7.0': 'v6.9', 'v7.1': 'v7.0' };
 export const LAB_VERSION_ORDER: LabVersion[] = ['v6.0', 'v6.1', 'v6.2', 'v6.3', 'v6.4', 'v6.5', 'v6.6', 'v6.7', 'v6.8', 'v6.9', 'v7.0', 'v7.1'];
 

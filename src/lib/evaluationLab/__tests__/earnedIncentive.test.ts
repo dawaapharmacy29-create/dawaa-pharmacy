@@ -22,13 +22,13 @@ describe('v6.9 catalog', () => {
     expect(doctor.reduce((s, a) => s + a.weight, 0)).toBe(100);
   });
 
-  it('v7.0 doctor weights are follow-ups 35, conversations 35, requests 15, average invoice 15, and it stays published', () => {
+  it('v7.0 doctor weights are follow-ups 35, conversations 35, requests 15, average invoice 15, and v7.1 is the published version', () => {
     const doctor = LAB_AXES_BY_VERSION['v7.0'].doctor;
     expect(doctor.filter((a) => a.weight > 0).map((a) => [a.key, a.weight])).toEqual([
       ['followup_requests', 35], ['conversation_quality', 35], ['complete_requests', 15], ['avg_invoice_target', 15],
     ]);
     expect(LAB_CURRENT_VERSION).toBe('v7.1');
-    expect(LAB_PUBLISHED_VERSION).toBe('v7.0');
+    expect(LAB_PUBLISHED_VERSION).toBe('v7.1');
   });
 
   it('v7.1 doctor weights are follow-ups 30, conversations 25, invoice camera review 15, requests 15, average invoice 15', () => {
