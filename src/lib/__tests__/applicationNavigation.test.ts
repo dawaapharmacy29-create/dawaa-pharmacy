@@ -279,9 +279,15 @@ describe('short menu per role', () => {
   it('opens the customer service team on the daily sheet, with the old big pages off their menu', () => {
     const alpha = assistantPaths(everyPermission, ALPHA);
     expect(alpha[0]).toBe('/customer-service-tasks');
-    for (const path of ['/assistant-operational-log', '/customer-service', '/customers', '/purchases']) {
+    for (const path of ['/assistant-operational-log', '/customer-service', '/customers']) {
       expect(alpha).not.toContain(path);
       expect(assistantPaths(everyPermission)).toContain(path);
+      expect(routeExists(path)).toBe(true);
+    }
+    // The Base44-era purchases pages left every assistant's menu; purchases come from the ePlus files now.
+    for (const path of ['/purchases', '/purchase-invoice-entry']) {
+      expect(alpha).not.toContain(path);
+      expect(assistantPaths(everyPermission)).not.toContain(path);
       expect(routeExists(path)).toBe(true);
     }
     expect(alpha.slice(1, 4)).toEqual([
@@ -319,14 +325,14 @@ describe('short menu per role', () => {
     );
     expect(own).toContain('/schedule');
     expect(own).toContain('/points');
-    expect(own).toHaveLength(6);
+    expect(own).toHaveLength(5);
     expect(read('src/pages/Points.tsx')).toMatch(/isDoctorRole(user) || normalizeRole(user?.role) === 'assistant'/);
   });
 
   it('still narrows the short menu by the account permissions', () => {
     expect(assistantPaths(['view_dashboard'])).not.toContain('/purchases');
     expect(assistantPaths(['view_dashboard'])).not.toContain('/points');
-    expect(assistantPaths(['view_dashboard'])).toContain('/purchase-invoice-entry');
+    expect(assistantPaths(['view_dashboard'])).toContain('/my-daily-checklist');
   });
 });
 
