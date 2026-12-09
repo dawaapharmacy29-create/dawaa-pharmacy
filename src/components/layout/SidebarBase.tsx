@@ -229,8 +229,8 @@ export const MANAGEMENT_GROUPS: NavGroup[] = [
   { title: 'العملاء', icon: HeadphonesIcon, items: managerItems('/customer-service', '/customers', '/reviews') },
   // /consolidated-reports, /uncoded-invoices and /inventory-counts are under "كل الصفحات" to keep the menu at 27 pages (hidden, not deleted).
   { title: 'المبيعات', icon: BarChart3, items: managerItems('/analytics', '/reports', DR_WAEL_SHOKRY_REPORTS_PATH) },
-  // Owner 2026-11-26: «تحرير المخزون» took the place of /purchases, which is under "كل الصفحات" (27 pages max).
-  { title: 'المشتريات والمخزون', icon: Store, items: managerItems('/shortages') },
+  // /shortages is under "كل الصفحات" since 2026-12-09 (hidden, not deleted): one record ever, the last in August;
+  // the shortages the team works live in «طلبات العملاء» and «إدارة المخزون».
   { title: 'للمراجعة', icon: ClipboardList, items: managerItems('/review-pages') },
 ];
 
