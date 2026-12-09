@@ -140,7 +140,7 @@ export default function PurchaseCycleReport() {
                   .map((leader, idx) => (
                     <div
                       // The leaderboard RPC groups by staff and branch, so one staff row can appear once per branch.
-                      key={`${leader.staff_id ?? 'unlinked'}:${leader.branch ?? ''}`}
+                      key={`${leader.staff_id ?? leader.staff_name ?? 'unlinked'}:${leader.branch ?? ''}`}
                       className="flex items-center justify-between rounded-xl border p-3"
                       style={{ borderColor: 'var(--dawaa-theme-border)' }}
                     >
