@@ -13,6 +13,8 @@ type ReviewPage = {
   component: LazyExoticComponent<ComponentType>;
 };
 
+// Removed 2026-12-09: two exact copies of the live customer service and payroll pages, three WhatsApp pages that
+// only carried a redirect notice, and the auto follow-up requests page (empty table, its list call refused).
 export const REVIEW_PAGES: ReviewPage[] = [
   {
     slug: 'customer-cashback-base',
@@ -43,13 +45,6 @@ export const REVIEW_PAGES: ReviewPage[] = [
     component: lazy(() => import('@/pages/WhatsAppReviewQueueV4')),
   },
   {
-    slug: 'whatsapp-followup-requests',
-    label: 'طلبات المتابعة الآلية',
-    state: 'جدولها فاضي، والسيرفر بيرفض طلب القايمة (401)، فمش هتظهر فيها طلبات.',
-    writes: true,
-    component: lazy(() => import('@/pages/WhatsAppAutoFollowupRequests')),
-  },
-  {
     slug: 'whatsapp-folder-watcher',
     label: 'المراقبة التلقائية للواتساب',
     state: 'محتاجة توصيل فولدر من الجهاز. لو الفولدر متوصل قبل كده، بتسحب منه لوحدها طول ما هي مفتوحة.',
@@ -62,41 +57,6 @@ export const REVIEW_PAGES: ReviewPage[] = [
     state: 'تقرير للقراءة بس.',
     writes: false,
     component: lazy(() => import('@/pages/WhatsAppDoctorPerformance')),
-  },
-  {
-    slug: 'whatsapp-customer-history',
-    label: 'سجل محادثات العميل',
-    state: 'فيها رسالة تحويل وروابط بس، مفيهاش بيانات.',
-    writes: false,
-    component: lazy(() => import('@/pages/WhatsAppCustomerHistory')),
-  },
-  {
-    slug: 'whatsapp-lost-opportunities',
-    label: 'الفرص الضائعة',
-    state: 'فيها رسالة تحويل وروابط بس، مفيهاش بيانات.',
-    writes: false,
-    component: lazy(() => import('@/pages/WhatsAppLostOpportunities')),
-  },
-  {
-    slug: 'whatsapp-branch-comparison',
-    label: 'مقارنة الفروع (واتساب)',
-    state: 'فيها رسالة تحويل وروابط بس، مفيهاش بيانات.',
-    writes: false,
-    component: lazy(() => import('@/pages/WhatsAppBranchComparison')),
-  },
-  {
-    slug: 'customer-service-copy',
-    label: 'خدمة العملاء (ملف تاني لنفس الصفحة)',
-    state: 'نفس صفحة خدمة العملاء الشغالة بالظبط.',
-    writes: true,
-    component: lazy(() => import('@/pages/CustomerService')),
-  },
-  {
-    slug: 'staff-payroll-copy',
-    label: 'الرواتب (ملف تاني لنفس الصفحة)',
-    state: 'نفس صفحة الرواتب الشغالة بالظبط.',
-    writes: true,
-    component: lazy(() => import('@/pages/StaffPayroll')),
   },
 ];
 
