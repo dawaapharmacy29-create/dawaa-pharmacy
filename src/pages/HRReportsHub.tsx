@@ -10,7 +10,6 @@ const reports = [
   { title: 'الإجازات والأذونات', description: 'الطلبات، الاعتمادات، والأرصدة وربطها بالحضور.', href: '/time-off', icon: CalendarDays },
   { title: 'العمل بين الفروع', description: 'الفرع الأساسي مقابل مكان البصمة الحقيقي.', href: '/attendance-report?tab=cross-branch', icon: Users },
   { title: 'صحة أجهزة البصمة', description: 'Bridge، Watermark، آخر اتصال، والتنبيهات الحالية.', href: '/attendance-report?tab=sync', icon: Fingerprint },
-  { title: 'مؤشرات الموظف', description: 'مؤشرات الأداء والتشغيل على مستوى الموظف.', href: '/employee-kpi', icon: BarChart3 },
   { title: 'التقييم الشهري', description: 'التقييمات الشهرية الحالية للموظفين.', href: '/staff-monthly-evaluation', icon: Star },
   { title: 'الحوافز الشهرية', description: 'تقارير الحوافز والنتائج الشهرية.', href: '/monthly-incentive-report', icon: WalletCards },
   { title: 'مركز التقارير العام', description: 'التقارير التشغيلية والمالية الأخرى في تطبيق الإدارة.', href: '/reports', icon: FileSpreadsheet },
