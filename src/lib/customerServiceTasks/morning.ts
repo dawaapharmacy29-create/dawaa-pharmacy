@@ -20,14 +20,18 @@ export const TRANSFER_PROBLEMS = {
   no_sale: 'مش متسجلة بيع في الفرع التاني',
   no_purchase: 'مش متسجلة شراء عندنا',
   qty: 'صنف أو كمية مختلفة',
+  split_entry: 'الفاتورة اتدخلت شراء على مرتين أو أكتر',
   value: 'القيمة مختلفة',
+  returned: 'اتعمل مرتجع',
+  from_store: 'تحويل من المخزن مش من الفرع',
+  other_invoice: 'اتسجل في فاتورة تانية (اكتبي رقمها في الملاحظة)',
   other: 'حاجة تانية',
 } as const;
 export type TransferProblem = keyof typeof TRANSFER_PROBLEMS;
 
 // الخصم على الدكتور بيبقى على الكمية وسعر البيع بس، ومبلغه ثابت (قرار صاحب الصيدلية ١٠/١٢). باقي المشاكل بتتسجل
 // للمتابعة ومالهاش خصم.
-export const DEDUCTIBLE_PROBLEMS = ['qty', 'sale_price'] as const;
+export const DEDUCTIBLE_PROBLEMS = ['qty', 'sale_price', 'split_entry'] as const;
 export const DEDUCTION_AMOUNT = 50;
 export function isDeductible(problems: readonly string[]): boolean {
   return problems.some((key) => (DEDUCTIBLE_PROBLEMS as readonly string[]).includes(key));
@@ -471,16 +475,20 @@ export async function saveTransferMultiSale(input: {
   if (error) fail(error, 'تعذّر الحفظ');
 }
 
-/** «مطابق» for one sale received as several purchases: each purchase is saved against the same sale. */
+/** One sale received as several purchases: each purchase is saved against the same sale, as a match or as one problem. */
 export async function saveTransferSplit(input: {
   purchases: Array<{ store: string; serial: string }>;
   saleInvoice: string;
   note?: string;
+  status?: 'ok' | 'problem';
+  problems?: string[];
 }) {
-  const { error } = await supabase.rpc('dawaa_cs_transfer_split_save_v1', {
+  const { error } = await supabase.rpc('dawaa_cs_transfer_split_save_v2', {
     p_purchases: input.purchases.map((p) => ({ store: p.store, serial: p.serial })),
     p_sale_invoice: input.saleInvoice,
     p_note: input.note || null,
+    p_status: input.status ?? 'ok',
+    p_problems: input.problems ?? [],
   });
   if (error) fail(error, 'تعذّر الحفظ');
 }
@@ -503,6 +511,7 @@ export type PairHow =
   | 'codes'
   | 'value_items'
   | 'split'
+  | 'split_codes'
   | 'multi_sale'
   | 'value';
 /** One sale against one purchase, or (`rest`) against several purchases that add up to it. */
@@ -629,6 +638,41 @@ function multiSaleFor(p: TransferPurchase, near: TransferSale[]): TransferSale[]
   return best;
 }
 
+/**
+ * The two or three purchases (of up to eight nearby ones) whose items together are exactly the sale's items, whatever the
+ * quantities: «بيع ٣ أصناف، والشراء اتدخل على مسلسلين بينهم ربع ساعة». The quantities are compared on the card after.
+ */
+function splitByCodes(s: TransferSale, near: TransferPurchase[]): TransferPurchase[] | null {
+  const want = new Set(s.items.map((i) => i.code));
+  if (want.size < 2) return null;
+  const list = near
+    .filter((p) => p.lines.length && p.lines.every((l) => want.has(l.code)))
+    .slice(0, 8);
+  let best: TransferPurchase[] | null = null;
+  let bestFar = Infinity;
+  const consider = (set: TransferPurchase[]) => {
+    const got = new Set(set.flatMap((p) => p.lines.map((l) => l.code)));
+    if (got.size !== want.size) return;
+    // كل مسلسل لازم يزوّد صنف مش في الباقيين، عشان شراء كامل لوحده مايتلزقش فيه شراء تاني.
+    const needed = set.every((p, n) => {
+      const others = new Set(set.filter((_, m) => m !== n).flatMap((x) => x.lines.map((l) => l.code)));
+      return p.lines.some((l) => !others.has(l.code));
+    });
+    if (!needed) return;
+    const far = Math.max(...set.map((p) => minutes(s.at, p.invoice_at)));
+    if (far < bestFar) {
+      best = [...set].sort((a, b) => a.invoice_at.localeCompare(b.invoice_at));
+      bestFar = far;
+    }
+  };
+  for (let i = 0; i < list.length; i++)
+    for (let j = i + 1; j < list.length; j++) {
+      consider([list[i], list[j]]);
+      for (let k = j + 1; k < list.length; k++) consider([list[i], list[j], list[k]]);
+    }
+  return best;
+}
+
 /** The two or three purchases (of up to eight nearby ones) that add up to the sale, closest in time first. */
 function splitFor(s: TransferSale, near: TransferPurchase[]): TransferPurchase[] | null {
   const list = near.slice(0, 8);
@@ -708,6 +752,8 @@ export function pairTransfers(
     },
     // نفس الأصناف بنفس الكميات بالظبط، حتى لو على كذا فاتورة في الناحيتين (في حدود ١٢ ساعة).
     { how: 'codes', match: () => false, exact: true },
+    // بيع واحد متدخل شراء على كذا مسلسل بأصنافه، قبل ما مسلسل منهم يتربط لوحده بأغلب الأكواد.
+    { how: 'split_codes', match: () => false },
     // أصناف الفاتورتين (لما تقرير المشتريات يترفع بالأصناف): أغلب الأكواد واحدة.
     { how: 'codes', match: (p, s) => sharedCodes(p, s) >= 0.6 },
     {
@@ -777,6 +823,21 @@ export function pairTransfers(
       }
       continue;
     }
+    if (round.how === 'split_codes') {
+      // بيع واحد اتدخل شراء على مسلسلين أو تلاتة: كل الأصناف موجودة بينهم، حتى لو الكميات مختلفة.
+      for (const s of sales.filter(free)) {
+        if (!s.items.length) continue;
+        const near = remaining
+          .filter((p) => minutes(s.at, p.invoice_at) <= MULTI_SALE_MINUTES)
+          .sort((a, b) => minutes(s.at, a.invoice_at) - minutes(s.at, b.invoice_at));
+        const best = splitByCodes(s, near);
+        if (!best) continue;
+        pairs.push({ purchase: best[0], rest: best.slice(1), sale: s, how: 'split_codes' });
+        used.add(s.invoice);
+        remaining = remaining.filter((p) => !best.includes(p));
+      }
+      continue;
+    }
     if (round.how === 'multi_sale') {
       // شراء واحد اتسجل على فاتورتين أو تلاتة بيع: نفس الأصناف (في حدود ١٢ ساعة) أو نفس المجموع (في حدود ٣ ساعات).
       const next: TransferPurchase[] = [];
@@ -822,13 +883,33 @@ export const TRANSFER_MONEY_TOLERANCE = 50;
 /** The name the server saves on a transfer it approved by itself (dawaa_cs_transfer_auto_approve_v1). */
 export const TRANSFER_AUTO_APPROVER = 'تلقائي (السيستم)';
 
-export type TransferIssue = { kind: 'qty' | 'code' | 'missing' | 'money' | 'count'; label: string };
+export type TransferIssue = {
+  kind: 'split' | 'qty' | 'code' | 'missing' | 'money' | 'count';
+  label: string;
+};
+
+/** Money that matches to the pound: a quantity gap with it is a unit gap (strips against a box), not a wrong entry. */
+const UNIT_MONEY_TOLERANCE = 1;
 
 /** What is wrong with a pair; empty when it is a clean match that needs no review. */
 export function transferIssues(p: TransferPair): TransferIssue[] {
+  return analyzeTransfer(p).issues;
+}
+
+/** The quantities differ only in the unit: the items are the same and the money matches (e.g. 20 strips sold, 1 box bought). */
+export function transferUnitOnly(p: TransferPair): boolean {
+  return analyzeTransfer(p).unitOnly;
+}
+
+function analyzeTransfer(p: TransferPair): { issues: TransferIssue[]; unitOnly: boolean } {
   const all = pairPurchases(p);
   const out: TransferIssue[] = [];
+  let unitOnly = false;
+  // صاحب الصيدلية (١٠/١٢): بيع واحد متدخل شراء على أكتر من مسلسل غلط في التسجيل، حتى لو المجموع مظبوط.
+  if (p.rest.length)
+    out.push({ kind: 'split', label: `اتدخلت شراء على ${all.length} مسلسلات` });
   const hasLines = all.every((x) => x.lines.length > 0) && p.sale.items.length > 0;
+  let qtyRows = 0;
   if (hasLines) {
     const rows = compareTransferLines(
       p.sale.items.map(saleSide),
@@ -841,7 +922,10 @@ export function transferIssues(p: TransferPair): TransferIssue[] {
     const missing = rows.filter(
       (r) => r.check === 'only_sale' || r.check === 'only_purchase'
     ).length;
-    if (qty) out.push({ kind: 'qty', label: `كمية مختلفة في ${qty} صنف` });
+    qtyRows = code || missing ? 0 : qty;
+    if (qty && !(code || missing)) {
+      // بيتحدد تحت بعد ما الفلوس تتحسب: لو متطابقة يبقى فرق وحدة.
+    } else if (qty) out.push({ kind: 'qty', label: `كمية مختلفة في ${qty} صنف` });
     if (code) out.push({ kind: 'code', label: `${code} صنف بكود مختلف` });
     if (missing) out.push({ kind: 'missing', label: `${missing} صنف مش موجود في الناحية التانية` });
   } else {
@@ -857,12 +941,16 @@ export function transferIssues(p: TransferPair): TransferIssue[] {
       ? all.reduce((t, x) => t + x.lines.reduce((u, l) => u + l.qty * (l.sell_price ?? 0), 0), 0)
       : null;
   const sellDiff = atSellPrice == null ? Infinity : atSellPrice - p.sale.net;
+  if (qtyRows) {
+    unitOnly = Math.abs(diff) <= UNIT_MONEY_TOLERANCE || Math.abs(sellDiff) <= UNIT_MONEY_TOLERANCE;
+    if (!unitOnly) out.splice(p.rest.length ? 1 : 0, 0, { kind: 'qty', label: `كمية مختلفة في ${qtyRows} صنف` });
+  }
   if (Math.abs(diff) > TRANSFER_MONEY_TOLERANCE && Math.abs(sellDiff) > TRANSFER_MONEY_TOLERANCE)
     out.push({
       kind: 'money',
       label: `فرق ${diff.toLocaleString('ar-EG', { maximumFractionDigits: 2 })} ج`,
     });
-  return out;
+  return { issues: out, unitOnly };
 }
 
 /** The day with the given purchases (or sale) marked as checked, so the page updates without reloading. */

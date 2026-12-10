@@ -22,6 +22,7 @@ import {
   saveTransferMultiSale,
   pairSales,
   transferIssues,
+  transferUnitOnly,
   withTransferCheck,
   type TransferCheck,
   type TransferDay,
@@ -53,6 +54,7 @@ const HOW: Record<TransferPair['how'], string> = {
   codes: 'نفس الأصناف',
   value_items: 'نفس القيمة والأصناف',
   split: 'بيع واحد على أكتر من شراء',
+  split_codes: 'بيع واحد على أكتر من شراء',
   multi_sale: 'شراء واحد على أكتر من بيع',
   value: 'نفس القيمة',
 };
@@ -65,7 +67,7 @@ const VIEWS: Array<{ key: View; label: string }> = [
 ];
 
 type Editing =
-  | { kind: 'pair'; purchase: TransferPurchase; sale: TransferSale }
+  | { kind: 'pair'; purchase: TransferPurchase; sale: TransferSale; rest?: TransferPurchase[] }
   | { kind: 'purchase'; purchase: TransferPurchase }
   | { kind: 'sale'; sale: TransferSale }
   | null;
@@ -138,7 +140,7 @@ export default function MorningTransfersTab({ initialBranch = null, initialDay =
   const pairing = useMemo(() => (day ? pairTransfers(day.purchases, day.sales) : null), [day]);
   const rows = useMemo(
     () =>
-      (pairing?.pairs ?? []).map((p) => ({ p, issues: transferIssues(p), saved: pairSaved(p),
+      (pairing?.pairs ?? []).map((p) => ({ p, issues: transferIssues(p), unitOnly: transferUnitOnly(p), saved: pairSaved(p),
         hasDetails: pairPurchases(p).every((purchase) => purchase.lines.length > 0) && p.sale.items.length > 0,
       })),
     [pairing]
@@ -382,17 +384,17 @@ export default function MorningTransfersTab({ initialBranch = null, initialDay =
             subtitle="الكمية والكود والصنف الناقص الأول. فرق الفلوس بيظهر بس لو أكتر من ٥٠ ج"
           />
           <div className="mt-2 space-y-2">
-            {shownPairs.map(({ p, issues, saved, hasDetails }) => (
+            {shownPairs.map(({ p, issues, unitOnly, saved, hasDetails }) => (
               <PairCard
                 key={`${p.purchase.store}:${p.purchase.serial}`}
                 p={p}
                 issues={issues}
+                unitOnly={unitOnly}
                 saved={saved}
                 hasDetails={hasDetails}
                 busy={busy === p.purchase.serial}
                 onConfirm={() => void confirm(p)}
-                onProblem={p.rest.length ? undefined : () => setEditing({ kind: 'pair', purchase: p.purchase, sale: p.sale })}
-                onUnlink={p.rest.length || p.sale.parts ? undefined : () => setEditing({ kind: 'purchase', purchase: p.purchase })}
+                onProblem={() => setEditing({ kind: 'pair', purchase: p.purchase, sale: p.sale, rest: p.rest })}
               />
             ))}
           </div>
@@ -495,6 +497,7 @@ export default function MorningTransfersTab({ initialBranch = null, initialDay =
 }
 
 const ISSUE_TONE: Record<TransferIssue['kind'], string> = {
+  split: 'bg-[var(--dawaa-status-danger-bg,#fee2e2)] text-[var(--dawaa-status-danger-text)]',
   qty: 'bg-[var(--dawaa-status-danger-bg,#fee2e2)] text-[var(--dawaa-status-danger-text)]',
   missing: 'bg-[var(--dawaa-status-danger-bg,#fee2e2)] text-[var(--dawaa-status-danger-text)]',
   code: 'bg-[var(--dawaa-status-warning-bg,#fef3c7)] text-[var(--dawaa-status-warning-text,#b45309)]',
@@ -507,21 +510,21 @@ const ISSUE_TONE: Record<TransferIssue['kind'], string> = {
 function PairCard({
   p,
   issues,
+  unitOnly,
   saved,
   hasDetails,
   busy,
   onConfirm,
   onProblem,
-  onUnlink,
 }: {
   p: TransferPair;
   issues: TransferIssue[];
+  unitOnly: boolean;
   saved: boolean;
   hasDetails: boolean;
   busy: boolean;
   onConfirm: () => void;
-  onProblem?: () => void;
-  onUnlink?: () => void;
+  onProblem: () => void;
 }) {
   const all = pairPurchases(p);
   const edge = saved
@@ -545,6 +548,11 @@ function PairCard({
         {!issues.length && hasDetails ? (
           <span className="rounded-full bg-[var(--dawaa-theme-soft)] px-2 py-0.5 font-black text-[var(--dawaa-status-success-text)]">
             مطابق
+          </span>
+        ) : null}
+        {unitOnly ? (
+          <span className="rounded-full bg-[var(--dawaa-theme-soft)] px-2 py-0.5 font-bold">
+            فرق وحدة بس (شريط/علبة)، والفلوس متطابقة
           </span>
         ) : null}
         <span className="rounded-full bg-[var(--dawaa-theme-soft)] px-2 py-0.5 font-bold opacity-70">
@@ -581,7 +589,11 @@ function PairCard({
       </div>
       <TransferLinesCompare purchases={all} sale={p.sale} onlyIssues={issues.length > 0} />
       {!hasDetails || issues.length ? (
-        <p className="mt-2 text-xs opacity-75">الاعتماد متاح بعد اكتمال تفاصيل الفاتورتين وتصحيح الاختلاف.</p>
+        <p className="mt-2 text-xs opacity-75">
+          {issues.some((x) => x.kind === 'split')
+            ? 'فاتورة البيع دي اتدخلت شراء على أكتر من مسلسل. دوسي «فيها مشكلة» وسجّليها.'
+            : 'فيه اختلاف أو تفاصيل ناقصة: لو اتصلح دوسي «مطابق»، ولو لأ دوسي «فيها مشكلة».'}
+        </p>
       ) : null}
       <div className="mt-2 flex flex-wrap justify-end gap-1 text-xs">
         <button
@@ -589,20 +601,14 @@ function PairCard({
           disabled={busy || !hasDetails || issues.length > 0 || (saved && all.every((purchase) => purchase.check?.status === 'ok'))}
           onClick={onConfirm}
         >
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} {saved && p.purchase.check?.status === 'problem' ? 'اتصلحت واعتمد' : 'اعتمد التحويل'}
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} مطابق
         </button>
-        {onProblem ? <button
+        <button
           className="btn-secondary !px-2 !py-1 inline-flex items-center gap-1"
           onClick={onProblem}
         >
-          <TriangleAlert size={14} /> {saved ? 'عدّل القرار' : 'مشكلة'}
-        </button> : null}
-        {onUnlink ? <button
-          className="btn-secondary !px-2 !py-1 inline-flex items-center gap-1"
-          onClick={onUnlink}
-        >
-          <Link2 size={14} /> تصحيح الربط
-        </button> : null}
+          <TriangleAlert size={14} /> فيها مشكلة
+        </button>
       </div>
     </div>
   );
@@ -676,6 +682,8 @@ function TransferForm({
   onSaved: (saved: TransferSaved) => void;
 }) {
   const purchase = editing.kind === 'sale' ? null : editing.purchase;
+  // بيع واحد متدخل شراء على كذا مسلسل: المشكلة بتتسجل على المسلسلات كلها قصاد نفس البيع.
+  const split = editing.kind === 'pair' && editing.rest?.length ? [editing.purchase, ...editing.rest] : null;
   // شراء على كذا فاتورة بيع: المشكلة بتتسجل على الفواتير كلها، والخانة فيها أولهم.
   const parts = editing.kind === 'pair' && editing.sale.parts ? pairSales(editing.sale) : null;
   const initialSale =
@@ -687,7 +695,9 @@ function TransferForm({
   const existing = purchase?.check ?? (editing.kind === 'sale' ? editing.sale.check : null);
   const [sale, setSale] = useState(initialSale);
   const [problems, setProblems] = useState<string[]>(
-    existing?.problems ?? (editing.kind === 'sale' ? ['no_purchase'] : [])
+    existing?.problems?.length
+      ? existing.problems
+      : editing.kind === 'sale' ? ['no_purchase'] : split ? ['split_entry'] : []
   );
   const [note, setNote] = useState(existing?.note ?? '');
   const [saving, setSaving] = useState(false);
@@ -717,6 +727,12 @@ function TransferForm({
         purchase && parts && saleInvoice === parts[0].invoice
           ? parts.slice(1).map((x) => x.invoice)
           : [];
+      if (split && editing.kind === 'pair') {
+        await saveTransferSplit({ purchases: split, saleInvoice: editing.sale.invoice, ...saved });
+        toast.success('اتحفظ');
+        onSaved({ ...saved, purchases: split.map((x) => ({ store: x.store, serial: x.serial })), saleInvoice: editing.sale.invoice });
+        return;
+      }
       if (purchase && extraSales.length)
         await saveTransferMultiSale({
           purchase,
@@ -754,10 +770,12 @@ function TransferForm({
             ? `فاتورة بيع ${editing.sale.invoice} ملهاش شراء`
             : linking
               ? `ربط مسلسل ${purchase!.serial} بفاتورة البيع`
-              : `مشكلة في تحويل مسلسل ${purchase!.serial}`
+              : split
+                ? `بيع ${editing.kind === 'pair' ? editing.sale.invoice : ''} متدخل شراء على المسلسلات ${split.map((x) => x.serial).join(' و')}`
+                : `مشكلة في تحويل مسلسل ${purchase!.serial}`
         }
       />
-      {editing.kind !== 'sale' && !parts ? (
+      {editing.kind !== 'sale' && !parts && !split ? (
         <label className="block text-xs font-bold">
           رقم فاتورة البيع في الفرع التاني (سيبيه فاضي لو مفيش بيع خالص)
           <input

@@ -303,6 +303,11 @@ function ErrorRow({
             سعر بيع مش متراجع
           </span>
         ) : null}
+        {r.problems.includes('split_entry') ? (
+          <span className="dawaa-badge dawaa-badge--warning inline-flex px-2 py-1 text-xs font-bold">
+            اتدخلت شراء على مرتين
+          </span>
+        ) : null}
         <span className="text-xs opacity-70">
           {r.day} · {r.label} · {r.net != null ? `${Number(r.net).toLocaleString('ar-EG')} ج` : ''}
         </span>
