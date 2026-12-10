@@ -194,20 +194,24 @@ export const BRANCH_MANAGER_GROUPS: NavGroup[] = [
 // (مش ممسوحين) لأن حافزها هيتحسب على نتايج خدمة العملاء مش تقييم الدكاترة.
 const CS_LEAD_KEY = 'customer_service_daily_tasks_manage';
 export const CS_LEAD_GROUPS: NavGroup[] = [
-  { title: 'خدمة العملاء', icon: HeadphonesIcon, items: [
-    // ٥ حاجات بس (صاحب الصيدلية 2026-12-06). الحضانة والمحادثات والتقرير والإعدادات مستخبيين من هنا، وبيتفتحوا من
-    // «صفحات تانية» تحت لوحة الفريق.
+  // هيكل جديد (صاحب الصيدلية 2026-12-10 «هيكل صفحاتها لسه معقد»): شغلها هي فوق، والفريق تحته، وأيام الفرع آخر حاجة.
+  // الحضانة والمحادثات والإعدادات مستخبيين من هنا، وبيتفتحوا من «صفحات تانية» تحت لوحة الفريق.
+  { title: 'شغلي', icon: HeadphonesIcon, items: [
     { path: '/customer-service-tasks?tab=lead', icon: ClipboardCheck, label: 'النهارده', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=customers', icon: Users, label: 'عملائي (بحث وتاجات وقوايم)', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=reports', icon: BarChart3, label: 'التقارير', permission: CS_LEAD_KEY },
+    { path: '/customers', icon: Users, label: 'قاعدة العملاء', permission: 'view_customers' },
+  ]},
+  { title: 'الفريق', icon: Users, items: [
+    { path: '/customer-service-tasks?tab=board', icon: BarChart3, label: 'لوحة الفريق', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=mine', icon: FileSpreadsheet, label: 'الشيتات', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=route', icon: PackageSearch, label: 'الجروبات', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=quality', icon: ClipboardCheck, label: 'الجودة', permission: CS_LEAD_KEY },
-    { path: '/customer-service-tasks?tab=board', icon: BarChart3, label: 'الفريق', permission: CS_LEAD_KEY },
-    { path: '/customer-service-tasks?tab=mine', icon: FileSpreadsheet, label: 'الشيتات', permission: CS_LEAD_KEY },
     { path: '/weekly-reviews', icon: Star, label: 'الكاميرا', permission: 'evaluation_camera_reviews' },
   ]},
   { title: 'أيام الفرع', icon: UserCheck, items: [
     { path: '/doctor-dashboard', icon: LayoutDashboard, label: 'لوحة الدكتور', permission: 'view_doctor_dashboard' },
     { path: '/doctor-dashboard?tab=followups', icon: HeadphonesIcon, label: 'متابعاتي المطلوبة', permission: 'view_doctor_dashboard' },
-    { path: '/customers', icon: Users, label: 'بحث العملاء', permission: 'view_customers' },
     { path: '/schedule', icon: Calendar, label: 'الجدول والشيفتات', permission: 'view_schedule' },
   ]},
 ];
