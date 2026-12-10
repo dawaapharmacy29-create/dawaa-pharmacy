@@ -5,7 +5,11 @@ import {
   extractInvoiceNo,
   parseItems,
 } from '@/lib/customerServiceTasks/groups';
-import { bestMatch, buildIndex } from '@/lib/customerServiceTasks/productSearch';
+import {
+  bestMatch,
+  buildIndex,
+  requestProductCompatibility,
+} from '@/lib/customerServiceTasks/productSearch';
 
 const names = (details: string) => parseItems(details).map((i) => i.name);
 
@@ -79,6 +83,49 @@ describe('matching keeps the strength', () => {
   it('does not guess a different strength', () => {
     expect(bestMatch(index, 'بلنديل 10')?.code).toBe('102');
     expect(bestMatch(index, 'بلنديل 20')).toBeNull();
+  });
+});
+
+describe('matching the requested form and version', () => {
+  it('rejects a conflicting form, formulation, dose unit, or package', () => {
+    expect(requestProductCompatibility('كيتوبريك 75مج أقراص', 'KETOPREK 75mg 20 CAP')).toBe(
+      'conflict'
+    );
+    expect(
+      requestProductCompatibility('isohydrin gel cleanser', 'ISOHYDRIN FOAM CLEANSER 200 ML')
+    ).toBe('conflict');
+    expect(requestProductCompatibility('بيبرونة بابلز ٢٨٠ مل', 'BUBBLES 150 ML')).toBe('conflict');
+    expect(requestProductCompatibility('Bubbles 280 mL', 'BUBBLES NATURAL 280ML')).toBe(
+      'compatible'
+    );
+    expect(
+      requestProductCompatibility('Trimcopent 55 mcg nasal spray', 'TRIMCOPENT 55mg nasal spray')
+    ).toBe('conflict');
+    expect(requestProductCompatibility('كونفنتين 300 إكس آر', 'CONVENTIN 300 MG 30 CAP')).toBe(
+      'incomplete'
+    );
+    expect(requestProductCompatibility('كونفنتين 300 إكس آر', 'CONVENTIN 300 MG SR 30 CAP')).toBe(
+      'conflict'
+    );
+    expect(requestProductCompatibility('بيبيلاك 1 عبوة التوفير', 'BEBELAC 1 400 GM')).toBe(
+      'incomplete'
+    );
+  });
+
+  it('does not guess an imported version, an unspecified combo strength, or a brand with several forms', () => {
+    const catalog = buildIndex([
+      { code: '1', name: 'NAVIDOXINE 10 TAB', price: 10, sold: 50 },
+      { code: '2', name: 'ICANDRA PLUS 50/1000 MG', price: 20, sold: 100 },
+      { code: '3', name: 'ACM NOVOPHANE ANTI HAIR LOSS LOTION', price: 20, sold: 10 },
+      { code: '4', name: 'ACM NOVOPHANE 60 CAP', price: 30, sold: 1000 },
+      { code: '5', name: 'PLENDIL 10 MG 5 TAB', price: 30, sold: 1000 },
+    ]);
+    expect(bestMatch(catalog, 'navidoxine مستورد')).toBeNull();
+    expect(bestMatch(catalog, 'ICANDRA PLUS')).toBeNull();
+    expect(bestMatch(catalog, 'ICANDRA PLUS 50/1000')).toMatchObject({ code: '2' });
+    expect(bestMatch(catalog, 'ACM NOVOPHANE')).toBeNull();
+    expect(bestMatch(catalog, 'ACM NOVOPHANE لوشن')).toMatchObject({ code: '3' });
+    expect(bestMatch(catalog, 'بلنديل 5')).toBeNull();
   });
 });
 

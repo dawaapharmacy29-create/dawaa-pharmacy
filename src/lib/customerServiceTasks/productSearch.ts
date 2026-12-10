@@ -1,4 +1,9 @@
 import { supabase } from '@/supabaseClient';
+import {
+  extractDosageForms,
+  normalizeProductIdentityTokens,
+  removeDosageFormTokens,
+} from '@/lib/salesIntelligence/pharmacyProducts/pharmacyNormalization';
 
 // بحث الأصناف لتسجيل طلبات العملاء (صاحب الصيدلية 2026-11-26): الكتالوج كله (حوالي ١١ ألف صنف) بيتحمّل مرة
 // ويتحفظ في المتصفح، والبحث بيحصل في الصفحة مع كل حرف من غير ما يستنى السيرفر.
@@ -22,6 +27,7 @@ type Entry = CatalogItem & {
   firstSkel: string;
   /** The consonants of each word of the name. */
   words: string[];
+  identity?: RequestProductIdentity;
 };
 export type CatalogIndex = Entry[];
 
@@ -101,7 +107,7 @@ export function buildIndex(rows: CatalogItem[]): CatalogIndex {
     skel: skeleton(r.name),
     firstSkel: skeleton(firstWord(r.name)),
     words: latinDigits(r.name)
-      .split(/[^p{L}]+/u)
+      .split(/[^\p{L}]+/u)
       .map(skeleton)
       .filter((w) => w.length >= 2),
   }));
@@ -221,30 +227,123 @@ export function searchCatalog(index: CatalogIndex, raw: string, limit = 12): Cat
     .map(({ e }) => ({ code: e.code, name: e.name, price: e.price, sold: e.sold }));
 }
 
-/**
- * The catalog item a request item typed by hand most likely is ("بلنديل 5" = PLENDIL 5MG), only when the match is
- * strong: used to show whether it is in stock, never saved as the item's code.
- */
+const ADDITIONAL_FORMS: Array<[string, RegExp]> = [
+  ['tablet', /اققراص/gu],
+  ['gel', /جيل/gu],
+  ['foam', /\bfoam\b|فوم/gu],
+  ['patch', /\b(?:patch(?:es)?|films?)\b|لزق(?:ات)?|لاصق(?:ه|ات)?/gu],
+  ['cartridge', /\bcartridges?\b|خرطوش(?:ه|ات)?/gu],
+];
+
+const PRODUCT_VARIANTS: Record<string, RegExp> = {
+  imported: /\bimport(?:ed)?\b|مستورد(?:ه)?/gu,
+  offer: /\boffers?\b|عرض|عبوه التوفير|1\s*\+\s*1/gu,
+  xr: /\b(?:xr|er)\b|[اإ]كس ار/gu,
+  sr: /\b(?:sr|retard)\b|اس ار/gu,
+  cr: /\bcr\b|سي ار/gu,
+  plus: /\bplus\b|بلس/gu,
+  extra: /\bextra\b|اكسترا|اكستره/gu,
+  sensitive: /\bsensitiv[e]?\b|للبشره الحساسه/gu,
+};
+
+type RequestProductIdentity = {
+  brand: string;
+  forms: string[];
+  variants: string[];
+  doses: string[];
+  measures: string[];
+  packs: string[];
+  numbers: string[];
+};
+
+function readRequestProductIdentity(raw: string): RequestProductIdentity {
+  const tokens = normalizeProductIdentityTokens(latinDigits(raw));
+  let brand = tokens;
+  const take = (pattern: RegExp, format: (m: RegExpMatchArray) => string) => {
+    const values = [...brand.matchAll(pattern)].map(format);
+    brand = brand.replace(pattern, ' ');
+    return [...new Set(values)];
+  };
+  const variants = Object.entries(PRODUCT_VARIANTS).flatMap(([key, pattern]) =>
+    take(pattern, () => key)
+  );
+  const doses = take(/\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)*\s*(?:mcg|mg|iu)(?![a-z])/g, (m) =>
+    m[0].replace(/\s+/g, '')
+  );
+  const measures = take(/\d+(?:\.\d+)?\s*(?:ml|gm?)(?![a-z])/g, (m) => m[0].replace(/\s+/g, ''));
+  const packs = take(
+    /(\d+)\s*(?:tablets?|tabs?|capsules?|caps?|syringes?|vials?|ampoules?|amps?|sachets?|قرص|اقراص|كبسول(?:ه|ات)?|امبول(?:ات)?|كيس|اكياس)(?![\p{L}])/gu,
+    (m) => m[1]
+  );
+  const formText = tokens.replace(/(\d)(?=[a-z])/g, '$1 ');
+  const forms: string[] = extractDosageForms(formText);
+  for (const [form, pattern] of ADDITIONAL_FORMS) {
+    if ([...formText.matchAll(pattern)].length) forms.push(form);
+    brand = brand.replace(pattern, ' ');
+  }
+  brand = removeDosageFormTokens(brand);
+  const numbers = take(/\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)*%?/g, (m) =>
+    m[0].replace(/\s+/g, '')
+  );
+  brand = brand
+    .replace(/[^\p{L}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return { brand, forms, variants: [...new Set(variants)], doses, measures, packs, numbers };
+}
+
+type Compatibility = 'compatible' | 'incomplete' | 'conflict';
+
+function compareRequestIdentity(
+  request: RequestProductIdentity,
+  catalog: RequestProductIdentity
+): Compatibility {
+  const dimensions = ['forms', 'doses', 'measures', 'packs', 'variants'] as const;
+  let incomplete = false;
+  for (const dimension of dimensions) {
+    const declared = request[dimension];
+    const available = catalog[dimension];
+    if (!declared.length) continue;
+    if (!available.length) {
+      incomplete = true;
+    } else if (!declared.every((value) => available.includes(value))) {
+      return 'conflict';
+    }
+  }
+  // An unlabelled number such as "5" may match 5 mg, but never a pack count such as "5 TAB".
+  const doseValues = catalog.doses.map((dose) => dose.replace(/(?:mcg|mg|iu)$/, ''));
+  if (!request.numbers.every((value) => [...doseValues, ...catalog.numbers].includes(value))) {
+    return doseValues.length || catalog.numbers.length ? 'conflict' : 'incomplete';
+  }
+  if (catalog.variants.some((variant) => !request.variants.includes(variant))) incomplete = true;
+  if (!request.doses.length && !request.numbers.length && doseValues.some((v) => v.includes('/')))
+    incomplete = true;
+  return incomplete ? 'incomplete' : 'compatible';
+}
+
+/** Helps reviewers distinguish a missing variant detail from a conflicting one. */
+export function requestProductCompatibility(request: string, candidate: string): Compatibility {
+  return compareRequestIdentity(
+    readRequestProductIdentity(request),
+    readRequestProductIdentity(candidate)
+  );
+}
+
+/** A single compatible code may supply a stock hint. It is never saved as the requested item. */
 export function bestMatch(index: CatalogIndex, raw: string, min = 450): CatalogItem | null {
-  const q = latinDigits(raw).replace(/\*/g, ' ').replace(/\s+/g, ' ').trim();
-  if (q.replace(/\s/g, '').length < 3 || /^\d+$/.test(q)) return null;
+  if (/\b(?:or|alternative)\b|او اي بديل|اي تركيز|حسب الرسال[هة]|تم توفير/i.test(normArabic(raw)))
+    return null;
+  const request = readRequestProductIdentity(raw);
+  const q = request.brand;
+  if (q.replace(/\s/g, '').length < 3) return null;
   memo.clear();
-  // التركيز لازم يبقى هو هو: «بلنديل 5» مش PLENDIL 10 MG.
-  const strengths: string[] = q.match(/\d+(?:\.\d+)?/g) ?? [];
   let best: Entry | null = null;
-  let top = 0;
   for (const e of index) {
-    if (strengths.length) {
-      const has: string[] = e.lower.match(/\d+(?:\.\d+)?/g) ?? [];
-      if (!strengths.every((d) => has.includes(d))) continue;
-    }
-    const s = scoreEntry(e, q);
-    if (s < min) continue;
-    const ranked = s + Math.log1p(e.sold) * 12;
-    if (ranked > top) {
-      top = ranked;
-      best = e;
-    }
+    if (!e.code || scoreEntry(e, q) < min) continue;
+    const identity = (e.identity ??= readRequestProductIdentity(e.name));
+    if (compareRequestIdentity(request, identity) !== 'compatible') continue;
+    if (best && (best.code !== e.code || best.lower !== e.lower)) return null;
+    best = e;
   }
   return best ? { code: best.code, name: best.name, price: best.price, sold: best.sold } : null;
 }

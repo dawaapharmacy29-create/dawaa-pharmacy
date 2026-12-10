@@ -752,7 +752,7 @@ function FollowupReadEditor({
 // ---------------- جروب الطلبات ----------------
 
 /** The catalog match of each hand-typed item name, kept in the browser so it is worked out once. */
-const GUESS_KEY = 'dawaa.cs.itemGuess.v2';
+const GUESS_KEY = 'dawaa.cs.itemGuess.v3';
 const GUESS_CACHE: Map<string, CatalogItem | null> = (() => {
   try {
     const raw = JSON.parse(localStorage.getItem(GUESS_KEY) || '{}') as Record<
