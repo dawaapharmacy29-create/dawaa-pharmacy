@@ -15,6 +15,8 @@ import { EmptyState, Panel } from '@/components/dashboard/DashboardPrimitives';
 import {
   PURCHASE_PROBLEMS,
   bulkApprovePurchases,
+  loadInvoiceAlerts,
+  type InvoiceAlert,
   matchesPurchase,
   savePurchaseMarks,
   searchPurchases,
@@ -28,6 +30,7 @@ import {
   type PurchaseInvoice,
   type PurchaseProblem,
 } from '@/lib/customerServiceTasks/morning';
+import InvoiceAlerts from './InvoiceAlerts';
 import InvoiceLinesTable from '@/components/purchase-review/InvoiceLinesTable';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -183,6 +186,19 @@ export default function MorningPurchasesTab({
     void load();
   }, [load]);
 
+  const [alerts, setAlerts] = useState<Record<string, InvoiceAlert[]>>({});
+  const alertDay = day?.day;
+  const alertBranch = day?.branch;
+  useEffect(() => {
+    if (!alertDay || !alertBranch) return;
+    let live = true;
+    setAlerts({});
+    void loadInvoiceAlerts(alertBranch, alertDay).then((a) => live && setAlerts(a), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [alertDay, alertBranch]);
+
   const reloadAll = useCallback(async () => {
     await load();
     if (found && query.trim()) {
@@ -296,6 +312,8 @@ export default function MorningPurchasesTab({
   const bulkApprove = () =>
     run('bulk', async () => {
       const rows = pickedRows;
+      const warned = rows.filter((i) => !i.check && alerts[`${i.store}|${i.serial}`]?.length);
+      if (warned.length && !window.confirm(`فيه ${warned.length} فاتورة عليها تنبيه (${warned.map((i) => i.serial).join('، ')}). راجعتيها وتعتمديها؟`)) return;
       const r = await bulkApprovePurchases(rows, bulkPaper || null);
       const parts = [`اتعتمد ${r.approved}`];
       if (r.kept) parts.push(`${r.kept} متعدلة أو فيها مشكلة فضلت زي ما هي`);
@@ -626,6 +644,7 @@ export default function MorningPurchasesTab({
                     <InvoiceRows
                       key={key}
                       invoice={i}
+                      alerts={alerts[`${i.store}|${i.serial}`]}
                       showDay={!!found}
                       picked={picked.has(key)}
                       onPick={() => togglePick(i)}
@@ -704,6 +723,7 @@ const ROW_EDGE: Record<string, string> = {
 
 function InvoiceRows({
   invoice: i,
+  alerts,
   showDay,
   picked,
   onPick,
@@ -720,6 +740,7 @@ function InvoiceRows({
   me,
 }: {
   invoice: PurchaseInvoice;
+  alerts?: InvoiceAlert[];
   showDay: boolean;
   picked: boolean;
   onPick: () => void;
@@ -799,6 +820,7 @@ function InvoiceRows({
               {[i.payment, i.note].filter(Boolean).join(' · ')}
             </span>
           ) : null}
+          <InvoiceAlerts alerts={alerts} />
         </td>
         <td className="p-2 whitespace-nowrap">
           <span className="font-black">{money(i.net)}</span>
