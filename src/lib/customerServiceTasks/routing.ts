@@ -256,6 +256,27 @@ export function routingSummary(rows: RoutingFollowup[]): {
   };
 }
 
+// صاحب الصيدلية 2026-12-10 «بذكاء مش كمية»: المسئولة قررت في ١٣ من ٥٧٠ رسالة في أسبوعين. فبتشوف المهم بس
+// بالترتيب (ضروري، شكوى، صنف ناقص، علاج…)، ١٠ في المرة.
+const KIND_RANK: Partial<Record<FollowupKind, number>> = {
+  complaint: 0,
+  shortage: 1,
+  treatment: 2,
+  refill: 3,
+  win_back: 4,
+  alternative: 5,
+  register: 6,
+  interest: 7,
+  price: 8,
+};
+export const ROUTING_PAGE = 10;
+
+/** Most important first: urgent, then by kind, then oldest (it has waited longest). */
+export function importantFirst<T extends Pick<RoutingFollowup, 'urgent' | 'kind' | 'sent_at'>>(rows: T[]): T[] {
+  const rank = (f: T) => (f.urgent ? 0 : 10) + (KIND_RANK[f.kind as FollowupKind] ?? 9);
+  return [...rows].sort((a, b) => rank(a) - rank(b) || a.sent_at.localeCompare(b.sent_at));
+}
+
 /** A «نطمّن» / general message: closed in bulk, never one by one. */
 export const isSoft = (f: Pick<RoutingFollowup, 'kind'>) => SOFT_KINDS.has(f.kind);
 

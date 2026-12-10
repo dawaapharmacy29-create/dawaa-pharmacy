@@ -73,7 +73,6 @@ export default function LeadReportsTab({ today }: { today: string }) {
   return (
     <div className="space-y-3" dir="rtl">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-lg font-black">التقارير</h2>
         {periods.map((p) => (
           <button
             key={p.key}
@@ -131,43 +130,8 @@ export default function LeadReportsTab({ today }: { today: string }) {
         ) : null
       ) : (
         <>
-          <div className="dawaa-card space-y-2 p-3">
-            <div className="text-base font-black">متابعاتي</div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Box label="عملاء كلمتهم" value={n(lead.customers)} sub={`${n(lead.followups)} متابعة`} />
-              <Box label="ردّوا" value={n(lead.answered)} sub={pct(lead.answered, lead.customers)} />
-              <Box label="واتساب / مردّش" value={`${n(lead.whatsapp)} / ${n(lead.no_answer)}`} />
-              <Box
-                label="رجعوا اشتروا"
-                value={n(lead.returned)}
-                sub={`${n(lead.returned_value)} ج خلال ٣٠ يوم`}
-              />
-            </div>
-            {lead.rows.length ? (
-              <details>
-                <summary className="cursor-pointer text-xs font-black">كل متابعاتي في الفترة ({n(lead.rows.length)})</summary>
-                <ul className="mt-1 space-y-1">
-                  {lead.rows.map((r) => (
-                    <li key={`${r.at}|${r.code}`} className="text-xs font-bold">
-                      {r.at.slice(0, 10)} · {short(r.branch)} ·{' '}
-                      {r.name ? cleanCustomerName(r.name, r.code) : `عميل ${r.code}`} ({r.code}) ·{' '}
-                      {followupLabel(r)}
-                      {r.note ? ` · ${r.note}` : ''}
-                      {r.list ? ` · ${r.list}` : ''}
-                      {r.next_on ? ` · تاني ${r.next_on}` : ''}
-                      {r.returned ? ' · رجع اشترى ✓' : ''}
-                      {r.staff ? ` · ${r.staff}` : ''}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            ) : (
-              <div className="text-xs font-bold text-[var(--dawaa-theme-muted)]">مفيش متابعات متسجلة في الفترة دي.</div>
-            )}
-          </div>
-
           <div className="dawaa-card p-3">
-            <div className="mb-2 text-base font-black">متابعات الفريق</div>
+            <div className="mb-2 text-base font-black">الفريق</div>
             {team.length ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-right text-xs">
@@ -219,6 +183,41 @@ export default function LeadReportsTab({ today }: { today: string }) {
             </div>
           </div>
 
+          <div className="dawaa-card space-y-2 p-3">
+            <div className="text-base font-black">متابعاتي</div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Box label="عملاء كلمتهم" value={n(lead.customers)} sub={`${n(lead.followups)} متابعة`} />
+              <Box label="ردّوا" value={n(lead.answered)} sub={pct(lead.answered, lead.customers)} />
+              <Box label="واتساب / مردّش" value={`${n(lead.whatsapp)} / ${n(lead.no_answer)}`} />
+              <Box
+                label="رجعوا اشتروا"
+                value={n(lead.returned)}
+                sub={`${n(lead.returned_value)} ج خلال ٣٠ يوم`}
+              />
+            </div>
+            {lead.rows.length ? (
+              <details>
+                <summary className="cursor-pointer text-xs font-black">كل متابعاتي في الفترة ({n(lead.rows.length)})</summary>
+                <ul className="mt-1 space-y-1">
+                  {lead.rows.map((r) => (
+                    <li key={`${r.at}|${r.code}`} className="text-xs font-bold">
+                      {r.at.slice(0, 10)} · {short(r.branch)} ·{' '}
+                      {r.name ? cleanCustomerName(r.name, r.code) : `عميل ${r.code}`} ({r.code}) ·{' '}
+                      {followupLabel(r)}
+                      {r.note ? ` · ${r.note}` : ''}
+                      {r.list ? ` · ${r.list}` : ''}
+                      {r.next_on ? ` · تاني ${r.next_on}` : ''}
+                      {r.returned ? ' · رجع اشترى ✓' : ''}
+                      {r.staff ? ` · ${r.staff}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : (
+              <div className="text-xs font-bold text-[var(--dawaa-theme-muted)]">مفيش متابعات متسجلة في الفترة دي.</div>
+            )}
+          </div>
+
           {report.lists.map((l) =>
             l.groups?.length ? (
               <div key={l.id} className="dawaa-card p-3">
@@ -255,7 +254,7 @@ export default function LeadReportsTab({ today }: { today: string }) {
 
           <div className="dawaa-card space-y-2 p-3">
             <div className="flex items-center gap-2">
-              <div className="text-base font-black">التقرير مكتوب</div>
+              <div className="text-base font-black">التقرير لصاحب الصيدلية</div>
               <button
                 type="button"
                 className="btn-primary mr-auto inline-flex items-center gap-1 text-sm"
@@ -271,9 +270,12 @@ export default function LeadReportsTab({ today }: { today: string }) {
                 <Copy className="h-4 w-4" /> انسخي
               </button>
             </div>
-            <pre className="whitespace-pre-wrap rounded-xl bg-[var(--dawaa-theme-surface-2,rgba(0,0,0,0.03))] p-2 text-xs font-bold">
-              {reportText(report, periodLabel)}
-            </pre>
+            <details>
+              <summary className="cursor-pointer text-xs font-bold text-[var(--dawaa-theme-muted)]">اعرضي النص</summary>
+              <pre className="mt-1 whitespace-pre-wrap rounded-xl bg-[var(--dawaa-theme-surface-2,rgba(0,0,0,0.03))] p-2 text-xs font-bold">
+                {reportText(report, periodLabel)}
+              </pre>
+            </details>
           </div>
         </>
       )}
