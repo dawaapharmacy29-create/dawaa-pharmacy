@@ -123,9 +123,15 @@ export type TransferPurchase = {
   net: number;
   entered_by: string | null;
   note: string | null;
-  /** The invoice's items, when its purchases report was uploaded with them. */
+  /** The invoice's items, when its purchases report was uploaded with them, after what was returned on them. */
   lines: TransferLine[];
   check: TransferCheck | null;
+  /** Entered a day before or after the day's period: only a candidate, to link a purchase entered late or early with one of the day's sales. */
+  outside?: boolean;
+  /** Lines with a return on them, as they were before the return. */
+  returned?: TransferLine[];
+  /** Every line was returned: the transfer was undone, nothing to pair. */
+  fullyReturned?: boolean;
 };
 
 export type TransferLine = {
@@ -136,6 +142,8 @@ export type TransferLine = {
   total: number;
   /** On a purchase line: the selling price of one box. The other branch often sells the transfer at it. */
   sell_price?: number;
+  /** How much of the line was returned (sale return on the transfer sale, or purchase return on the purchase). */
+  returned?: number;
 };
 
 /**
@@ -160,6 +168,12 @@ export type TransferSale = {
   check: TransferCheck | null;
   /** When the other branch sold the transfer as several invoices: each of them (this one is their sum). */
   parts?: TransferSale[];
+  /** Lines with a return on them, as they were before the return. */
+  returned?: TransferLine[];
+  /** Every line was returned: the transfer was undone, nothing to pair. */
+  fullyReturned?: boolean;
+  /** Every purchase serial saved against this sale, from any day. */
+  linked?: string[];
 };
 
 export type TransferDay = {
@@ -398,23 +412,57 @@ const transferLine = (l: Partial<TransferLine>): TransferLine => ({
   price: num(l.price),
   total: num(l.total),
   sell_price: num(l.sell_price),
+  returned: num(l.returned),
 });
 
-function transferData(d: TransferDay): TransferDay {
+/**
+ * The lines after their returns («اتعمل مرتجع»): a returned line is taken off by its returned share, so a sale returned and
+ * sold again, or a purchase returned on the same invoice, is not read as a quantity gap or a missing item.
+ */
+function afterReturns(raw: Array<Partial<TransferLine>> | null | undefined) {
+  const all = (raw ?? []).map(transferLine);
+  const returned = all.filter((l) => (l.returned ?? 0) > 0);
+  const lines: TransferLine[] = [];
+  for (const l of all) {
+    const back = Math.min(l.returned ?? 0, l.qty);
+    if (!back) {
+      lines.push(l);
+      continue;
+    }
+    const left = l.qty - back;
+    if (left <= 0.0001) continue;
+    const share = left / l.qty;
+    lines.push({ ...l, qty: left, price: l.price * share, total: l.total * share });
+  }
+  return { lines, returned, fullyReturned: returned.length > 0 && lines.length === 0 };
+}
+
+/** Exported for the audit over real days. */
+export function transferData(d: TransferDay): TransferDay {
   return {
     ...d,
-    purchases: (d.purchases ?? []).map((p) => ({
-      ...p,
-      net: num(p.net),
-      items: num(p.items),
-      lines: (p.lines ?? []).map(transferLine),
-    })),
-    sales: (d.sales ?? []).map((s) => ({
-      ...s,
-      net: num(s.net),
-      lines: num(s.lines),
-      items: (s.items ?? []).map(transferLine),
-    })),
+    purchases: (d.purchases ?? []).map((p) => {
+      const r = afterReturns(p.lines);
+      return {
+        ...p,
+        net: num(p.net),
+        items: num(p.items),
+        lines: r.lines,
+        returned: r.returned,
+        fullyReturned: r.fullyReturned,
+      };
+    }),
+    sales: (d.sales ?? []).map((s) => {
+      const r = afterReturns(s.items);
+      return {
+        ...s,
+        net: num(s.net),
+        lines: num(s.lines),
+        items: r.lines,
+        returned: r.returned,
+        fullyReturned: r.fullyReturned,
+      };
+    }),
   };
 }
 
@@ -513,7 +561,8 @@ export type PairHow =
   | 'split'
   | 'split_codes'
   | 'multi_sale'
-  | 'value';
+  | 'value'
+  | 'late';
 /** One sale against one purchase, or (`rest`) against several purchases that add up to it. */
 export type TransferPair = {
   purchase: TransferPurchase;
@@ -527,7 +576,14 @@ export type TransferPairing = {
   pairs: TransferPair[];
   purchasesOnly: TransferPurchase[];
   salesOnly: TransferSale[];
+  /** Transfers returned in full on one side: nothing to review here, they are followed on the returns page. */
+  returned: { purchases: TransferPurchase[]; sales: TransferSale[] };
+  /** Everything left unpaired, also outside the day's period: what can explain a quantity gap on a pair. */
+  loose: { purchases: TransferPurchase[]; sales: TransferSale[] };
 };
+
+/** The day's period, «من ٩ ص لـ ٩ ص». Sales a day around it and purchases a day after it only help the pairing. */
+export type TransferWindow = { from: string; to: string };
 
 const same = (a: number, b: number) => Math.abs(a - b) <= 0.5;
 /** Share of the item codes the purchase and the sale have in common (0 when the purchase has no items). */
@@ -542,6 +598,13 @@ const minutes = (a: string, b: string) =>
   Math.abs(new Date(a).getTime() - new Date(b).getTime()) / 60000;
 
 const SPLIT_MINUTES = 180;
+/** A purchase entered the next day for yesterday's sale («بيع ٣ العصر، والشراء اتسجل تاني يوم الضهر»): same items, up to a day and a half. */
+const LATE_MINUTES = 36 * 60;
+/** Problems that mean the purchase has no sale to link: kept out of the automatic pairing. */
+const ASIDE_PROBLEMS = ['no_sale', 'from_store', 'returned'];
+/** Invoice numbers she wrote in a note («فاتورة بيع 47644»), or the doctor in the purchase's own note. */
+const noteNumbers = (p: TransferPurchase) =>
+  `${p.check?.note ?? ''} ${p.note ?? ''}`.match(/\d{4,}/g) ?? ([] as string[]);
 /** Sales of the same transfer can be hours apart («بيع 5:26 م و10 م، شراء 10:06 م»), matched by their items. */
 const MULTI_SALE_MINUTES = 12 * 60;
 
@@ -707,9 +770,12 @@ function splitFor(s: TransferSale, near: TransferPurchase[]): TransferPurchase[]
  * Each sale is used once.
  */
 export function pairTransfers(
-  purchases: TransferPurchase[],
-  sales: TransferSale[]
+  allPurchases: TransferPurchase[],
+  allSales: TransferSale[],
+  window?: TransferWindow
 ): TransferPairing {
+  const purchases = allPurchases.filter((p) => !p.fullyReturned);
+  const sales = allSales.filter((s) => !s.fullyReturned);
   const pairs: TransferPair[] = [];
   const used = new Set<string>();
   const open: TransferPurchase[] = [];
@@ -737,8 +803,16 @@ export function pairTransfers(
       used.add(saved.invoice);
     } else open.push(p);
   }
-  // فاتورة شراء متسجل عليها «مش متسجلة بيع» مابتتربطش تلقائي.
-  const stillOpen = open.filter((p) => !(p.check?.status === 'problem' && !p.check.sale_invoice));
+  // فاتورة شراء متسجل عليها «مش متسجلة بيع» (أو من المخزن، أو اترجعت) مابتتربطش تلقائي. «حاجة تانية» بتتربط عادي:
+  // غالبًا البيع ماكانش اترفع وقتها، وكتبت رقمه في الملاحظة.
+  const stillOpen = open.filter(
+    (p) =>
+      !(
+        p.check?.status === 'problem' &&
+        !p.check.sale_invoice &&
+        p.check.problems.some((k) => ASIDE_PROBLEMS.includes(k))
+      )
+  );
   const keptAside = open.filter((p) => !stillOpen.includes(p));
 
   const rounds: Array<{
@@ -748,7 +822,9 @@ export function pairTransfers(
   }> = [
     {
       how: 'number',
-      match: (p, s) => !!p.supplier_invoice_no && p.supplier_invoice_no.trim() === s.invoice,
+      match: (p, s) =>
+        (!!p.supplier_invoice_no && p.supplier_invoice_no.trim() === s.invoice) ||
+        (minutes(p.invoice_at, s.at) <= LATE_MINUTES && noteNumbers(p).includes(s.invoice)),
     },
     // نفس الأصناف بنفس الكميات بالظبط، حتى لو على كذا فاتورة في الناحيتين (في حدود ١٢ ساعة).
     { how: 'codes', match: () => false, exact: true },
@@ -763,6 +839,8 @@ export function pairTransfers(
     { how: 'split', match: () => false },
     { how: 'multi_sale', match: () => false },
     { how: 'value', match: (p, s) => same(p.net, s.net) },
+    // شراء اتسجل تاني يوم: نفس الأصناف بنفس الكميات، في حدود يوم ونص.
+    { how: 'late', match: () => false },
   ];
   let remaining = stillOpen;
   const free = (s: TransferSale) => !used.has(s.invoice) && !s.check?.purchase_serial;
@@ -809,6 +887,24 @@ export function pairTransfers(
         used.add(sale.invoice);
         remaining = remaining.filter((x) => !set.includes(x));
       }
+      continue;
+    }
+    if (round.how === 'late') {
+      const next: TransferPurchase[] = [];
+      for (const p of remaining) {
+        const near = sales
+          .filter((s) => free(s) && s.items.length && minutes(s.at, p.invoice_at) <= LATE_MINUTES)
+          .sort((a, b) => minutes(a.at, p.invoice_at) - minutes(b.at, p.invoice_at));
+        const want = qtyByCode(p.lines);
+        const s = p.lines.length ? near.find((x) => sameQtys(qtyByCode(x.items), want)) : undefined;
+        if (!s) {
+          next.push(p);
+          continue;
+        }
+        pairs.push({ purchase: p, rest: [], sale: s, how: 'late' });
+        used.add(s.invoice);
+      }
+      remaining = next;
       continue;
     }
     if (round.how === 'split') {
@@ -869,14 +965,23 @@ export function pairTransfers(
     }
     remaining = next;
   }
-  // بيع اتربط (أو اتحفظ) بمسلسل واحد وفيه أصناف لسه ناقصة، ومسلسل تاني فاضل لوحده أصنافه هي الناقص بالظبط تقريبًا:
-  // ده نفس البيع متدخل شراء على مرتين («86589 على 13653 و13652»). مسلسل اتسجل عليه «مش متسجلة بيع» مابيتلمسش.
+  // بيع اتربط (أو اتحفظ) بمسلسل واحد وفيه أصناف لسه ناقصة أو كميتها أقل، ومسلسل تاني فاضل لوحده أصنافه من الناقص:
+  // ده نفس البيع متدخل شراء على مرتين («86589 على 13653 و13652»، «TRITONE ٠٫٤ و٠٫٢ قصاد ٠٫٦»). لو الكمية زادت بعد الضم
+  // (نفس الصنف اتدخل مرتين) الكارت بيقول كمية مختلفة. مسلسل اتسجل عليه «مش متسجلة بيع» مابيتلمسش.
   const joinable = [...remaining, ...keptAside.filter((p) => !p.check?.problems.includes('no_sale'))];
   for (const pair of pairs) {
     if (pair.sale.parts || !pair.sale.items.length) continue;
-    const have = new Set(pairPurchases(pair).flatMap((x) => x.lines.map((l) => l.code)));
-    const missing = new Set(pair.sale.items.map((i) => i.code).filter((c) => !have.has(c)));
-    if (!missing.size || pairPurchases(pair).some((x) => !x.lines.length)) continue;
+    if (pairPurchases(pair).some((x) => !x.lines.length)) continue;
+    const rows = compareTransferLines(
+      pair.sale.items.map(saleSide),
+      pairPurchases(pair).flatMap((x) => x.lines.map(purchaseSide))
+    );
+    const missing = new Set(
+      rows
+        .filter((r) => r.check === 'only_sale' || (r.check === 'qty' && r.sale && r.purchase && boxesShort(r.sale, r.purchase)))
+        .map((r) => r.sale!.code)
+    );
+    if (!missing.size) continue;
     const near = joinable
       .filter((p) => p.lines.length && p.lines.every((l) => missing.has(l.code)) &&
         minutes(p.invoice_at, pair.sale.at) <= MULTI_SALE_MINUTES)
@@ -893,11 +998,30 @@ export function pairTransfers(
   const joined = new Set(pairs.flatMap((x) => x.rest));
   remaining = remaining.filter((p) => !joined.has(p));
   const asideLeft = keptAside.filter((p) => !joined.has(p));
+  const purchasesLeft = [...remaining, ...asideLeft];
+  const salesLeft = sales.filter((s) => !used.has(s.invoice));
+  // في الشاشة: شراء الفترة بس، والبيع اللي جوه الفترة بس. اللي براها تبع يوم تاني، وكان هنا عشان الربط بس.
+  const inWindow = (at: string) => !window || (at >= window.from && at < window.to);
   return {
-    pairs,
-    purchasesOnly: [...remaining, ...asideLeft],
-    salesOnly: sales.filter((s) => !used.has(s.invoice)),
+    pairs: pairs.filter(
+      (x) => pairPurchases(x).some((p) => !p.outside) || pairSales(x.sale).some((s) => inWindow(s.at))
+    ),
+    purchasesOnly: purchasesLeft.filter((p) => !p.outside),
+    salesOnly: salesLeft.filter((s) => inWindow(s.at)),
+    returned: {
+      purchases: allPurchases.filter((p) => p.fullyReturned && !p.outside),
+      sales: allSales.filter((s) => s.fullyReturned && inWindow(s.at)),
+    },
+    loose: { purchases: purchasesLeft, sales: salesLeft },
   };
+}
+
+/** The purchase has less of the item than was sold, counted in boxes (the sale value over the box's selling price). */
+function boxesShort(sale: { qty: number; total?: number; price?: number }, purchase: { qty: number; sellPrice?: number }) {
+  const box = purchase.sellPrice ?? 0;
+  const value = sale.total || sale.price || 0;
+  const sold = box > 0 && value > 0 ? value / box : sale.qty;
+  return purchase.qty < sold - 0.015;
 }
 
 // ---- اللي محتاج مراجعة (صاحب الصيدلية 2026-11-26) ----
@@ -978,6 +1102,69 @@ function analyzeTransfer(p: TransferPair): { issues: TransferIssue[]; unitOnly: 
 }
 
 /** The day with the given purchases (or sale) marked as checked, so the page updates without reloading. */
+// ---- المشكلة المؤكدة (صاحب الصيدلية ١٠/١٢) ----
+// الخصم على الدكتور بيتسجل بس على مشكلة الأرقام بتثبتها: لو فيه بيع أو شراء تاني لنفس الصنف من غير ربط قريب منه،
+// أو مرتجع على الصنف، الفرق ممكن يكون تبعه، فالمشكلة «محتاجة تأكيد» ومابيتسجلش عليها خصم.
+
+const DOUBT_MINUTES = 24 * 60;
+
+/** Why a quantity or item gap on a pair may not be a real entry mistake; empty when the numbers prove it. */
+export function transferDoubts(p: TransferPair, pairing: Pick<TransferPairing, 'loose'>): string[] {
+  const all = pairPurchases(p);
+  if (!all.every((x) => x.lines.length) || !p.sale.items.length) return [];
+  const rows = compareTransferLines(
+    p.sale.items.map(saleSide),
+    all.flatMap((x) => x.lines.map(purchaseSide))
+  ).filter((r) => r.check !== 'ok');
+  const out: string[] = [];
+  // البيع متسجل قبل كده على مسلسل تاني مش في الكارت ده (من يوم تاني): الناقص غالبًا اتدخل عليه.
+  const elsewhere = [...new Set(pairSales(p.sale).flatMap((x) => [x.check?.purchase_serial, ...(x.linked ?? [])]))].filter(
+    (serial): serial is string => !!serial && !all.some((x) => x.serial === serial)
+  );
+  if (rows.length && elsewhere.length)
+    out.push(`فاتورة البيع متربطة كمان بمسلسل ${elsewhere.join(' و')}: ممكن الناقص اتدخل عليه`);
+  const seen = new Set<string>();
+  for (const r of rows) {
+    for (const line of [r.sale, r.purchase]) {
+      if (!line || seen.has(line.code)) continue;
+      seen.add(line.code);
+      const name = line.name || line.code;
+      const sale = pairing.loose.sales.find(
+        (s) => minutes(s.at, p.sale.at) <= DOUBT_MINUTES && s.items.some((i) => i.code === line.code)
+      );
+      if (sale) out.push(`فيه بيع تاني ${sale.invoice} فيه ${name} ومالوش شراء: ممكن الفرق تبعه`);
+      const purchase = pairing.loose.purchases.find(
+        (x) =>
+          !all.includes(x) &&
+          minutes(x.invoice_at, p.sale.at) <= DOUBT_MINUTES &&
+          x.lines.some((l) => l.code === line.code)
+      );
+      if (purchase) out.push(`فيه شراء تاني ${purchase.serial} فيه ${name} ومالوش بيع: ممكن الفرق تبعه`);
+      const returned = [...all.flatMap((x) => x.returned ?? []), ...pairSales(p.sale).flatMap((x) => x.returned ?? [])];
+      if (returned.some((l) => l.code === line.code)) out.push(`${name} عليه مرتجع: راجعي المرتجع الأول`);
+    }
+  }
+  return out;
+}
+
+/** The deductible problems the numbers prove on a pair; the form offers only these with a deduction. */
+export function confirmedDeductions(p: TransferPair, pairing: Pick<TransferPairing, 'loose'>): string[] {
+  const issues = transferIssues(p);
+  const out: string[] = [];
+  // «اتدخلت على مسلسلين» مؤكدة لما كل مسلسل فيه أصناف من البيع نفسه، مش مجرد مجموع فلوس بيطلع قد البيع.
+  const all = pairPurchases(p);
+  const saleCodes = new Set(p.sale.items.map((i) => i.code));
+  if (
+    p.rest.length &&
+    p.sale.items.length &&
+    all.every((x) => x.lines.length && x.lines.every((l) => saleCodes.has(l.code)))
+  )
+    out.push('split_entry');
+  if (issues.some((x) => x.kind === 'qty' || x.kind === 'code' || x.kind === 'missing') && !transferDoubts(p, pairing).length)
+    out.push('qty');
+  return out;
+}
+
 export function withTransferCheck(
   d: TransferDay,
   target: { purchases: Array<{ store: string; serial: string }>; saleInvoice: string | null },
@@ -1013,7 +1200,7 @@ export const pairSaved = (x: TransferPair) => {
 };
 
 /** A transfer row is done when it has a saved check: a confirmed pair or a recorded problem. */
-export function transferProgress(pairing: TransferPairing) {
+export function transferProgress(pairing: Pick<TransferPairing, 'pairs' | 'purchasesOnly' | 'salesOnly'>) {
   const total = pairing.pairs.length + pairing.purchasesOnly.length + pairing.salesOnly.length;
   // التحويل المطابق (نفس الأصناف والكميات والفرق أقل من ٥٠ ج) مش محتاج حد يراجعه: بيتحسب خلصان لوحده.
   const done =

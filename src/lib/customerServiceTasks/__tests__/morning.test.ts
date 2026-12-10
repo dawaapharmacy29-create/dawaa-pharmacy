@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   DEDUCTION_AMOUNT,
   isDeductible,
+  confirmedDeductions,
   pairTransfers,
   summarizeByDoctor,
+  transferData,
+  transferDoubts,
+  type TransferDay,
   transferIssues,
   transferProgress,
   transferUnitOnly,
@@ -510,5 +514,108 @@ describe('units and a purchase left alone (owner, 10 December)', () => {
     expect(r.pairs[0].rest.map((x) => x.serial)).toEqual(['13652']);
     expect(r.purchasesOnly).toEqual([]);
     expect(transferIssues(r.pairs[0]).map((x) => x.kind)).toEqual(['split']);
+  });
+});
+
+describe('problems the numbers prove (owner, 10 December, real days 27/11 to 10/12)', () => {
+  const ln = (code: string, qty: number, value: number, returned = 0) => ({ code, name: code, qty, price: value, total: 0, returned });
+  const pl = (code: string, qty: number, sell: number, returned = 0) => ({
+    code, name: code, qty, price: sell, total: qty * sell, sell_price: sell, returned,
+  });
+  const day = (purchases: TransferPurchase[], sales: TransferSale[]): TransferDay =>
+    transferData({
+      day: '2026-12-06', branch: 'فرع شكري', sale_branch: 'فرع الشامي', can_pick: false,
+      from: '2026-12-05T09:00:00', to: '2026-12-06T09:00:00', purchases, sales,
+    });
+
+  it('takes a returned sale out and pairs the purchase with the sale made again (85149 returned, 85211)', () => {
+    const d = day(
+      [purchase('13322', 426.62, '2026-12-06T04:30:00', { lines: [pl('a', 1, 100), pl('b', 1, 200)] })],
+      [
+        sale('85149', 0, '2026-12-05T20:00:00', { items: [ln('a', 1, 100, 1), ln('b', 1, 200, 1)] }),
+        sale('85211', 300, '2026-12-06T04:23:00', { items: [ln('a', 1, 100), ln('b', 1, 200)] }),
+      ]
+    );
+    const r = pairTransfers(d.purchases, d.sales, d);
+    expect(r.pairs.map((p) => p.sale.invoice)).toEqual(['85211']);
+    expect(r.salesOnly).toEqual([]);
+    expect(r.returned.sales.map((x) => x.invoice)).toEqual(['85149']);
+  });
+
+  it('keeps a purchase returned on its own invoice out of «ملهوش بيع» (22601 net 0)', () => {
+    const d = day([purchase('22601', 0, '2026-12-05T17:38:00', { lines: [pl('x', 1, 52, 1)] })], []);
+    const r = pairTransfers(d.purchases, d.sales, d);
+    expect(r.purchasesOnly).toEqual([]);
+    expect(r.returned.purchases.map((x) => x.serial)).toEqual(['22601']);
+  });
+
+  it('links a purchase entered the next day to yesterday\'s sale (22252, a day after 46721)', () => {
+    const d = day(
+      [purchase('22252', 2734, '2026-12-05T15:33:00', { lines: [pl('a', 2, 500), pl('b', 1, 1734)] })],
+      [sale('46721', 3149, '2026-12-04T13:42:00', { items: [ln('a', 2, 1000), ln('b', 1, 2149)] })]
+    );
+    const r = pairTransfers(d.purchases, d.sales, d);
+    expect(r.pairs.map((p) => [p.purchase.serial, p.sale.invoice])).toEqual([['22252', '46721']]);
+    expect(r.salesOnly).toEqual([]);
+  });
+
+  it('links by the sale number she wrote in the note when the sale came later («فاتورة بيع 47644»)', () => {
+    const d = day(
+      [purchase('22478', 57.12, '2026-12-06T00:44:00', {
+        lines: [pl('83275', 0.34, 168)],
+        check: { status: 'problem', problems: ['other'], note: 'فاتورة بيع 47644', by: 'هاجر', at: '', sale_invoice: null, extra_sales: [] },
+      })],
+      [sale('47644', 56, '2026-12-06T01:40:00', { items: [ln('83275', 1, 56)] })]
+    );
+    const r = pairTransfers(d.purchases, d.sales, d);
+    expect(r.pairs.map((p) => p.sale.invoice)).toEqual(['47644']);
+  });
+
+  it('joins a second serial that makes up a short quantity (TRITONE 0.4 + 0.2 against 3 ampoules)', () => {
+    const d = day(
+      [
+        purchase('22333', 200, '2026-12-05T09:40:00', { lines: [pl('69758', 0.4, 60), pl('k', 1, 176)] }),
+        purchase('22334', 12, '2026-12-05T09:58:00', { lines: [pl('69758', 0.2, 60)] }),
+      ],
+      [sale('47147', 212, '2026-12-05T09:30:00', { items: [ln('69758', 3, 36), ln('k', 1, 176)] })]
+    );
+    const r = pairTransfers(d.purchases, d.sales, d);
+    expect(r.pairs).toHaveLength(1);
+    expect(r.pairs[0].rest.map((x) => x.serial)).toEqual(['22334']);
+    expect(transferIssues(r.pairs[0]).map((x) => x.kind)).toEqual(['split']);
+  });
+
+  it('does not offer a quantity deduction when another sale of the item explains it (PRIVATE ×2 against 47965 and 47966)', () => {
+    const d = day(
+      [purchase('22577', 184, '2026-12-06T01:40:00', { lines: [pl('58042', 2, 92), pl('z', 1, 50)] })],
+      [
+        sale('47965', 142, '2026-12-06T01:44:00', { items: [ln('58042', 1, 92), ln('z', 1, 50)] }),
+        sale('47966', 92, '2026-12-06T01:45:00', { items: [ln('q', 1, 92)] }),
+        sale('47967', 92, '2026-12-06T08:45:00', { items: [ln('58042', 1, 92), ln('w', 1, 1)] }),
+      ]
+    );
+    const r = pairTransfers(d.purchases, d.sales, d);
+    const p = r.pairs.find((x) => x.sale.invoice === '47965')!;
+    expect(transferIssues(p).map((x) => x.kind)).toContain('qty');
+    expect(transferDoubts(p, r).join(' ')).toContain('47967');
+    expect(confirmedDeductions(p, r)).toEqual([]);
+  });
+
+  it('offers the deduction when the numbers prove it (TELFAST: 1 box sold, half bought)', () => {
+    const d = day(
+      [purchase('22092', 58, '2026-12-05T12:00:00', { lines: [pl('23335', 0.5, 116)] })],
+      [sale('46351', 116, '2026-12-05T11:50:00', { items: [ln('23335', 1, 116)] })]
+    );
+    const r = pairTransfers(d.purchases, d.sales, d);
+    expect(confirmedDeductions(r.pairs[0], r)).toEqual(['qty']);
+  });
+
+  it('shows only the sales of the day\'s period as «ملهوش شراء»', () => {
+    const d = day([], [
+      sale('1', 50, '2026-12-04T12:00:00', { items: [ln('a', 1, 50)] }),
+      sale('2', 50, '2026-12-05T12:00:00', { items: [ln('b', 1, 50)] }),
+    ]);
+    const r = pairTransfers(d.purchases, d.sales, d);
+    expect(r.salesOnly.map((x) => x.invoice)).toEqual(['2']);
   });
 });
