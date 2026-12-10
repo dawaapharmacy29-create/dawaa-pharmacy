@@ -165,6 +165,22 @@ export function sheetSectionOf(task: {
  * The customer's name for the person calling: the branch's bookkeeping tags are dropped (points like "(P600)" or
  * "300P", the customer code repeated in the name, the branch letter «ش», "%" and trailing dots).
  */
+/** Keeps whole bracket pairs, tidied («( م السروجي )» ← «(م السروجي)»), and drops a bracket with no partner. */
+function tidyBrackets(text: string): string {
+  const pairs: Array<[number, number]> = [];
+  const open: number[] = [];
+  [...text].forEach((ch, i) => {
+    if (ch === '(') open.push(i);
+    else if (ch === ')' && open.length) pairs.push([open.pop() as number, i]);
+  });
+  const keep = new Set(pairs.flat());
+  return [...text]
+    .map((ch, i) => ((ch === '(' || ch === ')') && !keep.has(i) ? ' ' : ch))
+    .join('')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')');
+}
+
 export function cleanCustomerName(name: string, code?: string | null): string {
   // الفروع بتكتب جنب الاسم علامات حسابات مش جزء منه (صاحب الصيدلية 2026-12-10 «نظفها»):
   // «ش» وكود العميل، وحد السعر بكل أشكاله (P(200) و(P 500) و*P200* و(P450 من غير قفلة و300P)،
@@ -185,7 +201,7 @@ export function cleanCustomerName(name: string, code?: string | null): string {
     .replace(/[*+]/g, ' ')
     .replace(/(^|\s)0+(?=\s|$)/g, ' ');
   // قوس مفتوح من غير قفلة أو العكس بيتشال؛ القوس الكامل بيتظبط «(م السروجي )» ← «(م السروجي)».
-  n = n.replace(/\(\s*([^()]*?)\s*\)/g, '\u0001$1\u0002').replace(/[()]/g, ' ').replace(/\u0001/g, '(').replace(/\u0002/g, ')');
+  n = tidyBrackets(n);
   n = n
     .replace(/\s+/g, ' ')
     .replace(/\s+\)/g, ')')
