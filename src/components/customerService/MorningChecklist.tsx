@@ -115,15 +115,22 @@ export default function MorningChecklist({
             count={transfers}
             to="/customer-service-tasks?tab=transfers"
           />
+          {/* من غير عدّاد عشان مانحمّلش المرتجعات كل ما الشيت يفتح؛ المتابعة نفسها في صفحتها. */}
           <Item
             n={3}
+            title="تابعي المرتجعات"
+            hint="مرتجعات الموردين والتحويلات لفرعك: علّمي «اتعمل صح» لما المرتجع يخلص"
+            to="/customer-service-tasks?tab=returns"
+          />
+          <Item
+            n={4}
             current={current === 3}
             title="كوّدي العملاء الجدد وابعتيلهم الترحيب"
             hint="في الشيت الأول «العملاء الجداد»: كود بي كونكت ← التليفون ← رسالة الترحيب. اللي ناقصه خطوة بيرجع بكرة"
             count={count(newOnes)}
           />
           <Item
-            n={4}
+            n={5}
             current={current === 4}
             title="كمّلي باقي مهام الشيت"
             hint="المتابعات والطلبات والمنتظمين واللي قلّلوا. ارفعي شيت النتائج بعد الشغل"
@@ -131,7 +138,7 @@ export default function MorningChecklist({
           />
           {canReviewConversations ? (
             <Item
-              n={5}
+              n={6}
               title="صدّري محادثات العملاء وراجعي التحليل"
               hint="صدّري المحادثات من واتساب، اربطي فولدر التصدير وافحصي الملفات. حالة كل ملف تظهر في شاشة الاستيراد."
               to="/customer-service-tasks?tab=conversations"

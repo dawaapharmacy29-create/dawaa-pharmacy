@@ -264,17 +264,24 @@ export default function Schedule() {
 
   return (
     <div className="space-y-5" dir="rtl">
-      <section className="rounded-3xl border border-[var(--dawaa-theme-border)] dawaa-surface p-5 shadow-sm">
-        <div className="text-xs font-black text-[var(--dawaa-theme-primary-strong)]">Schedule Core V2 · Canonical Workforce Scheduling</div>
-        <h1 className="mt-1 text-2xl font-black text-[var(--dawaa-theme-heading)]">الجداول والمناوبات</h1>
-        <p className="mt-1 text-sm font-bold text-[var(--dawaa-theme-muted)]">الجدول المنشور هو مصدر المواعيد الوحيد. أي تغيير يمر عبر مسودة → تحقق → نشر، والتغييرات بتاريخ محدد تتغلب على الجدول الأسبوعي بدون مسح التاريخ السابق.</p>
-      </section>
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <MiniStat label="الموظفون في المصدر المعتمد" value={canonicalWeek?.summary.staff_count || 0} />
-        <MiniStat label="أيام بدون جدول" value={canonicalWeek?.summary.missing_schedule_days || 0} />
-        <MiniStat label="تغييرات بتاريخ محدد" value={canonicalWeek?.summary.date_override_days || 0} />
-        <MiniStat label="شيفتات تتخطى منتصف الليل" value={canonicalWeek?.summary.overnight_days || 0} />
-      </section>
+      {/* الكلام التقني وأرقام المصدر المعتمد للإدارة بس؛ اللي بيشوف جدوله هو بيشوف العنوان والجدول. */}
+      {managerView ? (
+        <>
+          <section className="rounded-3xl border border-[var(--dawaa-theme-border)] dawaa-surface p-5 shadow-sm">
+            <div className="text-xs font-black text-[var(--dawaa-theme-primary-strong)]">Schedule Core V2 · Canonical Workforce Scheduling</div>
+            <h1 className="mt-1 text-2xl font-black text-[var(--dawaa-theme-heading)]">الجداول والمناوبات</h1>
+            <p className="mt-1 text-sm font-bold text-[var(--dawaa-theme-muted)]">الجدول المنشور هو مصدر المواعيد الوحيد. أي تغيير يمر عبر مسودة → تحقق → نشر، والتغييرات بتاريخ محدد تتغلب على الجدول الأسبوعي بدون مسح التاريخ السابق.</p>
+          </section>
+          <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <MiniStat label="الموظفون في المصدر المعتمد" value={canonicalWeek?.summary.staff_count || 0} />
+            <MiniStat label="أيام بدون جدول" value={canonicalWeek?.summary.missing_schedule_days || 0} />
+            <MiniStat label="تغييرات بتاريخ محدد" value={canonicalWeek?.summary.date_override_days || 0} />
+            <MiniStat label="شيفتات تتخطى منتصف الليل" value={canonicalWeek?.summary.overnight_days || 0} />
+          </section>
+        </>
+      ) : (
+        <h1 className="text-2xl font-black text-[var(--dawaa-theme-heading)]">جدولي</h1>
+      )}
       {scheduleError && (
         <div className="rounded-2xl border border-red-400/30 bg-red-500/10 p-4 text-sm font-bold text-red-100">
           تعذر تحميل الجدول المعتمد: {scheduleError}. لن يتم الرجوع تلقائيًا إلى قراءة raw shift_schedules حتى لا تظهر بيانات متعارضة.
@@ -284,7 +291,7 @@ export default function Schedule() {
       <div className="flex items-center gap-3 flex-wrap">
         <div className="section-title">الجدول الأسبوعي</div>
         <div className="mr-auto flex gap-2 flex-wrap">
-          {(managerView ? ['الكل', ...BRANCHES] : [branchFilter]).map((b) => (
+          {(managerView ? ['الكل', ...BRANCHES] : []).map((b) => (
             <button
               key={b}
               onClick={() => managerView && setBranchFilter(b)}
@@ -297,7 +304,7 @@ export default function Schedule() {
         </div>
       </div>
 
-      <div className="flex gap-2 flex-wrap">
+      {managerView && <div className="flex gap-2 flex-wrap">
         {['الكل', 'صيدلاني', 'توصيل'].map((role) => (
           <button
             key={role}
@@ -309,7 +316,7 @@ export default function Schedule() {
             {role === 'الكل' ? 'كل الفريق' : role === 'صيدلاني' ? 'الدكاترة فقط' : 'الدليفري فقط'}
           </button>
         ))}
-      </div>
+      </div>}
 
       {actualsError && (
         <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 p-3 text-sm font-bold text-amber-100">
