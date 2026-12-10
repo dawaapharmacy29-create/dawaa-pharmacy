@@ -2,18 +2,15 @@ import type { DailyTask, SheetContext } from './api';
 import {
   ANSWER_COLUMNS,
   BRANCH_OPTIONS,
-  CHANNEL_CHOICES,
-  FOLLOWUP_CHOICES,
   OFFER_CHOICES,
   OUTCOME_CHOICES,
-  REACH_CHOICES,
-  REASON_CHOICES,
-  RESULT_HELP,
   RESULT_LABELS,
+  SHEET_REACH_CHOICES,
   SHEET_SECTIONS,
   choiceLabel,
   cleanCustomerName,
   readTaskSheets,
+  sheetReachLabel,
   sheetSectionOf,
   whatsappNumber,
   type SheetSectionKey,
@@ -36,9 +33,8 @@ import {
 //
 // «المكالمات» is a to-do list with as few words as possible: a title, the day's count, one line of instructions, then
 // one block per kind of call in calling order. Each row shows who to call and why (short), the last purchase and the
-// last follow-up, then the answers — every answer is a dropdown (how she reached the customer, did they answer, what
-// came of it, why, when to follow up) so the upload stores codes that can be counted and compared. Only «اسم الصنف أو
-// ملاحظة» is free text. A row turns green once «رد؟» is chosen. The first column holds the task id (hidden); the upload
+// last follow-up, then three answers: «رد؟» and «النتيجة» are dropdowns, «اسم الصنف أو ملاحظة» is free text («العرض»
+// shows only when the sheet has incubation calls). The opening line of each kind of call sits under its block title. A row turns green once «رد؟» is chosen. The first column holds the task id (hidden); the upload
 // finds the header by its titles and matches answers by id, so rows can be sorted freely and block rows are skipped.
 
 export const TASKS_SHEET = 'المكالمات';
@@ -83,9 +79,9 @@ const SECTION_TODO: Record<SheetSectionKey, string> = {
   big_invoice: 'اطمّن إن الطلب وصل وفاهم الجرعات',
   request: 'بلّغه بحالة الصنف اللي طلبه',
   regular_due: 'فكّره إن علاجه قرّب يخلص',
-  declining: 'اسأله ليه قلّل واختار السبب',
-  lost: 'اسأله ليه بطّل واختار السبب',
-  incubation: 'اعرض العرض واسأله ليه قلّ واختار السبب',
+  declining: 'اسأله ليه قلّل واكتب السبب في الملاحظة',
+  lost: 'اسأله ليه بطّل واكتب السبب في الملاحظة',
+  incubation: 'اعرض العرض واسأله ليه قلّ، واكتب السبب في الملاحظة',
   no_phone: 'اطلب الرقم من الفرع',
 };
 
@@ -583,6 +579,7 @@ export async function buildTaskWorkbook(
 
   const branches = [...new Set(tasks.map((t) => t.branch))];
   const mixed = branches.length > 1;
+  const withOffer = tasks.some((t) => t.source === 'incubation');
   const columns: Column[] = [
     { key: 'id', header: 'id', width: 6 },
     { key: 'n', header: '#', width: 5 },
@@ -596,13 +593,10 @@ export async function buildTaskWorkbook(
     { key: 'last', header: 'آخر متابعة', width: 21 },
     { key: 'items', header: 'بيشتري إيه', width: 26 },
     { key: 'watch', header: 'خد بالك', width: 26 },
-    { key: 'channel', header: ANSWER_COLUMNS.channel, width: 13, answer: true },
-    { key: 'reach', header: ANSWER_COLUMNS.reach, width: 16, answer: true },
+    { key: 'reach', header: ANSWER_COLUMNS.reach, width: 20, answer: true },
     { key: 'outcome', header: ANSWER_COLUMNS.outcome, width: 26, answer: true },
-    { key: 'reason', header: ANSWER_COLUMNS.reason, width: 20, answer: true },
-    { key: 'followup', header: ANSWER_COLUMNS.followup, width: 15, answer: true },
-    { key: 'offer', header: ANSWER_COLUMNS.offer, width: 15, answer: true },
-    { key: 'note', header: ANSWER_COLUMNS.note, width: 26, answer: true },
+    ...(withOffer ? [{ key: 'offer', header: ANSWER_COLUMNS.offer, width: 15, answer: true }] : []),
+    { key: 'note', header: ANSWER_COLUMNS.note, width: 30, answer: true },
   ];
   const col = (key: string) => columns.findIndex((c) => c.key === key) + 1;
   const last = columns.length;
@@ -699,7 +693,7 @@ export async function buildTaskWorkbook(
     3,
     2,
     last,
-    'الخطوات:   ① كلّم العميل أو ابعتله واتساب    ② اختار «رد؟»    ③ لو رد: اختار النتيجة والسبب    ④ آخر اليوم احفظ الملف وارفعه',
+    'الخطوات:   ① كلّم العميل    ② اختار «رد؟» (مردش؟ ابعتله واتساب واختار «مردش وبعتله واتساب»)    ③ لو رد: اختار النتيجة    ④ آخر اليوم احفظ وارفع',
     { size: 11, color: 'FF374151', fill: 'FFF8FAFC' }
   );
   ws.getRow(3).height = 22;
@@ -730,21 +724,15 @@ export async function buildTaskWorkbook(
   header.height = 30;
 
   const lists: Record<string, string> = {
-    channel: listOf(CHANNEL_CHOICES.map((c) => c.label)),
-    reach: listOf(REACH_CHOICES.map((c) => c.label)),
+    reach: listOf(SHEET_REACH_CHOICES.map((c) => c.label)),
     outcome: listOf(OUTCOME_CHOICES.map((c) => c.label)),
-    reason: listOf(REASON_CHOICES.map((c) => c.label)),
-    followup: listOf(FOLLOWUP_CHOICES.map((c) => c.label)),
     offer: listOf(OFFER_CHOICES.map((c) => c.label)),
   };
   const prompts: Record<string, string> = {
-    channel: 'مكالمة ولا واتساب؟',
-    reach: 'رد ولا لأ؟ لو مردش هيرجعلك بكرة لوحده',
+    reach: 'رد ولا لأ؟ لو مردش بيرجعلك تاني لوحده (لحد ٣ مرات). الرسالة لوحدها محاولة مش مكالمة',
     outcome: 'بس لو رد: إيه اللي حصل؟',
-    reason: 'لو قلّل أو بطّل أو عنده شكوى: ليه؟',
-    followup: 'سيبها فاضية إلا لو العميل طلب ميعاد',
-    offer: 'كوبون أو توصيل مجاني لو العميل محتاج سبب يرجع',
-    note: 'اكتب اسم الصنف أو أي حاجة مهمة',
+    offer: 'للحضانة بس: كوبون أو توصيل مجاني لو محتاج سبب يرجع',
+    note: 'اسم الصنف، أو ليه قلّل أو زعلان، أو ميعاد طلبه',
   };
 
   let r = HEADER_ROW;
@@ -754,12 +742,13 @@ export async function buildTaskWorkbook(
     const rows = bySection.get(section.key)!;
     r += 1;
     const title = section.title.split(' (')[0];
-    band(r, 2, last, `${si + 1}.  ${title}  (${rows.length})     ←  ${SECTION_TODO[section.key]}`, {
+    const say = section.say ? `\nقول: «${section.say}»` : '';
+    band(r, 2, last, `${si + 1}.  ${title}  (${rows.length})     ←  ${SECTION_TODO[section.key]}${say}`, {
       bold: true,
       size: 12,
       fill: SECTION_FILL[section.key],
     });
-    ws.getRow(r).height = 24;
+    ws.getRow(r).height = say ? 42 : 24;
     for (const t of rows) {
       r += 1;
       n += 1;
@@ -778,12 +767,9 @@ export async function buildTaskWorkbook(
         last: lastFollowup(t, context[t.id]),
         items: boughtItems(context[t.id]),
         watch: watchOut(context[t.id]),
-        channel: choiceLabel(CHANNEL_CHOICES, t.contact_channel) ?? '',
-        reach: choiceLabel(REACH_CHOICES, t.reach) ?? '',
+        reach: sheetReachLabel(t.reach, t.contact_channel),
         outcome: choiceLabel(OUTCOME_CHOICES, t.outcome) ?? '',
-        reason: choiceLabel(REASON_CHOICES, t.reason_code) ?? '',
-        followup: choiceLabel(FOLLOWUP_CHOICES, t.followup_choice) ?? '',
-        offer: choiceLabel(OFFER_CHOICES, t.offer) ?? '',
+        offer: t.source === 'incubation' ? (choiceLabel(OFFER_CHOICES, t.offer) ?? '') : '',
         note: t.result_note ?? '',
       };
       columns.forEach((c, i) => {
@@ -792,6 +778,11 @@ export async function buildTaskWorkbook(
         cell.border = BORDER;
         cell.font = { size: 11, color: { argb: c.answer ? INK : 'FF374151' } };
         cell.alignment = { ...RTL, horizontal: c.answer ? 'center' : 'right', wrapText: true };
+        // العرض للحضانة بس: باقي الصفوف خانتها رمادي ومن غير قايمة.
+        if (c.key === 'offer' && t.source !== 'incubation') {
+          cell.fill = fill('FFF3F4F6');
+          return;
+        }
         cell.fill = fill(c.answer ? EDIT_FILL : n % 2 ? 'FFFFFFFF' : 'FFF7F9FA');
         if (lists[c.key] || c.key === 'note')
           cell.dataValidation = {
@@ -870,7 +861,7 @@ export async function buildTaskWorkbook(
     r + 1,
     2,
     last,
-    'الصف بيخضر لوحده لما تختار «رد؟». متغيرش عناوين الأعمدة. الكلام اللي تبدأ بيه كل مكالمة في شيت «اقرأني».',
+    'الصف بيخضر لوحده لما تختار «رد؟». متغيرش عناوين الأعمدة ومتمسحش العمود المخفي. حالة من الدكتور؟ اكتبها في شيت «حالات الدكاترة».',
     {
       size: 10,
       color: 'FF6B7280',
@@ -905,93 +896,6 @@ export async function buildTaskWorkbook(
     cs.getCell(row, 7).dataValidation = { type: 'list', allowBlank: true, formulae: [resultsList] };
     cs.getCell(row, 9).numFmt = 'dd/mm/yyyy';
   }
-
-  const help = wb.addWorksheet('اقرأني', { views: [{ rightToLeft: true }] });
-  help.getColumn(1).width = 28;
-  help.getColumn(2).width = 95;
-  const lines: Array<[string, string, boolean?]> = [
-    [
-      'شيت مهام اليوم',
-      `${owner} · ${branchText} · ${dayTitle(day)} · ${tasks.length} مكالمة`,
-      true,
-    ],
-    ['', ''],
-    ...(onboarding.length
-      ? ([
-          [
-            'العملاء الجداد (الشيت الأول)',
-            `${onboarding.length} عميل · ابدأ بيهم قبل المكالمات`,
-            true,
-          ],
-          [
-            'مش متكود (الشامي غالبًا)',
-            'الدكتور كتب اسمه ورقمه في ملاحظة الفاتورة. افتح بي كونكت ← عميل جديد بالاسم والرقم ← احفظ، واكتب الكود في ①.',
-          ],
-          ['متكود (شكري غالبًا)', 'الكود مكتوب لوحده في ①، متغيرهوش.'],
-          [
-            ONBOARD_COLUMNS.saved,
-            'سجّل الرقم على تليفون الفرع بالاسم اللي في «يتسجل على التليفون باسم» (الاسم والكود وحرف الفرع).',
-          ],
-          [
-            ONBOARD_COLUMNS.welcome,
-            'دوس «افتح واتساب ✉»: الرسالة بتفتح مكتوبة باسم العميل، ابعتها واختار «اتبعتت».',
-          ],
-          [
-            ONBOARD_COLUMNS.problem,
-            'متكود قبل كده: اكتب كوده القديم في ①. الرقم غلط أو مش عميل أو مش عاوز: الصف بيتقفل ومش هيرجع.',
-          ],
-          ['الحالة', 'بتقولك الناقص. اللي ناقصه خطوة بيرجعلك بكرة باللي اتعمل، لحد ٣ أيام.'],
-          ['', ''],
-        ] as Array<[string, string, boolean?]>)
-      : []),
-    ['إزاي تملا الصف', 'اختار من السهم ▾ في الخانات الصفرا بس، بالترتيب:', true],
-    [ANSWER_COLUMNS.channel, 'كلمته مكالمة ولا واتساب ولا الاتنين.'],
-    [
-      ANSWER_COLUMNS.reach,
-      'رد ولا لأ. لو مردش أو مشغول أو مقفول السيستم يرجّعه بكرة لوحده (لحد ٣ مرات).',
-    ],
-    [ANSWER_COLUMNS.outcome, 'بس لو رد: إيه اللي حصل في المكالمة.'],
-    [
-      ANSWER_COLUMNS.reason,
-      'لو قلّل أو بطّل أو عنده شكوى أو مش محتاج: ليه. ولو مفيش مشكلة اختار «مفيش مشكلة».',
-    ],
-    [ANSWER_COLUMNS.followup, 'سيبها فاضية أو «السيستم يحدد»، إلا لو العميل طلب ميعاد معين.'],
-    [
-      ANSWER_COLUMNS.offer,
-      'لو هتدي العميل كوبون أو توصيل مجاني. الكوبون بيتعمل على كود العميل في برنامج البيع، وصلاحيته 10 أيام، وأقصى 200 ج للعميل في الدورة. ادّيه للي محتاج سبب يرجع: بطّل، قلّل، جديد، أو عنده شكوى. المنتظم مش محتاج كوبون.',
-    ],
-    [
-      ANSWER_COLUMNS.note,
-      'الخانة الوحيدة اللي بتكتب فيها: اسم الصنف اللي طلبه أو حاجة مهمة في سطر.',
-    ],
-    ['', ''],
-    ['تبدأ الكلام إزاي', '', true],
-    ...SHEET_SECTIONS.filter((s) => s.say).map((s) => [s.title, `«${s.say}»`] as [string, string]),
-    ['', ''],
-    [
-      'حالات الدكاترة',
-      'أي حالة الدكتور نزّلها على الجروب: اكتبها في شيت «حالات الدكاترة» (الفرع والكود والمطلوب لازم).',
-    ],
-    ['تحذير', 'متغيرش عناوين الأعمدة ومتمسحش العمود المخفي، عشان الرفع يعرف كل صف.'],
-    ['', ''],
-    ['نتايج حالات الدكاترة', '', true],
-    ...RESULT_LABELS.map((label) => [label, RESULT_HELP[label]] as [string, string]),
-  ];
-  lines.forEach(([a, b, title]) => {
-    const row = help.addRow([a, b]);
-    row.getCell(1).font = {
-      bold: true,
-      size: title ? 13 : 11,
-      color: { argb: title ? TEAL_DARK : INK },
-    };
-    row.getCell(1).alignment = { ...RTL, horizontal: 'right', wrapText: true };
-    row.getCell(2).alignment = { ...RTL, horizontal: 'right', wrapText: true };
-    if (title) {
-      row.getCell(1).fill = fill(TEAL_SOFT);
-      row.getCell(2).fill = fill(TEAL_SOFT);
-      row.height = 24;
-    }
-  });
 
   const buffer = await wb.xlsx.writeBuffer();
   return new Blob([buffer], {

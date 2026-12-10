@@ -63,6 +63,7 @@ export const ASSISTANT_GROUPS: AssistantNavGroup[] = [
       { path: '/customer-service-tasks', label: 'شيت مهام اليوم', icon: FileSpreadsheet, permission: 'customer_service_daily_tasks' },
       { path: '/customer-service-tasks?tab=purchases', label: 'فواتير مشتريات امبارح', icon: Receipt, permission: 'customer_service_daily_tasks', onlyStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
       { path: '/customer-service-tasks?tab=transfers', label: 'التحويلات بين الفرعين', icon: ArrowLeftRight, permission: 'customer_service_daily_tasks', onlyStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
+      { path: '/customer-service-tasks?tab=results', label: 'نتيجتي', icon: Star, permission: 'customer_service_daily_tasks', onlyStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
       { path: '/customer-service-tasks?tab=competition', label: 'المسابقة والكريديت', icon: Trophy, permission: 'customer_service_daily_tasks', onlyStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
       { path: '/customer-service', label: 'خدمة العملاء', icon: HeadphonesIcon, permission: 'view_customer_service', excludeStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
       // شيت مهام اليوم بقى هو قايمة المتابعة لمن معاه، فالاختصار ده بيستخبى عنده عشان القايمة تفضل قصيرة.

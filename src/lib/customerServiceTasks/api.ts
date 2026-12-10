@@ -151,6 +151,12 @@ export async function buildTodayTasks(): Promise<BuildResult> {
   return data as BuildResult;
 }
 
+/** Keeps each member's day to the daily maximum, most important first (dawaa_cs_daily_cap_apply_v1). */
+export async function applyDailyCap(): Promise<void> {
+  const { error } = await supabase.rpc('dawaa_cs_daily_cap_apply_v1', { p_day: null });
+  if (error) throw fail(error.message);
+}
+
 /** What the sheet adds per task when it is downloaded (dawaa_cs_sheet_context_v1); missing keys mean nothing to say. */
 export type SheetContext = {
   items?: string[];

@@ -298,11 +298,13 @@ describe('short menu per role', () => {
       expect(assistantPaths(everyPermission)).not.toContain(path);
       expect(routeExists(path)).toBe(true);
     }
-    expect(alpha.slice(1, 4)).toEqual([
+    expect(alpha.slice(1, 5)).toEqual([
       '/customer-service-tasks?tab=purchases',
       '/customer-service-tasks?tab=transfers',
+      '/customer-service-tasks?tab=results',
       '/customer-service-tasks?tab=competition',
     ]);
+    expect(assistantPaths(everyPermission)).not.toContain('/customer-service-tasks?tab=results');
     // التشيك ليست بتاعتهم في أول الشيت نفسه.
     expect(alpha).not.toContain('/my-daily-checklist');
     expect(read('src/pages/CustomerServiceTasks.tsx')).toMatch(/<MorningChecklist/);
