@@ -380,37 +380,165 @@ export type ExportCustomer = {
 export const loadExport = (tag: string | null, listId: string | null) =>
   rpc<ExportCustomer[]>('dawaa_cs_customers_export_v1', { p_tag: tag, p_list_id: listId }).then((d) => d ?? []);
 
-/** One spreadsheet row per customer, Arabic headers in the order she reads them. */
-export function exportRows(rows: ExportCustomer[]): Array<Record<string, string | number>> {
-  return rows.map((r) => ({
-    'كود العميل': r.code,
-    'الاسم': r.name ? cleanCustomerName(r.name, r.code) : '',
-    'الموبايل': r.phone ?? '',
-    'الفرع': (r.branches ?? '').replace(/فرع /g, ''),
-    'التاجات': r.tags ?? '',
-    'حالته': r.stage ? (STAGE_LABEL[r.stage] ?? r.stage) : '',
-    'أول شرا': r.first_day ?? '',
-    'آخر شرا': r.last_day ?? '',
-    'مرات الشرا في السنة': r.visits_365 ?? 0,
-    'صرف السنة (ج)': r.spend_365 ?? 0,
-    'صرف آخر ٣٠ يوم (ج)': r.spend_30 ?? 0,
-    'بيشتري كل (يوم)': r.med_gap ?? '',
-    'أكتر أصناف بيشتريها': r.top_items ?? '',
-    'آخر متابعة ليكي': r.lead_last
-      ? `${r.lead_last.at} · ${followupLabel({ reach: r.lead_last.reach as LeadReach, outcome: r.lead_last.outcome as LeadOutcome | null })}${r.lead_last.note ? ` · ${r.lead_last.note}` : ''}`
+export type ExportColumn = { header: string; width: number; kind?: 'text' | 'money' | 'number' | 'date' | 'wrap' };
+
+/** الأعمدة بالترتيب اللي بتقراهم بيه: مين هو، بيشتري إزاي، اتكلمنا معاه إمتى، وبيشتري إيه. */
+export const EXPORT_COLUMNS: ExportColumn[] = [
+  { header: 'الكود', width: 9, kind: 'text' },
+  { header: 'الاسم', width: 26 },
+  { header: 'الموبايل', width: 14, kind: 'text' },
+  { header: 'الفرع', width: 13 },
+  { header: 'التاجات', width: 18, kind: 'wrap' },
+  { header: 'حالته', width: 15 },
+  { header: 'آخر شرا', width: 12, kind: 'date' },
+  { header: 'من كام يوم', width: 10, kind: 'number' },
+  { header: 'بيشتري كل (يوم)', width: 11, kind: 'number' },
+  { header: 'مرات الشرا في السنة', width: 11, kind: 'number' },
+  { header: 'صرف السنة', width: 12, kind: 'money' },
+  { header: 'صرف آخر ٣٠ يوم', width: 12, kind: 'money' },
+  { header: 'آخر متابعة ليكي', width: 12, kind: 'date' },
+  { header: 'نتيجتها', width: 16 },
+  { header: 'ملاحظتك', width: 28, kind: 'wrap' },
+  { header: 'المتابعة الجاية', width: 12, kind: 'date' },
+  { header: 'آخر متابعة للفريق', width: 12, kind: 'date' },
+  { header: 'مين ونتيجتها', width: 22, kind: 'wrap' },
+  { header: 'أكتر أصناف بيشتريها', width: 50, kind: 'wrap' },
+];
+
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
+/** One row per customer, in EXPORT_COLUMNS order. Items are one per line. */
+export function exportRows(rows: ExportCustomer[], today: string): Array<Array<string | number | null>> {
+  return rows.map((r) => [
+    r.code,
+    r.name ? cleanCustomerName(r.name, r.code) : '',
+    r.phone ?? '',
+    (r.branches ?? '').replace(/فرع /g, ''),
+    (r.tags ?? '').split('، ').filter(Boolean).join('\n'),
+    r.stage ? (STAGE_LABEL[r.stage] ?? r.stage) : '',
+    r.last_day,
+    r.last_day ? daysBetween(r.last_day, today) : null,
+    r.med_gap,
+    r.visits_365,
+    r.spend_365,
+    r.spend_30,
+    r.lead_last?.at ?? null,
+    r.lead_last
+      ? followupLabel({ reach: r.lead_last.reach as LeadReach, outcome: r.lead_last.outcome as LeadOutcome | null })
       : '',
-    'ميعاد المتابعة الجاية': r.lead_last?.next_on ?? '',
-    'آخر متابعة للفريق': r.team_last ? `${r.team_last.day} · ${r.team_last.staff ?? ''} · ${r.team_last.result ?? ''}` : '',
-  }));
+    r.lead_last?.note ?? '',
+    r.lead_last?.next_on ?? null,
+    r.team_last?.day ?? null,
+    r.team_last ? [r.team_last.staff, r.team_last.result].filter(Boolean).join(': ') : '',
+    (r.top_items ?? '').split('، ').filter(Boolean).join('\n'),
+  ]);
 }
 
-export async function downloadCustomersExcel(rows: ExportCustomer[], title: string): Promise<void> {
-  const XLSX = await import('xlsx');
-  const sheet = XLSX.utils.json_to_sheet(exportRows(rows));
-  sheet['!cols'] = [8, 24, 14, 12, 20, 14, 11, 11, 10, 12, 12, 10, 60, 40, 14, 36].map((wch) => ({ wch }));
-  const book = XLSX.utils.book_new();
-  book.Workbook = { Views: [{ RTL: true }] };
-  XLSX.utils.book_append_sheet(book, sheet, 'العملاء');
-  const safe = title.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'عملاء';
-  XLSX.writeFile(book, `${safe} ${new Date().toISOString().slice(0, 10)}.xlsx`);
+/** Second sheet: one row per customer and product, to filter «who buys X». */
+export function exportItemRows(rows: ExportCustomer[]): Array<[string, string, string, number]> {
+  const out: Array<[string, string, string, number]> = [];
+  for (const r of rows) {
+    const name = r.name ? cleanCustomerName(r.name, r.code) : '';
+    for (const part of (r.top_items ?? '').split('، ')) {
+      const m = part.match(/^(.*) ×(\d+)$/);
+      if (m) out.push([r.code, name, m[1].trim(), Number(m[2])]);
+    }
+  }
+  return out;
+}
+
+const STAGE_FILL: Record<string, string> = {
+  [STAGE_LABEL.lapsed]: 'FFFDE2E2',
+  [STAGE_LABEL.lost]: 'FFFDE2E2',
+  [STAGE_LABEL.at_risk]: 'FFFEF3C7',
+  [STAGE_LABEL.due]: 'FFFEF3C7',
+};
+
+/** The workbook: a titled, styled, filterable customers sheet and a customer × product sheet. */
+export async function buildCustomersWorkbook(rows: ExportCustomer[], title: string, today: string) {
+  const { Workbook } = await import('exceljs');
+  const book = new Workbook();
+  book.creator = 'Dawaa Pharmacy';
+  const teal = 'FF0F766E';
+  const border = { style: 'thin' as const, color: { argb: 'FFD1D5DB' } };
+  const borders = { top: border, bottom: border, left: border, right: border };
+
+  const ws = book.addWorksheet('العملاء', {
+    views: [{ rightToLeft: true, state: 'frozen', xSplit: 2, ySplit: 3 }],
+    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 },
+  });
+  ws.columns = EXPORT_COLUMNS.map((c) => ({ width: c.width }));
+  ws.mergeCells(1, 1, 1, EXPORT_COLUMNS.length);
+  const titleCell = ws.getCell(1, 1);
+  titleCell.value = `${title} · ${rows.length.toLocaleString('ar-EG')} عميل · ${today}`;
+  titleCell.font = { bold: true, size: 14, color: { argb: teal } };
+  titleCell.alignment = { horizontal: 'right', vertical: 'middle' };
+  ws.getRow(1).height = 26;
+
+  const head = ws.getRow(3);
+  head.values = EXPORT_COLUMNS.map((c) => c.header);
+  head.height = 32;
+  head.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: teal } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    cell.border = borders;
+  });
+
+  exportRows(rows, today).forEach((values, i) => {
+    const row = ws.getRow(4 + i);
+    values.forEach((v, j) => {
+      const col = EXPORT_COLUMNS[j];
+      const cell = row.getCell(j + 1);
+      if (v === null || v === '') cell.value = null;
+      else if (col.kind === 'date') cell.value = new Date(`${v}T00:00:00Z`);
+      else cell.value = v;
+      if (col.kind === 'date') cell.numFmt = 'yyyy-mm-dd';
+      if (col.kind === 'money') cell.numFmt = '#,##0';
+      cell.alignment = {
+        horizontal: col.kind === 'text' || col.kind === 'date' || col.kind === 'number' || col.kind === 'money' ? 'center' : 'right',
+        vertical: 'top',
+        wrapText: col.kind === 'wrap',
+      };
+      cell.border = borders;
+      if (i % 2 === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+    });
+    const stage = String(values[5] ?? '');
+    if (STAGE_FILL[stage]) row.getCell(6).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: STAGE_FILL[stage] } };
+    row.getCell(2).font = { bold: true };
+  });
+  ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3 + rows.length, column: EXPORT_COLUMNS.length } };
+
+  const items = book.addWorksheet('الأصناف', { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
+  items.columns = [
+    { header: 'الكود', width: 9 },
+    { header: 'الاسم', width: 26 },
+    { header: 'الصنف', width: 40 },
+    { header: 'اشتراه كام مرة (سنة)', width: 14 },
+  ];
+  items.getRow(1).eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: teal } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  });
+  const itemRows = exportItemRows(rows);
+  itemRows.forEach((r) => items.addRow(r));
+  items.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1 + itemRows.length, column: 4 } };
+  return book;
+}
+
+export async function downloadCustomersExcel(rows: ExportCustomer[], title: string, today: string): Promise<void> {
+  const book = await buildCustomersWorkbook(rows, title, today);
+  const buffer = await book.xlsx.writeBuffer();
+  const blob = new Blob([buffer as ArrayBuffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${title.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'عملاء'} ${today}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

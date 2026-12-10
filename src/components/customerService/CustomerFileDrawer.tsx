@@ -24,6 +24,7 @@ import {
   type VoiceKind,
 } from '@/lib/customerServiceTasks/customerFile';
 import { cairoToday } from '@/lib/evaluationLab/reviewSamples';
+import { cleanCustomerName } from '@/lib/customerServiceTasks/tasks';
 
 // ملف العميل: صفحة واحدة فيها كل حاجة عنه. فوق: حالته وأرقامه. تحت ٣ أقسام (صاحب الصيدلية 2026-12-10):
 // المتابعات (كل اللي اتقال واتعمل معاه بالتاريخ)، الفواتير (كل فاتورة وأصنافها)، والأصناف (كل صنف اشتراه كام مرة).
@@ -312,7 +313,7 @@ export default function CustomerFileDrawer({
       >
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h2 className="text-lg font-black">{p?.name ?? `عميل ${code}`}</h2>
+            <h2 className="text-lg font-black">{p?.name ? cleanCustomerName(p.name, code) : `عميل ${code}`}</h2>
             <div className="text-xs font-bold opacity-70">
               كود {code} · {branch.replace('فرع ', '')}
               {phone ? ` · ${phone}` : ''}

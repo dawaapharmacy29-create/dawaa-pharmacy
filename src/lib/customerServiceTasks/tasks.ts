@@ -166,19 +166,31 @@ export function sheetSectionOf(task: {
  * "300P", the customer code repeated in the name, the branch letter «ش», "%" and trailing dots).
  */
 export function cleanCustomerName(name: string, code?: string | null): string {
+  // الفروع بتكتب جنب الاسم علامات حسابات مش جزء منه (صاحب الصيدلية 2026-12-10 «نظفها»):
+  // «ش» وكود العميل، وحد السعر بكل أشكاله (P(200) و(P 500) و*P200* و(P450 من غير قفلة و300P)،
+  // وفئة الخصم («10 %»)، و«DISC» و«VIP». الكلام اللي بين قوسين بالعربي (زي «م السروجي») بيفضل.
   let n = String(name ?? '');
-  n = n.replace(
-    /\(\s*[pP]\s*\d+\s*\)|\(\s*\d+\s*[pP]\s*\)|[pP]\s*\(\s*\d+\s*\)|\b[pP]\s?\d+\b|\d+\s?[pP]\b(?!\s*\()/g,
-    ' '
-  );
-  // فئة الخصم في الاسم («(10 %)» أو «5%») مش جزء من الاسم.
-  n = n.replace(/\(?\s*\d+(?:\.\d+)?\s*%\s*\)?/g, ' ');
   const c = String(code ?? '').trim();
   if (/^\d+$/.test(c)) n = n.replace(new RegExp(`(^|\\D)${c}(?=\\D|$)`, 'g'), '$1 ');
-  n = n.replace(/[()%]/g, ' ').replace(/(^|\s)ش(?=[\s.]|$)/g, '$1');
+  n = n
+    .replace(/\b(?:V\s*I\s*P|p[o0]ints?|DIS|DAWAA)\b(?:\s*\d+\b)?/gi, ' ')
+    .replace(/[*(]*\s*\b(?:DISC|VIP)(?![A-OQ-Za-oq-z])\s*[*)]*(?:\s*\d+\b)?/gi, ' ')
+    .replace(/\*?\(?\s*[pP]\s*\(?\s*\d+\s*\)?\s*\*?/g, ' ')
+    .replace(/\(?\s*\d+\s*[pP](?![A-Za-z])\s*\)?/g, ' ')
+    .replace(/[pP]\s*\[\s*\d+\s*\]?/g, ' ')
+    .replace(/\(\s*\d+\s*\)\s*(?:[pP](?![A-Za-z]))?/g, ' ')
+    .replace(/\(?\s*\d+(?:\.\d+)?\s*%\s*\)?|%\s*\d*/g, ' ')
+    .replace(/(?<![\u0600-\u06FF])ش(?![\u0600-\u06FF])/g, ' ')
+    .replace(/\(\s*\)/g, ' ')
+    .replace(/[*+]/g, ' ')
+    .replace(/(^|\s)0+(?=\s|$)/g, ' ');
+  // قوس مفتوح من غير قفلة أو العكس بيتشال؛ القوس الكامل بيتظبط «(م السروجي )» ← «(م السروجي)».
+  n = n.replace(/\(\s*([^()]*?)\s*\)/g, '\u0001$1\u0002').replace(/[()]/g, ' ').replace(/\u0001/g, '(').replace(/\u0002/g, ')');
   n = n
     .replace(/\s+/g, ' ')
-    .replace(/[.\s]+$/, '')
+    .replace(/\s+\)/g, ')')
+    .replace(/^[.\s-]+|[.\s-]+$/g, '')
+    .replace(/\s*\.\s*$/, '')
     .trim();
   // اسم اتحفظ كرقم (زي 6.66666666666666e+24) مالوش معنى للموظفة: نكتب «عميل» وكوده.
   if (/\d/.test(n) && /^[\d.,+\-eE\s]+$/.test(n)) return c ? `عميل كود ${c}` : 'عميل من غير اسم';

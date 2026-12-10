@@ -223,7 +223,7 @@ describe('sheet helpers', () => {
     expect(cleanCustomerName('كريم محمد ش 17635 (P200 )', '17635')).toBe('كريم محمد');
     expect(cleanCustomerName('محمد يحيى ش 17886 P(150)', '17886')).toBe('محمد يحيى');
     expect(cleanCustomerName('ناهد محمد (10 %)', '1213')).toBe('ناهد محمد');
-    expect(cleanCustomerName('احمد ش (P1350) (VIP )% 5', '')).toBe('احمد VIP 5');
+    expect(cleanCustomerName('احمد ش (P1350) (VIP )% 5', '')).toBe('احمد');
     expect(cleanCustomerName('بسنت ابو العزP250', '18671')).toBe('بسنت ابو العز');
     expect(cleanCustomerName('جودي ايمن300P', '5044')).toBe('جودي ايمن');
     expect(cleanCustomerName('د امل حسن(500p)', '3821')).toBe('د امل حسن');
@@ -232,6 +232,16 @@ describe('sheet helpers', () => {
     expect(cleanCustomerName('منى محمد.', '19677')).toBe('منى محمد');
     expect(cleanCustomerName('احمد راغب ش.P(100)', '1200')).toBe('احمد راغب');
     expect(cleanCustomerName('19676', '19676')).toBe('19676');
+    expect(cleanCustomerName('عبد الرحمن هشام توفيق ش 10001 (P450', '10001')).toBe('عبد الرحمن هشام توفيق');
+    expect(cleanCustomerName('عزت منصور ش P(200)', '10102')).toBe('عزت منصور');
+    expect(cleanCustomerName('حسن علي الدين (م السروجي)ش( DISC)', '11780')).toBe('حسن علي الدين (م السروجي)');
+    expect(cleanCustomerName('استاذ احمد (م السروجي )ش*DISC*', '12770')).toBe('استاذ احمد (م السروجي)');
+    expect(cleanCustomerName('سامح الرشيدى ش+ *P200*', '13975')).toBe('سامح الرشيدى');
+    expect(cleanCustomerName('د عمرو ابو المجد ش.(P 450)', '12844')).toBe('د عمرو ابو المجد');
+    expect(cleanCustomerName('د نورهان مصطفى ش(P1350)', '9424')).toBe('د نورهان مصطفى');
+    expect(cleanCustomerName('احمد VIP 5', '8551')).toBe('احمد');
+    expect(cleanCustomerName('ولاء الشحات 2840', '2840')).toBe('ولاء الشحات');
+    expect(cleanCustomerName('مدام شيماء', '1')).toBe('مدام شيماء');
   });
 
   it('turns an Egyptian mobile into a WhatsApp number and rejects the rest', () => {
