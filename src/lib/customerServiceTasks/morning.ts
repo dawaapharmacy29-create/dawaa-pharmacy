@@ -5,8 +5,9 @@ import { compareTransferLines } from '@/lib/purchaseReview/invoiceLines';
 // وتقرير أخطاء التسجيل للمدير العام بس. الربط التلقائي بين الشراء والبيع في التحويلات هنا (pairTransfers) عشان يتختبر.
 
 export const PURCHASE_PROBLEMS = {
-  qty: 'الكمية أو الرصيد',
-  price: 'السعر',
+  qty: 'الكمية (فرق، أو الفاتورة متدخلة على مرتين)',
+  sale_price: 'سعر البيع مش متراجع (الفاتورة فيها سعر جديد)',
+  price: 'سعر الشراء',
   wrong_supplier: 'مورد غلط',
   serial: 'رقم الفاتورة أو المسلسل غلط/ناقص',
   wrong_store: 'مخزن أو فرع غلط',
@@ -24,6 +25,14 @@ export const TRANSFER_PROBLEMS = {
 } as const;
 export type TransferProblem = keyof typeof TRANSFER_PROBLEMS;
 
+// الخصم على الدكتور بيبقى على الكمية وسعر البيع بس، ومبلغه ثابت (قرار صاحب الصيدلية ١٠/١٢). باقي المشاكل بتتسجل
+// للمتابعة ومالهاش خصم.
+export const DEDUCTIBLE_PROBLEMS = ['qty', 'sale_price'] as const;
+export const DEDUCTION_AMOUNT = 50;
+export function isDeductible(problems: readonly string[]): boolean {
+  return problems.some((key) => (DEDUCTIBLE_PROBLEMS as readonly string[]).includes(key));
+}
+
 export function problemLabel(key: string): string {
   return (
     (PURCHASE_PROBLEMS as Record<string, string>)[key] ??
@@ -35,6 +44,7 @@ export function problemLabel(key: string): string {
 /** What she corrected on the invoice; only the fields she changed are kept. */
 export type PurchaseFix = {
   quantity_items?: string[];
+  sale_price_items?: string[];
   supplier_code?: string;
   supplier_name?: string;
   serial?: string;
@@ -164,8 +174,9 @@ const ERRORS: Record<string, string> = {
   unknown_invoice: 'الفاتورة مش موجودة',
   unknown_sale: 'رقم فاتورة البيع ده مش موجود في الفرع التاني',
   empty_fix: 'اكتبي التعديل الأول',
-  quantity_deduction_only: 'الخصم متاح لأخطاء الكمية فقط',
-  invalid_amount: 'اختار ٢٥ أو ٥٠ أو ١٠٠ جنيه',
+  quantity_deduction_only: 'الخصم متاح لأخطاء الكمية وسعر البيع بس',
+  quantity_or_sale_price_only: 'الخصم متاح لأخطاء الكمية وسعر البيع بس',
+  invalid_amount: 'الخصم ٥٠ جنيه ثابتة',
   no_problem: 'اختاري نوع المشكلة',
   pair_required: 'عشان تقولي «مطابق» لازم يكون فيه شراء وبيع مربوطين',
   sale_already_paired: 'فاتورة البيع دي مربوطة بفاتورة شراء خلاص',
