@@ -111,7 +111,7 @@ export const SHEET_SECTIONS: Array<{
   {
     key: 'incubation',
     title: 'عملاء الحضانة (بنرجّعهم بعرض)',
-    todo: 'اعرض العرض المكتوب في «المطلوب منك»، واسأل ليه قلّ أو بطّل، واختار السبب (سافر، العلاج خلص، صيدلية تانية، الأسعار…).',
+    todo: 'اعرض العرض المكتوب في «المطلوب منك»، واسأل ليه قلّ أو بطّل، واكتب السبب في الملاحظة (سافر، العلاج خلص، صيدلية تانية، الأسعار…).',
     say: 'وحشتنا يا فندم، معاك خدمة عملاء صيدليات دواء. حبينا نطمّن على حضرتك، وعاملين لحضرتك عرض خاص الشهر ده…',
   },
   {
@@ -264,6 +264,24 @@ export const REACH_CHOICES = choices([
   ['phone_off', 'التليفون مقفول'],
   ['wrong_number', 'الرقم غلط'],
 ]);
+/**
+ * «رد؟» in the sheet: the reach, plus «مردش وبعتله واتساب», saved as no answer over WhatsApp. A message without an
+ * answer is an attempt: it comes back after two days, up to three tries (dawaa_cs_task_next_date_v1).
+ */
+export const SHEET_REACH_CHOICES = choices([
+  ['answered', 'رد'],
+  ['no_answer', 'مردش'],
+  ['messaged', 'مردش وبعتله واتساب'],
+  ['busy', 'مشغول - كلمني بعدين'],
+  ['phone_off', 'التليفون مقفول'],
+  ['wrong_number', 'الرقم غلط'],
+]);
+/** What a saved task shows in the sheet's «رد؟». */
+export function sheetReachLabel(reach: string | null | undefined, channel: string | null | undefined): string {
+  if (reach && !['answered', 'wrong_number'].includes(reach) && (channel === 'whatsapp' || channel === 'both'))
+    return 'مردش وبعتله واتساب';
+  return choiceLabel(REACH_CHOICES, reach) ?? '';
+}
 export const OUTCOME_CHOICES = choices([
   ['satisfied', 'تمام وراضي'],
   ['will_buy', 'هيشتري أو هيعدّي على الفرع'],
@@ -408,7 +426,7 @@ export function readTaskSheets(
       if (!id || (!raw.reach && !raw.outcome)) return;
       const code = {
         channel: raw.channel ? choiceCode(CHANNEL_CHOICES, raw.channel) : null,
-        reach: raw.reach ? choiceCode(REACH_CHOICES, raw.reach) : null,
+        reach: raw.reach ? choiceCode(SHEET_REACH_CHOICES, raw.reach) : null,
         outcome: raw.outcome ? choiceCode(OUTCOME_CHOICES, raw.outcome) : null,
         reason: raw.reason ? choiceCode(REASON_CHOICES, raw.reason) : null,
         followup: raw.followup ? choiceCode(FOLLOWUP_CHOICES, raw.followup) : null,
@@ -421,14 +439,16 @@ export function readTaskSheets(
         flag(i, unknown.map((k) => `«${raw[k]}» مش من القايمة`).join('، '));
         return;
       }
-      const reach = code.reach ?? 'answered';
+      // «مردش وبعتله واتساب» = مردش بالواتساب. الشيت الجديد مافيهوش «اتواصلت إزاي»، فغير كده مكالمة.
+      const messaged = code.reach === 'messaged';
+      const reach = messaged ? 'no_answer' : (code.reach ?? 'answered');
       if (reach !== 'answered' && code.outcome)
         flag(i, 'النتيجة بتتسجل بس لو العميل رد؛ اتسجل «' + raw.reach + '»');
-      if (code.outcome === 'complaint' && !code.reason)
+      if (c.reason >= 0 && code.outcome === 'complaint' && !code.reason)
         flag(i, 'الشكوى اتسجلت من غير سبب؛ اختار السبب المرة الجاية');
       updates.push({
         id,
-        channel: code.channel,
+        channel: messaged ? 'whatsapp' : (code.channel ?? (c.channel >= 0 ? null : 'call')),
         reach,
         outcome: reach === 'answered' ? code.outcome : null,
         reason_code: code.reason,

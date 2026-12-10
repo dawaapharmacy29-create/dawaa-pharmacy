@@ -130,17 +130,15 @@ describe('workbook round trip', () => {
     expect(ws.getCell(7, at('ليه بنكلّمه')).value).toBe('أول فاتورة');
     expect(ws.getCell(7, at('آخر شرا')).value).toBe('يوم 20/11 بـ 600 ج\nمتوسط فاتورته 492 ج');
     expect(ws.getCell(7, at('آخر متابعة')).value).toBe('أول مرة نكلّمه');
-    // every answer except the note is a dropdown
-    for (const name of ['اتواصلت إزاي', 'رد؟', 'النتيجة', 'السبب', 'المتابعة الجاية', 'العرض']) {
+    // three answers: «رد؟» and «النتيجة» are dropdowns; «العرض» shows only with incubation calls
+    for (const name of ['اتواصلت إزاي', 'السبب', 'المتابعة الجاية', 'العرض']) expect(at(name)).toBe(-1);
+    for (const name of ['رد؟', 'النتيجة']) {
       const v = ws.getCell(7, at(name)).dataValidation;
       expect(v?.type).toBe('list');
       expect(String(v?.formulae?.[0]).length).toBeLessThan(255);
     }
-    ws.getCell(7, at('اتواصلت إزاي')).value = 'مكالمة';
     ws.getCell(7, at('رد؟')).value = 'رد';
     ws.getCell(7, at('النتيجة')).value = 'اتسجل واتبعتله الترحيب';
-    ws.getCell(7, at('المتابعة الجاية')).value = 'بعد أسبوع';
-    ws.getCell(7, at('العرض')).value = 'كوبون 100 ج';
     ws.getCell(7, at('اسم الصنف أو ملاحظة')).value = { richText: [{ text: 'تمام ' }, { text: 'جدا' }] };
     const cs = wb.getWorksheet(CASES_SHEET)!;
     cs.getRow(2).values = ['شكري', '777', '', '', 'د. منى', 'محتاج متابعة سكر'];
@@ -153,8 +151,7 @@ describe('workbook round trip', () => {
         reach: 'answered',
         outcome: 'registered',
         reason_code: null,
-        followup: 'week',
-        offer: 'c100',
+        followup: null,
         note: 'تمام جدا',
         next_date: null,
       },
@@ -182,6 +179,26 @@ describe('structured answers', () => {
     expect(r.updates).toEqual([
       { id: 'a', channel: 'whatsapp', reach: 'no_answer', outcome: null, reason_code: null, followup: null, note: '', next_date: null },
       { id: 'b', channel: null, reach: 'answered', outcome: 'complaint', reason_code: 'delivery_late', followup: 'tomorrow', note: 'اتأخر ساعتين', next_date: null },
+    ]);
+  });
+
+  it('reads the three-column sheet: a message without an answer is a WhatsApp attempt, the rest are calls', () => {
+    const h = ['id', '#', 'الاسم', 'رد؟', 'النتيجة', 'اسم الصنف أو ملاحظة'];
+    const r = readTaskSheets(
+      [
+        h,
+        ['a', 1, 'x', 'مردش وبعتله واتساب', '', ''],
+        ['b', 2, 'y', 'رد', 'عنده شكوى', 'التوصيل اتأخر'],
+        ['c', 3, 'z', 'مردش', '', ''],
+      ],
+      [],
+      today
+    );
+    expect(r.problems).toEqual([]);
+    expect(r.updates.map((u) => [u.id, u.channel, u.reach, u.outcome])).toEqual([
+      ['a', 'whatsapp', 'no_answer', null],
+      ['b', 'call', 'answered', 'complaint'],
+      ['c', 'call', 'no_answer', null],
     ]);
   });
 

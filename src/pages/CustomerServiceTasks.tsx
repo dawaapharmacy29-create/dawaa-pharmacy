@@ -10,6 +10,7 @@ import {
 } from '@/components/dashboard/DashboardPrimitives';
 import { cairoToday } from '@/lib/evaluationLab/reviewSamples';
 import {
+  applyDailyCap,
   buildTodayTasks,
   listTasks,
   loadSheetContext,
@@ -66,6 +67,7 @@ const LeadDashboardTab = lazy(() => import('@/components/customerService/LeadDas
 const FocusTab = lazy(() => import('@/components/customerService/FocusTab'));
 const LeadCustomersTab = lazy(() => import('@/components/customerService/LeadCustomersTab'));
 const LeadReportsTab = lazy(() => import('@/components/customerService/LeadReportsTab'));
+const MyResultsTab = lazy(() => import('@/components/customerService/MyResultsTab'));
 const CustomerFileDrawer = lazy(() => import('@/components/customerService/CustomerFileDrawer'));
 const tabFallback = (
   <div className="flex justify-center p-10">
@@ -90,7 +92,8 @@ type PageTab =
   | 'route'
   | 'board'
   | 'customers'
-  | 'reports';
+  | 'reports'
+  | 'results';
 const PAGE_TABS: PageTab[] = [
   'focus',
   'mine',
@@ -109,6 +112,7 @@ const PAGE_TABS: PageTab[] = [
   'board',
   'customers',
   'reports',
+  'results',
 ];
 
 function cycleStart(today: string): string {
@@ -213,6 +217,7 @@ export default function CustomerServiceTasks() {
   // العملاء، والفريق (الأرقام كلها في مكان واحد، وصفحات الفريق في سطر صغير تحته). الباقي مستخبي مش ممسوح.
   const leadTeamTabs: Array<{ key: PageTab; label: string }> = [
     { key: 'reports', label: 'الأرقام' },
+    { key: 'results', label: 'النتيجة' },
     { key: 'route', label: 'الجروبات' },
     { key: 'quality', label: 'العينة' },
     { key: 'mine', label: 'الشيتات' },
@@ -238,6 +243,7 @@ export default function CustomerServiceTasks() {
       : []),
     ...(csOnly ? [] : [{ key: 'files', label: 'ملفات الصبح' }]),
     { key: 'mine', label: csOnly && settings.can_manage ? 'شيت المهام' : 'الشيت' },
+    { key: 'results', label: settings.can_manage ? 'نتيجة الفريق' : 'نتيجتي' },
     { key: 'groups', label: 'الجروبات' },
     ...(csOnly
       ? []
@@ -319,6 +325,10 @@ export default function CustomerServiceTasks() {
       ) : tab === 'reports' && settings.can_manage ? (
         <Suspense fallback={tabFallback}>
           <LeadReportsTab today={today} />
+        </Suspense>
+      ) : tab === 'results' ? (
+        <Suspense fallback={tabFallback}>
+          <MyResultsTab onCompetition={() => setTab('competition')} />
         </Suspense>
       ) : tab === 'competition' ? (
         <CsCompetitionTab />
@@ -503,6 +513,8 @@ function SheetTab({
         toast.warning(e instanceof Error ? e.message : String(e));
         return null;
       });
+      // أقصى عدد مهام لكل واحدة في اليوم، بالأهم الأول (بعد العملاء اللي مش متكودين كمان).
+      await applyDailyCap().catch(() => null);
       if (uncoded) {
         const parts = [
           uncoded.added ? `${uncoded.added} عميل مش متكود من ملاحظات الفواتير` : '',
