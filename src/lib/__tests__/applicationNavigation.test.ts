@@ -203,7 +203,6 @@ describe('short menu per role', () => {
     assistantGroupsFor((permission) => permissions.includes(permission), staffId).flatMap((group) =>
       group.items.map((item) => item.path)
     );
-  const allAssistant = ASSISTANT_GROUPS.flatMap((group) => group.items.map((item) => item.path));
   const everyPermission = [
     ...new Set(ASSISTANT_GROUPS.flatMap((group) => group.items.map((item) => item.permission as string))),
   ];
@@ -273,11 +272,12 @@ describe('short menu per role', () => {
     }
   });
 
-  it('gives the reviews and invoice accuracy pages to Team Dawaa Alpha only', () => {
-    expect(allAssistant).toContain('/reviews');
+  it('keeps the reviews and invoice accuracy pages off the assistant menus (open by link)', () => {
+    // تقييم المحادثات مااتسجلش فيه حاجة من 26/11 (2026-12-10): برّه القايمة، والصفحة مفتوحة للفريق بالرابط.
     expect(assistantPaths(everyPermission)).not.toContain('/reviews');
     expect(assistantPaths(everyPermission)).not.toContain('/purchase-invoice-accuracy');
-    expect(assistantPaths(everyPermission, ALPHA)).toContain('/reviews');
+    expect(assistantPaths(everyPermission, ALPHA)).not.toContain('/reviews');
+    expect(routeExists('/reviews')).toBe(true);
     // أخطاء تسجيل الفواتير بقت في مراجعة الصبح وتروح للمدير العام، فالصفحة دي برّه قايمتهم كمان.
     expect(assistantPaths(everyPermission, ALPHA)).not.toContain('/purchase-invoice-accuracy');
     expect(routeExists('/purchase-invoice-accuracy')).toBe(true);
@@ -298,11 +298,12 @@ describe('short menu per role', () => {
       expect(assistantPaths(everyPermission)).not.toContain(path);
       expect(routeExists(path)).toBe(true);
     }
-    expect(alpha.slice(1, 5)).toEqual([
-      '/customer-service-tasks?tab=purchases',
-      '/customer-service-tasks?tab=transfers',
+    // أربعة بس (2026-12-10): الشيت، مراجعة الصبح، نتيجتي، جدولي.
+    expect(alpha).toEqual([
+      '/customer-service-tasks',
+      '/customer-service-tasks?tab=files',
       '/customer-service-tasks?tab=results',
-      '/customer-service-tasks?tab=competition',
+      '/schedule',
     ]);
     expect(assistantPaths(everyPermission)).not.toContain('/customer-service-tasks?tab=results');
     // التشيك ليست بتاعتهم في أول الشيت نفسه.
