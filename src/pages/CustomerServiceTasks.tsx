@@ -49,6 +49,7 @@ import {
   type OnboardingUpdate,
 } from '@/lib/customerServiceTasks/onboarding';
 import MorningTransfersTab from '@/components/customerService/MorningTransfersTab';
+import ReturnsFollowTab from '@/components/customerService/ReturnsFollowTab';
 import DoctorEntryErrorsTab from '@/components/customerService/DoctorEntryErrorsTab';
 import CsLeadChecklist from '@/components/customerService/CsLeadChecklist';
 import { loadQuality, type QualityTeamRow } from '@/lib/customerServiceTasks/quality';
@@ -83,6 +84,7 @@ type PageTab =
   | 'files'
   | 'purchases'
   | 'transfers'
+  | 'returns'
   | 'groups'
   | 'team'
   | 'competition'
@@ -102,6 +104,7 @@ const PAGE_TABS: PageTab[] = [
   'files',
   'purchases',
   'transfers',
+  'returns',
   'groups',
   'team',
   'competition',
@@ -164,7 +167,7 @@ export default function CustomerServiceTasks() {
   const csOnly = ['pharmacist', 'shift_supervisor_morning', 'shift_supervisor_evening'].includes(
     normalizeRole(user?.role)
   );
-  const purchaseTabs: PageTab[] = ['files', 'purchases', 'transfers'];
+  const purchaseTabs: PageTab[] = ['files', 'purchases', 'transfers', 'returns'];
   const [settings, setSettings] = useState<TaskSettings | null>(null);
   const [loadError, setLoadError] = useState('');
   // التبويب في الرابط (?tab=competition) عشان «المسابقة» في القايمة الجانبية تفتح عليه على طول.
@@ -353,6 +356,8 @@ export default function CustomerServiceTasks() {
           initialDay={reviewDay}
           initialSearch={reviewSearch}
         />
+      ) : tab === 'returns' ? (
+        <ReturnsFollowTab />
       ) : tab === 'groups' ? (
         <GroupsTab />
       ) : tab === 'conversations' && checkPermission('view_reviews') ? (

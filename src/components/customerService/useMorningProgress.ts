@@ -31,7 +31,7 @@ export function useMorningProgress() {
     try {
       const [p, t] = await Promise.all([loadPurchaseDay(null), loadTransferDay(null)]);
       setPurchases({ done: p.invoices.filter((i) => i.check).length, total: p.invoices.length });
-      setTransfers(transferProgress(pairTransfers(t.purchases, t.sales)));
+      setTransfers(transferProgress(pairTransfers(t.purchases, t.sales, t)));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setPurchases({ done: 0, total: 0 });

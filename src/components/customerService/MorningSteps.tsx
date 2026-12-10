@@ -5,7 +5,7 @@ import { isMorningDone, useMorningProgress, type MorningCount } from './useMorni
 // «مراجعة الصبح» (صاحب الصيدلية 2026-12-10): ملفات الصبح والجروبات وفواتير امبارح والتحويلات خطوات في صفحة واحدة
 // بالترتيب، بدل ما كل واحدة رابط لوحدها في القايمة. كل خطوة بتقول وصلت لفين.
 
-export type MorningStepKey = 'files' | 'groups' | 'purchases' | 'transfers' | 'conversations';
+export type MorningStepKey = 'files' | 'groups' | 'purchases' | 'transfers' | 'returns' | 'conversations';
 
 export function morningSteps(canReviewConversations: boolean): Array<{ key: MorningStepKey; label: string }> {
   return [
@@ -13,6 +13,7 @@ export function morningSteps(canReviewConversations: boolean): Array<{ key: Morn
     { key: 'groups', label: 'الجروبات' },
     { key: 'purchases', label: 'فواتير امبارح' },
     { key: 'transfers', label: 'التحويلات' },
+    { key: 'returns', label: 'المرتجعات' },
     ...(canReviewConversations ? [{ key: 'conversations' as const, label: 'المحادثات' }] : []),
   ];
 }

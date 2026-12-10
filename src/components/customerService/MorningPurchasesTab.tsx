@@ -87,20 +87,28 @@ export function ProblemPicker<K extends string>({
   options,
   value,
   onChange,
+  locked = [],
+  lockedTitle,
 }: {
   options: Record<K, string>;
   value: string[];
   onChange: (v: string[]) => void;
+  /** Options that can't be picked here (a deduction the numbers don't prove). */
+  locked?: string[];
+  lockedTitle?: string;
 }) {
   return (
     <div className="flex flex-wrap gap-2">
       {(Object.keys(options) as K[]).map((k) => {
         const on = value.includes(k);
+        const off = locked.includes(k) && !on;
         return (
           <button
             key={k}
             type="button"
-            className={on ? 'btn-primary !px-2 !py-1 text-xs' : 'btn-secondary !px-2 !py-1 text-xs'}
+            disabled={off}
+            title={off ? lockedTitle : undefined}
+            className={`${on ? 'btn-primary' : 'btn-secondary'} !px-2 !py-1 text-xs ${off ? 'opacity-40' : ''}`}
             onClick={() => onChange(on ? value.filter((x) => x !== k) : [...value, k])}
           >
             {options[k]}

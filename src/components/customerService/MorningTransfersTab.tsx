@@ -23,6 +23,9 @@ import {
   pairSales,
   transferIssues,
   transferUnitOnly,
+  transferDoubts,
+  confirmedDeductions,
+  DEDUCTIBLE_PROBLEMS,
   withTransferCheck,
   type TransferCheck,
   type TransferDay,
@@ -34,7 +37,7 @@ import {
 import { BranchPicker, ProblemPicker } from './MorningPurchasesTab';
 import TransferLinesCompare from './TransferLinesCompare';
 import TransferAccuracyReport from './TransferAccuracyReport';
-import TransferReturns from './TransferReturns';
+import ReturnsFollowTab from './ReturnsFollowTab';
 
 // الخطوة التانية: التحويلات اللي دخلت فرعها. التحويل عندنا فاتورة بيع في الفرع اللي بعت (لعميل الفرع ده)
 // وفاتورة شراء في الفرع ده من مورد الفرع التاني. الصفحة بتربطهم تلقائي، والبنت تأكد أو تربط بإيدها أو تسجل المشكلة.
@@ -57,6 +60,7 @@ const HOW: Record<TransferPair['how'], string> = {
   split_codes: 'بيع واحد على أكتر من شراء',
   multi_sale: 'شراء واحد على أكتر من بيع',
   value: 'نفس القيمة',
+  late: 'نفس الأصناف (الشراء اتسجل متأخر)',
 };
 
 type View = 'review' | 'done' | 'all';
@@ -137,11 +141,13 @@ export default function MorningTransfersTab({ initialBranch = null, initialDay =
     [me]
   );
 
-  const pairing = useMemo(() => (day ? pairTransfers(day.purchases, day.sales) : null), [day]);
+  const pairing = useMemo(() => (day ? pairTransfers(day.purchases, day.sales, day) : null), [day]);
   const rows = useMemo(
     () =>
       (pairing?.pairs ?? []).map((p) => ({ p, issues: transferIssues(p), unitOnly: transferUnitOnly(p), saved: pairSaved(p),
         hasDetails: pairPurchases(p).every((purchase) => purchase.lines.length > 0) && p.sale.items.length > 0,
+        doubts: pairing ? transferDoubts(p, pairing) : [],
+        deductible: pairing ? confirmedDeductions(p, pairing) : [],
       })),
     [pairing]
   );
@@ -353,6 +359,11 @@ export default function MorningTransfersTab({ initialBranch = null, initialDay =
             branch={day.branch}
             day={day.day}
             salesOnly={pairing.salesOnly}
+            deductible={
+              editing.kind === 'pair'
+                ? (rows.find(({ p }) => p.purchase === editing.purchase)?.deductible ?? [])
+                : []
+            }
             onClose={() => setEditing(null)}
             onSaved={(s) => {
               setEditing(null);
@@ -384,11 +395,12 @@ export default function MorningTransfersTab({ initialBranch = null, initialDay =
             subtitle="الكمية والكود والصنف الناقص الأول. فرق الفلوس بيظهر بس لو أكتر من ٥٠ ج"
           />
           <div className="mt-2 space-y-2">
-            {shownPairs.map(({ p, issues, unitOnly, saved, hasDetails }) => (
+            {shownPairs.map(({ p, issues, unitOnly, saved, hasDetails, doubts }) => (
               <PairCard
                 key={`${p.purchase.store}:${p.purchase.serial}`}
                 p={p}
                 issues={issues}
+                doubts={doubts}
                 unitOnly={unitOnly}
                 saved={saved}
                 hasDetails={hasDetails}
@@ -477,11 +489,32 @@ export default function MorningTransfersTab({ initialBranch = null, initialDay =
         </Panel>
       ) : null}
 
+      {pairing.returned.purchases.length || pairing.returned.sales.length ? (
+        <Panel>
+          <SectionTitle
+            title="اترجعت بالكامل (مش محتاجة مراجعة هنا)"
+            subtitle="التحويل اتعمل عليه مرتجع على كل أصنافه، فمش بيتحسب «ملهوش بيع» ولا «ملهوش شراء». متابعته في صفحة المرتجعات."
+          />
+          <ul className="mt-2 space-y-1 text-xs">
+            {pairing.returned.purchases.map((p) => (
+              <li key={`p:${p.serial}`} className="rounded-lg bg-[var(--dawaa-theme-soft)] px-2 py-1 font-bold">
+                شراء مسلسل {p.serial} · {(p.returned ?? []).map((l) => l.name).join('، ')} · {fmtTime(p.invoice_at)}
+              </li>
+            ))}
+            {pairing.returned.sales.map((s) => (
+              <li key={`s:${s.invoice}`} className="rounded-lg bg-[var(--dawaa-theme-soft)] px-2 py-1 font-bold">
+                بيع فاتورة {s.invoice} · {(s.returned ?? []).map((l) => l.name).join('، ')} · {fmtTime(s.at)}
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
+
       {showReturns ? (
-        <TransferReturns branch={day?.branch ?? branch} />
+        <ReturnsFollowTab />
       ) : (
         <button className="btn-secondary w-full" onClick={() => setShowReturns(true)}>
-          مرتجعات التحويلات
+          المرتجعات ومتابعتها
         </button>
       )}
 
@@ -510,6 +543,7 @@ const ISSUE_TONE: Record<TransferIssue['kind'], string> = {
 function PairCard({
   p,
   issues,
+  doubts,
   unitOnly,
   saved,
   hasDetails,
@@ -519,6 +553,7 @@ function PairCard({
 }: {
   p: TransferPair;
   issues: TransferIssue[];
+  doubts: string[];
   unitOnly: boolean;
   saved: boolean;
   hasDetails: boolean;
@@ -543,8 +578,14 @@ function PairCard({
             className={`rounded-full px-2 py-0.5 font-black ${ISSUE_TONE[x.kind]}`}
           >
             {x.label}
+            {doubts.length && (x.kind === 'qty' || x.kind === 'code' || x.kind === 'missing') ? ' (محتاج تأكيد)' : ''}
           </span>
         ))}
+        {lateHours(p) ? (
+          <span className="rounded-full bg-[var(--dawaa-theme-soft)] px-2 py-0.5 font-bold">
+            الشراء اتسجل بعد البيع بـ {lateHours(p)} ساعة
+          </span>
+        ) : null}
         {!issues.length && hasDetails ? (
           <span className="rounded-full bg-[var(--dawaa-theme-soft)] px-2 py-0.5 font-black text-[var(--dawaa-status-success-text)]">
             مطابق
@@ -588,6 +629,16 @@ function PairCard({
         <SaleCard s={p.sale} compact={all.every((x) => x.lines.length > 0)} />
       </div>
       <TransferLinesCompare purchases={all} sale={p.sale} onlyIssues={issues.length > 0} />
+      {doubts.length ? (
+        <div className="mt-2 rounded-xl border border-dashed border-[var(--dawaa-status-warning-text,#b45309)] p-2 text-xs font-bold">
+          <div className="font-black">المشكلة دي لسه مش مؤكدة، فمش هيتسجل عليها خصم:</div>
+          <ul className="mt-1 list-disc pr-4">
+            {doubts.map((d) => (
+              <li key={d}>{d}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {!hasDetails || issues.length ? (
         <p className="mt-2 text-xs opacity-75">
           {issues.some((x) => x.kind === 'split')
@@ -612,6 +663,13 @@ function PairCard({
       </div>
     </div>
   );
+}
+
+/** Hours between the sale and a purchase entered over twelve hours after it. */
+function lateHours(p: TransferPair): number {
+  const last = Math.max(...pairPurchases(p).map((x) => new Date(x.invoice_at).getTime()));
+  const h = Math.round((last - new Date(p.sale.at).getTime()) / 3600000);
+  return h >= 12 ? h : 0;
 }
 
 function PurchaseCard({ p }: { p: TransferPurchase }) {
@@ -671,6 +729,7 @@ function TransferForm({
   branch,
   day,
   salesOnly,
+  deductible,
   onClose,
   onSaved,
 }: {
@@ -678,6 +737,8 @@ function TransferForm({
   branch: string;
   day: string;
   salesOnly: TransferSale[];
+  /** The deductible problems the numbers prove on this pair; the others with a deduction can't be picked. */
+  deductible: string[];
   onClose: () => void;
   onSaved: (saved: TransferSaved) => void;
 }) {
@@ -694,10 +755,12 @@ function TransferForm({
         : '';
   const existing = purchase?.check ?? (editing.kind === 'sale' ? editing.sale.check : null);
   const [sale, setSale] = useState(initialSale);
+  const locked = (DEDUCTIBLE_PROBLEMS as readonly string[]).filter((k) => !deductible.includes(k));
   const [problems, setProblems] = useState<string[]>(
-    existing?.problems?.length
+    (existing?.problems?.length
       ? existing.problems
       : editing.kind === 'sale' ? ['no_purchase'] : split ? ['split_entry'] : []
+    ).filter((k) => !locked.includes(k))
   );
   const [note, setNote] = useState(existing?.note ?? '');
   const [saving, setSaving] = useState(false);
@@ -804,8 +867,24 @@ function TransferForm({
       <div>
         <span className="text-xs font-bold">المشكلة</span>
         <div className="mt-1">
-          <ProblemPicker options={TRANSFER_PROBLEMS} value={problems} onChange={setProblems} />
+          <ProblemPicker
+            options={TRANSFER_PROBLEMS}
+            value={problems}
+            onChange={setProblems}
+            locked={locked}
+            lockedTitle="الأرقام مش مثبتاها، فمفيش خصم. لو متأكدة اختاري «حاجة تانية» واكتبي السبب."
+          />
         </div>
+        {locked.length < DEDUCTIBLE_PROBLEMS.length ? (
+          <p className="mt-1 text-[11px] font-bold opacity-75">
+            الخصم ٥٠ ج بيتسجل على اللي الأرقام مثبتاه بس:{' '}
+            {deductible.map((k) => TRANSFER_PROBLEMS[k as keyof typeof TRANSFER_PROBLEMS]).join('، ')}.
+          </p>
+        ) : (
+          <p className="mt-1 text-[11px] font-bold opacity-75">
+            مفيش خصم هنا: الأرقام مش مثبتة غلط في التسجيل. المشكلة بتتسجل للمتابعة بس.
+          </p>
+        )}
       </div>
       <label className="block text-xs font-bold">
         ملاحظة (اختياري)
