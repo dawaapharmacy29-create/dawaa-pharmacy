@@ -137,3 +137,66 @@ export function daysAgo(day: string | null, today: string): string {
   if (d === 1) return 'امبارح';
   return `من ${d} يوم`;
 }
+
+// ── فواتيره وأصنافه (صاحب الصيدلية 2026-12-10): آخر سنة في الفرعين، من dawaa_cs_customer_history_v1. ──
+
+export type HistoryInvoice = { day: string; branch: string; number: string; amount: number; seller: string | null };
+export type HistoryLine = { day: string; branch: string; number: string; name: string; qty: number; value: number };
+export type HistoryLeadFollowup = {
+  at: string;
+  branch: string;
+  reach: string;
+  outcome: string | null;
+  note: string | null;
+  next_on: string | null;
+  staff: string | null;
+};
+export type CustomerHistory = {
+  invoices: HistoryInvoice[];
+  lines: HistoryLine[];
+  lead_followups: HistoryLeadFollowup[];
+};
+
+export async function loadCustomerHistory(code: string): Promise<CustomerHistory> {
+  const { data, error } = await supabase.rpc('dawaa_cs_customer_history_v1', { p_code: code });
+  if (error) throw new Error(error.message);
+  const d = (data ?? {}) as Partial<CustomerHistory>;
+  return { invoices: d.invoices ?? [], lines: d.lines ?? [], lead_followups: d.lead_followups ?? [] };
+}
+
+/** التوصيل والخدمات مش أصناف. */
+export const isServiceLine = (name: string) => /(توصيل|خدمة|delivery)/i.test(name);
+
+/** Each invoice with its item lines (matched by branch, number and day), newest first. */
+export function invoicesWithItems(h: CustomerHistory): Array<HistoryInvoice & { items: HistoryLine[] }> {
+  const byKey = new Map<string, HistoryLine[]>();
+  for (const l of h.lines) {
+    const k = `${l.branch}|${l.number}|${l.day}`;
+    byKey.set(k, [...(byKey.get(k) ?? []), l]);
+  }
+  return h.invoices.map((inv) => ({
+    ...inv,
+    items: (byKey.get(`${inv.branch}|${inv.number}|${inv.day}`) ?? []).filter((l) => !isServiceLine(l.name)),
+  }));
+}
+
+export type ItemSummary = { name: string; times: number; qty: number; value: number; first: string; last: string };
+
+/** One row per product (case and spaces ignored): how many invoices, how many pieces, how much, first and last day. */
+export function summarizeItems(lines: HistoryLine[]): ItemSummary[] {
+  const map = new Map<string, ItemSummary & { invoices: Set<string> }>();
+  for (const l of lines) {
+    if (!l.name || isServiceLine(l.name)) continue;
+    const k = l.name.trim().replace(/\s+/g, ' ').toUpperCase();
+    const row = map.get(k) ?? { name: l.name.trim(), times: 0, qty: 0, value: 0, first: l.day, last: l.day, invoices: new Set() };
+    row.invoices.add(`${l.branch}|${l.number}|${l.day}`);
+    row.qty += Number(l.qty) || 0;
+    row.value += Number(l.value) || 0;
+    if (l.day < row.first) row.first = l.day;
+    if (l.day > row.last) row.last = l.day;
+    map.set(k, row);
+  }
+  return [...map.values()]
+    .map(({ invoices, ...r }) => ({ ...r, times: invoices.size }))
+    .sort((a, b) => b.times - a.times || b.last.localeCompare(a.last));
+}

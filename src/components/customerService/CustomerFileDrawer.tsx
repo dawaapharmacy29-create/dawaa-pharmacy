@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, MessageCircle, Phone, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,14 +14,20 @@ import {
   addCustomerVoice,
   closeCustomerVoice,
   daysAgo,
+  invoicesWithItems,
   loadCustomerFile,
+  loadCustomerHistory,
+  summarizeItems,
   type CustomerFile,
+  type CustomerHistory,
   type CustomerVoice,
   type VoiceKind,
 } from '@/lib/customerServiceTasks/customerFile';
 import { cairoToday } from '@/lib/evaluationLab/reviewSamples';
 
-// ملف العميل: صفحة واحدة فيها كل حاجة عنه. أهم حاجة فوق (حالته وليه)، والتاريخ الطويل مقفول تحت.
+// ملف العميل: صفحة واحدة فيها كل حاجة عنه. فوق: حالته وأرقامه. تحت ٣ أقسام (صاحب الصيدلية 2026-12-10):
+// المتابعات (كل اللي اتقال واتعمل معاه بالتاريخ)، الفواتير (كل فاتورة وأصنافها)، والأصناف (كل صنف اشتراه كام مرة).
+// الفواتير والأصناف من الفرعين لأن الكود واحد فيهم.
 
 const money = (n: number | null | undefined) =>
   n == null ? '—' : `${Math.round(n).toLocaleString('ar-EG')} ج`;
@@ -31,6 +37,98 @@ function Fact({ label, value }: { label: string; value: string }) {
     <div className="rounded-xl bg-[var(--dawaa-theme-surface)] p-2 text-center">
       <div className="text-[11px] font-bold opacity-70">{label}</div>
       <div className="text-sm font-black">{value}</div>
+    </div>
+  );
+}
+
+type Tab = 'followups' | 'invoices' | 'items';
+
+type TimelineRow = { day: string; who: string; what: string; note: string | null; lead?: boolean };
+
+function Timeline({ rows }: { rows: TimelineRow[] }) {
+  if (!rows.length) return <p className="text-xs opacity-70">لسه محدش اتكلم معاه.</p>;
+  return (
+    <ul>
+      {rows.map((r, i) => (
+        <li key={`${r.day}-${i}`} className="flex gap-3 border-t border-[var(--dawaa-theme-border)] py-2 text-sm first:border-t-0">
+          <span className="w-20 shrink-0 text-xs font-black opacity-70">{r.day}</span>
+          <div className="min-w-0">
+            <div className="font-bold">
+              {r.what}
+              <span className={`mr-2 text-xs ${r.lead ? 'font-black' : 'opacity-70'}`}>{r.who}</span>
+            </div>
+            {r.note ? <div className="text-xs leading-5 opacity-80">{r.note}</div> : null}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Invoices({ history }: { history: CustomerHistory }) {
+  const list = useMemo(() => invoicesWithItems(history), [history]);
+  if (!list.length) return <p className="text-xs opacity-70">مفيش فواتير في آخر سنة.</p>;
+  const branches = new Set(list.map((i) => i.branch));
+  return (
+    <ul className="space-y-2">
+      {list.map((inv) => (
+        <li key={`${inv.branch}|${inv.number}|${inv.day}`} className="rounded-xl bg-[var(--dawaa-theme-surface)] p-2">
+          <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+            <span className="font-black">{inv.day}</span>
+            <span className="font-black">{money(inv.amount)}</span>
+            <span className="text-xs opacity-70">
+              {inv.seller ?? ''}
+              {branches.size > 1 ? ` · ${inv.branch.replace('فرع ', '')}` : ''} · فاتورة {inv.number}
+            </span>
+          </div>
+          {inv.items.length ? (
+            <ul className="mt-1 space-y-0.5">
+              {inv.items.map((it, i) => (
+                <li key={i} className="flex justify-between gap-2 text-xs">
+                  <span dir="auto" className="min-w-0 truncate">
+                    {it.name}
+                    {it.qty !== 1 ? <span className="opacity-70"> ×{it.qty}</span> : null}
+                  </span>
+                  <span className="shrink-0 opacity-70">{money(it.value)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="mt-1 text-[11px] opacity-60">أصنافها مش متسجلة</div>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Items({ history }: { history: CustomerHistory }) {
+  const items = useMemo(() => summarizeItems(history.lines), [history]);
+  if (!items.length) return <p className="text-xs opacity-70">مفيش أصناف متسجلة ليه في آخر سنة.</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="text-right opacity-70">
+            <th className="py-1 font-bold">الصنف</th>
+            <th className="px-2 py-1 font-bold">مرات</th>
+            <th className="px-2 py-1 font-bold">قطع</th>
+            <th className="px-2 py-1 font-bold">آخر مرة</th>
+            <th className="py-1 font-bold">إجمالي</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((it) => (
+            <tr key={it.name} className="border-t border-[var(--dawaa-theme-border)]">
+              <td dir="auto" className="py-1.5 font-bold">{it.name}</td>
+              <td className="px-2 py-1.5 text-center font-black">{it.times}</td>
+              <td className="px-2 py-1.5 text-center">{it.qty}</td>
+              <td className="whitespace-nowrap px-2 py-1.5">{it.last}</td>
+              <td className="whitespace-nowrap py-1.5">{money(it.value)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -120,10 +218,13 @@ export default function CustomerFileDrawer({
   branch,
   code,
   onClose,
+  actions,
 }: {
   branch: string;
   code: string;
   onClose: () => void;
+  /** Buttons shown under the name (the lead's follow-up, tags and lists). */
+  actions?: ReactNode;
 }) {
   const today = cairoToday();
   const [file, setFile] = useState<CustomerFile | null>(null);
@@ -132,6 +233,9 @@ export default function CustomerFileDrawer({
   const [body, setBody] = useState('');
   const [saving, setSaving] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [tab, setTab] = useState<Tab>('followups');
+  const [history, setHistory] = useState<CustomerHistory | null>(null);
+  const [historyErr, setHistoryErr] = useState('');
 
   const load = useCallback(() => {
     loadCustomerFile(branch, code)
@@ -139,6 +243,40 @@ export default function CustomerFileDrawer({
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
   }, [branch, code]);
   useEffect(load, [load]);
+  const loadHistory = useCallback(() => {
+    loadCustomerHistory(code)
+      .then(setHistory)
+      .catch((e: unknown) => setHistoryErr(e instanceof Error ? e.message : String(e)));
+  }, [code]);
+  useEffect(loadHistory, [loadHistory]);
+
+  // كل اللي اتعمل معاه في سطر واحد بالتاريخ: متابعات المسئولة (من الفرعين)، مكالمات الفريق، وكلام الدكاترة.
+  const timeline = useMemo<TimelineRow[]>(() => {
+    if (!file) return [];
+    const lead = history?.lead_followups ?? (file.lead_followups ?? []).map((f) => ({ ...f, at: f.created_at, staff: f.staff_name, next_on: null }));
+    const rows: TimelineRow[] = [
+      ...lead.map((f) => ({
+        day: f.at.slice(0, 10),
+        who: f.staff ? `${f.staff} (المسئولة)` : 'المسئولة',
+        what: followupLabel({ reach: f.reach as LeadReach, outcome: f.outcome as LeadOutcome | null }),
+        note: [f.note, f.next_on ? `المتابعة الجاية ${f.next_on}` : null].filter(Boolean).join(' · ') || null,
+        lead: true,
+      })),
+      ...file.contacts.map((c) => ({
+        day: c.queue_date,
+        who: c.staff ?? 'الفريق',
+        what: c.result_label ?? c.result,
+        note: c.note,
+      })),
+      ...file.groups.map((g) => ({
+        day: g.request_day,
+        who: g.doctor ?? 'دكتور',
+        what: `الجروب: ${GROUP_KIND_LABELS[g.kind ?? ''] ?? 'متابعة'}`,
+        note: g.body,
+      })),
+    ];
+    return rows.sort((a, b) => b.day.localeCompare(a.day));
+  }, [file, history]);
 
   const add = async () => {
     setSaving(true);
@@ -233,134 +371,100 @@ export default function CustomerFileDrawer({
               <Fact label="صرف السنة" value={money(p?.spend_365)} />
               <Fact label="رصيد الكاش باك" value={money(file.points?.balance)} />
             </div>
+            {file.doctors.length ? (
+              <p className="text-xs font-bold">
+                بيتعامل مع: {file.doctors.map((d) => `${d.name} (${d.n})`).join(' · ')}
+              </p>
+            ) : null}
 
-            <section>
-              <h3 className="mb-1 text-sm font-black">بيشتري إيه</h3>
-              {file.items.length ? (
-                <div className="flex flex-wrap gap-1">
-                  {file.items.map((i) => (
-                    <span
-                      key={i.name}
-                      className="rounded-full bg-[var(--dawaa-theme-surface)] px-2 py-1 text-xs font-bold"
-                    >
-                      {i.name} ×{i.n}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs opacity-70">مفيش أصناف متسجلة ليه.</p>
-              )}
-              {file.doctors.length ? (
-                <p className="mt-2 text-xs font-bold">
-                  بيتعامل مع: {file.doctors.map((d) => `${d.name} (${d.n})`).join(' · ')}
-                </p>
-              ) : null}
-            </section>
+            {actions}
 
-            <section>
-              <h3 className="mb-1 text-sm font-black">صوت العميل</h3>
-              {file.voice.length ? (
-                <ul>
-                  {file.voice.map((v) => (
-                    <VoiceRow key={v.id} v={v} today={today} onChanged={load} />
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-xs opacity-70">لسه مفيش شكوى ولا شكر متسجل.</p>
-              )}
-              {!adding ? (
+            <div className="flex gap-1 border-b border-[var(--dawaa-theme-border)]">
+              {(
+                [
+                  ['followups', `المتابعات (${timeline.length})`],
+                  ['invoices', `الفواتير${history ? ` (${history.invoices.length})` : ''}`],
+                  ['items', 'الأصناف'],
+                ] as Array<[Tab, string]>
+              ).map(([k, label]) => (
                 <button
+                  key={k}
                   type="button"
-                  className="btn-secondary mt-2 py-1 text-xs"
-                  onClick={() => setAdding(true)}
+                  className={`-mb-px border-b-2 px-3 py-2 text-sm font-black ${
+                    tab === k ? 'border-[var(--dawaa-theme-primary,#14b8a6)]' : 'border-transparent opacity-60'
+                  }`}
+                  onClick={() => setTab(k)}
                 >
-                  + سجّلي شكر أو شكوى أو طلب
+                  {label}
                 </button>
-              ) : (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <select
-                    className="input-field w-auto py-1 text-sm"
-                    value={kind}
-                    onChange={(e) => setKind(e.target.value as VoiceKind)}
-                    aria-label="النوع"
-                  >
-                    {(Object.keys(VOICE_LABELS) as VoiceKind[]).map((k) => (
-                      <option key={k} value={k}>
-                        {VOICE_LABELS[k]}
-                      </option>
+              ))}
+            </div>
+
+            {tab === 'followups' ? (
+              <div className="space-y-4">
+                <Timeline rows={timeline} />
+              <section>
+                <h3 className="mb-1 text-sm font-black">شكاوي وشكر وطلبات</h3>
+                {file.voice.length ? (
+                  <ul>
+                    {file.voice.map((v) => (
+                      <VoiceRow key={v.id} v={v} today={today} onChanged={load} />
                     ))}
-                  </select>
-                  <input
-                    className="input-field min-w-0 flex-1 py-1 text-sm"
-                    placeholder="قال إيه بالظبط؟"
-                    value={body}
-                    onChange={(e) => setBody(e.target.value)}
-                  />
+                  </ul>
+                ) : (
+                  <p className="text-xs opacity-70">لسه مفيش شكوى ولا شكر متسجل.</p>
+                )}
+                {!adding ? (
                   <button
                     type="button"
-                    className="btn-primary py-1 text-sm"
-                    disabled={saving || !body.trim()}
-                    onClick={() => void add()}
+                    className="btn-secondary mt-2 py-1 text-xs"
+                    onClick={() => setAdding(true)}
                   >
-                    سجّل
+                    + سجّلي شكر أو شكوى أو طلب
                   </button>
-                </div>
-              )}
-            </section>
-
-            <details className="rounded-2xl border border-[var(--dawaa-theme-border)] p-3">
-              <summary className="cursor-pointer text-sm font-black">
-                اتكلمنا معاه {file.contacts_total} مرة
-                {p?.last_contact_day ? ` · آخر مرة ${daysAgo(p.last_contact_day, today)}` : ''}
-              </summary>
-              <ul className="mt-2">
-                {(file.lead_followups ?? []).map((f) => (
-                  <li
-                    key={f.created_at}
-                    className="border-t border-[var(--dawaa-theme-border)] py-1 text-xs"
-                  >
-                    <span className="font-black">{f.created_at.slice(0, 10)}</span> ·{' '}
-                    {followupLabel({
-                      reach: f.reach as LeadReach,
-                      outcome: f.outcome as LeadOutcome | null,
-                    })}
-                    {f.staff_name ? ` · ${f.staff_name} بنفسها` : ''}
-                    {f.note ? <span className="block opacity-80">{f.note}</span> : null}
-                  </li>
-                ))}
-                {file.contacts.map((c, i) => (
-                  <li
-                    key={`${c.queue_date}-${i}`}
-                    className="border-t border-[var(--dawaa-theme-border)] py-1 text-xs"
-                  >
-                    <span className="font-black">{c.queue_date}</span> ·{' '}
-                    {c.result_label ?? c.result}
-                    {c.staff ? ` · ${c.staff}` : ''}
-                    {c.note ? <span className="block opacity-80">{c.note}</span> : null}
-                  </li>
-                ))}
-              </ul>
-            </details>
-
-            {file.groups.length ? (
-              <details className="rounded-2xl border border-[var(--dawaa-theme-border)] p-3">
-                <summary className="cursor-pointer text-sm font-black">
-                  الدكاترة كتبوا عنه {file.groups.length} مرة
-                </summary>
-                <ul className="mt-2">
-                  {file.groups.map((g, i) => (
-                    <li
-                      key={`${g.request_day}-${i}`}
-                      className="border-t border-[var(--dawaa-theme-border)] py-1 text-xs"
+                ) : (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <select
+                      className="input-field w-auto py-1 text-sm"
+                      value={kind}
+                      onChange={(e) => setKind(e.target.value as VoiceKind)}
+                      aria-label="النوع"
                     >
-                      <span className="font-black">{g.request_day}</span> · {g.doctor ?? '—'} ·{' '}
-                      {GROUP_KIND_LABELS[g.kind ?? ''] ?? 'متابعة'}
-                      {g.body ? <span className="block opacity-80">{g.body}</span> : null}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            ) : null}
+                      {(Object.keys(VOICE_LABELS) as VoiceKind[]).map((k) => (
+                        <option key={k} value={k}>
+                          {VOICE_LABELS[k]}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      className="input-field min-w-0 flex-1 py-1 text-sm"
+                      placeholder="قال إيه بالظبط؟"
+                      value={body}
+                      onChange={(e) => setBody(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn-primary py-1 text-sm"
+                      disabled={saving || !body.trim()}
+                      onClick={() => void add()}
+                    >
+                      سجّل
+                    </button>
+                  </div>
+                )}
+              </section>
+              </div>
+            ) : historyErr ? (
+              <p className="text-sm text-[var(--dawaa-status-danger-text)]">{historyErr}</p>
+            ) : !history ? (
+              <div className="flex justify-center p-4">
+                <Loader2 className="animate-spin" />
+              </div>
+            ) : tab === 'invoices' ? (
+              <Invoices history={history} />
+            ) : (
+              <Items history={history} />
+            )}
           </div>
         ) : null}
       </aside>

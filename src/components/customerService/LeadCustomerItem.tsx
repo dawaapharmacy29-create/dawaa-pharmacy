@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, FolderOpen, ListPlus, Loader2, MessageCircle, Phone, Tag, X } from 'lucide-react';
+import { ChevronLeft, ExternalLink, ListPlus, Loader2, MessageCircle, Phone, Tag, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   OUTCOME_CHOICES,
@@ -22,11 +22,10 @@ import {
 import { cleanCustomerName, whatsappNumber } from '@/lib/customerServiceTasks/tasks';
 import { daysAgo } from '@/lib/customerServiceTasks/customerFile';
 
-// عميل واحد في «عملائي» (البحث أو القايمة أو التاج): بياناته الحية، تاجاته، آخر متابعة ليها وللفريق،
-// وزراير: اتصال، واتساب، ملف العميل، ٣٦٠، تاج، ضيفه لقايمة، وسجّلي متابعة بميعاد جاي.
+// عميل واحد في «العملاء» (صاحب الصيدلية 2026-12-10 «من غير زحمة»): سطر واحد (اسمه وحالته وآخر شرا)
+// وزرار اتصال وواتساب. الضغط عليه بيفتح ملفه كامل، وجوه الملف زراير: سجّلي متابعة، تاج، ضيفيه لقايمة، ٣٦٠.
 
 const n = (x: number | null | undefined) => Math.round(x ?? 0).toLocaleString('ar-EG');
-const short = (branch: string) => branch.replace('فرع ', '');
 
 const NEXT_CHOICES: Array<{ label: string; days: number | null }> = [
   { label: 'من غير ميعاد', days: null },
@@ -226,36 +225,27 @@ function TagEditor({
   );
 }
 
-export default function LeadCustomerItem({
+/** Her buttons inside the customer file: follow-up with a next date, tags, add to a list, Customer 360. */
+export function LeadCustomerActions({
   c,
   today,
   lists,
   listId = null,
-  onOpenFile,
-  onTag,
   onChanged,
 }: {
   c: CustomerCard | ListMember;
   today: string;
-  /** Her lists of this customer's branch, to add him to one. */
   lists: LeadList[];
-  /** The list she is working in (the follow-up is counted on it). */
   listId?: string | null;
-  onOpenFile: (c: CustomerCard) => void;
-  onTag?: (tag: string) => void;
   onChanged: () => void;
 }) {
   const [mode, setMode] = useState<'none' | 'followup' | 'tags' | 'list'>('none');
   const [tags, setTags] = useState<string[]>(c.tags ?? []);
   const [busy, setBusy] = useState(false);
-  const wa = whatsappNumber(c.phone);
-  const name = c.name || c.profile_name;
   const member = 'group_name' in c ? c : null;
   const branchLists = lists.filter((l) => l.branch === c.branch);
   const inLists = new Set((c.lists ?? []).map((l) => l.id));
   const lead = c.lead_last;
-  const team = c.team_last;
-  const due = lead?.next_on && lead.next_on <= today;
 
   const addToList = async (id: string) => {
     setBusy(true);
@@ -270,114 +260,42 @@ export default function LeadCustomerItem({
       setBusy(false);
     }
   };
-
   const removeTag = async (tag: string) => {
     try {
       setTags(await setCustomerTag(c.code, tag, false));
+      onChanged();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'تعذر الحفظ');
     }
   };
 
   return (
-    <li className="border-t border-[var(--dawaa-theme-border)] py-3 first:border-t-0">
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className="text-base font-black underline-offset-2 hover:underline"
-              onClick={() => onOpenFile(c)}
+    <div className="space-y-2 rounded-2xl border border-[var(--dawaa-theme-border)] p-3">
+      {member?.group_name || member?.sheet_note ? (
+        <div className="text-xs font-bold">
+          {member.group_name ? `مجموعته: ${member.group_name}` : ''}
+          {member.sheet_note ? <span className="block opacity-80">{member.sheet_note}</span> : null}
+        </div>
+      ) : null}
+      {lead?.next_on ? <div className="text-xs font-black">ميعاد متابعته الجاية: {lead.next_on}</div> : null}
+      {tags.length ? (
+        <div className="flex flex-wrap gap-1">
+          {tags.map((t) => (
+            <span
+              key={t}
+              className="inline-flex items-center gap-1 rounded-full bg-[var(--dawaa-status-info-bg,rgba(59,130,246,0.12))] px-2 py-0.5 text-[11px] font-black"
             >
-              {name ? cleanCustomerName(name, c.code) : `عميل ${c.code}`}
-            </button>
-            <span className="text-[11px] font-bold text-[var(--dawaa-theme-muted)]">
-              {short(c.branch)} · كود {member && member.codes.length > 1 ? member.codes.join(' / ') : c.code}
+              {t}
+              {mode === 'tags' ? (
+                <button type="button" aria-label={`شيلي ${t}`} onClick={() => void removeTag(t)}>
+                  <X className="h-3 w-3" />
+                </button>
+              ) : null}
             </span>
-            {c.stage ? (
-              <span className="rounded-full bg-[var(--dawaa-status-warning-bg)] px-2 py-0.5 text-[11px] font-black text-[var(--dawaa-status-warning-text)]">
-                {STAGE_LABEL[c.stage] ?? c.stage}
-              </span>
-            ) : null}
-            {due ? (
-              <span className="rounded-full bg-[var(--dawaa-status-danger-bg)] px-2 py-0.5 text-[11px] font-black text-[var(--dawaa-status-danger-text)]">
-                ميعاد متابعته {lead?.next_on === today ? 'النهارده' : lead?.next_on}
-              </span>
-            ) : null}
-          </div>
-          <div className="mt-1 text-xs font-bold">
-            آخر شراء {daysAgo(c.last_day, today)} · السنة {n(c.spend_365)} ج · آخر ٣٠ يوم {n(c.spend_30)} ج
-            {c.med_gap ? ` · بيشتري كل ${n(c.med_gap)} يوم` : ''}
-          </div>
-          {member?.group_name ? (
-            <div className="mt-0.5 text-[11px] font-bold text-[var(--dawaa-theme-muted)]">
-              {member.group_name}
-              {member.sheet_note ? ` · ${member.sheet_note}` : ''}
-            </div>
-          ) : null}
-          {tags.length ? (
-            <div className="mt-1 flex flex-wrap gap-1">
-              {tags.map((t) => (
-                <span
-                  key={t}
-                  className="inline-flex items-center gap-1 rounded-full bg-[var(--dawaa-status-info-bg,rgba(59,130,246,0.12))] px-2 py-0.5 text-[11px] font-black"
-                >
-                  <button type="button" onClick={() => onTag?.(t)} className="hover:underline">
-                    {t}
-                  </button>
-                  {mode === 'tags' ? (
-                    <button type="button" aria-label={`شيلي ${t}`} onClick={() => void removeTag(t)}>
-                      <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                </span>
-              ))}
-            </div>
-          ) : null}
-          {lead ? (
-            <div className="mt-1 text-[11px] font-bold">
-              متابعتك: {followupLabel(lead)} {daysAgo(lead.at, today)}
-              {lead.note ? ` · ${lead.note}` : ''}
-            </div>
-          ) : null}
-          {team ? (
-            <div className="mt-0.5 text-[11px] font-bold text-[var(--dawaa-theme-muted)]">
-              الفريق: {team.staff ?? '—'} {daysAgo(team.day, today)} · {team.result ?? '—'}
-            </div>
-          ) : null}
+          ))}
         </div>
-        <div className="flex shrink-0 flex-wrap justify-end gap-1">
-          {c.phone ? (
-            <a className="btn-secondary p-2" href={`tel:${c.phone}`} aria-label="اتصلي">
-              <Phone className="h-4 w-4" />
-            </a>
-          ) : null}
-          {wa ? (
-            <a
-              className="btn-secondary p-2"
-              href={`https://wa.me/${wa}`}
-              target="_blank"
-              rel="noreferrer"
-              aria-label="واتساب"
-            >
-              <MessageCircle className="h-4 w-4" />
-            </a>
-          ) : null}
-          <button type="button" className="btn-secondary p-2" aria-label="ملف العميل" onClick={() => onOpenFile(c)}>
-            <FolderOpen className="h-4 w-4" />
-          </button>
-          <Link
-            className="btn-secondary p-2"
-            to={`/customer-360?${new URLSearchParams({ code: c.code }).toString()}`}
-            aria-label="العميل ٣٦٠ درجة"
-            title="العميل ٣٦٠ درجة"
-          >
-            <ExternalLink className="h-4 w-4" />
-          </Link>
-        </div>
-      </div>
-
-      <div className="mt-2 flex flex-wrap gap-1">
+      ) : null}
+      <div className="flex flex-wrap gap-1">
         <button
           type="button"
           className={`${mode === 'followup' ? 'btn-primary' : 'btn-secondary'} px-3 py-1 text-xs`}
@@ -401,13 +319,13 @@ export default function LeadCustomerItem({
             <ListPlus className="h-3 w-3" /> ضيفيه لقايمة
           </button>
         ) : null}
-        {(c.lists ?? []).map((l) => (
-          <span key={l.id} className="rounded-full border px-2 py-0.5 text-[11px] font-bold">
-            في {l.name}
-          </span>
-        ))}
+        <Link
+          className="btn-secondary inline-flex items-center gap-1 px-3 py-1 text-xs"
+          to={`/customer-360?${new URLSearchParams({ code: c.code }).toString()}`}
+        >
+          <ExternalLink className="h-3 w-3" /> ٣٦٠
+        </Link>
       </div>
-
       {mode === 'followup' ? (
         <FollowupForm
           c={c}
@@ -421,10 +339,18 @@ export default function LeadCustomerItem({
         />
       ) : null}
       {mode === 'tags' ? (
-        <TagEditor code={c.code} tags={tags} onChange={setTags} onClose={() => setMode('none')} />
+        <TagEditor
+          code={c.code}
+          tags={tags}
+          onChange={(t) => {
+            setTags(t);
+            onChanged();
+          }}
+          onClose={() => setMode('none')}
+        />
       ) : null}
       {mode === 'list' ? (
-        <div className="mt-2 flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1">
           {branchLists.map((l) => (
             <button
               key={l.id}
@@ -437,6 +363,55 @@ export default function LeadCustomerItem({
             </button>
           ))}
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** One short row; tapping it opens the full customer file. */
+export default function LeadCustomerItem({
+  c,
+  today,
+  onOpen,
+}: {
+  c: CustomerCard | ListMember;
+  today: string;
+  onOpen: (c: CustomerCard | ListMember) => void;
+}) {
+  const wa = whatsappNumber(c.phone);
+  const name = c.name || c.profile_name;
+  const lead = c.lead_last;
+  const due = !!lead?.next_on && lead.next_on <= today;
+  const badge = due
+    ? { text: 'ميعاد متابعته جه', cls: 'bg-[var(--dawaa-status-danger-bg)] text-[var(--dawaa-status-danger-text)]' }
+    : c.stage && c.stage !== 'active'
+      ? { text: STAGE_LABEL[c.stage] ?? c.stage, cls: 'bg-[var(--dawaa-status-warning-bg)] text-[var(--dawaa-status-warning-text)]' }
+      : null;
+
+  return (
+    <li className="flex items-center gap-2 border-t border-[var(--dawaa-theme-border)] py-2 first:border-t-0">
+      <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-right" onClick={() => onOpen(c)}>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-sm font-black">{name ? cleanCustomerName(name, c.code) : `عميل ${c.code}`}</span>
+            {badge ? <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${badge.cls}`}>{badge.text}</span> : null}
+          </div>
+          <div className="truncate text-[11px] font-bold text-[var(--dawaa-theme-muted)]">
+            كود {c.code} · آخر شرا {daysAgo(c.last_day, today)} · السنة {n(c.spend_365)} ج
+            {lead ? ` · كلمتيه ${daysAgo(lead.at, today)} (${followupLabel(lead)})` : ''}
+          </div>
+        </div>
+        <ChevronLeft className="h-4 w-4 shrink-0 opacity-50" />
+      </button>
+      {c.phone ? (
+        <a className="btn-secondary p-2" href={`tel:${c.phone}`} aria-label="اتصلي">
+          <Phone className="h-4 w-4" />
+        </a>
+      ) : null}
+      {wa ? (
+        <a className="btn-secondary p-2" href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" aria-label="واتساب">
+          <MessageCircle className="h-4 w-4" />
+        </a>
       ) : null}
     </li>
   );

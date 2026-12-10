@@ -1,12 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Loader2, Plus, Search, Upload } from 'lucide-react';
+import { Archive, Download, Loader2, Plus, Search, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   BRANCHES,
   archiveList,
+  downloadCustomersExcel,
   guessBranch,
   importList,
   loadDue,
+  loadExport,
   loadList,
   loadLists,
   loadTags,
@@ -21,7 +23,7 @@ import {
   type TagCount,
 } from '@/lib/customerServiceTasks/leadWorkspace';
 import { cleanCustomerName } from '@/lib/customerServiceTasks/tasks';
-import LeadCustomerItem from '@/components/customerService/LeadCustomerItem';
+import LeadCustomerItem, { LeadCustomerActions } from '@/components/customerService/LeadCustomerItem';
 
 const CustomerFileDrawer = lazy(() => import('@/components/customerService/CustomerFileDrawer'));
 const LeadCustomersCard = lazy(() => import('@/components/customerService/LeadCustomersCard'));
@@ -168,6 +170,37 @@ function UploadPanel({ onDone, onCancel }: { onDone: (id: string) => void; onCan
   );
 }
 
+/** «نزّلي إكسيل»: كل عملاء التاج أو القايمة ببياناتهم (الموبايل، الصرف، الأصناف، آخر متابعة). */
+function ExportButton({ tag = null, listId = null, title }: { tag?: string | null; listId?: string | null; title: string }) {
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      const rows = await loadExport(tag, listId);
+      if (!rows.length) {
+        toast.error('مفيش عملاء');
+        return;
+      }
+      await downloadCustomersExcel(rows, title);
+      toast.success(`اتنزّل ملف فيه ${n(rows.length)} عميل`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'تعذر التنزيل');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      className="btn-secondary mr-auto inline-flex items-center gap-1 px-3 py-1 text-xs"
+      disabled={busy}
+      onClick={() => void run()}
+    >
+      {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />} نزّلي إكسيل
+    </button>
+  );
+}
+
 function DueList({ due, today, onPick }: { due: DueCustomer[]; today: string; onPick: (code: string) => void }) {
   if (!due.length) return <div className="py-4 text-center text-sm font-bold">مفيش مواعيد متابعة النهارده</div>;
   return (
@@ -201,7 +234,7 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
   const [list, setList] = useState<LeadListDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [onlyNew, setOnlyNew] = useState(false);
-  const [file, setFile] = useState<CustomerCard | null>(null);
+  const [file, setFile] = useState<{ c: CustomerCard | ListMember; listId: string | null } | null>(null);
 
   const loadSide = useCallback(async () => {
     const [d, t, l] = await Promise.allSettled([loadDue(), loadTags(), loadLists()]);
@@ -261,16 +294,7 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
   }, [list, onlyNew]);
 
   const item = (c: CustomerCard | ListMember, listId: string | null = null) => (
-    <LeadCustomerItem
-      key={`${c.branch}|${c.code}`}
-      c={c}
-      today={today}
-      lists={lists}
-      listId={listId}
-      onOpenFile={setFile}
-      onTag={(t) => go({ kind: 'tag', tag: t })}
-      onChanged={changed}
-    />
+    <LeadCustomerItem key={`${c.branch}|${c.code}`} c={c} today={today} onOpen={(x) => setFile({ c: x, listId })} />
   );
 
   return (
@@ -351,13 +375,16 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
             <span className="text-xs font-bold">
               اتكلمتي مع {n(list.members.filter((m) => m.lead_last).length)} من {n(list.members.length)}
             </span>
+            <ExportButton listId={list.id} title={list.name} />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <label className="inline-flex items-center gap-1 text-xs font-bold">
               <input type="checkbox" checked={onlyNew} onChange={(e) => setOnlyNew(e.target.checked)} />
               اللي لسه متكلمتش معاهم بس
             </label>
             <button
               type="button"
-              className="btn-secondary mr-auto inline-flex items-center gap-1 px-2 py-0.5 text-xs"
+              className="mr-auto inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold opacity-60 hover:opacity-100"
               onClick={async () => {
                 if (!window.confirm(`تشيلي قايمة «${list.name}»؟ المتابعات اللي عليها بتفضل في التقرير.`)) return;
                 try {
@@ -391,8 +418,11 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
         </div>
       ) : results ? (
         <div className="dawaa-card p-3">
-          <div className="mb-1 text-sm font-black">
-            {view.kind === 'tag' ? `كل العملاء اللي عليهم «${view.tag}»` : 'النتايج'}: {n(results.length)}
+          <div className="mb-1 flex flex-wrap items-center gap-2">
+            <span className="text-sm font-black">
+              {view.kind === 'tag' ? `عملاء «${view.tag}»` : 'النتايج'}: {n(results.length)}
+            </span>
+            {view.kind === 'tag' ? <ExportButton tag={view.tag} title={`عملاء ${view.tag}`} /> : null}
           </div>
           {results.length ? (
             <ul>{results.map((c) => item(c))}</ul>
@@ -410,7 +440,13 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
 
       {file ? (
         <Suspense fallback={null}>
-          <CustomerFileDrawer branch={file.branch} code={file.code} onClose={() => setFile(null)} />
+          <CustomerFileDrawer
+            key={`${file.c.branch}|${file.c.code}`}
+            branch={file.c.branch}
+            code={file.c.code}
+            onClose={() => setFile(null)}
+            actions={<LeadCustomerActions c={file.c} today={today} lists={lists} listId={file.listId} onChanged={changed} />}
+          />
         </Suspense>
       ) : null}
     </div>
