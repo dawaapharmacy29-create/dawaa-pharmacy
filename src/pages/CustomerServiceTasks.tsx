@@ -64,6 +64,9 @@ const QualityTab = lazy(() => import('@/components/customerService/QualityTab'))
 const RoutingTab = lazy(() => import('@/components/customerService/RoutingTab'));
 const LeadDashboardTab = lazy(() => import('@/components/customerService/LeadDashboardTab'));
 const FocusTab = lazy(() => import('@/components/customerService/FocusTab'));
+const LeadCustomersTab = lazy(() => import('@/components/customerService/LeadCustomersTab'));
+const LeadReportsTab = lazy(() => import('@/components/customerService/LeadReportsTab'));
+const LeadDueBanner = lazy(() => import('@/components/customerService/LeadDueBanner'));
 const CustomerFileDrawer = lazy(() => import('@/components/customerService/CustomerFileDrawer'));
 const tabFallback = (
   <div className="flex justify-center p-10">
@@ -86,7 +89,9 @@ type PageTab =
   | 'incubation'
   | 'quality'
   | 'route'
-  | 'board';
+  | 'board'
+  | 'customers'
+  | 'reports';
 const PAGE_TABS: PageTab[] = [
   'focus',
   'mine',
@@ -103,6 +108,8 @@ const PAGE_TABS: PageTab[] = [
   'quality',
   'route',
   'board',
+  'customers',
+  'reports',
 ];
 
 function cycleStart(today: string): string {
@@ -203,20 +210,28 @@ export default function CustomerServiceTasks() {
       </div>
     );
 
-  // مسئولة خدمة العملاء (د علياء): ٥ تبويبات بس (صاحب الصيدلية 2026-12-06 «ابسط كتير»). الباقي مستخبي مش ممسوح،
-  // وبيتفتح من «صفحات تانية» تحت لوحة الفريق.
-  const leadTabs: Array<{ key: string; label: string; href?: string }> = [
-    { key: 'lead', label: 'النهارده' },
+  // مسئولة خدمة العملاء (د علياء): ٤ أقسام بس (صاحب الصيدلية 2026-12-10 «هيكل صفحاتها لسه معقد»):
+  // شغلها هي (النهارده، عملائي، التقارير)، والفريق تحت قسم واحد بأربع حاجات. الباقي مستخبي مش ممسوح.
+  const leadTeamTabs: Array<{ key: PageTab; label: string }> = [
+    { key: 'board', label: 'لوحة الفريق' },
+    { key: 'mine', label: 'الشيتات' },
     { key: 'route', label: 'الجروبات' },
     { key: 'quality', label: 'الجودة' },
-    { key: 'board', label: 'الفريق' },
-    { key: 'mine', label: 'الشيتات' },
+  ];
+  const inLeadTeam = leadTeamTabs.some((t) => t.key === tab);
+  const leadTabs: Array<{ key: string; label: string; href?: string }> = [
+    { key: 'lead', label: 'النهارده' },
+    { key: 'customers', label: 'عملائي' },
+    { key: 'reports', label: 'التقارير' },
+    { key: inLeadTeam ? tab : 'board', label: 'الفريق' },
   ];
   // الأهم الأول: التشيك ليست والشيت والجروبات، والباقي بعدهم في نفس السطر.
   const allTabs: Array<{ key: string; label: string; href?: string }> = [
     ...(settings.can_manage
       ? [
           { key: 'lead', label: 'التشيك ليست' },
+          { key: 'customers', label: 'عملاء المسئولة' },
+          { key: 'reports', label: 'تقارير المتابعات' },
           { key: 'board', label: 'لوحة الفريق' },
           { key: 'quality', label: 'مراجعة الجودة' },
           { key: 'route', label: 'توجيه الجروبات' },
@@ -274,13 +289,40 @@ export default function CustomerServiceTasks() {
             )
           )}
         </nav>
+        {csOnly && settings.can_manage && inLeadTeam ? (
+          <nav className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {leadTeamTabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                className={`${tab === t.key ? 'btn-primary' : 'btn-secondary'} shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs`}
+                onClick={() => setTab(t.key)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
+        ) : null}
       </div>
       {tab === 'focus' && isMember ? (
         <Suspense fallback={tabFallback}>
           <FocusTab today={today} me={settings.me} />
         </Suspense>
       ) : tab === 'lead' && settings.can_manage ? (
-        <CsLeadChecklist today={today} settings={settings} />
+        <div className="space-y-3">
+          <Suspense fallback={null}>
+            <LeadDueBanner onOpen={() => setTab('customers')} />
+          </Suspense>
+          <CsLeadChecklist today={today} settings={settings} />
+        </div>
+      ) : tab === 'customers' && settings.can_manage ? (
+        <Suspense fallback={tabFallback}>
+          <LeadCustomersTab today={today} />
+        </Suspense>
+      ) : tab === 'reports' && settings.can_manage ? (
+        <Suspense fallback={tabFallback}>
+          <LeadReportsTab today={today} />
+        </Suspense>
       ) : tab === 'competition' ? (
         <CsCompetitionTab />
       ) : tab === 'files' ? (

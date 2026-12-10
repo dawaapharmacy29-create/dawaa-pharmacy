@@ -92,8 +92,16 @@ describe('customer service lead menu (د علياء)', () => {
       }))
       .filter((group) => group.items.length);
 
-  it('opens on customer service first, then the branch days', () => {
-    expect(visible().map((group) => group.title)).toEqual(['خدمة العملاء', 'أيام الفرع']);
+  it('opens on her own work, then the team, then the branch days', () => {
+    // Owner 2026-12-10: her pages were still complicated; her work, the team, the branch days.
+    expect(visible().map((group) => group.title)).toEqual(['شغلي', 'الفريق', 'أيام الفرع']);
+    const mine = visible()[0].items.map((item) => item.path);
+    expect(mine).toEqual([
+      '/customer-service-tasks?tab=lead',
+      '/customer-service-tasks?tab=customers',
+      '/customer-service-tasks?tab=reports',
+      '/customers',
+    ]);
   });
 
   it('shows the camera review and hides the doctor incentive pages', () => {
