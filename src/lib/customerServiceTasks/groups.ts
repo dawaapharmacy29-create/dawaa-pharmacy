@@ -91,13 +91,16 @@ export const cleanItemName = (v: string) =>
 /** A message to the whole team (an offer, a reminder), not a customer's request. */
 export const TEAM_ANNOUNCEMENT = /@all|يا دكاتر|يا جماع[هة]|يا شباب|للعلم|تنبيه/i;
 
-const FILLER =
-  /^(?:محتاج[هة]?|محتاجين|عايز[هة]?|عاوز[هة]?|عايزين|طالب[هة]?|طلب|المطلوب|نوفر|نوفرله|نوفرلها|توفير|ل[هه]?)\s+/;
+const REQUEST_PREFIX =
+  /^(?:محتاج[هة]?|محتاجين|عايز[هة]?|عاوز[هة]?|عايزين|طالب[هة]?|طلب|(?:ال)?مطلوب|نوفر|نوفرله|نوفرلها|توفير)(?:\s+|$)/;
+const STRENGTH_UNIT = '(?:مجم|مج|مل|جم|mg|mcg|ml|g|iu)';
+const NON_PRODUCT_LINE =
+  /^(?:عميل(?:[هة])?[.!:]*$|(?:نراجع الشات|نظبط مع|استفسار عن الكاش\s*باك|وهتعمل مرتجع|هي هتحاسب|لقيته)(?:\s|$))/u;
 
 /**
- * The items a request asks for, from its details ("بانادول اكسترا ٢ علبة · كونكور 5"). A quantity is read only next
- * to a unit ("٢ علبة", "علبتين") or a multiplier ("x3"): a bare number is usually a strength ("كونكور 5"), so it stays
- * in the name and the quantity is left for her to fill.
+ * The items a request asks for, from its details ("بانادول اكسترا ٢ علبة · كونكور 5"). A quantity can follow
+ * an explicit request cue ("محتاجه 2 بيبيلاك"), a pack unit ("٢ علبة", "علبتين"), or a multiplier ("x3").
+ * A trailing strength ("كونكور 5") stays in the product name.
  */
 export function parseItems(details: string | null | undefined): RequestItem[] {
   if (!details) return [];
@@ -107,7 +110,7 @@ export function parseItems(details: string | null | undefined): RequestItem[] {
       .replace(/\[[^\]]*\]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-    if (!seg || NOT_ITEM.test(seg) || NOTE_LINE.test(seg)) continue;
+    if (!seg || NOT_ITEM.test(seg) || NOTE_LINE.test(seg) || NON_PRODUCT_LINE.test(seg)) continue;
     seg = seg.replace(DOCTOR_PREFIX, '');
     const found: { qty: number | null } = { qty: null };
     const take = (re: RegExp, pick: (m: RegExpMatchArray) => number) => {
@@ -116,17 +119,31 @@ export function parseItems(details: string | null | undefined): RequestItem[] {
       found.qty = pick(m);
       seg = seg.replace(m[0], ' ');
     };
-    take(new RegExp(`(\\d{1,3})\\s*${UNIT}`), (m) => Number(m[1]));
-    take(new RegExp(`${UNIT}\\s*(\\d{1,3})(?!\\d)`), (m) => Number(m[1]));
+    take(new RegExp(`(?<![\\d./])(?:^|\\s)(\\d{1,3})\\s*${UNIT}(?=\\s|$)`), (m) => Number(m[1]));
+    take(
+      new RegExp(
+        `(?:^|\\s)${UNIT}\\s*(\\d{1,3})(?=\\s|$)(?!\\s*${STRENGTH_UNIT}(?=\\s|$)|\\s*[/.,]\\d)`,
+        'i'
+      ),
+      (m) => Number(m[1])
+    );
     take(/(?:^|\s)[x×*]\s*(\d{1,3})(?!\d)/i, (m) => Number(m[1]));
     take(/(?<![\d.])(\d{1,3})\s*[x×*](?:\s|$)/i, (m) => Number(m[1]));
     for (const [re, n] of DUAL) take(re, () => n);
     take(new RegExp(`(?:^|\\s)${UNIT}(?:\\s|$)`), () => 1);
+    // A leading number after an explicit request cue can be a count even with no pack unit.
+    if (found.qty == null && REQUEST_PREFIX.test(seg)) {
+      seg = seg.replace(REQUEST_PREFIX, '');
+      take(new RegExp(`^(\\d{1,3})\\s+(?!${STRENGTH_UNIT}(?=\\s|$))(?=\\p{L})`, 'iu'), (m) =>
+        Number(m[1])
+      );
+    }
     const qty = found.qty;
     const name = seg
       .replace(/\s+/g, ' ')
       .trim()
-      .replace(FILLER, '')
+      .replace(REQUEST_PREFIX, '')
+      .replace(/^ل[هه]?\s+/, '')
       .replace(/^[-–:.]+|[-–:.]+$/g, '')
       .trim();
     if (name.length < 2 || /^\d+$/.test(name)) {

@@ -15,6 +15,26 @@ describe('items and quantities in a request', () => {
     expect(parseItems(null)).toEqual([]);
   });
 
+  it('reads leading counts after a request cue while keeping strengths and product forms', () => {
+    expect(parseItems('محتاجه ٢ بيبيلاك AR · مطلوب 3 ايبوتين فيال')).toEqual([
+      { name: 'بيبيلاك AR', qty: 2 },
+      { name: 'ايبوتين فيال', qty: 3 },
+    ]);
+    expect(parseItems('علبة راميكسول 0.25 · مطلوب 500 مج علاج')).toEqual([
+      { name: 'راميكسول 0.25', qty: 1 },
+      { name: '500 مج علاج', qty: null },
+    ]);
+    expect(parseItems('RECORMON 4000/3ML 6 SYRINGES')).toEqual([
+      { name: 'RECORMON 4000/3ML 6 SYRINGES', qty: null },
+    ]);
+  });
+
+  it('drops standalone requests for review, returns, and cashback', () => {
+    expect(
+      parseItems('محتاجه · عميل · نراجع الشات · استفسار عن الكاش باك · وهتعمل مرتجع علبة')
+    ).toEqual([]);
+  });
+
   it('leaves out the doctor signing the request and forwarded labels', () => {
     expect(parseItems('ACM NOVOPHANE · د دنيا')).toEqual([{ name: 'ACM NOVOPHANE', qty: null }]);
     expect(parseItems('ريجين فووم · د/علياء')).toEqual([{ name: 'ريجين فووم', qty: null }]);
