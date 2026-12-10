@@ -869,9 +869,33 @@ export function pairTransfers(
     }
     remaining = next;
   }
+  // بيع اتربط (أو اتحفظ) بمسلسل واحد وفيه أصناف لسه ناقصة، ومسلسل تاني فاضل لوحده أصنافه هي الناقص بالظبط تقريبًا:
+  // ده نفس البيع متدخل شراء على مرتين («86589 على 13653 و13652»). مسلسل اتسجل عليه «مش متسجلة بيع» مابيتلمسش.
+  const joinable = [...remaining, ...keptAside.filter((p) => !p.check?.problems.includes('no_sale'))];
+  for (const pair of pairs) {
+    if (pair.sale.parts || !pair.sale.items.length) continue;
+    const have = new Set(pairPurchases(pair).flatMap((x) => x.lines.map((l) => l.code)));
+    const missing = new Set(pair.sale.items.map((i) => i.code).filter((c) => !have.has(c)));
+    if (!missing.size || pairPurchases(pair).some((x) => !x.lines.length)) continue;
+    const near = joinable
+      .filter((p) => p.lines.length && p.lines.every((l) => missing.has(l.code)) &&
+        minutes(p.invoice_at, pair.sale.at) <= MULTI_SALE_MINUTES)
+      .sort((a, b) => minutes(a.invoice_at, pair.sale.at) - minutes(b.invoice_at, pair.sale.at));
+    for (const p of near) {
+      if (!p.lines.some((l) => missing.has(l.code))) continue;
+      pair.rest.push(p);
+      p.lines.forEach((l) => missing.delete(l.code));
+      joinable.splice(joinable.indexOf(p), 1);
+      if (!missing.size) break;
+    }
+    pair.rest.sort((a, b) => a.invoice_at.localeCompare(b.invoice_at));
+  }
+  const joined = new Set(pairs.flatMap((x) => x.rest));
+  remaining = remaining.filter((p) => !joined.has(p));
+  const asideLeft = keptAside.filter((p) => !joined.has(p));
   return {
     pairs,
-    purchasesOnly: [...remaining, ...keptAside],
+    purchasesOnly: [...remaining, ...asideLeft],
     salesOnly: sales.filter((s) => !used.has(s.invoice)),
   };
 }
