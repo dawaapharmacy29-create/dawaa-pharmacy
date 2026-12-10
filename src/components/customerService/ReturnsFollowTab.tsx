@@ -76,6 +76,7 @@ export default function ReturnsFollowTab() {
   const [from, setFrom] = useState(addDays(today, -30));
   const [to, setTo] = useState(today);
   const [branch, setBranch] = useState('');
+  const [canPick, setCanPick] = useState(true);
   const [showAll, setShowAll] = useState(false);
   const [rows, setRows] = useState<ReturnRow[] | null>(null);
   const [error, setError] = useState('');
@@ -85,7 +86,7 @@ export default function ReturnsFollowTab() {
   const load = useCallback(async () => {
     setBusy(true);
     setError('');
-    const { data, error: e } = await supabase.rpc('dawaa_cs_returns_v1', {
+    const { data, error: e } = await supabase.rpc('dawaa_cs_returns_v2', {
       p_from: from,
       p_to: to,
       p_branch: branch || null,
@@ -95,7 +96,10 @@ export default function ReturnsFollowTab() {
       setError(message(e, 'تعذّر تحميل المرتجعات'));
       return;
     }
-    setRows((data ?? []) as ReturnRow[]);
+    const result = (data ?? {}) as { branch?: string | null; can_pick?: boolean; rows?: ReturnRow[] };
+    setCanPick(result.can_pick !== false);
+    if (result.can_pick === false && result.branch) setBranch(result.branch);
+    setRows(result.rows ?? []);
   }, [from, to, branch]);
   useEffect(() => {
     void load();
@@ -179,8 +183,9 @@ export default function ReturnsFollowTab() {
               className="input-field mt-1 !w-auto"
               value={branch}
               onChange={(e) => setBranch(e.target.value)}
+              disabled={!canPick}
             >
-              <option value="">الفرعين</option>
+              {canPick && <option value="">الفرعين</option>}
               <option value="فرع شكري">فرع شكري</option>
               <option value="فرع الشامي">فرع الشامي</option>
             </select>
