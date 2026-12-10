@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEDUCTION_AMOUNT,
+  isDeductible,
   pairTransfers,
   summarizeByDoctor,
   transferIssues,
@@ -400,5 +402,16 @@ describe('exact quantities across invoices', () => {
     expect(r.pairs).toHaveLength(1);
     expect(transferIssues(r.pairs[0]).map((x) => x.kind)).toContain('qty');
     expect(transferProgress(r).done).toBe(0);
+  });
+});
+
+describe('isDeductible', () => {
+  it('deducts only for quantity or sale price, at a fixed 50', () => {
+    expect(isDeductible(['qty'])).toBe(true);
+    expect(isDeductible(['serial', 'sale_price'])).toBe(true);
+    expect(isDeductible(['serial'])).toBe(false);
+    expect(isDeductible(['price', 'value', 'other'])).toBe(false);
+    expect(isDeductible([])).toBe(false);
+    expect(DEDUCTION_AMOUNT).toBe(50);
   });
 });

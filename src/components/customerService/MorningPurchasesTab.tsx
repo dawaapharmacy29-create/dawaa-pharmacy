@@ -967,6 +967,7 @@ function CheckForm({
   const [net, setNet] = useState(String(prev.net ?? i.net));
   const [problems, setProblems] = useState<string[]>(i.check?.problems ?? []);
   const [quantityItems, setQuantityItems] = useState((prev.quantity_items ?? []).join('\n'));
+  const [salePriceItems, setSalePriceItems] = useState((prev.sale_price_items ?? []).join('\n'));
   const [note, setNote] = useState(i.check?.note ?? '');
   const [saving, setSaving] = useState(false);
 
@@ -995,6 +996,12 @@ function CheckForm({
       return;
     }
     if (allProblems.includes('qty')) fix.quantity_items = [...new Set(items)];
+    const priceItems = salePriceItems.split('\n').map((item) => item.trim()).filter(Boolean);
+    if (allProblems.includes('sale_price') && !priceItems.length) {
+      toast.error('اكتب اسم أو كود الصنف وسعر البيع اللي في الفاتورة واللي اتسجل');
+      return;
+    }
+    if (allProblems.includes('sale_price')) fix.sale_price_items = [...new Set(priceItems)];
     if (kind === 'fix' && Object.keys(fix).length === 0) {
       toast.error('مفيش حاجة اتغيرت');
       return;
@@ -1008,7 +1015,10 @@ function CheckForm({
       const saved = {
         status: (kind === 'fix' ? 'fixed' : 'problem') as PurchaseCheck['status'],
         problems: allProblems,
-        fix: kind === 'fix' ? fix : fix.quantity_items ? { quantity_items: fix.quantity_items } : {},
+        fix: kind === 'fix' ? fix : {
+          ...(fix.quantity_items ? { quantity_items: fix.quantity_items } : {}),
+          ...(fix.sale_price_items ? { sale_price_items: fix.sale_price_items } : {}),
+        },
         note,
       };
       await savePurchaseCheck({ store: i.store, serial: i.serial, ...saved });
@@ -1100,6 +1110,18 @@ function CheckForm({
             value={quantityItems}
             onChange={(event) => setQuantityItems(event.target.value)}
             placeholder="اسم أو كود كل صنف في سطر، وممكن تضيف الكمية قبل وبعد"
+          />
+        </label>
+      ) : null}
+      {allProblems.includes('sale_price') ? (
+        <label className="block text-xs font-bold">
+          الأصناف اللي سعر بيعها اتسجل غلط
+          <textarea
+            className="input-field mt-1"
+            rows={2}
+            value={salePriceItems}
+            onChange={(event) => setSalePriceItems(event.target.value)}
+            placeholder="كل صنف في سطر: الاسم أو الكود · السعر في الفاتورة · السعر اللي اتسجل"
           />
         </label>
       ) : null}

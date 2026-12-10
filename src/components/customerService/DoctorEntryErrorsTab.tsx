@@ -8,8 +8,11 @@ import {
   SectionTitle,
 } from '@/components/dashboard/DashboardPrimitives';
 import {
+  DEDUCTION_AMOUNT,
   DEDUCTION_OUTCOMES,
+  DEDUCTIBLE_PROBLEMS,
   doctorErrorGroup,
+  isDeductible,
   decideDoctorError,
   loadDoctorErrors,
   problemLabel,
@@ -22,7 +25,7 @@ import { compareTransferLines } from '@/lib/purchaseReview/invoiceLines';
 import PaperSerialReport from './PaperSerialReport';
 
 // أخطاء تسجيل فواتير المشتريات والتحويلات اللي فريق خدمة العملاء لقاها في مراجعة الصبح. للمدير العام والتنفيذي بس
-// (الداتابيز بترفض أي حد تاني). الخصم بيتعمل لما المدير يختار نوعه، بنقاط «دقة إدخال الفواتير».
+// (الداتابيز بترفض أي حد تاني). الخصم ٥٠ ج ثابتة، وعلى الكمية وسعر البيع بس، تحت «دقة إدخال الفواتير».
 
 const number = new Intl.NumberFormat('ar-EG');
 const amount = (value: number | undefined | null) =>
@@ -87,11 +90,11 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
     );
 
   const doctor = summary.find((entry) => entry.key === selected);
-  const quantityRows = report.rows.filter((row) => row.problems.includes('qty'));
-  const rows = [...quantityRows, ...report.rows.filter((row) => !row.problems.includes('qty'))].filter(
+  const quantityRows = report.rows.filter((row) => isDeductible(row.problems));
+  const rows = [...quantityRows, ...report.rows.filter((row) => !isDeductible(row.problems))].filter(
     (row) => (!doctor || doctorErrorGroup(row) === doctor.key) &&
       (!onlyPending || row.decision === 'pending') &&
-      (!onlyQuantity || row.problems.includes('qty'))
+      (!onlyQuantity || isDeductible(row.problems))
   );
   const pending = report.rows.filter((r) => r.decision === 'pending').length;
 
@@ -130,7 +133,7 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
             value={String(pending)}
             tone={pending ? 'amber' : 'green'}
           />
-          <MiniBox label="أخطاء الكمية أو الصنف" value={number.format(quantityRows.length)} tone="amber" />
+          <MiniBox label="عليها خصم (كمية أو سعر بيع)" value={number.format(quantityRows.length)} tone="amber" />
         </div>
       </Panel>
 
@@ -183,8 +186,13 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
                           كمية أو صنف · {number.format(s.problems.qty)}
                         </span>
                       ) : null}
+                      {s.problems.sale_price ? (
+                        <span className="dawaa-badge dawaa-badge--warning ml-2 inline-flex px-2 py-1 font-bold">
+                          سعر بيع · {number.format(s.problems.sale_price)}
+                        </span>
+                      ) : null}
                       {Object.entries(s.problems)
-                        .filter(([key]) => key !== 'qty')
+                        .filter(([key]) => !(DEDUCTIBLE_PROBLEMS as readonly string[]).includes(key))
                         .map(([k, n]) => `${problemLabel(k)} ${n}`)
                         .join(' · ')}
                     </td>
@@ -212,7 +220,7 @@ export default function DoctorEntryErrorsTab({ today }: { today: string }) {
             </label>
             <label className="inline-flex items-center gap-2 text-xs font-bold">
               <input type="checkbox" checked={onlyQuantity} onChange={(e) => setOnlyQuantity(e.target.checked)} />
-              أخطاء الكمية أو الصنف فقط
+              اللي عليها خصم بس (كمية أو سعر بيع)
             </label>
           </div>
           {rows.length === 0 ? (
@@ -246,9 +254,8 @@ function ErrorRow({
   staff: DoctorErrorsReport['staff'];
   onDone: () => Promise<void>;
 }) {
-  const quantityError = r.problems.includes('qty');
-  const [outcome, setOutcome] = useState<DeductionOutcome>('mixup_unregistered');
-  const [deductionAmount, setDeductionAmount] = useState<number | null>(null);
+  const quantityError = isDeductible(r.problems);
+  const [outcome, setOutcome] = useState<DeductionOutcome>('negligence');
   const [staffId, setStaffId] = useState('');
   const [staffSearch, setStaffSearch] = useState('');
   const selectedStaff = staff.find((person) => person.id === staffId);
@@ -270,7 +277,7 @@ function ErrorRow({
     }
     setSaving(true);
     try {
-      await decideDoctorError(r.id, what, staffId || null, note, what === 'dismissed' ? null : deductionAmount);
+      await decideDoctorError(r.id, what, staffId || null, note, what === 'dismissed' ? null : DEDUCTION_AMOUNT);
       toast.success(what === 'dismissed' ? 'اتجاهل' : 'اتسجل الخصم');
       await onDone();
     } catch (e) {
@@ -286,9 +293,14 @@ function ErrorRow({
       : 'border-[var(--dawaa-theme-border)]'}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-black">مسجّل الفاتورة · {r.responsible ?? 'مش معروف'}</span>
-        {quantityError ? (
+        {r.problems.includes('qty') ? (
           <span className="dawaa-badge dawaa-badge--warning inline-flex px-2 py-1 text-xs font-bold">
-            {r.kind === 'transfer' ? 'فرق صنف أو كمية' : 'خطأ كمية أو رصيد'}
+            {r.kind === 'transfer' ? 'فرق صنف أو كمية' : 'خطأ كمية'}
+          </span>
+        ) : null}
+        {r.problems.includes('sale_price') ? (
+          <span className="dawaa-badge dawaa-badge--warning inline-flex px-2 py-1 text-xs font-bold">
+            سعر بيع مش متراجع
           </span>
         ) : null}
         <span className="text-xs opacity-70">
@@ -301,11 +313,19 @@ function ErrorRow({
       </div>
       <div className="mt-1 text-xs">
         <span className="font-bold text-[var(--dawaa-status-danger-text)]">
-          {r.problems.filter((key) => key !== 'qty').map(problemLabel).join('، ')}
+          {r.problems.filter((key) => !(DEDUCTIBLE_PROBLEMS as readonly string[]).includes(key)).map(problemLabel).join('، ')}
         </span>
         {r.note ? ` · ${r.note}` : ''} · لقتها {r.reported_by ?? '—'}
       </div>
-      {quantityError ? <QuantityEvidence row={r} /> : null}
+      {r.problems.includes('qty') ? <QuantityEvidence row={r} /> : null}
+      {r.check_after?.fix?.sale_price_items?.length ? (
+        <section className="mt-3 rounded-xl bg-[var(--dawaa-status-warning-bg)] p-3 text-xs">
+          <h4 className="font-black">أصناف سعر البيع</h4>
+          <ul className="mt-1 list-inside list-disc">
+            {r.check_after.fix.sale_price_items.map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        </section>
+      ) : null}
       <ReviewComparison row={r} />
       {r.decision === 'pending' ? (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
@@ -352,20 +372,6 @@ function ErrorRow({
               </option>
             ))}
           </select>
-          <label className="inline-flex items-center gap-2 text-xs font-bold">
-            قيمة الخصم
-            <select
-              className="input-field w-auto"
-              disabled={saving}
-              value={deductionAmount ?? ''}
-              onChange={(event) => setDeductionAmount(Number(event.target.value) || null)}
-            >
-              <option value="">اختار المبلغ</option>
-              {[25, 50, 100].map((value) => (
-                <option key={value} value={value}>{amount(value)}</option>
-              ))}
-            </select>
-          </label>
           </> : null}
           <input
             aria-label="ملاحظة القرار"
@@ -375,8 +381,8 @@ function ErrorRow({
             placeholder="ملاحظة"
           />
           {quantityError ? (
-            <button className="btn-primary" disabled={saving || !selectedStaff || deductionAmount == null} onClick={() => void decide(outcome)}>
-              {saving ? <Loader2 size={16} className="animate-spin" /> : null} اعتمد الخصم {deductionAmount != null ? amount(deductionAmount) : ''}{selectedStaff ? ` من ${selectedStaff.name}` : ''}
+            <button className="btn-primary" disabled={saving || !selectedStaff} onClick={() => void decide(outcome)}>
+              {saving ? <Loader2 size={16} className="animate-spin" /> : null} اعتمد الخصم {amount(DEDUCTION_AMOUNT)}{selectedStaff ? ` من ${selectedStaff.name}` : ''}
             </button>
           ) : null}
           <button
