@@ -97,6 +97,9 @@ export default function TransferLinesCompare({
                 <span className={`text-[11px] font-black whitespace-nowrap ${TONE[r.check]}`}>
                   {LINE_CHECKS[r.check]}
                   {r.check === 'code' && r.qtyDiffers ? ' وكمية مختلفة' : ''}
+                  {r.check === 'ok' && r.sale && r.purchase && Math.abs(r.sale.qty - r.purchase.qty) > 0.001
+                    ? ' · نفس الكمية بالشريط قصاد العلبة'
+                    : ''}
                 </span>
               </div>
               <div className="mt-1 grid grid-cols-2 gap-2 text-xs">

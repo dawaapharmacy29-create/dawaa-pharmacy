@@ -454,3 +454,61 @@ describe('transfers from 9-10 December', () => {
     expect(transferUnitOnly(p)).toBe(true);
   });
 });
+
+describe('units and a purchase left alone (owner, 10 December)', () => {
+  const sl = (code: string, qty: number, value: number) => ({ code, name: code, qty, price: value, total: 0 });
+  const pl = (code: string, qty: number, sell: number) => ({
+    code, name: code, qty, price: sell, total: qty * sell, sell_price: sell,
+  });
+
+  it('reads a strip sold against half a box bought as the same quantity (ZYRTEC)', () => {
+    const p = {
+      purchase: purchase('22582', 31.5, '2026-12-08T01:35:00', { lines: [pl('18795', 0.5, 100)] }),
+      rest: [],
+      sale: sale('47965', 50, '2026-12-08T01:44:00', { items: [sl('18795', 1, 50)] }),
+      how: 'codes' as const,
+    };
+    expect(transferIssues(p)).toEqual([]);
+  });
+
+  it('reads 20 strips sold against 1 box bought as the same quantity (melacryst)', () => {
+    const p = {
+      purchase: purchase('13645', 100, '2026-12-09T17:31:00', { lines: [pl('72027', 1, 100)] }),
+      rest: [],
+      sale: sale('86559', 100, '2026-12-09T17:25:00', { items: [sl('72027', 5, 25), sl('72027', 15, 75)] }),
+      how: 'codes' as const,
+    };
+    expect(transferIssues(p)).toEqual([]);
+  });
+
+  it('still flags one box sold against two bought', () => {
+    const p = {
+      purchase: purchase('1', 200, '2026-12-09T10:00:00', { lines: [pl('a', 2, 100)] }),
+      rest: [],
+      sale: sale('9', 100, '2026-12-09T10:00:00', { items: [sl('a', 1, 100)] }),
+      how: 'codes' as const,
+    };
+    expect(transferIssues(p).map((x) => x.kind)).toContain('qty');
+  });
+
+  it('joins the purchase left alone to the sale she saved with its other purchase', () => {
+    const shampoo = purchase('13653', 223.56, '2026-12-09T19:54:00', {
+      lines: [pl('80236', 1, 324)],
+      check: { status: 'problem', problems: ['other'], note: null, by: 'هبه', at: '', sale_invoice: '86589', extra_sales: [] },
+    });
+    const left = purchase('13652', 45, '2026-12-09T19:42:00', {
+      items: 2,
+      lines: [pl('37636', 1, 20), pl('28721', 0.5, 50)],
+      check: { status: 'problem', problems: ['other'], note: null, by: 'هبه', at: '', sale_invoice: null, extra_sales: [] },
+    });
+    const s = sale('86589', 369, '2026-12-09T19:57:00', {
+      lines: 3,
+      items: [sl('37636', 1, 20), sl('28721', 1, 25), sl('80236', 1, 324)],
+    });
+    const r = pairTransfers([shampoo, left], [s]);
+    expect(r.pairs).toHaveLength(1);
+    expect(r.pairs[0].rest.map((x) => x.serial)).toEqual(['13652']);
+    expect(r.purchasesOnly).toEqual([]);
+    expect(transferIssues(r.pairs[0]).map((x) => x.kind)).toEqual(['split']);
+  });
+});

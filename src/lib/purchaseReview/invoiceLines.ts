@@ -92,12 +92,14 @@ const whole = (v: number) => Math.abs(v - Math.round(v)) < 0.001;
 
 /**
  * Same quantity, or the same amount in another unit: a strip sold as «1» for 33 ج is 0.34 of the
- * box that sells for 99 ج on the purchase. Only when one side is a fraction of a box, so two boxes
- * against one stays a different quantity.
+ * box that sells for 99 ج on the purchase. The sale value over the box's selling price is the sale in
+ * boxes. Fewer whole units sold than bought (one box against two) is always a different quantity.
  */
 function sameAmount(sale: SideLine, purchase: SideLine): boolean {
   if (sameQty(sale.qty, purchase.qty)) return true;
-  if (whole(sale.qty) && whole(purchase.qty)) return false;
+  // البيع بالوحدة الأصغر (شريط/قرص) بيطلع عدد أكبر: ٢٠ قرص بـ ١٠٠ ج قصاد علبة بـ ١٠٠ ج نفس الكمية.
+  // أما عدد أقل بأرقام صحيحة (علبة قصاد علبتين) فدايمًا كمية مختلفة.
+  if (whole(sale.qty) && whole(purchase.qty) && sale.qty < purchase.qty) return false;
   const box = purchase.sellPrice || sale.sellPrice || 0;
   const saleValue = sale.total || sale.qty * (sale.price ?? 0);
   if (!box || !saleValue) return false;
