@@ -12,7 +12,9 @@ import {
   TRANSFER_AUTO_APPROVER,
   TRANSFER_MONEY_TOLERANCE,
   TRANSFER_PROBLEMS,
+  loadInvoiceAlerts,
   loadTransferDay,
+  type InvoiceAlert,
   pairPurchases,
   pairSaved,
   pairTransfers,
@@ -35,6 +37,7 @@ import {
   type TransferSale,
 } from '@/lib/customerServiceTasks/morning';
 import { BranchPicker, ProblemPicker } from './MorningPurchasesTab';
+import InvoiceAlerts from './InvoiceAlerts';
 import TransferLinesCompare from './TransferLinesCompare';
 import TransferAccuracyReport from './TransferAccuracyReport';
 import ReturnsFollowTab from './ReturnsFollowTab';
@@ -122,6 +125,19 @@ export default function MorningTransfersTab({ initialBranch = null, initialDay =
   useEffect(() => {
     void load();
   }, [load]);
+
+  const [alerts, setAlerts] = useState<Record<string, InvoiceAlert[]>>({});
+  const alertDay = day?.day;
+  const alertBranch = day?.branch;
+  useEffect(() => {
+    if (!alertDay || !alertBranch) return;
+    let live = true;
+    setAlerts({});
+    void loadInvoiceAlerts(alertBranch, alertDay).then((a) => live && setAlerts(a), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [alertDay, alertBranch]);
 
   const me = user?.name || user?.username || 'أنا';
   const patch = useCallback(
@@ -399,6 +415,7 @@ export default function MorningTransfersTab({ initialBranch = null, initialDay =
               <PairCard
                 key={`${p.purchase.store}:${p.purchase.serial}`}
                 p={p}
+                alerts={alerts}
                 issues={issues}
                 doubts={doubts}
                 unitOnly={unitOnly}
@@ -426,6 +443,7 @@ export default function MorningTransfersTab({ initialBranch = null, initialDay =
                 className="rounded-2xl border-r-4 border border-[var(--dawaa-theme-border)] border-r-[var(--dawaa-status-warning-text,#b45309)] p-3"
               >
                 <PurchaseCard p={p} />
+                <InvoiceAlerts alerts={alerts[`${p.store}|${p.serial}`]} />
                 {p.lines.length ? <ItemList items={p.lines} /> : null}
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                   {p.check ? (
@@ -542,6 +560,7 @@ const ISSUE_TONE: Record<TransferIssue['kind'], string> = {
 
 function PairCard({
   p,
+  alerts,
   issues,
   doubts,
   unitOnly,
@@ -552,6 +571,7 @@ function PairCard({
   onProblem,
 }: {
   p: TransferPair;
+  alerts: Record<string, InvoiceAlert[]>;
   issues: TransferIssue[];
   doubts: string[];
   unitOnly: boolean;
@@ -615,6 +635,7 @@ function PairCard({
           </span>
         ) : null}
       </div>
+      <InvoiceAlerts alerts={all.flatMap((x) => alerts[`${x.store}|${x.serial}`] ?? [])} />
       <div className="mt-2 grid gap-3 md:grid-cols-2">
         <div className="space-y-2">
           {all.map((x) => (

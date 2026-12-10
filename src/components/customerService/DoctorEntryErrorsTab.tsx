@@ -14,6 +14,7 @@ import {
   doctorErrorGroup,
   isDeductible,
   decideDoctorError,
+  deductionBlockLabel,
   loadDoctorErrors,
   problemLabel,
   summarizeByDoctor,
@@ -255,6 +256,7 @@ function ErrorRow({
   onDone: () => Promise<void>;
 }) {
   const quantityError = isDeductible(r.problems);
+  const blocked = quantityError && r.decision === 'pending' ? deductionBlockLabel(r.deduction_block) : '';
   const [outcome, setOutcome] = useState<DeductionOutcome>('negligence');
   const [staffId, setStaffId] = useState('');
   const [staffSearch, setStaffSearch] = useState('');
@@ -334,7 +336,8 @@ function ErrorRow({
       <ReviewComparison row={r} />
       {r.decision === 'pending' ? (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--dawaa-theme-border)] p-3">
-          {quantityError ? <>
+          {blocked ? <p className="w-full text-xs font-bold">مش هينفع يتخصم: {blocked}</p> : null}
+          {quantityError && !blocked ? <>
           <div className="w-full space-y-2">
             {suggestion ? (
               <button type="button" className="btn-secondary" disabled={saving}
@@ -385,7 +388,7 @@ function ErrorRow({
             onChange={(e) => setNote(e.target.value)}
             placeholder="ملاحظة"
           />
-          {quantityError ? (
+          {quantityError && !blocked ? (
             <button className="btn-primary" disabled={saving || !selectedStaff} onClick={() => void decide(outcome)}>
               {saving ? <Loader2 size={16} className="animate-spin" /> : null} اعتمد الخصم {amount(DEDUCTION_AMOUNT)}{selectedStaff ? ` من ${selectedStaff.name}` : ''}
             </button>

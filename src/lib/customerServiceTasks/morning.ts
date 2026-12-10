@@ -191,6 +191,10 @@ const ERRORS: Record<string, string> = {
   not_your_branch: 'الفاتورة دي مش في فرعك الشهر ده',
   unknown_invoice: 'الفاتورة مش موجودة',
   unknown_sale: 'رقم فاتورة البيع ده مش موجود في الفرع التاني',
+  not_transfer_sale: 'الرقم ده مش فاتورة تحويل للفرعين قريبة من تاريخ الشراء. راجعي رقم الفاتورة',
+  already_deducted_event: 'اتخصم قبل كده على نفس الغلطة',
+  deduction_not_proven: 'الأرقام مش مثبتة الغلطة (أو في تحويل تاني لنفس الصنف لسه مش مربوط). راجعوا الربط الأول',
+  deduction_no_items: 'مفيش أصناف مكتوبة للغلطة. اكتبوا الصنف في المراجعة الأول',
   empty_fix: 'اكتبي التعديل الأول',
   quantity_deduction_only: 'الخصم متاح لأخطاء الكمية وسعر البيع بس',
   quantity_or_sale_price_only: 'الخصم متاح لأخطاء الكمية وسعر البيع بس',
@@ -204,6 +208,9 @@ const ERRORS: Record<string, string> = {
   unknown_staff: 'اختار الموظف اللي سجّل الفاتورة',
   invalid_paper_serial: 'اختاري «مكتوب» أو «مش مكتوب»',
 };
+
+/** Why a recorded mistake can't be deducted, in words; empty when it can. */
+export const deductionBlockLabel = (key: string | null | undefined) => (key ? (ERRORS[key] ?? key) : '');
 
 function fail(error: { message?: string } | null, fallback: string): never {
   const message = String(error?.message || '');
@@ -241,6 +248,23 @@ export async function loadPurchaseDay(
     uploads: d.uploads ?? [],
     suppliers: d.suppliers ?? [],
   };
+}
+
+export type InvoiceAlert = { store: string; serial: string; kind: 'duplicate' | 'sale_price'; text: string };
+
+/** What looks wrong on the day's invoices, by «store|serial». A hint only: it never stops the page. */
+export async function loadInvoiceAlerts(
+  branch: string | null,
+  day: string | null = null
+): Promise<Record<string, InvoiceAlert[]>> {
+  const { data, error } = await supabase.rpc('dawaa_cs_invoice_alerts_v1', {
+    p_day: day,
+    p_branch: branch,
+  });
+  if (error) return {};
+  const out: Record<string, InvoiceAlert[]> = {};
+  for (const a of (data ?? []) as InvoiceAlert[]) (out[`${a.store}|${a.serial}`] ??= []).push(a);
+  return out;
 }
 
 /** Serial, supplier invoice number, whoever entered it, or supplier, in her branch over the last 90 days. */
@@ -1238,6 +1262,8 @@ export type DoctorError = {
   responsible: string | null;
   deduction_amount?: number | null;
   deducted_from?: string | null;
+  /** Why it can't be deducted (already deducted, or the numbers don't prove it); null when it can. */
+  deduction_block?: string | null;
   responsible_staff_id: string | null;
   problems: string[];
   note: string | null;
