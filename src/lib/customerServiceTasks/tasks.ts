@@ -171,6 +171,8 @@ export function cleanCustomerName(name: string, code?: string | null): string {
     /\(\s*[pP]\s*\d+\s*\)|\(\s*\d+\s*[pP]\s*\)|[pP]\s*\(\s*\d+\s*\)|\b[pP]\s?\d+\b|\d+\s?[pP]\b(?!\s*\()/g,
     ' '
   );
+  // فئة الخصم في الاسم («(10 %)» أو «5%») مش جزء من الاسم.
+  n = n.replace(/\(?\s*\d+(?:\.\d+)?\s*%\s*\)?/g, ' ');
   const c = String(code ?? '').trim();
   if (/^\d+$/.test(c)) n = n.replace(new RegExp(`(^|\\D)${c}(?=\\D|$)`, 'g'), '$1 ');
   n = n.replace(/[()%]/g, ' ').replace(/(^|\s)ش(?=[\s.]|$)/g, '$1');

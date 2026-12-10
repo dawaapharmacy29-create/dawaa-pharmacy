@@ -1,5 +1,6 @@
 import { supabase } from '@/supabaseClient';
-import type { LeadOutcome, LeadReach } from '@/lib/customerServiceTasks/leadCustomers';
+import { followupLabel, type LeadOutcome, type LeadReach } from '@/lib/customerServiceTasks/leadCustomers';
+import { cleanCustomerName } from '@/lib/customerServiceTasks/tasks';
 
 // «عملائي» و«التقارير» عند مسئولة خدمة العملاء (صاحب الصيدلية 2026-12-10): بحث عن أي عميل، تاجات، قوايم
 // خاصة بيها مرفوعة من الإكسيل (زي VIP الشامي)، متابعة بميعاد جاي، وتقرير بمتابعاتها ومتابعات الفريق.
@@ -354,4 +355,62 @@ export function reportText(r: FollowupReport, periodLabel: string): string {
     }
   }
   return lines.join('\n');
+}
+
+// ── تصدير عملاء تاج أو قايمة لإكسيل (صاحب الصيدلية 2026-12-10). ──
+
+export type ExportCustomer = {
+  code: string;
+  branches: string | null;
+  name: string | null;
+  phone: string | null;
+  tags: string | null;
+  stage: string | null;
+  first_day: string | null;
+  last_day: string | null;
+  visits_365: number | null;
+  spend_365: number | null;
+  spend_30: number | null;
+  med_gap: number | null;
+  top_items: string | null;
+  lead_last: { at: string; reach: string; outcome: string | null; note: string | null; next_on: string | null } | null;
+  team_last: { day: string; result: string | null; staff: string | null } | null;
+};
+
+export const loadExport = (tag: string | null, listId: string | null) =>
+  rpc<ExportCustomer[]>('dawaa_cs_customers_export_v1', { p_tag: tag, p_list_id: listId }).then((d) => d ?? []);
+
+/** One spreadsheet row per customer, Arabic headers in the order she reads them. */
+export function exportRows(rows: ExportCustomer[]): Array<Record<string, string | number>> {
+  return rows.map((r) => ({
+    'كود العميل': r.code,
+    'الاسم': r.name ? cleanCustomerName(r.name, r.code) : '',
+    'الموبايل': r.phone ?? '',
+    'الفرع': (r.branches ?? '').replace(/فرع /g, ''),
+    'التاجات': r.tags ?? '',
+    'حالته': r.stage ? (STAGE_LABEL[r.stage] ?? r.stage) : '',
+    'أول شرا': r.first_day ?? '',
+    'آخر شرا': r.last_day ?? '',
+    'مرات الشرا في السنة': r.visits_365 ?? 0,
+    'صرف السنة (ج)': r.spend_365 ?? 0,
+    'صرف آخر ٣٠ يوم (ج)': r.spend_30 ?? 0,
+    'بيشتري كل (يوم)': r.med_gap ?? '',
+    'أكتر أصناف بيشتريها': r.top_items ?? '',
+    'آخر متابعة ليكي': r.lead_last
+      ? `${r.lead_last.at} · ${followupLabel({ reach: r.lead_last.reach as LeadReach, outcome: r.lead_last.outcome as LeadOutcome | null })}${r.lead_last.note ? ` · ${r.lead_last.note}` : ''}`
+      : '',
+    'ميعاد المتابعة الجاية': r.lead_last?.next_on ?? '',
+    'آخر متابعة للفريق': r.team_last ? `${r.team_last.day} · ${r.team_last.staff ?? ''} · ${r.team_last.result ?? ''}` : '',
+  }));
+}
+
+export async function downloadCustomersExcel(rows: ExportCustomer[], title: string): Promise<void> {
+  const XLSX = await import('xlsx');
+  const sheet = XLSX.utils.json_to_sheet(exportRows(rows));
+  sheet['!cols'] = [8, 24, 14, 12, 20, 14, 11, 11, 10, 12, 12, 10, 60, 40, 14, 36].map((wch) => ({ wch }));
+  const book = XLSX.utils.book_new();
+  book.Workbook = { Views: [{ RTL: true }] };
+  XLSX.utils.book_append_sheet(book, sheet, 'العملاء');
+  const safe = title.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'عملاء';
+  XLSX.writeFile(book, `${safe} ${new Date().toISOString().slice(0, 10)}.xlsx`);
 }

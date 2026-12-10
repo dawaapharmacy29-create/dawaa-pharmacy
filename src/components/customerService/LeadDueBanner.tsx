@@ -23,7 +23,7 @@ export default function LeadDueBanner({ onOpen }: { onOpen: () => void }) {
       <span className="text-base font-black">
         {count.toLocaleString('ar-EG')} عميل ميعاد متابعتهم جه
       </span>
-      <span className="btn-primary mr-auto text-sm">افتحي عملائي</span>
+      <span className="btn-primary mr-auto text-sm">افتحيهم</span>
     </button>
   );
 }

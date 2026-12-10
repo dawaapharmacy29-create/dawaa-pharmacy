@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Circle, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -11,7 +11,7 @@ import {
   type LeadLive,
   type LeadTicks,
 } from '@/lib/customerServiceTasks/leadChecklist';
-import type { LeadCustomersData } from '@/lib/customerServiceTasks/leadCustomers';
+import { loadLeadCustomers, type LeadCustomersData } from '@/lib/customerServiceTasks/leadCustomers';
 import {
   cycleStartOf,
   listReviewSamples,
@@ -22,7 +22,6 @@ import { loadRouting, routingSummary } from '@/lib/customerServiceTasks/routing'
 import { cairoDay } from '@/lib/customerServiceTasks/morningFiles';
 import { useAuth } from '@/hooks/useAuth';
 
-const LeadCustomersCard = lazy(() => import('@/components/customerService/LeadCustomersCard'));
 
 // تبويب «النهارده» لمسئولة خدمة العملاء: ٣ حاجات كل يوم، وجنب كل واحدة رقمها الحي وزرار يفتحها. اللي خلص بيتلم تحت.
 
@@ -73,14 +72,17 @@ export default function CsLeadChecklist({
   const load = useCallback(async () => {
     setLoading(true);
     // كل جزء لوحده: لو حاجة وقعت الباقي يفضل ظاهر.
-    const [ov, sm, tk, ql, rt] = await Promise.allSettled([
+    const [ov, sm, tk, ql, rt, lc] = await Promise.allSettled([
       loadOverview(today, today),
       canCamera ? listReviewSamples(cycleStartOf(today)) : Promise.resolve([] as ReviewSample[]),
       loadLeadTicks(today),
       loadQuality(null),
       // نفس الـ٣ أيام اللي صفحة الجروبات بتفتح عليها، عشان الرقم هنا يطابق اللي هناك.
       loadRouting(3),
+      // عملاءها المهمين بقوا في «العملاء» بس (صاحب الصيدلية 2026-12-10)؛ هنا الرقم بس.
+      loadLeadCustomers(),
     ]);
+    onLeadCustomers(lc.status === 'fulfilled' ? lc.value : null);
     setRouting(
       rt.status === 'fulfilled'
         ? {
@@ -102,7 +104,7 @@ export default function CsLeadChecklist({
     else toast.error(tk.reason instanceof Error ? tk.reason.message : 'تعذر تحميل التشيك ليست');
     setLoading(false);
     setFirstLoad(false);
-  }, [today, canCamera, isOwner, myStaffId]);
+  }, [today, canCamera, isOwner, myStaffId, onLeadCustomers]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -275,11 +277,6 @@ export default function CsLeadChecklist({
           </div>
         );
       })}
-
-      {/* العملاء المهمين: تحت الخطوات المفتوحة على طول، عشان دي المكالمات اللي هي بس تعملها. */}
-      <Suspense fallback={null}>
-        <LeadCustomersCard today={today} onData={onLeadCustomers} />
-      </Suspense>
 
       {finished.length ? (
         <details className="rounded-xl bg-[var(--dawaa-status-success-bg)] px-3 py-2">
