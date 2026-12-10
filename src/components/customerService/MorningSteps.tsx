@@ -22,6 +22,7 @@ function Count({ count }: { count: MorningCount | undefined }) {
   if (count === undefined) return null;
   if (count === null) return <Loader2 size={12} className="animate-spin" />;
   if (isMorningDone(count)) return <CheckCircle2 size={14} />;
+  if (count.waiting) return null;
   return <span className="text-[11px] opacity-80">{`${count.done}/${count.total}`}</span>;
 }
 

@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, Circle, ClipboardCheck, Loader2 } from 'lucide-react';
 import { Panel } from '@/components/dashboard/DashboardPrimitives';
 import type { DailyTask } from '@/lib/customerServiceTasks/api';
-import { isMorningDone as isDone, useMorningProgress, type MorningCount as Count } from './useMorningProgress';
+import { isMorningDone as isDone, useMorningProgress, waitingWhen, type MorningCount as Count } from './useMorningProgress';
 
 // التشيك ليست بتاعة فريق خدمة العملاء أول ما يوصلوا، بالترتيب (صاحب الصيدلية 2026-11-24). كل بند بيتعلّم تلقائي من الشغل نفسه،
 // مفيش علامة بالإيد: الفواتير اتراجعت، التحويلات اتأكدت، العملاء الجدد اتكلموا، والشيت خلص.
@@ -28,9 +28,13 @@ function Item({
   const done = isDone(count);
   const body = (
     <div
-      className={`flex items-start gap-2 rounded-xl border px-3 py-2 transition hover:bg-[var(--dawaa-theme-soft)] ${
-        current ? 'border-[var(--dawaa-theme-primary)]' : 'border-[var(--dawaa-theme-border)]'
-      } ${done ? 'opacity-60' : ''}`}
+      className={`flex items-start gap-2 rounded-xl border px-3 py-2 transition hover:brightness-110 ${
+        done
+          ? 'border-[var(--dawaa-status-success-border)] bg-[var(--dawaa-status-success-bg)] text-[var(--dawaa-status-success-text)]'
+          : current
+            ? 'border-[var(--dawaa-theme-primary)]'
+            : 'border-[var(--dawaa-theme-border)]'
+      }`}
     >
       <span className={done ? 'text-[var(--dawaa-status-success-text)]' : 'opacity-50'}>
         {done ? <CheckCircle2 size={18} /> : <Circle size={18} />}
@@ -46,10 +50,14 @@ function Item({
           'افتح'
         ) : count === null ? (
           <Loader2 size={14} className="animate-spin" />
-        ) : count.total ? (
-          `${count.done} / ${count.total}`
+        ) : count.waiting ? (
+          <span className="text-[var(--dawaa-status-warning-text)]">{count.waiting}</span>
+        ) : !count.total ? (
+          'مفيش النهارده ✓'
+        ) : done ? (
+          `تم ✓ ${count.done} / ${count.total}`
         ) : (
-          'مفيش'
+          `${count.done} / ${count.total}`
         )}
       </span>
     </div>
@@ -69,11 +77,15 @@ export default function MorningChecklist({
   const newOnes = tasks ? tasks.filter((t) => NEW_SOURCES.has(t.source)) : null;
   const others = tasks ? tasks.filter((t) => !NEW_SOURCES.has(t.source)) : null;
   const count = (list: DailyTask[] | null): Count =>
-    list ? { done: list.filter((t) => t.result).length, total: list.length } : null;
+    waitingWhen(
+      list ? { done: list.filter((t) => t.result).length, total: list.length } : null,
+      !tasks?.length,
+      'جهّزي الشيت الأول'
+    );
 
   const steps = [files, purchases, transfers, count(newOnes), count(others)];
   const doneSteps = steps.filter((c) => isDone(c)).length;
-  // البنود "مفيش" (صفر من صفر) بتتحسب خلصت؛ لو لسه بتحمل مانعلّمش حاجة إنها الحالية.
+  // البنود "مفيش النهارده" (صفر من صفر) بتتحسب خلصت، إلا لو الشيت أو الملفات لسه ماتجهزتش؛ لو لسه بتحمل مانعلّمش حاجة إنها الحالية.
   const current = steps.some((c) => c === null) ? -1 : steps.findIndex((c) => !isDone(c));
 
   return (
