@@ -119,6 +119,21 @@ const DOSAGE_FORM_KEYWORDS: Array<[RegExp, DosageForm]> = [
   [/\b(suppository|suppositories)\b|لبوس/g, 'suppository'],
 ];
 
+/** Keep decimals and compound strengths intact for product identity comparison. */
+export function normalizeProductIdentityTokens(raw: string): string {
+  return unifyArabicLetters(convertArabicDigits(raw))
+    .toLowerCase()
+    .replace(/([0-9])\s*,\s*(?=\d)/g, '$1.')
+    .replace(/(\d)\s*([\p{L}]+)/gu, (whole, digit: string, word: string) => {
+      return Object.hasOwn(UNIT_SYNONYMS, word) ? digit + ' ' + UNIT_SYNONYMS[word] : whole;
+    });
+}
+
+export function removeDosageFormTokens(text: string): string {
+  for (const [pattern] of DOSAGE_FORM_KEYWORDS) text = text.replace(pattern, ' ');
+  return text;
+}
+
 /** Collapses letter/digit/punctuation variants only — never touches numbers or unit words. */
 export function normalizeBaseText(text: string): string {
   let result = text;
