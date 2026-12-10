@@ -221,7 +221,7 @@ export default function CustomerServiceTasks() {
   const inLeadTeam = leadTeamTabs.some((t) => t.key === tab);
   const leadTabs: Array<{ key: string; label: string; href?: string }> = [
     { key: 'lead', label: 'النهارده' },
-    { key: 'customers', label: 'عملائي' },
+    { key: 'customers', label: 'العملاء' },
     { key: 'reports', label: 'التقارير' },
     { key: inLeadTeam ? tab : 'board', label: 'الفريق' },
   ];
@@ -266,7 +266,10 @@ export default function CustomerServiceTasks() {
   return (
     <div className="space-y-4 p-4" dir="rtl">
       <div className="space-y-2">
-        <h1 className="text-lg font-black">مهام خدمة العملاء اليومية</h1>
+        {/* المسئولة: العنوان فوق في الشريط كفاية، والأزرار هي اللي بتقول هي فين. */}
+        {csOnly && settings.can_manage ? null : (
+          <h1 className="text-lg font-black">مهام خدمة العملاء اليومية</h1>
+        )}
         {/* سطر واحد بيتسحب بالصباع بدل ٣ سطور زراير */}
         <nav className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {pageTabs.map((t) =>
@@ -311,13 +314,13 @@ export default function CustomerServiceTasks() {
       ) : tab === 'lead' && settings.can_manage ? (
         <div className="space-y-3">
           <Suspense fallback={null}>
-            <LeadDueBanner onOpen={() => setTab('customers')} />
+            <LeadDueBanner onOpen={() => setSearchParams({ tab: 'customers', view: 'due' }, { replace: true })} />
           </Suspense>
           <CsLeadChecklist today={today} settings={settings} />
         </div>
       ) : tab === 'customers' && settings.can_manage ? (
         <Suspense fallback={tabFallback}>
-          <LeadCustomersTab today={today} />
+          <LeadCustomersTab today={today} startOnDue={searchParams.get('view') === 'due'} />
         </Suspense>
       ) : tab === 'reports' && settings.can_manage ? (
         <Suspense fallback={tabFallback}>

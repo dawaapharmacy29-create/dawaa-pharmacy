@@ -165,7 +165,7 @@ describe('customer service lead checklist (3 things a day)', () => {
     expect(k({ waiting: 30, complaints: 0, calledToday: 4 }).auto).toBe(false);
     expect(k({ waiting: 30, complaints: 0, calledToday: 5 }).auto).toBe(true);
     expect(k({ waiting: 0, complaints: 0, calledToday: 0 }).auto).toBe(true);
-    expect(c.link).toBe('#lead-customers');
+    expect(c.link).toBe('/customer-service-tasks?tab=customers');
   });
 
   it('the review item counts the quality sample', () => {

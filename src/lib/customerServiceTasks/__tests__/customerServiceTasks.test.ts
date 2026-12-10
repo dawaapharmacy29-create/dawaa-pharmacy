@@ -222,6 +222,8 @@ describe('sheet helpers', () => {
   it('drops the branch bookkeeping tags from a customer name', () => {
     expect(cleanCustomerName('كريم محمد ش 17635 (P200 )', '17635')).toBe('كريم محمد');
     expect(cleanCustomerName('محمد يحيى ش 17886 P(150)', '17886')).toBe('محمد يحيى');
+    expect(cleanCustomerName('ناهد محمد (10 %)', '1213')).toBe('ناهد محمد');
+    expect(cleanCustomerName('احمد ش (P1350) (VIP )% 5', '')).toBe('احمد VIP 5');
     expect(cleanCustomerName('بسنت ابو العزP250', '18671')).toBe('بسنت ابو العز');
     expect(cleanCustomerName('جودي ايمن300P', '5044')).toBe('جودي ايمن');
     expect(cleanCustomerName('د امل حسن(500p)', '3821')).toBe('د امل حسن');
