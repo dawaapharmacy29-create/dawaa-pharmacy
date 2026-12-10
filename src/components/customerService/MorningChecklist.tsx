@@ -1,25 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Circle, ClipboardCheck, Loader2 } from 'lucide-react';
 import { Panel } from '@/components/dashboard/DashboardPrimitives';
 import type { DailyTask } from '@/lib/customerServiceTasks/api';
-import {
-  loadPurchaseDay,
-  loadTransferDay,
-  pairTransfers,
-  transferProgress,
-} from '@/lib/customerServiceTasks/morning';
-import { freshness, loadMorningUploads } from '@/lib/customerServiceTasks/morningFiles';
-import { cairoToday } from '@/lib/evaluationLab/reviewSamples';
+import { isMorningDone as isDone, useMorningProgress, type MorningCount as Count } from './useMorningProgress';
 
 // التشيك ليست بتاعة فريق خدمة العملاء أول ما يوصلوا، بالترتيب (صاحب الصيدلية 2026-11-24). كل بند بيتعلّم تلقائي من الشغل نفسه،
 // مفيش علامة بالإيد: الفواتير اتراجعت، التحويلات اتأكدت، العملاء الجدد اتكلموا، والشيت خلص.
 
-type Count = { done: number; total: number } | null;
-
 const NEW_SOURCES = new Set(['new_customer', 'uncoded_note']);
-
-const isDone = (count?: Count) => !!count && count.done >= count.total;
 
 function Item({
   n,
@@ -76,32 +64,7 @@ export default function MorningChecklist({
   tasks: DailyTask[] | null;
   canReviewConversations?: boolean;
 }) {
-  const [purchases, setPurchases] = useState<Count>(null);
-  const [transfers, setTransfers] = useState<Count>(null);
-  const [files, setFiles] = useState<Count>(null);
-  const [error, setError] = useState('');
-
-  const load = useCallback(async () => {
-    // ملفات الصبح لوحدها، عشان لو فشلت ماتوقفش باقي البنود.
-    loadMorningUploads()
-      .then((u) => {
-        const f = freshness(u, cairoToday());
-        setFiles({ done: Object.values(f).filter(Boolean).length, total: 4 });
-      })
-      .catch(() => setFiles({ done: 0, total: 4 }));
-    try {
-      const [p, t] = await Promise.all([loadPurchaseDay(null), loadTransferDay(null)]);
-      setPurchases({ done: p.invoices.filter((i) => i.check).length, total: p.invoices.length });
-      setTransfers(transferProgress(pairTransfers(t.purchases, t.sales)));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      setPurchases({ done: 0, total: 0 });
-      setTransfers({ done: 0, total: 0 });
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const { files, purchases, transfers, error } = useMorningProgress();
 
   const newOnes = tasks ? tasks.filter((t) => NEW_SOURCES.has(t.source)) : null;
   const others = tasks ? tasks.filter((t) => !NEW_SOURCES.has(t.source)) : null;

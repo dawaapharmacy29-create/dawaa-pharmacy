@@ -42,6 +42,7 @@ import MorningChecklist from '@/components/customerService/MorningChecklist';
 import MorningFilesTab from '@/components/customerService/MorningFilesTab';
 import MorningPurchasesTab from '@/components/customerService/MorningPurchasesTab';
 import GroupsTab from '@/components/customerService/GroupsTab';
+import MorningSteps, { morningSteps } from '@/components/customerService/MorningSteps';
 import {
   loadOnboarding,
   submitOnboarding,
@@ -229,7 +230,12 @@ export default function CustomerServiceTasks() {
     { key: 'customers', label: 'العملاء' },
     { key: 'reports', label: 'الفريق', active: inLeadTeam },
   ];
-  // الأهم الأول: التشيك ليست والشيت والجروبات، والباقي بعدهم في نفس السطر.
+  // مراجعة الصبح (صاحب الصيدلية 2026-12-10): ملفات الصبح والجروبات وفواتير امبارح والتحويلات والمحادثات خطوات تحت زرار
+  // واحد. الدكاترة (csOnly) مالهمش دعوة بالمشتريات، فالجروبات والمحادثات بيفضلوا عندهم زراير لوحدهم.
+  const canConversations = checkPermission('view_reviews');
+  const morningKeys: string[] = csOnly ? [] : morningSteps(canConversations).map((s) => s.key);
+  const inMorning = morningKeys.includes(tab);
+  // الأهم الأول: الشيت ومراجعة الصبح ونتيجتي، والباقي بعدهم في نفس السطر.
   const allTabs: Array<{ key: string; label: string; href?: string; active?: boolean }> = [
     ...(settings.can_manage
       ? [
@@ -241,25 +247,17 @@ export default function CustomerServiceTasks() {
           { key: 'route', label: 'توجيه الجروبات' },
         ]
       : []),
-    ...(csOnly ? [] : [{ key: 'files', label: 'ملفات الصبح' }]),
     { key: 'mine', label: csOnly && settings.can_manage ? 'شيت المهام' : 'الشيت' },
+    ...(csOnly ? [] : [{ key: 'files', label: 'مراجعة الصبح', active: inMorning }]),
     { key: 'results', label: settings.can_manage ? 'نتيجة الفريق' : 'نتيجتي' },
-    { key: 'groups', label: 'الجروبات' },
-    ...(csOnly
-      ? []
-      : [
-          { key: 'purchases', label: 'فواتير امبارح' },
-          { key: 'transfers', label: 'التحويلات' },
-        ]),
+    ...(csOnly ? [{ key: 'groups', label: 'الجروبات' }] : []),
     ...(settings.can_manage
       ? [
           { key: 'team', label: 'الفريق والمتابعة' },
           { key: 'incubation', label: 'الحضانة' },
         ]
       : []),
-    ...(checkPermission('view_reviews')
-      ? [{ key: 'conversations', label: 'محادثات العملاء' }]
-      : []),
+    ...(csOnly && canConversations ? [{ key: 'conversations', label: 'محادثات العملاء' }] : []),
     { key: 'competition', label: 'المسابقة والكريديت' },
     ...(isTopManager ? [{ key: 'errors', label: 'أخطاء التسجيل' }] : []),
     ...(settings.can_manage
@@ -297,6 +295,13 @@ export default function CustomerServiceTasks() {
             )
           )}
         </nav>
+        {inMorning ? (
+          <MorningSteps
+            tab={tab}
+            onStep={(key) => setTab(key)}
+            canReviewConversations={canConversations}
+          />
+        ) : null}
         {csOnly && settings.can_manage && inLeadTeam ? (
           <nav className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {leadTeamTabs.map((t) => (

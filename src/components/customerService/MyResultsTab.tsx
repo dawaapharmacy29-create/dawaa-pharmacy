@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { MiniBox, Panel } from '@/components/dashboard/DashboardPrimitives';
 import {
@@ -149,6 +150,11 @@ export default function MyResultsTab({ onCompetition }: { onCompetition?: () => 
             <button type="button" className="btn-secondary" onClick={onCompetition}>
               ترتيبك في المسابقة
             </button>
+          ) : null}
+          {!data.all ? (
+            <Link to="/points" className="btn-secondary">
+              نقاطي وحافزي
+            </Link>
           ) : null}
           <button type="button" className="btn-secondary" onClick={() => void load()} aria-label="تحديث">
             <RefreshCw size={16} />

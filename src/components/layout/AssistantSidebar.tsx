@@ -10,9 +10,7 @@ import {
   LogOut,
   PackageSearch,
   Star,
-  Trophy,
   Receipt,
-  ArrowLeftRight,
   UserPlus,
   Users,
   X,
@@ -53,7 +51,10 @@ const TEAM_DAWAA_ALPHA_STAFF_IDS = [
   'dea91886-1ae8-4766-a166-9952866a5024', // هبه حماده
 ] as const;
 
-// فريق خدمة العملاء (صاحب الصيدلية 2026-11-24): القايمة بتبدأ بشيت مهام اليوم، والصفحات القديمة الكبيرة
+// فريق خدمة العملاء (صاحب الصيدلية 2026-12-10): ٤ بس: الشيت، مراجعة الصبح (ملفات الصبح والجروبات والمشتريات
+// والتحويلات خطوات جوه صفحة واحدة)، نتيجتي (فيها المسابقة والنقاط)، وجدولي. طلبات العملاء وتقييم المحادثات وتكويد عميل
+// مااتسجلش فيهم حاجة من 26/11، فاتشالوا من قايمتهم بس والصفحات مفتوحة بالرابط.
+// (2026-11-24): القايمة بتبدأ بشيت مهام اليوم، والصفحات القديمة الكبيرة
 // (سجل المشتريات وخدمة العملاء، مركز خدمة العملاء، قاعدة العملاء، قايمة المشتريات) مستخبية عنهم من القايمة بس؛
 // الصفحات نفسها لسه شغالة ومفتوحة لهم من الروابط.
 export const ASSISTANT_GROUPS: AssistantNavGroup[] = [
@@ -61,17 +62,14 @@ export const ASSISTANT_GROUPS: AssistantNavGroup[] = [
     title: 'خدمة العملاء',
     items: [
       { path: '/customer-service-tasks', label: 'شيت مهام اليوم', icon: FileSpreadsheet, permission: 'customer_service_daily_tasks' },
-      { path: '/customer-service-tasks?tab=purchases', label: 'فواتير مشتريات امبارح', icon: Receipt, permission: 'customer_service_daily_tasks', onlyStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
-      { path: '/customer-service-tasks?tab=transfers', label: 'التحويلات بين الفرعين', icon: ArrowLeftRight, permission: 'customer_service_daily_tasks', onlyStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
+      { path: '/customer-service-tasks?tab=files', label: 'مراجعة الصبح', icon: Receipt, permission: 'customer_service_daily_tasks', onlyStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
       { path: '/customer-service-tasks?tab=results', label: 'نتيجتي', icon: Star, permission: 'customer_service_daily_tasks', onlyStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
-      { path: '/customer-service-tasks?tab=competition', label: 'المسابقة والكريديت', icon: Trophy, permission: 'customer_service_daily_tasks', onlyStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
       { path: '/customer-service', label: 'خدمة العملاء', icon: HeadphonesIcon, permission: 'view_customer_service', excludeStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
       // شيت مهام اليوم بقى هو قايمة المتابعة لمن معاه، فالاختصار ده بيستخبى عنده عشان القايمة تفضل قصيرة.
       { path: '/customer-service?quickFollowup=1', label: 'المتابعات', icon: ClipboardCheck, permission: 'view_customer_service', hiddenWithPermission: 'customer_service_daily_tasks' },
-      { path: '/customer-requests', label: 'طلبات العملاء', icon: PackageSearch, permission: 'view_customer_requests' },
-      { path: '/reviews', label: 'تقييم المحادثات', icon: ClipboardCheck, permission: 'view_reviews', onlyStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
+      { path: '/customer-requests', label: 'طلبات العملاء', icon: PackageSearch, permission: 'view_customer_requests', excludeStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
       { path: '/customers', label: 'قاعدة العملاء', icon: Users, permission: 'view_customers', excludeStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
-      { path: '/customer-coding', label: 'تكويد عميل', icon: UserPlus, permission: 'view_customer_service' },
+      { path: '/customer-coding', label: 'تكويد عميل', icon: UserPlus, permission: 'view_customer_service', excludeStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
     ],
   },
   {
@@ -81,7 +79,7 @@ export const ASSISTANT_GROUPS: AssistantNavGroup[] = [
       // فريق خدمة العملاء: التشيك ليست بتاعتهم بقت أول صفحة الشيت (MorningChecklist).
       { path: '/my-daily-checklist', label: 'التشيك ليست اليومي', icon: ClipboardCheck, permission: 'view_dashboard', excludeStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
       { path: '/pharmacy-zone-tasks', label: 'الرص والجرد اليومي', icon: ClipboardList, permission: 'view_dashboard', excludeStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
-      { path: '/schedule', label: 'جدولي والشيفتات', icon: Calendar, permission: 'view_schedule' },
+      { path: '/schedule', label: 'جدولي', icon: Calendar, permission: 'view_schedule' },
     ],
   },
   // «المشتريات» و«تسجيل فاتورة مشتريات» اتشالوا من القايمة 9/12/2026: المشتريات بقت من ملفات ePlus اللي بتترفع
@@ -89,7 +87,7 @@ export const ASSISTANT_GROUPS: AssistantNavGroup[] = [
   {
     title: 'حسابي',
     items: [
-      { path: '/points', label: 'النقاط والحافز', icon: Star, permission: 'view_points' },
+      { path: '/points', label: 'النقاط والحافز', icon: Star, permission: 'view_points', excludeStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
     ],
   },
 ];
