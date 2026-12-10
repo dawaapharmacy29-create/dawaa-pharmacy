@@ -66,7 +66,6 @@ const LeadDashboardTab = lazy(() => import('@/components/customerService/LeadDas
 const FocusTab = lazy(() => import('@/components/customerService/FocusTab'));
 const LeadCustomersTab = lazy(() => import('@/components/customerService/LeadCustomersTab'));
 const LeadReportsTab = lazy(() => import('@/components/customerService/LeadReportsTab'));
-const LeadDueBanner = lazy(() => import('@/components/customerService/LeadDueBanner'));
 const CustomerFileDrawer = lazy(() => import('@/components/customerService/CustomerFileDrawer'));
 const tabFallback = (
   <div className="flex justify-center p-10">
@@ -210,23 +209,23 @@ export default function CustomerServiceTasks() {
       </div>
     );
 
-  // مسئولة خدمة العملاء (د علياء): ٤ أقسام بس (صاحب الصيدلية 2026-12-10 «هيكل صفحاتها لسه معقد»):
-  // شغلها هي (النهارده، عملائي، التقارير)، والفريق تحت قسم واحد بأربع حاجات. الباقي مستخبي مش ممسوح.
+  // مسئولة خدمة العملاء (د علياء): ٣ أقسام (صاحب الصيدلية 2026-12-10 «بذكاء مش كمية»): النهارده (شغلها بالترتيب)،
+  // العملاء، والفريق (الأرقام كلها في مكان واحد، وصفحات الفريق في سطر صغير تحته). الباقي مستخبي مش ممسوح.
   const leadTeamTabs: Array<{ key: PageTab; label: string }> = [
-    { key: 'board', label: 'لوحة الفريق' },
-    { key: 'mine', label: 'الشيتات' },
+    { key: 'reports', label: 'الأرقام' },
     { key: 'route', label: 'الجروبات' },
-    { key: 'quality', label: 'الجودة' },
+    { key: 'quality', label: 'العينة' },
+    { key: 'mine', label: 'الشيتات' },
+    { key: 'board', label: 'يوم بيوم' },
   ];
   const inLeadTeam = leadTeamTabs.some((t) => t.key === tab);
-  const leadTabs: Array<{ key: string; label: string; href?: string }> = [
+  const leadTabs: Array<{ key: string; label: string; href?: string; active?: boolean }> = [
     { key: 'lead', label: 'النهارده' },
     { key: 'customers', label: 'العملاء' },
-    { key: 'reports', label: 'التقارير' },
-    { key: inLeadTeam ? tab : 'board', label: 'الفريق' },
+    { key: 'reports', label: 'الفريق', active: inLeadTeam },
   ];
   // الأهم الأول: التشيك ليست والشيت والجروبات، والباقي بعدهم في نفس السطر.
-  const allTabs: Array<{ key: string; label: string; href?: string }> = [
+  const allTabs: Array<{ key: string; label: string; href?: string; active?: boolean }> = [
     ...(settings.can_manage
       ? [
           { key: 'lead', label: 'التشيك ليست' },
@@ -284,7 +283,7 @@ export default function CustomerServiceTasks() {
             ) : (
               <button
                 key={t.key}
-                className={`${tab === t.key ? 'btn-primary' : 'btn-secondary'} shrink-0 whitespace-nowrap rounded-full px-4 py-1.5`}
+                className={`${(t.active ?? tab === t.key) ? 'btn-primary' : 'btn-secondary'} shrink-0 whitespace-nowrap rounded-full px-4 py-1.5`}
                 onClick={() => setTab(t.key as PageTab)}
               >
                 {t.label}
@@ -312,12 +311,7 @@ export default function CustomerServiceTasks() {
           <FocusTab today={today} me={settings.me} />
         </Suspense>
       ) : tab === 'lead' && settings.can_manage ? (
-        <div className="space-y-3">
-          <Suspense fallback={null}>
-            <LeadDueBanner onOpen={() => setSearchParams({ tab: 'customers', view: 'due' }, { replace: true })} />
-          </Suspense>
-          <CsLeadChecklist today={today} settings={settings} />
-        </div>
+        <CsLeadChecklist today={today} settings={settings} />
       ) : tab === 'customers' && settings.can_manage ? (
         <Suspense fallback={tabFallback}>
           <LeadCustomersTab today={today} startOnDue={searchParams.get('view') === 'due'} />

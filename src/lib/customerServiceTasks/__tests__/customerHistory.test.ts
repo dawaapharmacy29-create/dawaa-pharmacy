@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { invoicesWithItems, summarizeItems, type CustomerHistory } from '../customerFile';
-import { exportRows } from '../leadWorkspace';
+import { EXPORT_COLUMNS, exportItemRows, exportRows } from '../leadWorkspace';
 
 const h: CustomerHistory = {
   invoices: [
@@ -30,29 +30,38 @@ describe('customer history', () => {
     expect(items.map((i) => i.name)).not.toContain('توصيل منزلي');
   });
 
-  it('exports one clean row per customer', () => {
-    const [row] = exportRows([
-      {
-        code: '3042',
-        branches: 'فرع شكري + فرع الشامي',
-        name: 'محمد مقبلP450',
-        phone: '01000000000',
-        tags: 'عروض',
-        stage: 'due',
-        first_day: '2026-01-15',
-        last_day: '2026-12-08',
-        visits_365: 62,
-        spend_365: 54603,
-        spend_30: 4124,
-        med_gap: 3,
-        top_items: 'Depakine ×4',
-        lead_last: { at: '2026-12-10', reach: 'no_answer', outcome: null, note: null, next_on: '2026-12-13' },
-        team_last: null,
-      },
+  it('exports one clean row per customer, each fact in its own column', () => {
+    const customer = {
+      code: '3042',
+      branches: 'فرع شكري + فرع الشامي',
+      name: 'محمد مقبل ش(P450)',
+      phone: '01000000000',
+      tags: 'عروض، علاج شهري',
+      stage: 'due',
+      first_day: '2026-01-15',
+      last_day: '2026-12-08',
+      visits_365: 62,
+      spend_365: 54603,
+      spend_30: 4124,
+      med_gap: 3,
+      top_items: 'Depakine Chrono 500 mg ×4، TELFAST 120 MG ×2',
+      lead_last: { at: '2026-12-10', reach: 'answered', outcome: null, note: 'هيعدي بكره', next_on: '2026-12-13' },
+      team_last: { day: '2026-12-07', staff: 'هاجر', result: 'اتبعتت رسالة' },
+    };
+    const [row] = exportRows([customer], '2026-12-10');
+    const col = (h: string) => row[EXPORT_COLUMNS.findIndex((c) => c.header === h)];
+    expect(row).toHaveLength(EXPORT_COLUMNS.length);
+    expect(col('الاسم')).toBe('محمد مقبل');
+    expect(col('الفرع')).toBe('شكري + الشامي');
+    expect(col('من كام يوم')).toBe(2);
+    expect(col('حالته')).toBe('ميعاده جه');
+    expect(col('ملاحظتك')).toBe('هيعدي بكره');
+    expect(col('المتابعة الجاية')).toBe('2026-12-13');
+    expect(col('مين ونتيجتها')).toBe('هاجر: اتبعتت رسالة');
+    expect(col('أكتر أصناف بيشتريها')).toBe('Depakine Chrono 500 mg ×4\nTELFAST 120 MG ×2');
+    expect(exportItemRows([customer])).toEqual([
+      ['3042', 'محمد مقبل', 'Depakine Chrono 500 mg', 4],
+      ['3042', 'محمد مقبل', 'TELFAST 120 MG', 2],
     ]);
-    expect(row['الاسم']).toBe('محمد مقبل');
-    expect(row['الفرع']).toBe('شكري + الشامي');
-    expect(row['ميعاد المتابعة الجاية']).toBe('2026-12-13');
-    expect(String(row['آخر متابعة ليكي'])).toContain('2026-12-10');
   });
 });

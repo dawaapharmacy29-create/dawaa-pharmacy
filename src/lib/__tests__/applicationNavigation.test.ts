@@ -92,14 +92,13 @@ describe('customer service lead menu (د علياء)', () => {
       }))
       .filter((group) => group.items.length);
 
-  it('shows the same four sections as her page, then the branch days', () => {
-    // Owner 2026-12-10 «خليها أبسط»: today, customers, reports, team (its pages in a second row on the page), camera.
+  it('shows the same three sections as her page and the camera, then the branch days', () => {
+    // Owner 2026-12-10 «بذكاء مش كمية»: today, customers, team (its pages in a second row on the page), camera.
     expect(visible().map((group) => group.title)).toEqual(['خدمة العملاء', 'أيام الفرع']);
     expect(visible()[0].items.map((item) => item.path)).toEqual([
       '/customer-service-tasks?tab=lead',
       '/customer-service-tasks?tab=customers',
       '/customer-service-tasks?tab=reports',
-      '/customer-service-tasks?tab=board',
       '/weekly-reviews',
     ]);
   });
@@ -107,8 +106,8 @@ describe('customer service lead menu (د علياء)', () => {
   it('shows the camera review and hides the doctor incentive pages', () => {
     const paths = visible().flatMap((group) => group.items.map((item) => item.path));
     expect(paths).toContain('/weekly-reviews');
-    expect(paths).toContain('/customer-service-tasks?tab=board');
-    expect(paths).toContain('/customers');
+    expect(paths).toContain('/customer-service-tasks?tab=reports');
+    expect(paths).not.toContain('/customers');
     // Simple menu (owner 2026-12-06): the rest opens from «صفحات تانية» on her board.
     for (const hidden of ['/customer-service-tasks?tab=incubation', '/customer-service-tasks?tab=conversations', '/customer-service-report'])
       expect(paths).not.toContain(hidden);

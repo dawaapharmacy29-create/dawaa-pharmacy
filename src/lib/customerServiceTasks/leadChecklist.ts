@@ -45,6 +45,8 @@ export type LeadLive = {
   leadCustomers?: { waiting: number; complaints: number; calledToday: number } | null;
   /** The owner's notes she has not opened yet; undefined = not asked for, null = did not load. */
   ownerNotes?: number | null;
+  /** Her customers whose next follow-up day has come; undefined = not asked for, null = did not load. */
+  due?: number | null;
 };
 
 export type LeadItemState = {
@@ -240,6 +242,101 @@ export function leadChecklist(live: LeadLive, _today: string): LeadItemState[] {
         ]
       : []),
   ];
+}
+
+// ── «النهارده» الجديدة (صاحب الصيدلية 2026-12-10 «بذكاء مش كمية») ──
+// سطر واحد عن الفريق فوق، وتحته شغلها هي بالترتيب. كل سطر فيه رقم وزرار «ابدئي» يفتح الحاجة نفسها، وبيختفي لوحده
+// لما يخلص (مفيش علامات: اتعلّم عليها مرة واحدة في أسبوعين).
+
+export type WorkRow = { key: string; title: string; metric: string; link: string; urgent: boolean };
+export type WorkList = { team: { text: string; urgent: boolean }; rows: WorkRow[]; done: string[] };
+
+export function leadWorkList(live: LeadLive): WorkList {
+  const items = new Map(leadChecklist(live, '').map((i) => [i.key, i]));
+  const team = items.get('team');
+  const lc = live.leadCustomers;
+  const rt = live.routing;
+  const q = live.quality;
+  const rows: WorkRow[] = [];
+  const done: string[] = [];
+  const failed = (key: string, title: string, link: string) =>
+    rows.push({ key, title, metric: LOAD_FAILED, link, urgent: true });
+
+  if (live.ownerNotes === null) failed('owner_notes', 'ملاحظات صاحب الصيدلية', '/customer-service-tasks?tab=board');
+  else if ((live.ownerNotes ?? 0) > 0)
+    rows.push({
+      key: 'owner_notes',
+      title: 'ملاحظات صاحب الصيدلية',
+      metric: `${n(live.ownerNotes ?? 0)} ملاحظة جديدة`,
+      link: '/customer-service-tasks?tab=board',
+      urgent: true,
+    });
+
+  const customers = '/customer-service-tasks?tab=customers';
+  if (lc === null) failed('complaints', 'الشكاوي المفتوحة', customers);
+  else if (lc) {
+    if (lc.complaints)
+      rows.push({ key: 'complaints', title: 'الشكاوي المفتوحة', metric: `${n(lc.complaints)} شكوى`, link: customers, urgent: true });
+    else done.push('الشكاوي');
+  }
+
+  if (live.due === null) failed('due', 'متابعات ميعادها جه', `${customers}&view=due`);
+  else if ((live.due ?? 0) > 0)
+    rows.push({
+      key: 'due',
+      title: 'متابعات ميعادها جه',
+      metric: `${n(live.due ?? 0)} عميل`,
+      link: `${customers}&view=due`,
+      urgent: false,
+    });
+
+  if (lc && lc.waiting > 0 && lc.calledToday < 5)
+    rows.push({
+      key: 'calls',
+      title: 'كلّمي عملاءك المهمين',
+      metric: `كلمتي ${n(lc.calledToday)} من ٥ النهارده`,
+      link: customers,
+      urgent: false,
+    });
+  else if (lc) done.push('مكالماتك');
+
+  if (rt === null) failed('groups', 'رسايل الجروبات المهمة', '/customer-service-tasks?tab=route');
+  else if (rt) {
+    if (rt.needsCustomer)
+      rows.push({
+        key: 'groups',
+        title: 'رسايل الجروبات المهمة',
+        metric:
+          rt.needsCustomer > 10 ? `ابدئي بأهم ١٠ من ${n(rt.needsCustomer)}` : `${n(rt.needsCustomer)} محتاجة عميل`,
+        link: '/customer-service-tasks?tab=route',
+        urgent: false,
+      });
+    else done.push('الجروبات');
+  }
+
+  if (q === null) failed('review', 'عينة الجودة', '/customer-service-tasks?tab=quality');
+  else if (q) {
+    if (q.pending)
+      rows.push({
+        key: 'review',
+        title: 'عينة الجودة',
+        metric: `فاضل ${n(q.pending)} من ${n(q.samples)}`,
+        link: '/customer-service-tasks?tab=quality',
+        urgent: false,
+      });
+    else if (q.samples) done.push('العينة');
+  }
+
+  const camera = items.get('camera_reviews');
+  if (camera) rows.push({ key: 'camera', title: camera.title, metric: camera.metric ?? '', link: camera.link, urgent: camera.urgent });
+  const calls = items.get('my_calls');
+  if (calls) rows.push({ key: 'my_calls', title: calls.title, metric: calls.metric ?? '', link: calls.link, urgent: false });
+
+  return {
+    team: { text: (team?.metric ?? '').split('\n').join(' · '), urgent: !!team?.urgent },
+    rows,
+    done,
+  };
 }
 
 export type LeadTick = {

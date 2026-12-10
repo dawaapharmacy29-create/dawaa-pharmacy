@@ -307,7 +307,12 @@ export default function WeeklyReviews() {
         <button type="button" onClick={() => void load(cycle === cycleStartOf(today))} disabled={loading} className="rounded-full p-2 text-amber-300 disabled:opacity-50" style={{ background: 'rgba(0,0,0,0.2)' }} aria-label="تحديث">
           <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
       </div>
-      <p className="mt-2 text-xs font-bold text-slate-300">التطبيق بيختار فواتير كاش عشوائية (صغيرة ومتوسطة وكبيرة) مرتين في الأسبوع: يوم الأربع (من السبت للتلات) ويوم السبت (من الأربع للجمعة)، عشان تلحق تراجعها قبل ما الكاميرا تمسح بعد ٥ أيام. ومحادثات توصيل عشوائية كل سبت من المحادثات اللي فولدر العقل المدبر سحبها تلقائي، فالدكتور مابيختارش إيه اللي يتشاف. وتقدر كمان تختار فاتورة أو محادثة بنفسك، أو تستبعد عينة ويتحط بدالها غيرها.</p>
+      {/* صاحب الصيدلية 2026-12-10 «من غير زحمة»: سطر واحد، والشرح الكامل مطوي. */}
+      <p className="mt-2 text-xs font-bold text-slate-200">راجعي الأقدم الأول، قبل ما الكاميرا تمسح بعد ٥ أيام.</p>
+      <details className="mt-1">
+        <summary className="cursor-pointer text-[11px] font-bold text-slate-400">إزاي بيشتغل؟</summary>
+        <p className="mt-1 text-xs font-bold text-slate-300">التطبيق بيختار فواتير كاش عشوائية (صغيرة ومتوسطة وكبيرة) مرتين في الأسبوع: يوم الأربع (من السبت للتلات) ويوم السبت (من الأربع للجمعة)، عشان تلحق تراجعها قبل ما الكاميرا تمسح بعد ٥ أيام. ومحادثات توصيل عشوائية كل سبت من المحادثات اللي فولدر العقل المدبر سحبها تلقائي، فالدكتور مابيختارش إيه اللي يتشاف. وتقدر كمان تختار فاتورة أو محادثة بنفسك، أو تستبعد عينة ويتحط بدالها غيرها.</p>
+      </details>
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-bold text-white">
         <span>الدورة:</span>
         <button type="button" className="rounded-lg px-2 py-1" style={{ background: 'rgba(255,255,255,0.12)' }} onClick={() => setCycle(prevCycle)}>السابقة</button>

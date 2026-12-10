@@ -171,7 +171,17 @@ function UploadPanel({ onDone, onCancel }: { onDone: (id: string) => void; onCan
 }
 
 /** «نزّلي إكسيل»: كل عملاء التاج أو القايمة ببياناتهم (الموبايل، الصرف، الأصناف، آخر متابعة). */
-function ExportButton({ tag = null, listId = null, title }: { tag?: string | null; listId?: string | null; title: string }) {
+function ExportButton({
+  tag = null,
+  listId = null,
+  title,
+  today,
+}: {
+  tag?: string | null;
+  listId?: string | null;
+  title: string;
+  today: string;
+}) {
   const [busy, setBusy] = useState(false);
   const run = async () => {
     setBusy(true);
@@ -181,7 +191,7 @@ function ExportButton({ tag = null, listId = null, title }: { tag?: string | nul
         toast.error('مفيش عملاء');
         return;
       }
-      await downloadCustomersExcel(rows, title);
+      await downloadCustomersExcel(rows, title, today);
       toast.success(`اتنزّل ملف فيه ${n(rows.length)} عميل`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'تعذر التنزيل');
@@ -375,7 +385,7 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
             <span className="text-xs font-bold">
               اتكلمتي مع {n(list.members.filter((m) => m.lead_last).length)} من {n(list.members.length)}
             </span>
-            <ExportButton listId={list.id} title={list.name} />
+            <ExportButton listId={list.id} title={list.name} today={today} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label className="inline-flex items-center gap-1 text-xs font-bold">
@@ -422,7 +432,7 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
             <span className="text-sm font-black">
               {view.kind === 'tag' ? `عملاء «${view.tag}»` : 'النتايج'}: {n(results.length)}
             </span>
-            {view.kind === 'tag' ? <ExportButton tag={view.tag} title={`عملاء ${view.tag}`} /> : null}
+            {view.kind === 'tag' ? <ExportButton tag={view.tag} title={`عملاء ${view.tag}`} today={today} /> : null}
           </div>
           {results.length ? (
             <ul>{results.map((c) => item(c))}</ul>

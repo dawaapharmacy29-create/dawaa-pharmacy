@@ -7,7 +7,9 @@ import CsHint, { CsFold } from '@/components/customerService/CsHint';
 import {
   followupState,
   guessName,
+  importantFirst,
   isSoft,
+  ROUTING_PAGE,
   loadRouting,
   needsDecision,
   routeFollowup,
@@ -55,6 +57,7 @@ export default function RoutingTab() {
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<View>('needs');
   const [branch, setBranch] = useState('');
+  const [shown, setShown] = useState(ROUTING_PAGE);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -103,7 +106,7 @@ export default function RoutingTab() {
 
   const rows = useMemo(() => {
     const all = (data?.followups ?? []).filter((f) => !branch || f.branch === branch);
-    if (view === 'needs') return needsDecision(all).filter((f) => !isSoft(f));
+    if (view === 'needs') return importantFirst(needsDecision(all).filter((f) => !isSoft(f)));
     if (view === 'sheet') return all.filter((f) => followupState(f) === 'in_sheet');
     return all;
   }, [data, view, branch]);
@@ -172,8 +175,7 @@ export default function RoutingTab() {
           </div>
         </div>
         <CsHint className="mt-2">
-          اللي فيها كود أو رقم بتنزل في الشيت لوحدها. المهمة (علاج، صنف ناقص، شكوى، تسجيل) اختاري
-          عميلها وابعتيها لحد. رسايل «نطمّن» من غير عميل اقفليها كلها مرة واحدة تحت.
+          الأهم بيظهر الأول، ١٠ في المرة. اختاري عميلها وابعتيها لحد. «نطمّن» من غير عميل اقفليها كلها مرة واحدة تحت.
         </CsHint>
         <div className="mt-3 flex flex-wrap gap-2 text-xs font-bold">
           <span
@@ -222,7 +224,7 @@ export default function RoutingTab() {
           </p>
         ) : (
           <div className="mt-3 grid grid-cols-1 gap-2 lg:grid-cols-2">
-            {rows.slice(0, 80).map((f) => (
+            {rows.slice(0, view === 'needs' ? shown : 80).map((f) => (
               <FollowupCard
                 key={f.fingerprint}
                 f={f}
@@ -233,7 +235,12 @@ export default function RoutingTab() {
             ))}
           </div>
         )}
-        {rows.length > 80 ? (
+        {view === 'needs' && rows.length > shown ? (
+          <button type="button" className="btn-secondary mt-2 text-xs" onClick={() => setShown(shown + ROUTING_PAGE)}>
+            الأهم ظاهر الأول. اعرضي {n(Math.min(ROUTING_PAGE, rows.length - shown))} كمان (فاضل {n(rows.length - shown)})
+          </button>
+        ) : null}
+        {view !== 'needs' && rows.length > 80 ? (
           <p className="mt-2 text-xs font-bold text-[var(--dawaa-theme-muted)]">
             ظاهر أول ٨٠ من {n(rows.length)}. اختاري فرع عشان تشوفي الباقي.
           </p>

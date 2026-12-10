@@ -194,20 +194,18 @@ export const BRANCH_MANAGER_GROUPS: NavGroup[] = [
 // (مش ممسوحين) لأن حافزها هيتحسب على نتايج خدمة العملاء مش تقييم الدكاترة.
 const CS_LEAD_KEY = 'customer_service_daily_tasks_manage';
 export const CS_LEAD_GROUPS: NavGroup[] = [
-  // صاحب الصيدلية 2026-12-10 «خليها أبسط»: نفس الأقسام الأربعة اللي في الصفحة (النهارده، العملاء، التقارير، الفريق)
-  // والكاميرا، وأيام الفرع تحت. صفحات الفريق (الشيتات، الجروبات، الجودة) في سطر تاني جوه «الفريق».
-  // الحضانة والمحادثات والإعدادات مستخبيين من هنا، وبيتفتحوا من «صفحات تانية» تحت لوحة الفريق.
+  // صاحب الصيدلية 2026-12-10 «بذكاء مش كمية»: نفس أقسام الصفحة التلاتة (النهارده، العملاء، الفريق) والكاميرا،
+  // وأيام الفرع تحت. صفحات الفريق (الجروبات، العينة، الشيتات، يوم بيوم) في سطر صغير جوه «الفريق».
+  // قاعدة العملاء اتشالت من هنا: البحث في «العملاء» بيغني عنها. الصفحات المستخبية مش ممسوحة.
   { title: 'خدمة العملاء', icon: HeadphonesIcon, items: [
     { path: '/customer-service-tasks?tab=lead', icon: ClipboardCheck, label: 'النهارده', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=customers', icon: Users, label: 'العملاء', permission: CS_LEAD_KEY },
-    { path: '/customer-service-tasks?tab=reports', icon: BarChart3, label: 'التقارير', permission: CS_LEAD_KEY },
-    { path: '/customer-service-tasks?tab=board', icon: FileSpreadsheet, label: 'الفريق', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=reports', icon: BarChart3, label: 'الفريق', permission: CS_LEAD_KEY },
     { path: '/weekly-reviews', icon: Star, label: 'الكاميرا', permission: 'evaluation_camera_reviews' },
   ]},
   { title: 'أيام الفرع', icon: UserCheck, items: [
     { path: '/doctor-dashboard', icon: LayoutDashboard, label: 'لوحة الدكتور', permission: 'view_doctor_dashboard' },
     { path: '/doctor-dashboard?tab=followups', icon: HeadphonesIcon, label: 'متابعاتي المطلوبة', permission: 'view_doctor_dashboard' },
-    { path: '/customers', icon: Users, label: 'قاعدة العملاء', permission: 'view_customers' },
     { path: '/schedule', icon: Calendar, label: 'الجدول والشيفتات', permission: 'view_schedule' },
   ]},
 ];
