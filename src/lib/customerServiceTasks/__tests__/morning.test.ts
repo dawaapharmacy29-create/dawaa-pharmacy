@@ -6,6 +6,7 @@ import {
   summarizeByDoctor,
   transferIssues,
   transferProgress,
+  transferUnitOnly,
   type DoctorError,
   type TransferPurchase,
   type TransferSale,
@@ -383,7 +384,8 @@ describe('exact quantities across invoices', () => {
     expect(r.pairs).toHaveLength(1);
     expect(r.pairs[0].how).toBe('split');
     expect(r.purchasesOnly).toEqual([]);
-    expect(transferIssues(r.pairs[0])).toEqual([]);
+    // صاحب الصيدلية (١٠/١٢): بيع واحد متدخل شراء على مرتين غلط في التسجيل، حتى لو المجموع مظبوط.
+    expect(transferIssues(r.pairs[0]).map((x) => x.kind)).toEqual(['split']);
   });
 
   it('prefers the sale with the exact quantity over a nearer one with part of it', () => {
@@ -413,5 +415,42 @@ describe('isDeductible', () => {
     expect(isDeductible(['price', 'value', 'other'])).toBe(false);
     expect(isDeductible([])).toBe(false);
     expect(DEDUCTION_AMOUNT).toBe(50);
+  });
+});
+
+describe('transfers from 9-10 December', () => {
+  const l = (code: string, qty: number) => ({ code, name: code, qty, price: 0, total: 0 });
+
+  it('puts a sale entered as two purchases on one card, flagged as split', () => {
+    // بيع شكري 86589 (شامبو + ISIS + CONGESTAL)، والشامي دخّله على 13653 (الشامبو) و13652 (الباقي).
+    const shampoo = purchase('13653', 223.56, '2026-12-09T19:54:00', { lines: [l('80236', 1)] });
+    const rest = purchase('13652', 45, '2026-12-09T19:42:00', {
+      items: 2,
+      lines: [l('37636', 1), l('28721', 0.5)],
+    });
+    const s = sale('86589', 369, '2026-12-09T19:57:00', {
+      lines: 3,
+      items: [l('37636', 1), l('28721', 1), l('80236', 1)],
+    });
+    const r = pairTransfers([shampoo, rest], [s]);
+    expect(r.pairs).toHaveLength(1);
+    expect(r.pairs[0].how).toBe('split_codes');
+    expect(r.purchasesOnly).toEqual([]);
+    expect(transferIssues(r.pairs[0]).map((x) => x.kind)).toContain('split');
+  });
+
+  it('treats 20 strips sold against 1 box bought at the same money as a unit difference', () => {
+    // melacryst: بيع 5 + 15 بـ 100 ج، وشراء علبة بـ 100 ج.
+    const p = {
+      purchase: purchase('13645', 100, '2026-12-09T17:31:00', { lines: [l('72027', 1)] }),
+      rest: [],
+      sale: sale('86559', 100, '2026-12-09T17:25:00', {
+        lines: 2,
+        items: [l('72027', 5), l('72027', 15)],
+      }),
+      how: 'codes' as const,
+    };
+    expect(transferIssues(p)).toEqual([]);
+    expect(transferUnitOnly(p)).toBe(true);
   });
 });
