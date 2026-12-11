@@ -26,17 +26,17 @@ const parsed = () =>
 
 const held = (x: Partial<HeldInvoice>): HeldInvoice => ({
   id: '1', branch: 'فرع شكري', number: '1', day: '2026-12-01', at: '', code: null, customer: 'منى', net: 52, seller: 'د عمر',
-  staff_id: null, staff_name: null, driver: null, note: null, note_days: 0, hours: 30, seen_at: '', grace_until: null,
+  staff_id: null, staff_name: null, driver: null, note: null, note_kind: null, note_due: null, closed_at: null, note_days: 0, hours: 30, seen_at: '', grace_until: null,
   state: 'open', marks: [], pending: 0, deducted: 0, ...x,
 });
 
 describe('held invoices', () => {
   it('reads the held ones out of the sales file', () => {
-    const p = syncPayload(parsed());
+    const p = syncPayload(parsed(), '2026-12-11');
     expect([p.p_from, p.p_to]).toEqual(['2026-12-03', '2026-12-11']);
-    expect(p.p_held.map((h) => [h.n, h.seller, h.note])).toEqual([
-      ['86917', 'د دنيا الخولي', 'هتحول بكرة'],
-      ['85621', 'د عمر', ''],
+    expect(p.p_held.map((h) => [h.n, h.seller, h.note, h.note_kind, h.note_due])).toEqual([
+      ['86917', 'د دنيا الخولي', 'هتحول بكرة', 'clear', '2026-12-12'],
+      ['85621', 'د عمر', '', null, null],
     ]);
     expect(p.p_held[0].at).toMatch(/^2026-12-11T17:38/);
     expect(p.p_saved.map((s) => s[0])).toEqual(['86918', '85805', '85700']);
@@ -51,11 +51,13 @@ describe('held invoices', () => {
   });
 
   it('asks only about invoices older than a day without a live note', () => {
-    expect(heldProblem(held({ hours: 20 }))).toBeNull();
-    expect(heldProblem(held({}))).toBe('من غير ملحوظة');
-    expect(heldProblem(held({ note: 'هتحول' }))).toBeNull();
-    expect(heldProblem(held({ note: 'هتحول', hours: 130, note_days: 1 }))).toBe('عدّت ٥ أيام، لازم تتقفل');
-    expect(heldMessage([held({ hours: 20 })], 'فرع شكري')).toBe('');
-    expect(heldMessage([held({})], 'فرع شكري')).toContain('• 1 · منى · 52 ج · د عمر · بقالها يوم · من غير ملحوظة');
+    const T = '2026-12-11';
+    expect(heldProblem(held({ hours: 20 }), T)).toBeNull();
+    expect(heldProblem(held({}), T)).toBe('من غير ملحوظة');
+    expect(heldProblem(held({ note: 'هتحول', note_kind: 'weak' }), T)).toBe('الملحوظة ناقصة: إمتى؟');
+    expect(heldProblem(held({ note: 'هتحول بكرة', note_kind: 'clear', note_due: T, hours: 200 }), T)).toBeNull();
+    expect(heldProblem(held({ note: 'هتحول بكرة', note_kind: 'clear', note_due: '2026-12-10' }), T)).toBe('ميعاد الملحوظة فات (10/12)');
+    expect(heldMessage([held({ hours: 20 })], 'فرع شكري', T)).toBe('');
+    expect(heldMessage([held({})], 'فرع شكري', T)).toContain('• 1 · منى · 52 ج · د عمر · بقالها يوم · من غير ملحوظة');
   });
 });
