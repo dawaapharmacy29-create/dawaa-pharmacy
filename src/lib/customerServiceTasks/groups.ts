@@ -5,6 +5,7 @@ import {
   type FollowupKind,
   type FollowupUnderstanding,
 } from './followupUnderstanding';
+import { complaintSense } from './complaintSense';
 import { findNamedDoctor } from '@/lib/followupRequests/namedDoctor';
 import {
   describeRequest,
@@ -185,6 +186,24 @@ export function extractInvoiceNo(body: string): string | null {
   return m ? m[1] : null;
 }
 
+/**
+ * The customer's code in a follow-up message: the first line alone (the 5/12 rule, two-digit codes too), then the number
+ * after «كود», then any 4–6 digit number, but never the invoice number or a price.
+ */
+export function followupCode(body: string): string | null {
+  const text = latin(body).replace(/[\u200e\u200f\u061c\u202a-\u202e]/g, '');
+  const first = text.split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('<'));
+  if (first && /^\d{2,6}$/.test(first)) return first;
+  const named = text.match(/كود\s*:?\s*(\d{2,6})(?!\d)/);
+  if (named) return named[1];
+  const invoice = extractInvoiceNo(body);
+  const plain = text
+    .replace(/(?:^|\s)(?:ب|بـ|بسعر)\s*\d+/g, ' ')
+    .replace(/\d+\s*(?:جنيه|ج(?=\s|$))/g, ' ');
+  const code = extractCustomerCode(invoice ? plain.split(invoice).join(' ') : plain);
+  return code;
+}
+
 function fingerprintOf(sender: string, at: string, body: string) {
   const text = `fu|${sender}|${at}|${body.replace(/\s+/g, '')}`;
   let hash = 5381;
@@ -198,8 +217,10 @@ export function followupCandidates(content: string, doctors: GroupDoctor[]): Fol
   for (const m of parseGroupChat(content)) {
     if (m.verdict === 'repeat') continue;
     const customerPhone = extractPhone(m.body);
-    const customerCode = extractCustomerCode(m.body);
-    if (m.verdict === 'ignored' && !customerPhone && !customerCode) continue;
+    const customerCode = followupCode(m.body);
+    // «المندوب» و«النقاط» كانوا بيخلّوا الرسالة تتساب، وأكتر الشكاوي عنهم: الشكوى بتظهر دايمًا.
+    const unhappy = m.verdict === 'ignored' && complaintSense(m.body) === 'complaint';
+    if (m.verdict === 'ignored' && !customerPhone && !customerCode && !unhappy) continue;
     const named = findNamedDoctor(m.body, doctors);
     out.push({
       fingerprint: fingerprintOf(m.sender, m.sentAtLocal, m.body),
@@ -209,7 +230,9 @@ export function followupCandidates(content: string, doctors: GroupDoctor[]): Fol
       hasImage: m.hasImage,
       // صورة فاتورة مع وصف، أو رسالة فيها كلام متابعة وعميل.
       likely:
-        m.verdict === 'request' || (m.verdict === 'review' && !!(customerCode || customerPhone)),
+        m.verdict === 'request' ||
+        (unhappy && m.hasImage) ||
+        (m.verdict === 'review' && !!(customerCode || customerPhone)),
       customerCode,
       invoiceNo: extractInvoiceNo(m.body),
       customerPhone,

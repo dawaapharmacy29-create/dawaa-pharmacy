@@ -234,7 +234,14 @@ export function guessName(body: string): string | null {
 }
 
 /** «نطمّن» / general / congrats: nice to make, but never worth her picking the customer by hand. */
-export const SOFT_KINDS = new Set<FollowupKind | null>(['health', 'general', 'congrats', null]);
+export const SOFT_KINDS = new Set<FollowupKind | null>([
+  'health',
+  'general',
+  'congrats',
+  'service',
+  'trial',
+  null,
+]);
 
 /** The groups item of her day: the follow-ups that matter, the soft ones, and who sends without a code. */
 export function routingSummary(rows: RoutingFollowup[]): {
@@ -260,6 +267,7 @@ export function routingSummary(rows: RoutingFollowup[]): {
 // بالترتيب (ضروري، شكوى، صنف ناقص، علاج…)، ١٠ في المرة.
 const KIND_RANK: Partial<Record<FollowupKind, number>> = {
   complaint: 0,
+  apology: 0.5,
   shortage: 1,
   treatment: 2,
   refill: 3,
