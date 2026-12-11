@@ -344,7 +344,7 @@ export default function CustomerServiceTasks() {
         </Suspense>
       ) : tab === 'held' && !csOnly ? (
         <Suspense fallback={tabFallback}>
-          <HeldInvoicesTab />
+          <HeldInvoicesTab today={today} />
         </Suspense>
       ) : tab === 'competition' ? (
         <CsCompetitionTab />

@@ -1,5 +1,7 @@
 import { supabase } from '@/supabaseClient';
 import type { RawInvoiceRow } from '@/lib/invoiceImporter';
+import { cairoDay } from './morningFiles';
+import { readHeldNote } from './heldNote';
 
 // الفواتير المعلقة (صاحب الصيدلية 2026-12-11): جاية من ملف المبيعات نفسه. الرفع بيسيبها بره المبيعات، وهنا بنتابعها.
 
@@ -20,12 +22,15 @@ export type HeldInvoice = {
   staff_name: string | null;
   driver: string | null;
   note: string | null;
+  note_kind: 'clear' | 'weak' | null;
+  note_due: string | null;
   note_days: number;
   hours: number;
   seen_at: string;
   grace_until: string | null;
   state: 'open' | 'saved' | 'gone';
-  marks: Array<{ day: string; kind: 'no_note' | 'late'; note: string | null }>;
+  closed_at: string | null;
+  marks: Array<{ day: string; kind: 'no_note' | 'weak' | 'overdue' | 'late'; note: string | null }>;
   pending: number;
   deducted: number;
 };
@@ -83,22 +88,27 @@ export function rowsToImport<T extends Row>(
   );
 }
 
-export function syncPayload(rows: RawInvoiceRow[]) {
+export function syncPayload(rows: RawInvoiceRow[], today: string) {
   const days = rows.map((r) => r.date).sort();
   return {
     p_from: days[0],
     p_to: days[days.length - 1],
-    p_held: rows.filter(isHeld).map((r) => ({
-      n: r.invoiceNumber,
-      // الوقت في الملف هو وقت القاهرة، ومتخزن بعلامة UTC.
-      at: r.invoiceDateTime.slice(0, 19),
-      code: r.customerCode,
-      name: r.name,
-      net: r.netAmount ?? r.amount,
-      seller: r.seller,
-      driver: r.deliveryStaff,
-      note: r.notes,
-    })),
+    p_held: rows.filter(isHeld).map((r) => {
+      const note = readHeldNote(r.notes, today);
+      return {
+        n: r.invoiceNumber,
+        // الوقت في الملف هو وقت القاهرة، ومتخزن بعلامة UTC.
+        at: r.invoiceDateTime.slice(0, 19),
+        code: r.customerCode,
+        name: r.name,
+        net: r.netAmount ?? r.amount,
+        seller: r.seller,
+        driver: r.deliveryStaff,
+        note: note ? r.notes : '',
+        note_kind: note?.kind ?? null,
+        note_due: note?.due ?? null,
+      };
+    }),
     p_saved: rows.filter((r) => !isHeld(r)).map((r) => [r.invoiceNumber, r.date]),
   };
 }
@@ -107,7 +117,7 @@ export async function syncHeldInvoices(rows: RawInvoiceRow[], branch: string): P
   if (!rows.length) return;
   const { error } = await supabase.rpc('dawaa_held_invoices_sync_v1', {
     p_branch: branch,
-    ...syncPayload(rows),
+    ...syncPayload(rows, cairoDay(new Date().toISOString())!),
   });
   if (error) throw fail(error.message);
 }
@@ -134,28 +144,41 @@ export async function decideHeldInvoice(
   if (error) throw fail(error.message);
 }
 
-/** What has to be done about it now; null while it is younger than a day, or its note is recent. */
-export function heldProblem(h: HeldInvoice): string | null {
+/** What has to be done about it now; null while it is younger than a day, or its note promises a day still to come. */
+export function heldProblem(h: HeldInvoice, today: string): string | null {
   if (h.state !== 'open' || h.hours < 24) return null;
-  if (!h.note) return 'من غير ملحوظة';
-  if (h.note_days >= 3) return `الملحوظة زي ما هي من ${h.note_days} أيام`;
-  if (h.hours >= 120) return 'عدّت ٥ أيام، لازم تتقفل';
-  return null;
+  if (!h.note_kind) return 'من غير ملحوظة';
+  if (h.note_kind === 'clear')
+    return h.note_due && h.note_due < today ? `ميعاد الملحوظة فات (${shortDay(h.note_due)})` : null;
+  const missing = readHeldNote(h.note, today)?.missing;
+  return missing === 'when'
+    ? 'الملحوظة ناقصة: إمتى؟'
+    : missing === 'what'
+      ? 'الملحوظة ناقصة: هيحصل إيه؟'
+      : 'الملحوظة ناقصة: هيحصل إيه وإمتى؟';
 }
 
+export const shortDay = (d: string) => d.slice(0, 10).split('-').reverse().slice(0, 2).join('/');
+
 export const heldAge = (hours: number) =>
-  hours < 24 ? 'أقل من يوم' : hours < 48 ? 'يوم' : hours < 72 ? 'يومين' : `${Math.floor(hours / 24)} أيام`;
+  hours < 24
+    ? 'أقل من يوم'
+    : hours < 48
+      ? 'يوم'
+      : hours < 72
+        ? 'يومين'
+        : `${Math.floor(hours / 24)} أيام`;
 
 /** The message for one branch's doctors group; empty when nothing needs them. */
-export function heldMessage(rows: HeldInvoice[], branch: string): string {
-  const todo = rows.filter((h) => h.branch === branch && heldProblem(h));
+export function heldMessage(rows: HeldInvoice[], branch: string, today: string): string {
+  const todo = rows.filter((h) => h.branch === branch && heldProblem(h, today));
   if (!todo.length) return '';
   return [
     `فواتير معلقة محتاجة متابعة (${branch}):`,
     ...todo.map(
       (h) =>
-        `• ${h.number} · ${h.customer ?? 'من غير اسم'} · ${Math.round(h.net)} ج · ${h.staff_name ?? h.seller ?? '—'} · بقالها ${heldAge(h.hours)} · ${heldProblem(h)}`
+        `• ${h.number} · ${h.customer ?? 'من غير اسم'} · ${Math.round(h.net)} ج · ${h.staff_name ?? h.seller ?? '—'} · بقالها ${heldAge(h.hours)} · ${heldProblem(h, today)}`
     ),
-    'اقفل الفاتورة، أو اكتب عليها ملحوظة واضحة: مين، وهيعمل إيه، وإمتى. من غير متابعة فيها خصم ٥٠ جنيه.',
+    'اقفل الفاتورة، أو اكتب عليها ملحوظة واضحة: هيحصل إيه، وإمتى (مثال: «هيحول بكرة»). من غير متابعة فيها خصم ٥٠ جنيه.',
   ].join('\n');
 }
