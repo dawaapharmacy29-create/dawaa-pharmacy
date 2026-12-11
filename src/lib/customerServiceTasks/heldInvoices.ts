@@ -1,0 +1,161 @@
+import { supabase } from '@/supabaseClient';
+import type { RawInvoiceRow } from '@/lib/invoiceImporter';
+
+// الفواتير المعلقة (صاحب الصيدلية 2026-12-11): جاية من ملف المبيعات نفسه. الرفع بيسيبها بره المبيعات، وهنا بنتابعها.
+
+export const HELD_AMOUNT = 50;
+export const HELD_MAX = 5;
+
+export type HeldInvoice = {
+  id: string;
+  branch: string;
+  number: string;
+  day: string;
+  at: string;
+  code: string | null;
+  customer: string | null;
+  net: number;
+  seller: string | null;
+  staff_id: string | null;
+  staff_name: string | null;
+  driver: string | null;
+  note: string | null;
+  note_days: number;
+  hours: number;
+  seen_at: string;
+  grace_until: string | null;
+  state: 'open' | 'saved' | 'gone';
+  marks: Array<{ day: string; kind: 'no_note' | 'late'; note: string | null }>;
+  pending: number;
+  deducted: number;
+};
+
+export type HeldReport = {
+  can_decide: boolean;
+  staff: Array<{ id: string; name: string }>;
+  rows: HeldInvoice[];
+};
+
+const ERRORS: Record<string, string> = {
+  already_decided: 'الفاتورة دي اتغيرت أو اتقرر فيها، حدّث الصفحة',
+  payroll_closed: 'مرتب الشهر ده اتقفل للموظف، فالخصم مش هينزل',
+  unknown_staff: 'اختار اسم الدكتور',
+  not_authorized: 'الخصم للمدير بس',
+};
+
+function fail(message: string): Error {
+  const known = Object.keys(ERRORS).find((k) => message.includes(k));
+  if (/Could not find the function/i.test(message))
+    return new Error('الصفحة لسه مستنية تحديث قاعدة البيانات');
+  return new Error(known ? ERRORS[known] : message || 'حصلت مشكلة في الاتصال، جرّب تاني');
+}
+
+type Row = Pick<RawInvoiceRow, 'invoiceNumber' | 'date' | 'importValidationStatus'>;
+export const isHeld = (r: Pick<Row, 'importValidationStatus'>) =>
+  r.importValidationStatus === 'pending_not_finalized';
+
+const keyOf = (number: string, day: string) => `${String(number).trim()}|${day}`;
+
+function minusDays(day: string, n: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - n);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * The file now covers ten days so a held invoice stays visible in it, but saving ten days of sales every morning is
+ * slow. Keeps what is new: from the day before the last one saved (never less than the file's last two days), the held
+ * invoices, and any invoice that was held and is now saved.
+ */
+export function rowsToImport<T extends Row>(
+  rows: T[],
+  lastSavedDay: string | null,
+  open: Array<Pick<HeldInvoice, 'number' | 'day'>>
+): T[] {
+  const last = rows.reduce((m, r) => (r.date > m ? r.date : m), '');
+  if (!last || !lastSavedDay) return rows;
+  const a = minusDays(last, 2);
+  const b = minusDays(lastSavedDay, 1);
+  const from = a < b ? a : b;
+  const held = new Set(open.map((h) => keyOf(h.number, h.day)));
+  return rows.filter(
+    (r) => r.date >= from || isHeld(r) || held.has(keyOf(r.invoiceNumber, r.date))
+  );
+}
+
+export function syncPayload(rows: RawInvoiceRow[]) {
+  const days = rows.map((r) => r.date).sort();
+  return {
+    p_from: days[0],
+    p_to: days[days.length - 1],
+    p_held: rows.filter(isHeld).map((r) => ({
+      n: r.invoiceNumber,
+      // الوقت في الملف هو وقت القاهرة، ومتخزن بعلامة UTC.
+      at: r.invoiceDateTime.slice(0, 19),
+      code: r.customerCode,
+      name: r.name,
+      net: r.netAmount ?? r.amount,
+      seller: r.seller,
+      driver: r.deliveryStaff,
+      note: r.notes,
+    })),
+    p_saved: rows.filter((r) => !isHeld(r)).map((r) => [r.invoiceNumber, r.date]),
+  };
+}
+
+export async function syncHeldInvoices(rows: RawInvoiceRow[], branch: string): Promise<void> {
+  if (!rows.length) return;
+  const { error } = await supabase.rpc('dawaa_held_invoices_sync_v1', {
+    p_branch: branch,
+    ...syncPayload(rows),
+  });
+  if (error) throw fail(error.message);
+}
+
+export async function loadHeldInvoices(): Promise<HeldReport> {
+  const { data, error } = await supabase.rpc('dawaa_held_invoices_list_v1');
+  if (error) throw fail(error.message);
+  return data as HeldReport;
+}
+
+export async function decideHeldInvoice(
+  h: HeldInvoice,
+  action: 'deduct' | 'dismiss',
+  staffId: string | null,
+  note: string
+): Promise<void> {
+  const { error } = await supabase.rpc('dawaa_held_invoice_decide_v1', {
+    p_id: h.id,
+    p_action: action,
+    p_staff_id: staffId,
+    p_pending: h.pending,
+    p_note: note || null,
+  });
+  if (error) throw fail(error.message);
+}
+
+/** What has to be done about it now; null while it is younger than a day, or its note is recent. */
+export function heldProblem(h: HeldInvoice): string | null {
+  if (h.state !== 'open' || h.hours < 24) return null;
+  if (!h.note) return 'من غير ملحوظة';
+  if (h.note_days >= 3) return `الملحوظة زي ما هي من ${h.note_days} أيام`;
+  if (h.hours >= 120) return 'عدّت ٥ أيام، لازم تتقفل';
+  return null;
+}
+
+export const heldAge = (hours: number) =>
+  hours < 24 ? 'أقل من يوم' : hours < 48 ? 'يوم' : hours < 72 ? 'يومين' : `${Math.floor(hours / 24)} أيام`;
+
+/** The message for one branch's doctors group; empty when nothing needs them. */
+export function heldMessage(rows: HeldInvoice[], branch: string): string {
+  const todo = rows.filter((h) => h.branch === branch && heldProblem(h));
+  if (!todo.length) return '';
+  return [
+    `فواتير معلقة محتاجة متابعة (${branch}):`,
+    ...todo.map(
+      (h) =>
+        `• ${h.number} · ${h.customer ?? 'من غير اسم'} · ${Math.round(h.net)} ج · ${h.staff_name ?? h.seller ?? '—'} · بقالها ${heldAge(h.hours)} · ${heldProblem(h)}`
+    ),
+    'اقفل الفاتورة، أو اكتب عليها ملحوظة واضحة: مين، وهيعمل إيه، وإمتى. من غير متابعة فيها خصم ٥٠ جنيه.',
+  ].join('\n');
+}

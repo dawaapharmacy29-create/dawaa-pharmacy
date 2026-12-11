@@ -63,6 +63,7 @@ import { normalizeRole } from '@/lib/core/permissionSystem';
 
 // تبويبات المسئولة بس بتتحمّل لما تتفتح، عشان الصفحة تفضل خفيفة على الفريق (وحد حجم الصفحة ١٠٠ ك.ب).
 const IncubationTab = lazy(() => import('@/components/customerService/IncubationTab'));
+const HeldInvoicesTab = lazy(() => import('@/components/customerService/HeldInvoicesTab'));
 const QualityTab = lazy(() => import('@/components/customerService/QualityTab'));
 const RoutingTab = lazy(() => import('@/components/customerService/RoutingTab'));
 const LeadDashboardTab = lazy(() => import('@/components/customerService/LeadDashboardTab'));
@@ -89,6 +90,7 @@ type PageTab =
   | 'team'
   | 'competition'
   | 'errors'
+  | 'held'
   | 'conversations'
   | 'incubation'
   | 'quality'
@@ -109,6 +111,7 @@ const PAGE_TABS: PageTab[] = [
   'team',
   'competition',
   'errors',
+  'held',
   'conversations',
   'incubation',
   'quality',
@@ -252,6 +255,7 @@ export default function CustomerServiceTasks() {
       : []),
     { key: 'mine', label: csOnly && settings.can_manage ? 'شيت المهام' : 'الشيت' },
     ...(csOnly ? [] : [{ key: 'files', label: 'مراجعة الصبح', active: inMorning }]),
+    ...(csOnly ? [] : [{ key: 'held', label: 'الفواتير المعلقة' }]),
     { key: 'results', label: settings.can_manage ? 'نتيجة الفريق' : 'نتيجتي' },
     ...(csOnly ? [{ key: 'groups', label: 'الجروبات' }] : []),
     ...(settings.can_manage
@@ -337,6 +341,10 @@ export default function CustomerServiceTasks() {
       ) : tab === 'results' ? (
         <Suspense fallback={tabFallback}>
           <MyResultsTab onCompetition={() => setTab('competition')} />
+        </Suspense>
+      ) : tab === 'held' && !csOnly ? (
+        <Suspense fallback={tabFallback}>
+          <HeldInvoicesTab />
         </Suspense>
       ) : tab === 'competition' ? (
         <CsCompetitionTab />
