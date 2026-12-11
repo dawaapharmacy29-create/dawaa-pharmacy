@@ -3,7 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, ActivitySquare, AlertTriangle, BarChart3, BellRing, Calendar, ChevronDown, ChevronLeft,
   ClipboardCheck, ClipboardList, Clock, Crown, FileSpreadsheet, Fingerprint, HeadphonesIcon, Landmark, LayoutDashboard, LogOut,
-  MessageCircle, Package, PackageSearch, PackageX, Search, ShieldCheck, Sparkles, Star, Store, Target, TrendingDown, Truck, UserCheck,
+  MessageCircle, Package, PackageSearch, PackageX, ReceiptText, Search, ShieldCheck, Sparkles, Star, Store, Target, TrendingDown, Truck, UserCheck,
   UserPlus, Users, Wallet, WalletCards, X,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
@@ -75,7 +75,7 @@ export const GROUPS: NavGroup[] = [
 
   { title: 'الأداء والتقييمات', icon: ClipboardCheck, items: [
     { path: '/evaluation-lab', icon: ClipboardCheck, label: 'التقييم الشهري (المختبر)', permission: 'manage_evaluation_rules' },
-    { path: '/weekly-reviews', icon: Star, label: 'المراجعات الأسبوعية (جودة البيع والمحادثات)', permission: ['manage_evaluation_rules', 'evaluation_camera_reviews'] },
+    { path: '/weekly-reviews', icon: Star, label: 'فواتير ومحادثات للتقييم', permission: ['manage_evaluation_rules', 'evaluation_camera_reviews'] },
     { path: '/performance-pillars', icon: BarChart3, label: 'مؤشر الأداء الشامل', excludeRoles: ['customer_service_manager', 'branch_manager'] },
     { path: '/staff-monthly-evaluation', icon: Star, label: 'التقييم الشهري للدكاترة وخدمة العملاء', permission: 'view_shift_performance', excludeRoles: ['customer_service_manager'] },
     { path: '/staff-monthly-evaluation', icon: Star, label: 'تقييم الدكاترة من خدمة العملاء', permission: 'view_shift_performance', allowedRoles: ['customer_service_manager'] },
@@ -86,6 +86,7 @@ export const GROUPS: NavGroup[] = [
     { path: '/customer-service', icon: HeadphonesIcon, label: 'مركز خدمة العملاء', permission: 'view_customer_service' },
     { path: '/customer-requests', icon: PackageSearch, label: 'طلبات العملاء', permission: 'view_customer_requests' },
     { path: '/customer-coding', icon: UserPlus, label: 'تكويد العملاء', permission: 'view_customer_service' },
+    { path: '/held-invoices', icon: ReceiptText, label: 'الفواتير المعلقة', allowedRoles: ['general_manager', 'admin', 'executive_manager'] },
     { path: '/customer-service-tasks', icon: FileSpreadsheet, label: 'مهام خدمة العملاء اليومية', permission: ['customer_service_daily_tasks', 'customer_service_daily_tasks_manage'] },
     { path: '/quick-replies', icon: HeadphonesIcon, label: 'الردود السريعة', permission: 'whatsapp_customer' },
     { path: '/welcome-messages', icon: MessageCircle, label: 'رسائل الترحيب', permission: 'customer_welcome_messages_view' },
@@ -218,12 +219,13 @@ export const MANAGEMENT_GROUPS: NavGroup[] = [
   // The sales invoices are uploaded every day, the follow-ups group file goes up on the doctors' competition, and
   // the customer service team works from its daily sheet.
   // Owner 2026-11-27: every page of the daily round in one group, in the order of the day: the dashboard and the
+  // Owner 2026-12-11: what he follows himself comes first: «بصمات د وائل», the held invoices, his own samples.
   // daily list, the uploads (sales invoices, stock file), the stock and purchases, the customer service team, the doctors.
-  { title: 'يومي', icon: LayoutDashboard, items: managerItems('/', '/daily-command', '/invoices', '/inventory-stock', '/stock-liberation', '/purchase-review', '/customer-service-tasks', '/customer-requests', '/doctor-competition', '/weekly-reviews', '/attendance-report') },
+  { title: 'يومي', icon: LayoutDashboard, items: managerItems('/', '/daily-command', DR_WAEL_FINGERPRINTS_PATH, '/held-invoices', '/weekly-reviews', '/customer-service-tasks', '/invoices', '/inventory-stock', '/stock-liberation', '/purchase-review', '/customer-requests', '/doctor-competition') },
   // The monthly evaluation and the branch comparison are the pages the boards are made from. Appeals, shift
   // performance and the pillars index are under "كل الصفحات" (hidden, not deleted).
   { title: 'التقييم والمسابقة', icon: ClipboardCheck, items: managerItems('/evaluation-lab', '/branch-comparison', '/penalty-incentive') },
-  { title: 'الفريق', icon: Users, items: managerItems('/team', '/schedule', '/time-off', '/staff-payroll', DR_WAEL_FINGERPRINTS_PATH) },
+  { title: 'الفريق', icon: Users, items: managerItems('/team', '/schedule', '/time-off', '/staff-payroll', '/attendance-report') },
   { title: 'العملاء', icon: HeadphonesIcon, items: managerItems('/customer-service', '/customers', '/reviews') },
   // /consolidated-reports, /uncoded-invoices and /inventory-counts are under "كل الصفحات" to keep the menu at 27 pages (hidden, not deleted).
   { title: 'المبيعات', icon: BarChart3, items: managerItems('/analytics', '/reports', DR_WAEL_SHOKRY_REPORTS_PATH) },

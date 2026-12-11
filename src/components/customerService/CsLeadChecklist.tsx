@@ -7,6 +7,7 @@ import { loadDue } from '@/lib/customerServiceTasks/leadWorkspace';
 import { loadLeadCustomers, type LeadCustomersData } from '@/lib/customerServiceTasks/leadCustomers';
 import {
   cycleStartOf,
+  isOwnerSample,
   listReviewSamples,
   type ReviewSample,
 } from '@/lib/evaluationLab/reviewSamples';
@@ -84,7 +85,7 @@ export default function CsLeadChecklist({
         ? null
         : isOwner || !myStaffId
           ? sm.value
-          : sm.value.filter((s) => s.staffId !== myStaffId)
+          : sm.value.filter((s) => s.staffId !== myStaffId && !isOwnerSample(s))
     );
     setDue(du.status === 'fulfilled' ? du.value.length : null);
     setLoading(false);

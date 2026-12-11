@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Camera, CheckCircle2, MessageCircle, RefreshCw, Search, Target } from 'lucide-react';
 import {
-  INVOICE_CRITERIA, addReviewSample, cairoToday, cycleStartOf, excludeReviewSample, generateDueBatches, invoiceReviewScore,
+  INVOICE_CRITERIA, addReviewSample, cairoToday, cycleStartOf, excludeReviewSample, generateDueBatches, isOwnerSample, invoiceReviewScore,
   listCycleTargets, listReviewSamples, nextCycleStart, saveCycleTarget, saveInvoiceReview, searchReviewCandidates, suggestCycleTargets,
   type CycleTargetRow, type InvoiceCriteria, type ReviewCandidate, type ReviewKind, type ReviewSample, type SampleOrigin, type SampleStatus,
 } from '@/lib/evaluationLab/reviewSamples';
@@ -273,6 +273,8 @@ export default function WeeklyReviews() {
   const [samples, setSamples] = useState<ReviewSample[]>([]);
   const [loading, setLoading] = useState(false);
   const [note, setNote] = useState('');
+  // صاحب الصيدلية بيفتح على نصيبه هو؛ «الكل» فيها عينات د علياء كمان.
+  const [mineOnly, setMineOnly] = useState(isOwner);
   const [picking, setPicking] = useState(false);
 
   const load = useCallback(async (draw: boolean) => {
@@ -283,14 +285,15 @@ export default function WeeklyReviews() {
         if (added) setNote(`اتسحبت ${added} عينة جديدة`);
       }
       const rows = await listReviewSamples(cycle);
-      setSamples(isOwner || !myStaffId ? rows : rows.filter((s) => s.staffId !== myStaffId));
+      setSamples(isOwner || !myStaffId ? rows : rows.filter((s) => s.staffId !== myStaffId && !isOwnerSample(s)));
     } catch (e) { setNote(e instanceof Error ? e.message : 'تعذّر التحميل'); }
     finally { setLoading(false); }
   }, [cycle, today, isOwner, myStaffId]);
   useEffect(() => { void load(cycle === cycleStartOf(today)); }, [load, cycle, today]);
 
-  const invoices = useMemo(() => samples.filter((s) => s.kind === 'invoice'), [samples]);
-  const conversations = useMemo(() => samples.filter((s) => s.kind === 'conversation'), [samples]);
+  const scoped = useMemo(() => (isOwner && mineOnly ? samples.filter(isOwnerSample) : samples), [samples, isOwner, mineOnly]);
+  const invoices = useMemo(() => scoped.filter((s) => s.kind === 'invoice'), [scoped]);
+  const conversations = useMemo(() => scoped.filter((s) => s.kind === 'conversation'), [scoped]);
   const pendingInvoices = invoices.filter((s) => s.status === 'pending').length;
   const shown = (tab === 'invoice' ? invoices : conversations).slice().sort((a, b) => {
     const rank = (s: ReviewSample) => (s.status === 'pending' || s.status === 'to_review' ? 0 : 1);
@@ -322,6 +325,10 @@ export default function WeeklyReviews() {
       </div>
     </section>
 
+    {isOwner && tab !== 'targets' ? <div className="flex gap-2">
+      {([[true, 'عيناتي أنا'], [false, 'كل العينات']] as const).map(([value, label]) =>
+        <button key={label} type="button" aria-pressed={mineOnly === value} onClick={() => setMineOnly(value)} className={`rounded-full border px-3 py-1 text-[11px] font-black ${mineOnly === value ? 'bg-teal-700 text-white' : ''}`} style={mineOnly === value ? undefined : surface}>{label}</button>)}
+    </div> : null}
     <div className="flex flex-wrap gap-2">
       {([['invoice', `مراجعة جودة البيع${pendingInvoices ? ` (${pendingInvoices})` : ''}`, Camera], ['conversation', 'المحادثات', MessageCircle], ['targets', 'التارجت الشهري', Target]] as const).filter(([key]) => isOwner || key !== 'targets').map(([key, label, Icon]) =>
         <button key={key} type="button" onClick={() => { setTab(key); setPicking(false); }} className={`rounded-xl border px-3 py-2 text-xs font-black ${tab === key ? 'bg-teal-700 text-white' : ''}`} style={tab === key ? undefined : surface}>

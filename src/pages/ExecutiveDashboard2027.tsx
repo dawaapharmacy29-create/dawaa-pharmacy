@@ -40,7 +40,6 @@ import {
 import MonthlySalesChart from '@/components/dashboard/MonthlySalesChart';
 import { BranchesManagerExceptionsPanel } from '@/components/evaluations/BranchesManagerExceptionsPanel';
 import { BranchManagerDailyAgenda } from '@/components/dashboard/BranchManagerDailyAgenda';
-import { GmDailyReviewPanel } from '@/components/dashboard/GmDailyReviewPanel';
 import { GmMoneyOverview } from '@/components/dashboard/GmMoneyOverview';
 import { AgendaCompliancePanel } from '@/components/dashboard/AgendaCompliancePanel';
 import { ManagerLiveIncentiveCard } from '@/components/evaluations/ManagerLiveIncentiveCard';
@@ -1882,7 +1881,16 @@ export default function ExecutiveDashboard2027() {
 
         {/* Top management works its own daily review; the branch managers' lists are followed through the
             compliance panel below, never ticked on their behalf. */}
-        {!lockedBranch && ['general_manager', 'executive_manager'].includes(role) && <GmDailyReviewPanel />}
+        {!lockedBranch && ['general_manager', 'executive_manager'].includes(role) && (
+          // The review itself is one page («مراجعتي اليومية»); loading it here too slowed the home page down.
+          <button
+            type="button"
+            onClick={() => navigate('/daily-command')}
+            className="dawaa-badge dawaa-badge--info flex min-h-[48px] w-full items-center justify-center rounded-2xl px-4 text-sm font-black"
+          >
+            افتح مراجعتي اليومية
+          </button>
+        )}
 
         {['branch_manager', 'branches_manager'].includes(role) && (
           <BranchManagerDailyAgenda

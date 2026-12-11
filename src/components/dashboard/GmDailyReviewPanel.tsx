@@ -43,10 +43,13 @@ const DATA_ONLY = new Set<GmReviewItem['key']>([
   'purchases_invoices',
   'warehouse_stock_upload',
   'customer_service_tasks',
+  'held_invoices',
+  'owner_samples',
+  'decisions',
 ]);
 
 /** Cards shown before «اعرض كمان», so the list stays short on a phone. */
-const VISIBLE_CARDS = 3;
+const VISIBLE_CARDS = 6;
 
 /** How often the open page refreshes the review (data in the other apps syncs every 15 minutes). */
 const REFRESH_MS = 10 * 60 * 1000;
@@ -57,9 +60,10 @@ export function openReviewPlace(
   navigate: (to: string) => void
 ) {
   if (label.link?.startsWith('#')) {
-    document
-      .getElementById(label.link.slice(1))
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const section = document.getElementById(label.link.slice(1));
+    // The section lives on the home page; from any other page, go there.
+    if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else navigate('/');
   } else if (label.link) navigate(label.link);
   else if (label.app) window.open(label.app.url, '_blank', 'noopener,noreferrer');
 }
@@ -106,7 +110,8 @@ export function GmDailyReviewPanel() {
     };
   }, [reload]);
 
-  const ordered = review ? gmReviewOrder(review.items) : [];
+  const ordered = review ? gmReviewOrder(review.items.filter((item) => !item.info)) : [];
+  const info = review ? review.items.filter((item) => item.info) : [];
   const open = ordered.filter((item) => gmTone(item) !== 'done');
   const done = ordered.filter((item) => gmTone(item) === 'done');
   const visible = showAll ? open : open.slice(0, VISIBLE_CARDS);
@@ -222,6 +227,18 @@ export function GmDailyReviewPanel() {
               </div>
             </div>
           )}
+          {info.length ? (
+            <details className="mt-3">
+              <summary className="dawaa-caption cursor-pointer text-xs font-black">
+                للعلم: {info.map((item) => GM_REVIEW_LABELS[item.key].title).join('، ')}
+              </summary>
+              <div className="mt-2 grid gap-2 lg:grid-cols-3">
+                {info.map((item) => (
+                  <ReviewCard key={item.key} item={item} onChanged={reload} />
+                ))}
+              </div>
+            </details>
+          ) : null}
         </>
       ) : null}
     </Panel>
@@ -368,6 +385,13 @@ function ReviewCard({ item, onChanged }: { item: GmReviewItem; onChanged: () => 
           {line}
         </p>
       ))}
+      {item.extra ? (
+        <p
+          className={`mt-1 text-[11px] font-bold ${item.extra.startsWith('⚠️') ? 'text-[var(--dawaa-status-warning-text)]' : 'dawaa-caption'}`}
+        >
+          {item.extra}
+        </p>
+      ) : null}
       {card.warning ? (
         <p className="mt-1.5 text-[11px] font-bold text-[var(--dawaa-status-warning-text)]">
           {card.warning}

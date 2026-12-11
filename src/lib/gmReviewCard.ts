@@ -127,6 +127,51 @@ export function gmReviewCard(
         })),
       };
     }
+    case 'held_invoices': {
+      const pending = n(d.pending);
+      const follow = n(d.follow);
+      return {
+        headline: pending
+          ? `${num(pending)} فاتورة مستنية قرارك في الخصم`
+          : follow
+            ? `${num(follow)} فاتورة معلقة محتاجة متابعة`
+            : 'مفيش فواتير معلقة محتاجاك',
+        chips:
+          pending || follow
+            ? [
+                { label: 'مستنية قرارك', value: num(pending), bad: pending > 0 },
+                { label: 'محتاجة متابعة', value: num(follow), bad: follow > 0 },
+              ]
+            : [],
+      };
+    }
+    case 'owner_samples': {
+      const invoices = n(d.invoices);
+      const conversations = n(d.conversations);
+      return {
+        headline:
+          invoices || conversations ? 'عينات مستنية تقييمك انت' : 'قيّمت كل العينات بتاعتك',
+        chips: [
+          {
+            label: 'فواتير على الكاميرا',
+            value: num(invoices),
+            note: d.deadline ? `أقربها ${shortDay(d.deadline)}` : undefined,
+          },
+          { label: 'محادثات', value: num(conversations) },
+        ],
+      };
+    }
+    case 'decisions': {
+      const leaves = n(d.leaves);
+      const points = n(d.points);
+      return {
+        headline: leaves || points ? 'طلبات مستنية موافقتك' : 'مفيش طلبات مستنياك',
+        chips: [
+          { label: 'إجازات', value: num(leaves), bad: leaves > 0 },
+          { label: 'خصومات ونقاط', value: num(points), bad: points > 0 },
+        ],
+      };
+    }
     case 'warehouse_stock_upload':
       return {
         headline: d.unavailable
