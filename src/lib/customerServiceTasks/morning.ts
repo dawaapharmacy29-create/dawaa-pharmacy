@@ -194,6 +194,7 @@ const ERRORS: Record<string, string> = {
   not_transfer_sale: 'الرقم ده مش فاتورة تحويل للفرعين قريبة من تاريخ الشراء. راجعي رقم الفاتورة',
   already_deducted_event: 'اتخصم قبل كده على نفس الغلطة',
   deduction_not_proven: 'الأرقام مش مثبتة الغلطة (أو في تحويل تاني لنفس الصنف لسه مش مربوط). راجعوا الربط الأول',
+  payroll_closed: 'مرتب الموظف ده للدورة دي اتقفل، فالخصم مش هينزل فيه',
   deduction_no_items: 'مفيش أصناف مكتوبة للغلطة. اكتبوا الصنف في المراجعة الأول',
   empty_fix: 'اكتبي التعديل الأول',
   quantity_deduction_only: 'الخصم متاح لأخطاء الكمية وسعر البيع بس',
@@ -1252,6 +1253,16 @@ export type DoctorErrorCheck = {
   note?: string | null;
 };
 
+export type EvidenceInvoice = {
+  serial?: string;
+  invoice?: string;
+  at: string;
+  net: number;
+  name: string | null;
+  staff_id: string | null;
+  items: TransferLine[];
+};
+
 export type DoctorError = {
   id: string;
   kind: 'purchase' | 'transfer';
@@ -1264,6 +1275,8 @@ export type DoctorError = {
   deducted_from?: string | null;
   /** Why it can't be deducted (already deducted, or the numbers don't prove it); null when it can. */
   deduction_block?: string | null;
+  /** On a transfer waiting for a deduction: every invoice on both sides, and who entered or sold each. */
+  evidence?: { purchases: EvidenceInvoice[]; sales: EvidenceInvoice[] } | null;
   responsible_staff_id: string | null;
   problems: string[];
   note: string | null;
@@ -1324,33 +1337,90 @@ export function doctorErrorGroup(row: DoctorError) {
   return row.responsible_staff_id ?? JSON.stringify([row.responsible, row.branch]);
 }
 
-/** One line per person who registered: how many invoices had a problem and which problems. */
-export function summarizeByDoctor(rows: DoctorError[]) {
+// ---- صفحة اعتماد الخصم (صاحب الصيدلية ١١/١٢: من غير تعقيد، والقرار دقيق) ----
+
+/** A total that differs by less than this is rounding, not an entry mistake. */
+export const VALUE_TOLERANCE = 1;
+
+/** What is really wrong on an invoice, in words; empty when it is only a note or a difference of piasters. */
+export function errorReasons(r: DoctorError): string[] {
+  const fix = r.check_after?.fix;
+  const out: string[] = [];
+  for (const p of r.problems) {
+    if (p === 'other') continue;
+    if (p === 'value') {
+      const before = r.review_before?.net ?? r.net;
+      // تصحيح بصفر أو بفرق قروش مش غلطة تتحسب على حد.
+      if (
+        fix?.net != null &&
+        before != null &&
+        (Number(fix.net) <= 0 || Math.abs(Number(fix.net) - Number(before)) < VALUE_TOLERANCE)
+      )
+        continue;
+      out.push('الإجمالي مختلف');
+    } else if (p === 'serial') {
+      const onlySupplier = fix?.supplier_invoice_no !== undefined && !fix.serial;
+      out.push(
+        !onlySupplier
+          ? 'رقم الفاتورة أو المسلسل غلط'
+          : r.review_before?.supplier_invoice_no?.trim()
+            ? 'رقم فاتورة المورد غلط'
+            : 'رقم فاتورة المورد مش مكتوب'
+      );
+    } else out.push(problemLabel(p));
+  }
+  return out;
+}
+
+export type ErrorPlace = 'decide' | 'recheck' | 'follow' | 'note' | 'decided' | 'dismissed';
+
+/** Where an error goes on the manager's page: only a proven deductible one waits for a decision. */
+export function errorPlace(r: DoctorError): ErrorPlace {
+  if (r.decision === 'deducted') return 'decided';
+  if (r.decision === 'dismissed') return 'dismissed';
+  if (isDeductible(r.problems)) return r.deduction_block ? 'recheck' : 'decide';
+  return errorReasons(r).length ? 'follow' : 'note';
+}
+
+/** Follow-up errors by person, the most first. */
+export function followByPerson(rows: DoctorError[]) {
   const map = new Map<
     string,
-    {
-      key: string;
-      name: string;
-      branch: string | null;
-      invoices: number;
-      pending: number;
-      points: number;
-      problems: Record<string, number>;
-    }
+    { key: string; name: string; branch: string | null; rows: DoctorError[]; reasons: Array<[string, number]> }
   >();
   for (const r of rows) {
-    if (r.decision === 'dismissed') continue;
-    const name = r.responsible || 'مش معروف';
     const key = doctorErrorGroup(r);
-    const entry = map.get(key) ?? {
-      key, name, branch: r.branch, invoices: 0, pending: 0, points: 0, problems: {},
-    };
-    if (entry.branch !== r.branch) entry.branch = null;
-    entry.invoices += 1;
-    if (r.decision === 'pending') entry.pending += 1;
-    entry.points += Number(r.points || 0);
-    for (const p of r.problems) entry.problems[p] = (entry.problems[p] ?? 0) + 1;
-    map.set(key, entry);
+    const e = map.get(key) ?? { key, name: r.responsible || 'مش معروف', branch: r.branch, rows: [], reasons: [] };
+    if (e.branch !== r.branch) e.branch = null;
+    e.rows.push(r);
+    map.set(key, e);
   }
-  return [...map.values()].sort((a, b) => b.invoices - a.invoices);
+  for (const e of map.values()) {
+    const count: Record<string, number> = {};
+    for (const r of e.rows) for (const x of errorReasons(r)) count[x] = (count[x] ?? 0) + 1;
+    e.reasons = Object.entries(count).sort((a, b) => b[1] - a[1]);
+  }
+  return [...map.values()].sort((a, b) => b.rows.length - a.rows.length);
 }
+
+export type DeductionSuspect = { name: string; staffId: string | null; why: string };
+
+/** Who may have made the mistake: whoever entered the purchase and, on a quantity gap, whoever sold it. The numbers don't say which. */
+export function deductionSuspects(r: DoctorError): DeductionSuspect[] {
+  const all: DeductionSuspect[] = [];
+  for (const p of r.evidence?.purchases ?? [])
+    if (p.name) all.push({ name: p.name, staffId: p.staff_id, why: `سجّل شراء ${p.serial}` });
+  if (r.problems.includes('qty'))
+    for (const s of r.evidence?.sales ?? [])
+      if (s.name) all.push({ name: s.name, staffId: s.staff_id, why: `باع فاتورة ${s.invoice}` });
+  if (!all.length && r.responsible)
+    all.push({ name: r.responsible, staffId: r.responsible_staff_id, why: 'سجّل الفاتورة' });
+  const out: DeductionSuspect[] = [];
+  for (const x of all) {
+    const same = out.find((y) => (x.staffId ? y.staffId === x.staffId : y.name === x.name));
+    if (same) same.why += ` و${x.why}`;
+    else out.push({ ...x });
+  }
+  return out;
+}
+

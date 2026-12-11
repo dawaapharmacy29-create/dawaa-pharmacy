@@ -4,7 +4,9 @@ import {
   isDeductible,
   confirmedDeductions,
   pairTransfers,
-  summarizeByDoctor,
+  deductionSuspects,
+  errorPlace,
+  errorReasons,
   transferData,
   transferDoubts,
   type TransferDay,
@@ -175,59 +177,6 @@ describe('pairTransfers', () => {
       ['saved', '1', ['2']],
     ]);
     expect(transferProgress(both)).toEqual({ done: 1, total: 1 });
-  });
-});
-
-describe('summarizeByDoctor', () => {
-  const row = (
-    responsible: string,
-    decision: DoctorError['decision'],
-    problems: string[],
-    points: number | null = null
-  ): DoctorError => ({
-    id: Math.random().toString(),
-    kind: 'purchase',
-    branch: 'فرع شكري',
-    day: '2026-11-23',
-    label: null,
-    net: 10,
-    responsible,
-    responsible_staff_id: null,
-    problems,
-    note: null,
-    reported_by: 'نور',
-    reported_at: '',
-    decision,
-    outcome: null,
-    points,
-    decided_by: null,
-    decided_at: null,
-    decision_note: null,
-  });
-
-  it('counts invoices and problems per person and skips dismissed ones', () => {
-    const s = summarizeByDoctor([
-      row('د اميرة', 'pending', ['price']),
-      row('د اميرة', 'deducted', ['price', 'qty'], -2),
-      row('د اميرة', 'dismissed', ['qty']),
-      row('د عمر', 'pending', ['wrong_supplier']),
-    ]);
-    expect(s[0]).toEqual({
-      key: JSON.stringify(['د اميرة', 'فرع شكري']),
-      branch: 'فرع شكري',
-      name: 'د اميرة',
-      invoices: 2,
-      pending: 1,
-      points: -2,
-      problems: { price: 2, qty: 1 },
-    });
-    expect(s[1].name).toBe('د عمر');
-  });
-
-  it('keeps staff with the same display name in separate summaries', () => {
-    const first = { ...row('د محمد', 'pending', ['qty']), responsible_staff_id: 'staff-1' };
-    const second = { ...first, id: 'second', responsible_staff_id: 'staff-2' };
-    expect(summarizeByDoctor([first, second]).map((entry) => entry.key)).toEqual(['staff-1', 'staff-2']);
   });
 });
 
@@ -617,5 +566,41 @@ describe('problems the numbers prove (owner, 10 December, real days 27/11 to 10/
     ]);
     const r = pairTransfers(d.purchases, d.sales, d);
     expect(r.salesOnly.map((x) => x.invoice)).toEqual(['2']);
+  });
+});
+
+describe('the deduction page', () => {
+  const row = (x: Partial<DoctorError>): DoctorError => ({
+    id: '1', kind: 'purchase', branch: 'فرع شكري', day: '2026-12-10', label: null, net: 100, responsible: 'د عمر',
+    responsible_staff_id: 's1', problems: [], note: null, reported_by: null, reported_at: '', decision: 'pending', outcome: null,
+    points: null, decided_by: null, decided_at: null, decision_note: null, ...x,
+  });
+
+  it('only a proven deductible mistake waits for a decision', () => {
+    expect(errorPlace(row({ problems: ['qty'], deduction_block: null }))).toBe('decide');
+    expect(errorPlace(row({ problems: ['qty'], deduction_block: 'deduction_not_proven' }))).toBe('recheck');
+    expect(errorPlace(row({ problems: ['serial'] }))).toBe('follow');
+    expect(errorPlace(row({ problems: ['qty'], decision: 'deducted' }))).toBe('decided');
+  });
+
+  it('does not count piasters, a zero total or a bare note against anyone', () => {
+    const value = (net: number) => row({ problems: ['value'], review_before: { net: 100 }, check_after: { fix: { net } } });
+    expect(errorPlace(value(100.5))).toBe('note');
+    expect(errorPlace(value(0))).toBe('note');
+    expect(errorPlace(value(105))).toBe('follow');
+    expect(errorPlace(row({ problems: ['other'] }))).toBe('note');
+  });
+
+  it('tells a missing supplier number from a wrong one', () => {
+    const fix = { fix: { supplier_invoice_no: '5' } };
+    expect(errorReasons(row({ problems: ['serial'], review_before: { supplier_invoice_no: null }, check_after: fix }))).toEqual(['رقم فاتورة المورد مش مكتوب']);
+    expect(errorReasons(row({ problems: ['serial'], review_before: { supplier_invoice_no: '4' }, check_after: fix }))).toEqual(['رقم فاتورة المورد غلط']);
+  });
+
+  it('names both sides of a quantity gap and only the registrars of a split', () => {
+    const side = (name: string, staff_id: string, x: object) => ({ at: '', net: 0, name, staff_id, items: [], ...x });
+    const evidence = { purchases: [side('أ', '1', { serial: '10' }), side('أ', '1', { serial: '11' })], sales: [side('ب', '2', { invoice: '20' })] };
+    expect(deductionSuspects(row({ kind: 'transfer', problems: ['split_entry'], evidence }))).toEqual([{ name: 'أ', staffId: '1', why: 'سجّل شراء 10 وسجّل شراء 11' }]);
+    expect(deductionSuspects(row({ kind: 'transfer', problems: ['qty'], evidence })).map((s) => s.name)).toEqual(['أ', 'ب']);
   });
 });
