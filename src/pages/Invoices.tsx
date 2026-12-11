@@ -1,3 +1,4 @@
+import { syncHeldInvoices } from '@/lib/customerServiceTasks/heldInvoices';
 import { useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import { SalesInvoiceItemsImport } from '@/components/invoices/SalesInvoiceItemsImport';
 import { normalizeBranchName } from '@/lib/branch';
@@ -751,6 +752,12 @@ export default function Invoices() {
       setImportSummary(summary);
 
       const branchMismatch = (summary.errors || []).find((error) => error.field === 'الفرع');
+      if (importKind === 'sales' && !branchMismatch) {
+        // الفواتير المعلقة في نفس الملف (صفحة «الفواتير المعلقة»)؛ مشكلة فيها مابتوقفش الرفع.
+        await syncHeldInvoices((parseResult as ParseResult).rows, branch).catch((error) =>
+          console.warn('held invoices sync failed', error)
+        );
+      }
       if (branchMismatch) {
         toast.error(branchMismatch.message, { duration: 15000 });
       }

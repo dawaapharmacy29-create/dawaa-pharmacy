@@ -17,6 +17,12 @@ import {
 import { importPurchaseReport, readEPlusFile } from '@/lib/purchaseReview/api';
 import { fillSupplierCodes } from '@/lib/purchaseReview/ePlusReport';
 import { normalizeName } from '@/lib/purchaseReview/ledger';
+import {
+  isHeld,
+  loadHeldInvoices,
+  rowsToImport,
+  syncHeldInvoices,
+} from '@/lib/customerServiceTasks/heldInvoices';
 import { GroupUpload } from '@/components/customerService/GroupsTab';
 import { loadGroupUploads, type GroupUploads } from '@/lib/customerServiceTasks/groups';
 import {
@@ -181,12 +187,16 @@ export default function MorningFilesTab({ today }: { today: string }) {
 
       <Step
         n={1}
-        title="ملف المبيعات (فواتير امبارح)"
-        hint="ملف المبيعات اليومي لكل فرع. من غيره مفيش عملاء جداد ولا تحويلات ولا مهام امبارح."
+        title="ملف المبيعات (آخر ١٠ أيام)"
+        hint="ملف المبيعات لكل فرع من ١٠ أيام لحد النهارده، عشان الفواتير المعلقة القديمة تبان. الجديد بس اللي بيتحفظ. من غيره مفيش عملاء جداد ولا تحويلات ولا مهام امبارح."
         fresh={fresh?.sales ?? null}
         status={uploads ? branchLine(uploads.sales) : '…'}
       >
-        <SalesUpload userId={user?.id ?? null} onDone={load} />
+        <SalesUpload
+          userId={user?.id ?? null}
+          lastDay={(b) => cairoDay(uploads?.sales.find((x) => x.branch === b)?.last_invoice_at)}
+          onDone={load}
+        />
       </Step>
 
       <Step
@@ -254,7 +264,15 @@ export default function MorningFilesTab({ today }: { today: string }) {
   );
 }
 
-function SalesUpload({ userId, onDone }: { userId: string | null; onDone: () => Promise<void> }) {
+function SalesUpload({
+  userId,
+  lastDay,
+  onDone,
+}: {
+  userId: string | null;
+  lastDay: (branch: string) => string | null;
+  onDone: () => Promise<void>;
+}) {
   const [branch, setBranch] = useState<string>(BRANCHES[0]);
   const [parsed, setParsed] = useState<{ file: string; result: ParseResult } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -281,8 +299,11 @@ function SalesUpload({ userId, onDone }: { userId: string | null; onDone: () => 
     setProgress(0);
     try {
       const batch = `import-sales-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}`;
+      // المعلقة مش لازم توقف رفع المبيعات: لو قايمتها ماتحمّلتش الملف بيتحفظ كله.
+      const open = await loadHeldInvoices().catch(() => null);
+      const all = parsed.result.rows;
       const s = await importInvoicesToDB(
-        parsed.result.rows,
+        open ? rowsToImport(all, lastDay(branch), open.rows.filter((h) => h.branch === branch)) : all,
         branch,
         batch,
         (d, t) => setProgress(t ? Math.round((d / t) * 100) : 0),
@@ -295,10 +316,15 @@ function SalesUpload({ userId, onDone }: { userId: string | null; onDone: () => 
       );
       const confirmed = s.confirmedExistingInvoices ?? s.updatedInvoices ?? 0;
       const mismatch = (s.errors || []).find((e) => e.field === 'الفرع');
+      if (!mismatch)
+        await syncHeldInvoices(all, branch).catch((e) =>
+          toast.error(`المبيعات اترفعت، بس الفواتير المعلقة لأ: ${e instanceof Error ? e.message : String(e)}`)
+        );
+      const held = all.filter(isHeld).length;
       setSummary(
         `${branch}: اتضاف ${s.insertedRows} فاتورة جديدة، و${confirmed} كانت موجودة${
           s.skippedDuplicates ? `، و${s.skippedDuplicates} مكررة اتسابت` : ''
-        }${s.needsReviewRows ? `، و${s.needsReviewRows} محتاجة مراجعة الإدارة` : ''}.`
+        }${s.needsReviewRows ? `، و${s.needsReviewRows} محتاجة مراجعة الإدارة` : ''}${held ? `، و${held} معلقة` : ''}.`
       );
       if (mismatch) toast.error(mismatch.message, { duration: 15000 });
       else toast.success('ملف المبيعات اترفع');
