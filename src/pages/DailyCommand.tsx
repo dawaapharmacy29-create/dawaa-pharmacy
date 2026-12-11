@@ -47,7 +47,19 @@ type TeamAlphaRow = {
 type AtRiskCompletionRow = { branch: string; at_risk_total: number; at_risk_handled: number };
 type BranchOfferRow = { offer_title: string; offer_details: string | null; ends_on: string };
 
+/** The owner's page is his daily review alone: the sections below took ~5 s and repeated other pages (2026-12-11). */
 export default function DailyCommand() {
+  const { user } = useAuth();
+  return GM_REVIEW_ROLES.includes(String(user?.role || '')) ? (
+    <div dir="rtl">
+      <GmDailyReviewPanel />
+    </div>
+  ) : (
+    <BranchesCommand />
+  );
+}
+
+function BranchesCommand() {
   const { user } = useAuth();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [teamAlpha, setTeamAlpha] = useState<TeamAlphaRow[]>([]);
@@ -200,7 +212,6 @@ export default function DailyCommand() {
         title="مركز القيادة اليومي"
         description="صورة تشغيلية موحدة لليوم: المبيعات، المخاطر، والقرارات التي تحتاج تدخلًا."
       />
-      {GM_REVIEW_ROLES.includes(String(user?.role || '')) ? <GmDailyReviewPanel /> : null}
       <div className="flex justify-end">
         <button
           onClick={() => void load()}

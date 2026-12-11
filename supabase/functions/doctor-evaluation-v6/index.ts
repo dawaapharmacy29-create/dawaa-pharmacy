@@ -13,7 +13,9 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 const TOP_ROLES = new Set(['general_manager', 'executive_manager', 'branches_manager', 'admin']);
-const RUNNING_TTL_MS = 60 * 60 * 1000;
+// Each recompute reads two cycles of invoices page by page (the heaviest load on the database), and the sales file
+// comes once a day: three hours. «تحديث» still recomputes at once.
+const RUNNING_TTL_MS = 3 * 60 * 60 * 1000;
 const CLOSED_TTL_MS = 24 * 60 * 60 * 1000;
 
 const json = (body: unknown, status = 200) =>

@@ -1,5 +1,6 @@
 import { DR_WAEL_FINGERPRINTS_PATH } from '@/lib/core/permissionSystem';
 import { loadOverview } from '@/lib/customerServiceTasks/api';
+import { loadOwnerTasks } from '@/lib/gmOwnerTasks';
 import { supabase } from '@/lib/supabase';
 import { onDutyLabel, type OnDutyDoctor } from '@/lib/shiftHandoverCoverage';
 
@@ -14,6 +15,9 @@ export type GmReviewKey =
   | 'attendance'
   | 'managers'
   | 'customer_service_tasks'
+  | 'held_invoices'
+  | 'owner_samples'
+  | 'decisions'
   | 'warehouse_stock_upload'
   | 'cleaning'
   | 'inventory'
@@ -37,6 +41,10 @@ export interface GmReviewItem {
   note: string | null;
   marked_by: string | null;
   marked_at: string | null;
+  /** Extra short line under the card's own. */
+  extra?: string;
+  /** For information only: shown folded, not counted as a task. */
+  info?: boolean;
 }
 
 export interface GmDailyReview {
@@ -57,9 +65,9 @@ export const GM_REVIEW_LABELS: Record<
   { title: string; question: string; link?: string; app?: { name: string; url: string } }
 > = {
   sales_upload: {
-    title: 'ملف المبيعات',
-    question: 'ملف النهارده اترفع للفرعين؟',
-    link: '/invoices',
+    title: 'ملفات الصبح',
+    question: 'ملف المبيعات والأرصدة بتوع النهارده اترفعوا؟',
+    link: '/customer-service-tasks?tab=files',
   },
   attendance: {
     title: 'البصمات والحضور',
@@ -75,6 +83,21 @@ export const GM_REVIEW_LABELS: Record<
     title: 'متابعة مهام خدمة العملاء',
     question: 'راجع المهام المسندة والنتائج المسجلة امبارح',
     link: '/customer-service-tasks?tab=team',
+  },
+  held_invoices: {
+    title: 'الفواتير المعلقة',
+    question: 'فيه فواتير معلقة محتاجة قرارك؟',
+    link: '/held-invoices',
+  },
+  owner_samples: {
+    title: 'فواتير ومحادثات تقيّمها',
+    question: 'العينات بتاعتك انت، غير عينات د علياء',
+    link: '/weekly-reviews',
+  },
+  decisions: {
+    title: 'قرارات مستنياك',
+    question: 'إجازات وخصومات ونقاط محتاجة موافقتك',
+    link: '/time-off',
   },
   warehouse_stock_upload: {
     title: 'رفع أرصدة المخازن',
@@ -303,15 +326,62 @@ export async function loadGmDailyReview() {
   return data as GmDailyReview;
 }
 
+/** What the owner must see first (2026-12-11 «اشوف المهم فعلا»); the rest keeps the server's order after these. */
+const IMPORTANT: GmReviewKey[] = [
+  'attendance',
+  'held_invoices',
+  'owner_samples',
+  'decisions',
+  'purchases_invoices',
+  'customer_service_tasks',
+  'sales_upload',
+  'shifts',
+  'delivery',
+  'inventory',
+];
+/** Already followed by the branch managers' compliance panel on the home page, or plain figures: not tasks. */
+const INFO_ONLY = new Set<GmReviewKey>(['cleaning', 'stories', 'customers']);
+
+/** One list without repeats: the stock file joins the morning files, information is folded, important first. */
+export function arrangeReview(review: GmDailyReview): GmDailyReview {
+  const stock = review.items.find((entry) => entry.key === 'warehouse_stock_upload');
+  const sales = review.items.some((entry) => entry.key === 'sales_upload');
+  const rank = (key: GmReviewKey) => {
+    const at = IMPORTANT.indexOf(key);
+    return at < 0 ? IMPORTANT.length : at;
+  };
+  const items = review.items
+    .filter((entry) => !(sales && entry === stock))
+    .map((entry): GmReviewItem => {
+      if (INFO_ONLY.has(entry.key)) return { ...entry, info: true };
+      if (entry.key !== 'sales_upload' || !stock) return entry;
+      return {
+        ...entry,
+        // The owner's own «راجعت» still closes it whatever the files say.
+        done: entry.state ? entry.done : entry.done && stock.done,
+        extra: stock.done ? 'أرصدة المخازن اترفعت' : '⚠️ أرصدة المخازن لسه ما اترفعتش النهارده',
+      };
+    })
+    .sort((a, b) => rank(a.key) - rank(b.key));
+  const tasks = items.filter((entry) => !entry.info);
+  return {
+    ...review,
+    items,
+    total: tasks.length,
+    done: tasks.filter((entry) => entry.done).length,
+  };
+}
+
 /** Replace the old daily cards without carrying over their unrelated completion marks. */
 export async function withOperationalReviewTasks(review: GmDailyReview): Promise<GmDailyReview> {
-  const [stock, service] = await Promise.allSettled([
+  const [stock, service, owner] = await Promise.allSettled([
     // The stock lookup returns the latest finished snapshot day even with no product codes.
     supabase.rpc('dawaa_inventory_stock_for_codes_v1', { p_codes: [] }).then(({ data, error }) => {
       if (error) throw error;
       return (data as { day?: string | null } | null)?.day ?? null;
     }),
     loadOverview(review.yesterday, review.yesterday),
+    loadOwnerTasks(review.day),
   ]);
 
   const stockDay = stock.status === 'fulfilled' ? stock.value : null;
@@ -354,7 +424,10 @@ export async function withOperationalReviewTasks(review: GmDailyReview): Promise
     });
   if (!items.includes(warehouse)) items.push(warehouse);
   if (!items.includes(customerService)) items.push(customerService);
-  return { ...review, items, total: items.length, done: items.filter((entry) => entry.done).length };
+  if (owner.status === 'fulfilled') {
+    for (const task of owner.value) items.push(item(task.key, task.done, task.detail, review.day));
+  }
+  return arrangeReview({ ...review, items });
 }
 
 export async function markGmReviewItem(

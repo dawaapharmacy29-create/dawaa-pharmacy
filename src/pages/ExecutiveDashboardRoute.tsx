@@ -95,6 +95,12 @@ export default function ExecutiveDashboardRoute() {
   const role = normalizeRole(user?.role);
   const isAssistant = role === 'assistant';
   const showExpiry = role === 'general_manager' || role === 'executive_manager';
+  // The monthly expiry notice waits for the page's own numbers, so it does not slow them down.
+  const [expiryReady, setExpiryReady] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setExpiryReady(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, []);
   const [state, setState] = useState<DashboardState>(() => {
     const mode = dashboardMode();
     if (mode === 'safe') {
@@ -152,8 +158,8 @@ export default function ExecutiveDashboardRoute() {
     return (
       <DashboardRuntimeErrorBoundary>
         <div data-theme-runtime="executive-2027">
-          {showExpiry && <InventoryExpiryHistory dashboard />}
           <Component />
+          {showExpiry && expiryReady && <InventoryExpiryHistory dashboard />}
         </div>
       </DashboardRuntimeErrorBoundary>
     );

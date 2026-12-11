@@ -110,6 +110,16 @@ export interface ReviewSample {
   origin: SampleOrigin;
 }
 
+/** د علياء: مسئولة خدمة العملاء، بتراجع باقي العينات. */
+const CS_LEAD_STAFF_ID = '43c5a028-9fcc-419b-8453-2ae0b43a9707';
+
+/**
+ * The owner's own share (2026-12-11 «فواتير و محادثات اقيمها غير اللي بيعملها د علياء»): a fixed quarter of the samples,
+ * picked by the sample's id so it never moves, plus every sample of the lead herself. She sees the rest.
+ */
+export const isOwnerSample = (s: Pick<ReviewSample, 'id' | 'staffId'>) =>
+  s.staffId === CS_LEAD_STAFF_ID || parseInt(s.id.slice(-1), 16) < 4;
+
 type Row = Record<string, unknown>;
 const text = (v: unknown) => (v == null ? '' : String(v));
 
