@@ -1,0 +1,214 @@
+-- «مهم وبيبعد» أدق (صاحب الصيدلية ١١/١٢): عميل متعود ييجي كل يومين وبقاله يومين كان بيظهر إنه بيبعد.
+-- بيبعد = اتأخر عن معاده فعلًا في الفرعين، أو لسه بييجي بس زياراته ومشترياته قلّوا هما الاتنين.
+alter table public.cs_customer_profile_v1
+  add column if not exists visits_30 integer,
+  add column if not exists visits_month_prev numeric;
+
+CREATE OR REPLACE FUNCTION public.dawaa_cs_refresh_customer_profiles_v1()
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+declare
+  v_today date := (now() at time zone 'Africa/Cairo')::date;
+  v_from timestamptz := ((now() at time zone 'Africa/Cairo')::date - 365)::timestamp at time zone 'Africa/Cairo';
+  v_n integer;
+begin
+  create temporary table cs_pd on commit drop as
+  select v.branch, btrim(v.customer_code) as code, (v.invoice_date at time zone 'Africa/Cairo')::date as day,
+         sum(coalesce(v.net_amount, v.total_amount, 0)) as net
+  from public.dawaa_sales_invoices_dashboard_v1 v
+  where v.invoice_date >= v_from and v.invoice_date < v_today::timestamp at time zone 'Africa/Cairo'
+    and v.branch in ('فرع شكري', 'فرع الشامي')
+    and nullif(btrim(v.customer_code), '') is not null and btrim(v.customer_code) <> '7'
+  group by 1, 2, 3;
+
+  create temporary table cs_pl on commit drop as
+  select distinct on (v.branch, btrim(v.customer_code)) v.branch, btrim(v.customer_code) as code,
+         nullif(btrim(v.customer_name), '') as name,
+         nullif(regexp_replace(coalesce(nullif(v.whatsapp_phone, ''), nullif(v.customer_phone, ''), v.phone, ''), '\D', '', 'g'), '') as phone,
+         coalesce(v.customer_name, '') !~ '(صيدلي|مستشف|مصنع|شرك|دواء |عياد|مركز|معمل|مستوصف)'
+           and coalesce(v.invoice_category, '') not like 'internal%'
+           and coalesce(v.customer_type, '') <> 'internal_account'
+           and not exists (select 1 from public.cs_excluded_customers_v1 x where x.branch = v.branch and x.code = btrim(v.customer_code)) as is_person
+  from public.dawaa_sales_invoices_dashboard_v1 v
+  where v.invoice_date >= v_from and v.branch in ('فرع شكري', 'فرع الشامي')
+    and nullif(btrim(v.customer_code), '') is not null and btrim(v.customer_code) <> '7'
+  order by v.branch, btrim(v.customer_code), v.invoice_date desc;
+
+  create temporary table cs_pf on commit drop as
+  select v.branch, btrim(v.customer_code) as code, min((v.invoice_date at time zone 'Africa/Cairo')::date) as first_day
+  from public.dawaa_sales_invoices_dashboard_v1 v
+  where v.branch in ('فرع شكري', 'فرع الشامي')
+    and btrim(v.customer_code) in (select code from cs_pd)
+  group by 1, 2;
+
+  create temporary table cs_pa on commit drop as
+  with g as (select *, day - lag(day) over (partition by branch, code order by day) as gap from cs_pd)
+  select branch, code, count(*)::integer as visits, max(day) as last_day, v_today - max(day) as since,
+         case when count(*) >= 3 then percentile_cont(0.5) within group (order by gap) end as med_gap,
+         sum(net) as spend_365,
+         coalesce(sum(net) filter (where day >= v_today - 30), 0) as spend_30,
+         coalesce(sum(net) filter (where day >= v_today - 180 and day < v_today - 30), 0) / 5.0 as avg_month_prev,
+         count(*) filter (where day >= v_today - 30)::integer as visits_30,
+         round(count(*) filter (where day >= v_today - 120 and day < v_today - 30) / 3.0, 1) as visits_month_prev
+  from g group by 1, 2;
+
+  create temporary table cs_pc on commit drop as
+  with r as (
+    select q.branch, substr(q.customer_key, 3) as code, q.queue_date, q.reach,
+           row_number() over (partition by q.branch, q.customer_key order by q.queue_date desc, q.updated_at desc) as rn
+    from public.customer_service_daily_queue_items q
+    where q.customer_key like 'c:%' and q.queue_date >= v_today - 120 and (q.result is not null or q.reach is not null)
+  )
+  select branch, code,
+         max(queue_date) as last_contact_day,
+         max(reach) filter (where rn = 1) as last_reach,
+         count(*) filter (where queue_date >= v_today - 30)::integer as contacts_30,
+         coalesce(min(rn) filter (where coalesce(reach, '') <> 'no_answer') - 1, count(*))::integer as no_answer_streak
+  from r group by 1, 2;
+
+  delete from public.cs_customer_profile_v1;
+  insert into public.cs_customer_profile_v1 (
+    branch, code, name, phone, is_person, first_day, last_day, since, visits_365, spend_365, spend_30, avg_month_prev,
+    med_gap, expected_next, health, stage, tier, value_rank, last_contact_day, last_reach, no_answer_streak, contacts_30,
+    visits_30, visits_month_prev
+  )
+  select a.branch, a.code, l.name, l.phone, coalesce(l.is_person, true), coalesce(f.first_day, a.last_day), a.last_day,
+         a.since, a.visits, round(a.spend_365, 2), round(a.spend_30, 2), round(a.avg_month_prev, 2),
+         round(a.med_gap::numeric, 1), case when a.med_gap is not null then a.last_day + round(a.med_gap)::integer end,
+         case when a.avg_month_prev > 0 or a.med_gap is not null then round(100 * (
+           0.5 * coalesce(least(1, a.spend_30 / nullif(a.avg_month_prev, 0)), 0)
+           + 0.5 * case when a.med_gap is null or a.med_gap = 0 then coalesce(least(1, a.spend_30 / nullif(a.avg_month_prev, 0)), 0)
+                        else greatest(0, least(1, 1 - (a.since - a.med_gap) / (2 * a.med_gap))) end
+         ))::integer end,
+         case
+           when coalesce(f.first_day, a.last_day) >= v_today - 60 then 'new'
+           when a.since > 120 then 'lost'
+           when a.since >= 60 and a.visits >= 2 and a.spend_365 >= 500 then 'lapsed'
+           when a.since >= 60 then 'one_time'
+           when a.visits >= 3 and a.med_gap between 3 and 45 and a.since between a.med_gap and a.med_gap + 5 then 'due'
+           when a.visits >= 3 and a.med_gap between 3 and 45 and a.since > a.med_gap + 5 then 'at_risk'
+           when a.avg_month_prev >= 300 and a.spend_30 < 0.5 * a.avg_month_prev then 'at_risk'
+           else 'active'
+         end,
+         case when r.pct <= 0.10 then 'A' when r.pct <= 0.30 then 'B' else 'C' end,
+         r.rnk,
+         c.last_contact_day, c.last_reach, coalesce(c.no_answer_streak, 0), coalesce(c.contacts_30, 0),
+         a.visits_30, a.visits_month_prev
+  from cs_pa a
+  left join cs_pl l on l.branch = a.branch and l.code = a.code
+  left join cs_pf f on f.branch = a.branch and f.code = a.code
+  left join cs_pc c on c.branch = a.branch and c.code = a.code
+  join (
+    select a2.branch, a2.code,
+           rank() over (partition by a2.branch order by a2.spend_365 desc)::integer as rnk,
+           percent_rank() over (partition by a2.branch order by a2.spend_365 desc) as pct
+    from cs_pa a2
+    left join cs_pl l2 on l2.branch = a2.branch and l2.code = a2.code
+    where coalesce(l2.is_person, true)
+  ) r on r.branch = a.branch and r.code = a.code;
+  get diagnostics v_n = row_count;
+
+  -- Most invoices carry no phone: fill it from the customer master (the branch's record first).
+  update public.cs_customer_profile_v1 p
+     set phone = m.phone
+  from (
+    select distinct on (b.branch, b.code) b.branch, b.code, b.phone
+    from (
+      select coalesce(c.effective_branch, c.branch, c.branch_name) as cbranch,
+             btrim(coalesce(c.effective_customer_code, c.customer_code, c.code, '')) as code,
+             nullif(regexp_replace(coalesce(nullif(c.normalized_phone, ''), nullif(c.whatsapp_phone, ''), nullif(c.phone, ''),
+                    nullif(c.mobile, ''), nullif(c.customer_phone, ''), ''), '\D', '', 'g'), '') as phone
+      from public.customers c
+    ) m0
+    cross join lateral (select br as branch, m0.code, m0.phone from unnest(array['فرع شكري', 'فرع الشامي']) br
+                        where m0.cbranch is null or m0.cbranch = br) b
+    where b.code <> '' and b.phone is not null
+    order by b.branch, b.code, (m0.cbranch is null)
+  ) m
+  where p.phone is null and p.branch = m.branch and p.code = m.code;
+  return v_n;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.dawaa_cs_customer_state_refresh_v1()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+declare v_today date := (now() at time zone 'Africa/Cairo')::date; v_n integer;
+begin
+  create temporary table cs_st on commit drop as
+  with both_branches as (
+    -- كود العميل واحد في الفرعين: اللي اشترى من الفرع التاني مابعدش.
+    select b.code, max(b.last_day) last_any, sum(b.visits_365) visits_any, min(b.med_gap) gap_any, sum(b.visits_30) v30,
+           sum(b.visits_month_prev) vprev, sum(b.spend_30) s30, sum(b.avg_month_prev) sprev
+    from public.cs_customer_profile_v1 b group by b.code
+  ),
+  p as (
+    select p.*, b.last_any, b.visits_any, b.gap_any, b.v30, b.vprev,
+           case
+             when p.stage in ('new', 'lost', 'one_time') then null
+             -- اشترى كام مرة بس: مالوش معاد نقيس عليه.
+             when b.visits_any between 3 and 5 and v_today - b.last_any > 30 then 'few'
+             when b.visits_any > 5 and v_today - b.last_any > greatest(b.gap_any + 5, b.gap_any * 1.5) then 'absent'
+             -- لسه بييجي: مايتحسبش بيبعد إلا لو زياراته ومشترياته قلّوا هما الاتنين.
+             when b.vprev >= 3 and b.v30 <= 0.6 * b.vprev and b.s30 < 0.5 * b.sprev then 'less'
+           end as slip,
+           row_number() over (partition by p.branch order by p.spend_365 desc nulls last) as brank
+    from public.cs_customer_profile_v1 p join both_branches b on b.code = p.code
+    where p.is_person and p.code not in ('7', '5', '10', '20', '54', '170', '4902', '12820')
+  ),
+  c as (
+    select distinct on (v.branch, v.customer_code) v.branch, v.customer_code, v.body, v.created_at
+    from public.cs_customer_voice_v1 v
+    where v.status = 'open' and v.kind = 'complaint' and v.customer_code is not null
+    order by v.branch, v.customer_code, v.created_at desc
+  ),
+  s as (
+    select p.branch, p.code, p.name, p.phone, p.spend_365, p.brank <= 50 as vip,
+      case
+        when c.customer_code is not null then 'complaint'
+        when p.brank <= 50 and p.slip is not null then 'vip_slipping'
+        when p.first_day >= v_today - 30 and coalesce(p.visits_365, 0) <= 1 then 'new_customer'
+        when p.stage in ('due', 'at_risk', 'active') and p.expected_next is not null
+             and p.last_any = p.last_day
+             and v_today - p.expected_next >= greatest(3, round(coalesce(p.med_gap, 30) * 0.3)) then 'overdue'
+        when p.stage = 'lapsed' and p.last_any = p.last_day and coalesce(p.visits_365, 0) >= 2 then 'winback'
+      end as state,
+      c.body as complaint, c.created_at as complaint_at, p.first_day, p.last_day, p.med_gap, p.expected_next,
+      p.slip, p.last_any, p.visits_any, p.gap_any, p.v30, p.vprev
+    from p left join c on c.branch = p.branch and c.customer_code = p.code
+  )
+  select s.branch, s.code, s.name, s.phone, s.state, s.vip, s.spend_365,
+    case s.state when 'complaint' then 1 when 'vip_slipping' then 2 when 'new_customer' then 3 when 'overdue' then 4 else 5 end as priority,
+    case when s.state = 'complaint' or s.vip then 'lead' else 'team' end as owner,
+    case when s.state = 'new_customer' then case when v_today - s.first_day < 7 then 1 when v_today - s.first_day < 20 then 2 else 3 end end as step,
+    case s.state
+      when 'complaint' then 'عنده شكوى مفتوحة من ' || (v_today - (s.complaint_at at time zone 'Africa/Cairo')::date) || ' يوم'
+                            || coalesce(': ' || left(s.complaint, 80), '')
+      when 'vip_slipping' then 'من أهم ٥٠ عميل في الفرع، ' || case s.slip
+        when 'less' then 'لسه بييجي بس أقل: ' || case s.v30 when 0 then 'ولا مرة' when 1 then 'مرة واحدة' when 2 then 'مرتين' else s.v30 || case when s.v30 <= 10 then ' مرات' else ' مرة' end end || ' آخر ٣٠ يوم، وكان حوالي ' || round(s.vprev) || ' في الشهر'
+        when 'few' then 'اشترى ' || s.visits_any || ' مرات بس وبقاله ' || (v_today - s.last_any) || ' يوم'
+        else 'متعود ييجي ' || case when round(s.gap_any) <= 1 then 'كل يوم' else 'كل ' || round(s.gap_any) || ' يوم' end
+             || ' وبقاله ' || (v_today - s.last_any) || ' يوم' end
+      when 'new_customer' then 'أول شرا من ' || (v_today - s.first_day) || ' يوم ولسه مارجعش'
+      when 'overdue' then 'متعود ييجي كل ' || round(s.med_gap) || ' يوم وبقاله ' || (v_today - s.last_day) || ' يوم'
+      else 'كان بييجي وبطّل: آخر مرة من ' || (v_today - s.last_day) || ' يوم'
+    end as reason,
+    case s.state when 'complaint' then (s.complaint_at at time zone 'Africa/Cairo')::date
+                 when 'new_customer' then s.first_day else s.expected_next end as since
+  from s where s.state is not null;
+
+  delete from public.cs_customer_state_v1;
+  insert into public.cs_customer_state_v1 (branch, code, name, phone, state, priority, owner, vip, step, reason, since, spend_365)
+  select branch, code, name, phone, state, priority, owner, vip, step, reason, since, spend_365 from cs_st;
+  get diagnostics v_n = row_count;
+  return jsonb_build_object('rows', v_n, 'at', now());
+end $function$;
+
+select public.dawaa_cs_refresh_customer_profiles_v1();
+select public.dawaa_cs_customer_state_refresh_v1();
