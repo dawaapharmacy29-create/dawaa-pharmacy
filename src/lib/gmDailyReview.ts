@@ -1,6 +1,7 @@
 import { DR_WAEL_FINGERPRINTS_PATH } from '@/lib/core/permissionSystem';
 import { loadOwnerTasks } from '@/lib/gmOwnerTasks';
 import { supabase } from '@/lib/supabase';
+import { runReportRequest } from '@/lib/reportRequestGate';
 import { onDutyLabel, type OnDutyDoctor } from '@/lib/shiftHandoverCoverage';
 
 // «مراجعتي اليومية» for the general manager (migration 20261031160000, sources 20261104120000). Every item
@@ -322,7 +323,7 @@ export function gmReviewErrorMessage(error: unknown) {
 }
 
 export async function loadGmDailyReview() {
-  const { data, error } = await supabase.rpc('get_gm_daily_review_v1');
+  const { data, error } = await runReportRequest(() => supabase.rpc('get_gm_daily_review_v1'));
   if (error) throw error;
   return data as GmDailyReview;
 }

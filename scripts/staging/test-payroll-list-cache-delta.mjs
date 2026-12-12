@@ -1,0 +1,42 @@
+// Synthetic fixture only. No external database connection.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+const db = new PGlite();
+const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
+const original = read('./payroll-list-cache-delta-original.sql');
+const candidate = read('./payroll-list-cache-delta-candidate.sql');
+const refresh = cycle => db.query('select public.refresh_payroll_list_lines_cache_v1($1) as n', [cycle]);
+const snapshot = async () => (await db.query('select * from public.payroll_list_lines_cache_v1 order by 1,2,3,4')).rows;
+const physical = async () => (await db.query('select ctid::text as row_version,* from public.payroll_list_lines_cache_v1 order by 2,3,4,5')).rows;
+try {
+  await db.exec("create table public.payroll_list_lines_cache_v1(month_cycle text not null,seller_id text not null,medicine_id text not null,product_code text not null,units numeric not null,rate numeric not null,primary key(month_cycle,seller_id,medicine_id,product_code)); create table public.payroll_list_lines_cache_state_v1(month_cycle text primary key,refreshed_at timestamptz not null,line_count integer not null); create table fixture_lines(sale_date date,seller_id text,medicine_id text,product_code text,units numeric,rate numeric,kind text,attribution text);");
+  await db.exec("create function public.dawaa_pay_cycle_bounds_v1(d date) returns table(cycle_start date,cycle_end date) language sql as $$ select (d - interval '1 month' + interval '1 day')::date,d $$; create function public.get_list_incentive_invoice_lines_v1(a date,b date,c text) returns setof fixture_lines language sql as $$ select * from fixture_lines where sale_date between a and b $$;");
+  await db.exec("insert into fixture_lines values ('2026-11-25','s1','m1','p1',1,5,'list','eligible'),('2026-11-26','s1','m1','p1',2,5,'list','eligible'),('2026-12-01','s1','m1','p1',0.5,5,'list','eligible'),('2026-12-01','s2','m2',null,1,3,'list','eligible'),('2026-12-01','s3','m3','p3',1,5,'list','not_eligible'),('2026-12-01','s1',null,'p4',1,5,'list','eligible'),('2026-12-01','s1','m5','p5',1,5,'stagnant','eligible');");
+  await db.exec(original);
+  const prev = await refresh('2026-11');
+  const curr = await refresh('2026-12');
+  assert.equal(prev.rows[0].n,1);
+  assert.equal(curr.rows[0].n,2);
+  const baseline=await snapshot(), versions=await physical();
+  await db.exec(candidate);
+  assert.deepEqual((await refresh('2026-12')).rows,curr.rows);
+  assert.deepEqual(await snapshot(),baseline);
+  assert.deepEqual(await physical(),versions,'unchanged rows retain physical versions');
+  await db.exec("update public.payroll_list_lines_cache_state_v1 set refreshed_at=now()-interval '2 hours' where month_cycle='2026-12';");
+  await refresh('2026-12');
+  assert.equal((await db.query("select refreshed_at>now()-interval '1 minute' as fresh from public.payroll_list_lines_cache_state_v1 where month_cycle='2026-12'")).rows[0].fresh,true);
+  await db.exec("update fixture_lines set units=1.5 where sale_date='2026-11-26'; delete from fixture_lines where seller_id='s2'; insert into fixture_lines values ('2026-12-03','s4','m4','p4',1,3,'list','eligible');");
+  const changed=await refresh('2026-12'), delta=await snapshot();
+  assert.deepEqual(delta.filter(x=>x.month_cycle==='2026-11'),baseline.filter(x=>x.month_cycle==='2026-11'));
+  await db.exec(original);
+  assert.deepEqual((await refresh('2026-12')).rows,changed.rows);
+  assert.deepEqual(await snapshot(),delta,'corrections match original');
+  await db.exec(candidate);
+  await assert.rejects(refresh('2026-13'),/invalid_month_cycle/);
+  await db.exec("delete from fixture_lines where sale_date>'2026-11-25';");
+  assert.equal((await refresh('2026-12')).rows[0].n,0);
+  assert.equal((await snapshot()).length,1);
+  assert.equal((await db.query("select line_count from public.payroll_list_lines_cache_state_v1 where month_cycle='2026-12'")).rows[0].line_count,0);
+  console.log('PASS: payroll cache delta parity, cycle isolation, unchanged row versions, freshness, corrections and empty source');
+} finally { await db.close(); }
