@@ -301,7 +301,7 @@ function roleGroup(role: unknown) {
     normalized.includes('doctor') ||
     normalized.includes('pharmacist') ||
     // د اميرة still carries the old branch-manager role; she works the counter as a pharmacist.
-    normalized.includes('branch_manager') ||
+    normalized.includes('branch manager') ||
     normalized.includes('مدير فرع')
   )
     return 'doctor';
