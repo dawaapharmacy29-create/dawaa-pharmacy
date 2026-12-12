@@ -39,9 +39,7 @@ import {
 } from '@/components/dashboard/DailySalesChart';
 import MonthlySalesChart from '@/components/dashboard/MonthlySalesChart';
 import { BranchesManagerExceptionsPanel } from '@/components/evaluations/BranchesManagerExceptionsPanel';
-import { BranchManagerDailyAgenda } from '@/components/dashboard/BranchManagerDailyAgenda';
 import { GmMoneyOverview } from '@/components/dashboard/GmMoneyOverview';
-import { AgendaCompliancePanel } from '@/components/dashboard/AgendaCompliancePanel';
 import { ManagerLiveIncentiveCard } from '@/components/evaluations/ManagerLiveIncentiveCard';
 import { canSeeAllBranches, effectiveBranchFilter } from '@/lib/security/permissionScopes';
 import {
@@ -1793,19 +1791,8 @@ export default function ExecutiveDashboard2027() {
           </button>
         )}
 
-        {['branch_manager', 'branches_manager'].includes(role) && (
-          <BranchManagerDailyAgenda
-            branch={role === 'branch_manager' ? null : (scopedBranch === ALL_BRANCHES ? null : scopedBranch)}
-            allowBranchPick={role !== 'branch_manager' && scopedBranch === ALL_BRANCHES}
-          />
-        )}
-
-        {['branches_manager', 'general_manager', 'executive_manager'].includes(role) && (
-          // «مراجعتي اليومية» scrolls here for the managers' and stories' items.
-          <div id="agenda-compliance" className="scroll-mt-20">
-            <AgendaCompliancePanel branch={scopedBranch === ALL_BRANCHES ? null : scopedBranch} />
-          </div>
-        )}
+        {/* Owner 2026-12-12: he runs both branches himself, so the branch managers' daily list and its compliance
+            panel left the app (components kept, not deleted). */}
 
         {/* The branch manager's exceptions repeat the daily list, and the weekly points card belongs to the old
             system the monthly evaluation replaced (owner 2026-11-14). */}
