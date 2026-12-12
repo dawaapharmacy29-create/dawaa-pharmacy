@@ -309,19 +309,25 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): 
   });
 }
 
+function requestPermissions(accountId: string): Promise<SupabaseRpcResult<unknown>> {
+  return withTimeout<SupabaseRpcResult<unknown>>(
+    supabase.rpc('get_user_permissions', { p_user_id: accountId }),
+    2500,
+    'get_user_permissions'
+  );
+}
+
 async function loadEffectivePermissions(
   accountId: string,
   role: unknown,
-  fallback?: unknown
+  fallback?: unknown,
+  /** The same read already started for this account (see resolveCurrentStaffAccount). */
+  prefetched?: Promise<SupabaseRpcResult<unknown>> | null
 ): Promise<Record<string, boolean>> {
   const roleKey = normalizeRole(safeText(role, 'assistant'));
   let effectivePermissions = capPermissionsToRole(roleKey, fallback || {});
   try {
-    const { data: permsData, error: permsError } = await withTimeout<SupabaseRpcResult<unknown>>(
-      supabase.rpc('get_user_permissions', { p_user_id: accountId }),
-      2500,
-      'get_user_permissions'
-    );
+    const { data: permsData, error: permsError } = await (prefetched || requestPermissions(accountId));
     if (!permsError && permsData) {
       effectivePermissions = capPermissionsToRole(roleKey, permsData as Record<string, boolean>);
     }
@@ -342,21 +348,32 @@ function checkStaffSession(): Promise<StaffSessionStatus> {
 async function resolveCurrentStaffAccount(user: User): Promise<User | null> {
   if (!isSupabaseConfigured) return sanitizeUser(user);
 
+  const identifiers = Array.from(
+    new Set([user.id, user.staffId, user.username].map((value) => safeText(value)).filter(Boolean))
+  );
+  const resolveAccount = (identifier: string) =>
+    withTimeout<SupabaseRpcResult<unknown>>(
+      supabase.rpc('resolve_staff_account_safe', { p_identifier: identifier }),
+      ACCOUNT_REFRESH_TIMEOUT_MS,
+      'resolve_staff_account_safe'
+    );
+  // On opening the app these three reads ran one after another (~2 s before any page could load). The
+  // session check only extends the same token, so the account and its permissions are read alongside it;
+  // their answers are dropped when the session turns out to be over.
+  const storedId = safeText(user.id);
+  const firstLookup = identifiers.length ? resolveAccount(identifiers[0]) : null;
+  const storedPermissions = storedId ? requestPermissions(storedId) : null;
+  // Already-settled copies so an unused or failed early read never surfaces as an unhandled rejection.
+  firstLookup?.catch(() => undefined);
+  storedPermissions?.catch(() => undefined);
+
   // The database identifies the caller only by the verified session token, so a stored profile
   // without a live server session is signed out instead of silently losing every permission.
   if ((await checkStaffSession()) === 'invalid') return null;
 
-  const identifiers = Array.from(
-    new Set([user.id, user.staffId, user.username].map((value) => safeText(value)).filter(Boolean))
-  );
-
-  for (const identifier of identifiers.slice(0, 2)) {
+  for (const [index, identifier] of identifiers.slice(0, 2).entries()) {
     try {
-      const { data, error } = await withTimeout<SupabaseRpcResult<unknown>>(
-        supabase.rpc('resolve_staff_account_safe', { p_identifier: identifier }),
-        ACCOUNT_REFRESH_TIMEOUT_MS,
-        'resolve_staff_account_safe'
-      );
+      const { data, error } = await (index === 0 && firstLookup ? firstLookup : resolveAccount(identifier));
       if (error) continue;
       const rows = Array.isArray(data) ? data : data ? [data] : [];
       const row =
@@ -372,7 +389,8 @@ async function resolveCurrentStaffAccount(user: User): Promise<User | null> {
       const effectivePermissions = await loadEffectivePermissions(
         accountId,
         role,
-        row.permissions || user.permissions || {}
+        row.permissions || user.permissions || {},
+        accountId === storedId ? storedPermissions : null
       );
       return sanitizeUser({
         ...user,
