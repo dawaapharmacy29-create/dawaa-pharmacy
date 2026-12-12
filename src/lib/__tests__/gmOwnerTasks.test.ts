@@ -19,7 +19,7 @@ describe('the owner daily list', () => {
     expect(out.items.filter((i) => !i.info).map((i) => i.key)).toEqual([
       'attendance', 'held_invoices', 'owner_samples', 'sales_upload', 'shifts',
     ]);
-    expect(out.items.filter((i) => i.info).map((i) => i.key)).toEqual(['cleaning', 'stories', 'customers']);
+    expect(out.items.filter((i) => i.info).map((i) => i.key)).toEqual(['cleaning', 'customers']);
     expect([out.done, out.total]).toEqual([2, 5]);
   });
 

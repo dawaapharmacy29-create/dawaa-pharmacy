@@ -340,7 +340,9 @@ const IMPORTANT: GmReviewKey[] = [
   'inventory',
 ];
 /** Already followed by the branch managers' compliance panel on the home page, or plain figures: not tasks. */
-const INFO_ONLY = new Set<GmReviewKey>(['cleaning', 'stories', 'customers']);
+const INFO_ONLY = new Set<GmReviewKey>(['cleaning', 'customers']);
+/** Read from the branch managers' daily list, which left the app (owner 2026-12-12). */
+const RETIRED = new Set<GmReviewKey>(['stories', 'managers']);
 
 /** One list without repeats: the stock file joins the morning files, information is folded, important first. */
 export function arrangeReview(review: GmDailyReview): GmDailyReview {
@@ -351,7 +353,7 @@ export function arrangeReview(review: GmDailyReview): GmDailyReview {
     return at < 0 ? IMPORTANT.length : at;
   };
   const items = review.items
-    .filter((entry) => !(sales && entry === stock))
+    .filter((entry) => !(sales && entry === stock) && !RETIRED.has(entry.key))
     .map((entry): GmReviewItem => {
       if (INFO_ONLY.has(entry.key)) return { ...entry, info: true };
       if (entry.key !== 'sales_upload' || !stock) return entry;
