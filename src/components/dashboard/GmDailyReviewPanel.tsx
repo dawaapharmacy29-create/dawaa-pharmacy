@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, ExternalLink, ListChecks, Loader2, TriangleAlert } from 'lucide-react';
 import { Panel } from '@/components/dashboard/DashboardPrimitives';
@@ -38,15 +38,6 @@ export function gmReviewOrder(items: GmReviewItem[]) {
 const gmTone = (item: GmReviewItem): DailyItemTone =>
   item.state === 'issue' ? 'issue' : item.done ? 'done' : 'open';
 
-/** Items the data closes by itself and the server can't mark («ملفات المشتريات»). */
-const DATA_ONLY = new Set<GmReviewItem['key']>([
-  'purchases_invoices',
-  'warehouse_stock_upload',
-  'customer_service_tasks',
-  'held_invoices',
-  'owner_samples',
-  'decisions',
-]);
 
 /** Cards shown before «اعرض كمان», so the list stays short on a phone. */
 const VISIBLE_CARDS = 6;
@@ -69,7 +60,9 @@ export function openReviewPlace(
 }
 
 /**
- * «مراجعتي اليومية»: the general manager's daily pass over the pharmacy.
+ * «مراجعتي اليومية»: the general manager's daily checklist, on top of the home page (2026-12-12). Every item
+ * turns green on its own once its data is clean, or with his «راجعت»; when all are done the card folds to one
+ * line until he opens it again.
  * A bar with «فاضل N من M», two tabs (needs attention / done), and one short card per open item:
  * a status sentence, a chip per branch with its number and one wide button to the place it is worked.
  */
@@ -78,6 +71,9 @@ export function GmDailyReviewPanel() {
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<'open' | 'done'>('open');
   const [showAll, setShowAll] = useState(false);
+  const [unfolded, setUnfolded] = useState(false);
+  // Leaving the page must not start the review's second round of reads.
+  const alive = useRef(true);
 
   const reload = useCallback(async () => {
     try {
@@ -85,14 +81,18 @@ export function GmDailyReviewPanel() {
         loadGmDailyReview(),
         loadGmPurchaseDay().catch(() => null),
       ]);
-      setReview(await withOperationalReviewTasks(withPurchaseDay(base, day)));
+      if (!alive.current) return;
+      const next = await withOperationalReviewTasks(withPurchaseDay(base, day));
+      if (!alive.current) return;
+      setReview(next);
       setError(null);
     } catch (err) {
-      setError(gmReviewErrorMessage(err));
+      if (alive.current) setError(gmReviewErrorMessage(err));
     }
   }, []);
 
   useEffect(() => {
+    alive.current = true;
     void reload();
     // Data in the other apps keeps moving (sync every 15 minutes): refresh while the page is open and seen.
     // A hidden tab asks nothing; coming back to it after the interval refreshes once.
@@ -105,6 +105,7 @@ export function GmDailyReviewPanel() {
     const timer = window.setInterval(refresh, 60 * 1000);
     document.addEventListener('visibilitychange', refresh);
     return () => {
+      alive.current = false;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
@@ -115,6 +116,7 @@ export function GmDailyReviewPanel() {
   const open = ordered.filter((item) => gmTone(item) !== 'done');
   const done = ordered.filter((item) => gmTone(item) === 'done');
   const visible = showAll ? open : open.slice(0, VISIBLE_CARDS);
+  const folded = Boolean(review) && open.length === 0 && !unfolded;
 
   const tabButton = (value: 'open' | 'done', label: string, count: number) => (
     <button
@@ -150,7 +152,16 @@ export function GmDailyReviewPanel() {
           {review ? (
             <>
               <p className="mt-0.5 text-xs font-black">
-                {open.length ? `فاضل ${open.length} بنود من ${review.total}` : 'كل البنود خلصت ✓'}
+                {open.length ? `فاضل ${open.length} بنود من ${review.total}` : 'خلصت مراجعة النهارده ✓'}
+                {!open.length ? (
+                  <button
+                    type="button"
+                    onClick={() => setUnfolded((value) => !value)}
+                    className="dawaa-caption ms-2 text-[11px] font-black underline"
+                  >
+                    {unfolded ? 'اقفل' : 'اعرض البنود'}
+                  </button>
+                ) : null}
               </p>
               <div className="mt-1.5">
                 <MiniBar done={review.done} total={review.total} />
@@ -169,7 +180,7 @@ export function GmDailyReviewPanel() {
         <p className="mt-4 text-sm font-bold text-[var(--dawaa-status-danger-text)]">{error}</p>
       ) : null}
 
-      {review ? (
+      {review && !folded ? (
         <>
           <div role="tablist" className="dawaa-theme-border mt-3 flex gap-1 rounded-2xl border p-1">
             {tabButton('open', 'محتاج انتباهك', open.length)}
@@ -417,7 +428,7 @@ function ReviewCard({ item, onChanged }: { item: GmReviewItem; onChanged: () => 
         ) : (
           <span className="flex-1" />
         )}
-        {DATA_ONLY.has(item.key) ? null : item.state ? (
+        {item.state ? (
           <button
             type="button"
             disabled={busy}

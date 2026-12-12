@@ -11,16 +11,27 @@ const review = (items: GmReviewItem[]): GmDailyReview => ({
 });
 
 describe('the owner daily list', () => {
-  it('puts what he follows first, folds plain information and counts tasks only', () => {
+  it('keeps only his checklist, important first, and counts every item', () => {
     const out = arrangeReview(
       review([item('sales_upload', true), item('cleaning'), item('shifts', true), item('stories'),
-        item('customers'), item('attendance'), item('held_invoices'), item('owner_samples')])
+        item('customers'), item('attendance'), item('held_invoices'), item('owner_samples'),
+        item('customer_service_tasks')])
     );
-    expect(out.items.filter((i) => !i.info).map((i) => i.key)).toEqual([
+    expect(out.items.map((i) => i.key)).toEqual([
       'attendance', 'held_invoices', 'owner_samples', 'sales_upload', 'shifts',
     ]);
-    expect(out.items.filter((i) => i.info).map((i) => i.key)).toEqual(['cleaning', 'customers']);
+    expect(out.items.some((i) => i.info)).toBe(false);
     expect([out.done, out.total]).toEqual([2, 5]);
+  });
+
+  it('closes any item he ticked, including the ones the app builds', () => {
+    const out = arrangeReview({
+      ...review([item('held_invoices'), item('decisions')]),
+      marks: [{ key: 'held_invoices', state: 'done', note: null, marked_by: 'المالك', marked_at: '2026-12-12T09:00:00Z' }],
+    });
+    expect(out.items.find((i) => i.key === 'held_invoices')).toMatchObject({ done: true, state: 'done', marked_by: 'المالك' });
+    expect(out.items.find((i) => i.key === 'decisions')?.done).toBe(false);
+    expect([out.done, out.total]).toEqual([1, 2]);
   });
 
   it('folds the stock file into the morning files, which close only when both are in', () => {

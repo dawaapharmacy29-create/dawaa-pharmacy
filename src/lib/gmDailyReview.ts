@@ -1,5 +1,4 @@
 import { DR_WAEL_FINGERPRINTS_PATH } from '@/lib/core/permissionSystem';
-import { loadOverview } from '@/lib/customerServiceTasks/api';
 import { loadOwnerTasks } from '@/lib/gmOwnerTasks';
 import { supabase } from '@/lib/supabase';
 import { onDutyLabel, type OnDutyDoctor } from '@/lib/shiftHandoverCoverage';
@@ -54,6 +53,8 @@ export interface GmDailyReview {
   done: number;
   total: number;
   history: Array<{ day: string; marked: number }>;
+  /** Every «راجعت» / «فيه مشكلة» of the day, including the items the app builds itself (migration 20261212250000). */
+  marks?: Array<{ key: GmReviewKey; state: 'done' | 'issue'; note: string | null; marked_by: string | null; marked_at: string | null }>;
 }
 
 const DAWAA_WAEL = 'https://dawaawael.base44.app';
@@ -339,10 +340,14 @@ const IMPORTANT: GmReviewKey[] = [
   'delivery',
   'inventory',
 ];
-/** Already followed by the branch managers' compliance panel on the home page, or plain figures: not tasks. */
-const INFO_ONLY = new Set<GmReviewKey>(['cleaning', 'customers']);
-/** Read from the branch managers' daily list, which left the app (owner 2026-12-12). */
-const RETIRED = new Set<GmReviewKey>(['stories', 'managers']);
+/** Plain figures, shown folded and not counted (none since the checklist of 2026-12-12). */
+const INFO_ONLY = new Set<GmReviewKey>([]);
+/**
+ * Not on the owner's checklist (2026-12-12): the branch managers' list left the app (stories, managers); the
+ * customer service team works in its Excel sheet, so «مهام خدمة العملاء» read «مفيش مهام مسندة» every day;
+ * cleaning and customers were folded figures nobody ticked. Their pages stay.
+ */
+const RETIRED = new Set<GmReviewKey>(['stories', 'managers', 'customer_service_tasks', 'cleaning', 'customers']);
 
 /** One list without repeats: the stock file joins the morning files, information is folded, important first. */
 export function arrangeReview(review: GmDailyReview): GmDailyReview {
@@ -352,8 +357,15 @@ export function arrangeReview(review: GmDailyReview): GmDailyReview {
     const at = IMPORTANT.indexOf(key);
     return at < 0 ? IMPORTANT.length : at;
   };
+  const marked = (entry: GmReviewItem): GmReviewItem => {
+    const mark = entry.state ? null : review.marks?.find((m) => m.key === entry.key);
+    return mark
+      ? { ...entry, state: mark.state, note: mark.note, marked_by: mark.marked_by, marked_at: mark.marked_at, done: true }
+      : entry;
+  };
   const items = review.items
     .filter((entry) => !(sales && entry === stock) && !RETIRED.has(entry.key))
+    .map(marked)
     .map((entry): GmReviewItem => {
       if (INFO_ONLY.has(entry.key)) return { ...entry, info: true };
       if (entry.key !== 'sales_upload' || !stock) return entry;
@@ -376,26 +388,16 @@ export function arrangeReview(review: GmDailyReview): GmDailyReview {
 
 /** Replace the old daily cards without carrying over their unrelated completion marks. */
 export async function withOperationalReviewTasks(review: GmDailyReview): Promise<GmDailyReview> {
-  const [stock, service, owner] = await Promise.allSettled([
+  const [stock, owner] = await Promise.allSettled([
     // The stock lookup returns the latest finished snapshot day even with no product codes.
     supabase.rpc('dawaa_inventory_stock_for_codes_v1', { p_codes: [] }).then(({ data, error }) => {
       if (error) throw error;
       return (data as { day?: string | null } | null)?.day ?? null;
     }),
-    loadOverview(review.yesterday, review.yesterday),
     loadOwnerTasks(review.day),
   ]);
 
   const stockDay = stock.status === 'fulfilled' ? stock.value : null;
-  const counts = service.status === 'fulfilled'
-    ? service.value.members.filter((member) => member.staff_account_id !== null).reduce(
-        (totals, member) => ({
-          assigned: totals.assigned + member.tasks,
-          completed: totals.completed + member.done,
-        }),
-        { assigned: 0, completed: 0 }
-      )
-    : null;
 
   const item = (
     key: GmReviewKey,
@@ -410,22 +412,14 @@ export async function withOperationalReviewTasks(review: GmDailyReview): Promise
   const warehouse = item('warehouse_stock_upload', stockDay === review.day, {
     stockDay, unavailable: stock.status === 'rejected',
   }, stockDay);
-  const customerService = item(
-    'customer_service_tasks',
-    Boolean(counts && counts.assigned > 0 && counts.completed >= counts.assigned),
-    { counts },
-    review.yesterday
-  );
 
   const items = review.items
     .filter((entry) => entry.key !== 'purchases_upload')
     .map((entry) => {
       if (entry.key === 'purchases_handover') return warehouse;
-      if (entry.key === 'managers') return customerService;
       return entry;
     });
   if (!items.includes(warehouse)) items.push(warehouse);
-  if (!items.includes(customerService)) items.push(customerService);
   if (owner.status === 'fulfilled') {
     for (const task of owner.value) items.push(item(task.key, task.done, task.detail, review.day));
   }
