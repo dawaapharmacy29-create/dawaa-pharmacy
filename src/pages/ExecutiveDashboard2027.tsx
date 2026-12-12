@@ -299,7 +299,10 @@ function roleGroup(role: unknown) {
     normalized.includes('صيد') ||
     normalized.includes('دكتور') ||
     normalized.includes('doctor') ||
-    normalized.includes('pharmacist')
+    normalized.includes('pharmacist') ||
+    // د اميرة still carries the old branch-manager role; she works the counter as a pharmacist.
+    normalized.includes('branch_manager') ||
+    normalized.includes('مدير فرع')
   )
     return 'doctor';
   return 'other';
@@ -1553,6 +1556,12 @@ export default function ExecutiveDashboard2027() {
     () => groupedOnShiftNow.filter((member) => roleGroup(member.role) === 'delivery'),
     [groupedOnShiftNow]
   );
+  // Customer service (فريق دواء ألفا), cleaning, nursing and the rest: they were counted in the total and
+  // listed nowhere, so هاجر looked absent while she was in.
+  const onShiftOthers = useMemo(
+    () => groupedOnShiftNow.filter((member) => roleGroup(member.role) === 'other'),
+    [groupedOnShiftNow]
+  );
   const onShiftByBranch = useMemo(() => {
     const map = new Map<string, GroupedShiftMember[]>();
     groupedOnShiftNow.forEach((member) => {
@@ -1934,11 +1943,12 @@ export default function ExecutiveDashboard2027() {
             <MiniBox label="مساعدون" value={count(onShiftAssistants.length)} tone="blue" />
             <MiniBox label="دليفري" value={count(onShiftDelivery.length)} tone="amber" />
           </div>
-          <div className="grid gap-4 xl:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             {[
               { label: 'الدكاترة والصيادلة', rows: onShiftDoctors, tone: 'cyan' },
               { label: 'مساعدو الصيدلي', rows: onShiftAssistants, tone: 'emerald' },
               { label: 'الدليفري', rows: onShiftDelivery, tone: 'amber' },
+              { label: 'خدمة العملاء وباقي الفريق', rows: onShiftOthers, tone: 'slate' },
             ].map((group) => (
               <div key={group.label} className="rounded-2xl border border-[var(--dawaa-theme-accent-border)] bg-[var(--dawaa-theme-surface)] p-4">
                 <div className="mb-3 flex items-center justify-between">
