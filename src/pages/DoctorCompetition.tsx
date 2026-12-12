@@ -14,7 +14,7 @@ import { rowMatchesCurrentDoctor, canViewAllBranches } from '@/lib/security/user
 import { normalizeBranchName } from '@/lib/branch';
 import { loadSalesAnalyticsSummary } from '@/lib/salesAnalyticsSummaryService';
 import { supabase } from '@/lib/supabase';
-import { calculateCompositeScore } from '@/lib/incentives/compositeScoreService';
+import { calculateCompositeScores } from '@/lib/incentives/compositeScoreService';
 import { monthCycleFromDate } from '@/lib/conversationReviews';
 import { conversationReviewScore100, isOfficialConversationReview, OFFICIAL_REVIEW_COLUMNS } from '@/lib/evaluations/officialConversationReview';
 import { cairoDateBoundaryIso } from '@/lib/time/cairoDateBoundary';
@@ -447,31 +447,21 @@ export default function DoctorCompetition() {
       const reviewRows = reviewResponse.error ? [] : (reviewResponse.data || []) as ReviewRow[];
       const rowsWithLiveReviews = applyLiveReviews(mergedRows, reviewRows);
       const finalRows = recalculatePoints(rowsWithLiveReviews);
-      const loadedPack = await packPromise;
+      // The composite score (five weighted pillars) is month_cycle based, so it is only shown for the running
+      // cycle. It runs alongside the points instead of after them, in two reads for all the doctors.
+      const cycleLabel = monthCycleFromDate(new Date());
+      const staffIds = [...new Set(finalRows.map((r) => r.staffId).filter((id): id is string => Boolean(id)))];
+      const compositePromise = period === 'cycle'
+        ? calculateCompositeScores(staffIds, cycleLabel).catch((compositeError) => {
+            console.error('[DoctorCompetition] composite scores failed', compositeError);
+            return {} as Record<string, number>;
+          })
+        : Promise.resolve({} as Record<string, number>);
+      const [loadedPack, composite] = await Promise.all([packPromise, compositePromise]);
       if (version !== loadVersion.current) return;
       setRows(finalRows);
       setPack(loadedPack);
-
-      // الدرجة المركّبة (5 محاور موزونة) محسوبة على أساس شهري (month_cycle)، فبتتوفر
-      // بس لما الفترة المختارة = الدورة الحالية، عشان النطاق الزمني يتطابق فعليًا.
-      if (period === 'cycle') {
-        const cycleLabel = monthCycleFromDate(new Date());
-        const staffIds = [...new Set(finalRows.map((r) => r.staffId).filter((id): id is string => Boolean(id)))];
-        const scores = await Promise.all(
-          staffIds.map(async (id) => {
-            try {
-              const result = await calculateCompositeScore(id, cycleLabel);
-              return [id, result.compositeScore] as const;
-            } catch {
-              return [id, null] as const;
-            }
-          })
-        );
-        if (version !== loadVersion.current) return;
-        setCompositeScores(Object.fromEntries(scores.filter(([, score]) => score !== null)) as Record<string, number>);
-      } else {
-        setCompositeScores({});
-      }
+      setCompositeScores(composite);
 
       const warnings: string[] = [];
       if (competition.errors.invoice_item_incentives) warnings.push('تعذر تحميل حوافز الأصناف من الفواتير.');

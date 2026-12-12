@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { TABLES } from '@/lib/supabaseTables';
+import { fetchAllOrderedPages } from '@/lib/fetchAllOrderedPages';
 import {
   ALL_INCENTIVE_RULES,
   canonicalCategory,
@@ -104,8 +105,61 @@ export async function calculateCompositeScore(
   if (staffResult.error) throw new Error(staffResult.error.message);
   if (!staffResult.data) throw new Error('تعذر تحديد دور الموظف لحساب تقييم الأداء.');
 
-  const profile = evaluationProfileForRole(staffResult.data.role);
-  const rows = transactionsResult.data || [];
+  return compositeFromTransactions(staffId, staffResult.data.role, transactionsResult.data || []);
+}
+
+type CompositeTransactionRow = {
+  points_delta: number | string | null;
+  description: string | null;
+  reason: string | null;
+  source: string | null;
+  category: string | null;
+};
+
+/**
+ * The competition page scored each doctor with two reads of its own (about 30 requests, after the
+ * points had loaded). This reads every doctor's cycle transactions and roles in two requests.
+ * Doctors whose role cannot be read are left out, as calculateCompositeScore failing did.
+ */
+export async function calculateCompositeScores(
+  staffIds: string[],
+  monthCycle: string
+): Promise<Record<string, number>> {
+  if (!staffIds.length) return {};
+  const [transactionsResult, staffResult] = await Promise.all([
+    fetchAllOrderedPages<CompositeTransactionRow & { staff_id: string }>(
+      () => supabase
+        .from(TABLES.employeeTransactions)
+        .select('staff_id, points_delta, description, reason, status, source, category')
+        .in('staff_id', staffIds)
+        .eq('month_cycle', monthCycle)
+        .eq('status', 'active'),
+      { orderColumn: 'id', maxRows: 20000, limitError: 'composite_scores_limit_reached' }
+    ),
+    supabase.from(TABLES.staff).select('id, role').in('id', staffIds),
+  ]);
+  if (transactionsResult.error) throw new Error(transactionsResult.error.message || 'composite transactions failed');
+  if (staffResult.error) throw new Error(staffResult.error.message);
+
+  const byStaff = new Map<string, CompositeTransactionRow[]>();
+  for (const row of transactionsResult.data || []) {
+    const id = String(row.staff_id);
+    byStaff.set(id, [...(byStaff.get(id) || []), row]);
+  }
+  const scores: Record<string, number> = {};
+  for (const staff of (staffResult.data || []) as Array<{ id: string; role: string | null }>) {
+    const id = String(staff.id);
+    scores[id] = compositeFromTransactions(id, staff.role, byStaff.get(id) || []).compositeScore;
+  }
+  return scores;
+}
+
+function compositeFromTransactions(
+  staffId: string,
+  role: string | null | undefined,
+  rows: CompositeTransactionRow[]
+): CompositeScoreResult {
+  const profile = evaluationProfileForRole(role);
   const sectionTotals = new Map(profile.sections.map((section) => [section.key, 0]));
   let unmappedPointsDelta = 0;
 
