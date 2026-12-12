@@ -61,7 +61,6 @@ import { canonicalActiveStaff, readStaffDirectory } from '@/lib/readModels/staff
 import { normalizeDoctorName } from '@/lib/doctorCompetitionMetrics';
 import { DashboardCompetitionStars } from '@/components/dashboard/DashboardCompetitionStars';
 import { loadAppDataHealthSummary, summarizeDataHealth, type DataHealthIssue } from '@/lib/dataHealth/appDataHealthService';
-import { summarizeTeamTasks, type EmployeeTaskSummary } from '@/lib/employeeDailyTasks';
 import DoctorMonthlyEvaluationCard from '@/components/doctor/DoctorMonthlyEvaluationCard';
 
 const ALL_BRANCHES = DASHBOARD_ALL_BRANCHES;
@@ -685,54 +684,6 @@ function createTargets(
 }
 
 
-function StaffAccountsHealthPanel() {
-  const [state, setState] = useState<{ status: 'loading' | 'ready' | 'error'; active: number | null; disabled: number | null }>({
-    status: 'loading',
-    active: null,
-    disabled: null,
-  });
-
-  useEffect(() => {
-    let cancelled = false;
-    setState((prev) => ({ ...prev, status: 'loading' }));
-    supabase
-      .rpc('get_dashboard_staff_ops_summary_v171')
-      .then((result: any) => {
-        if (cancelled) return;
-        if (result.error) throw result.error;
-        const row = Array.isArray(result.data) ? result.data[0] : result.data;
-        setState({
-          status: 'ready',
-          active: row?.active_accounts == null ? null : Number(row.active_accounts),
-          disabled: row?.disabled_accounts == null ? null : Number(row.disabled_accounts),
-        });
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        console.error('[ExecutiveDashboard2027] staff accounts health failed', error);
-        setState({ status: 'error', active: null, disabled: null });
-      });
-    return () => { cancelled = true; };
-  }, []);
-
-  return (
-    <Panel className="p-5">
-      <SectionTitle
-        title="حالة حسابات الفريق"
-        subtitle="حسابات نشطة/مقفولة من السجل المعتمد لهوية الموظفين"
-        icon={<ShieldCheck className="h-5 w-5" />}
-      />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <MiniBox label="حسابات نشطة" value={state.status === 'ready' && state.active != null ? count(state.active) : '—'} tone="green" />
-        <MiniBox label="حسابات مقفولة" value={state.status === 'ready' && state.disabled != null ? count(state.disabled) : '—'} tone="red" />
-      </div>
-      {state.status === 'error' ? (
-        <p className="mt-3 text-xs font-bold text-[var(--dawaa-status-warning-text)]">تعذر تحميل حالة الحسابات الآن — القيمة (—) وليست صفرًا.</p>
-      ) : null}
-    </Panel>
-  );
-}
-
 
 const PAYMENT_TYPE_ORDER = ['كاش', 'توصيل منزلى', 'آجل', 'غير محدد'];
 const PAYMENT_TYPE_TONE: Record<string, 'cyan' | 'green' | 'amber' | 'red' | 'blue'> = {
@@ -949,10 +900,6 @@ export default function ExecutiveDashboard2027() {
   const [incentivesLoadedAt, setIncentivesLoadedAt] = useState<string | null>(null);
   const [incentivesTimedOut, setIncentivesTimedOut] = useState(false);
 
-  const [dailyTasksLoading, setDailyTasksLoading] = useState(false);
-  const [dailyTasksError, setDailyTasksError] = useState<string | null>(null);
-  const [dailyTasksLoadedAt, setDailyTasksLoadedAt] = useState<string | null>(null);
-  const [dailyTasksTimedOut, setDailyTasksTimedOut] = useState(false);
 
   const [staffAttendanceLoading, setStaffAttendanceLoading] = useState(false);
   const [staffAttendanceError, setStaffAttendanceError] = useState<string | null>(null);
@@ -973,8 +920,6 @@ export default function ExecutiveDashboard2027() {
   const [dataHealthError, setDataHealthError] = useState<string | null>(null);
   const [dataHealthRetryToken, setDataHealthRetryToken] = useState(0);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
-  const [teamTaskSummary, setTeamTaskSummary] = useState<EmployeeTaskSummary | null>(null);
-  const [teamTaskIssue, setTeamTaskIssue] = useState<string | null>(null);
   const loadIdRef = useRef(0);
   const noCacheRef = useRef(false);
   const [state, setState] = useState<DashboardState>({
@@ -1016,7 +961,6 @@ export default function ExecutiveDashboard2027() {
   useSectionTimeout(monthlyTrendLoading, monthlyTrendLoadedAt, setMonthlyTrendTimedOut, 17000);
   useSectionTimeout(customerServiceLoading, customerServiceLoadedAt, setCustomerServiceTimedOut);
   useSectionTimeout(incentivesLoading, incentivesLoadedAt, setIncentivesTimedOut);
-  useSectionTimeout(dailyTasksLoading, dailyTasksLoadedAt, setDailyTasksTimedOut, 9000);
   useSectionTimeout(staffAttendanceLoading, staffAttendanceLoadedAt, setStaffAttendanceTimedOut, 9000);
   useSectionTimeout(inventoryOperationsLoading, inventoryOperationsLoadedAt, setInventoryOperationsTimedOut);
   useSectionTimeout(dataHealthLoading, null, setDataHealthTimedOut, 14000);
@@ -1144,28 +1088,6 @@ export default function ExecutiveDashboard2027() {
     };
   }, [dataHealthRetryToken, diagnosticsOpen]);
 
-  useEffect(() => {
-    let mounted = true;
-    setDailyTasksLoading(true);
-    setDailyTasksError(null);
-    withTimeout(summarizeTeamTasks(new Date().toISOString().slice(0, 10), scopedBranch, user), 12000, 'daily-tasks')
-      .then((result) => {
-        if (!mounted) return;
-        setTeamTaskSummary(result.summary);
-        setTeamTaskIssue(result.error);
-        setDailyTasksLoadedAt(new Date().toISOString());
-      })
-      .catch((error) => {
-        if (mounted) setTeamTaskIssue(error instanceof Error ? error.message : 'تعذر تحميل مهام الفريق');
-        setDailyTasksError(error instanceof Error ? error.message : String(error));
-      })
-      .finally(() => {
-        if (mounted) setDailyTasksLoading(false);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [scopedBranch, user?.id, user?.role, user?.branch]);
 
   const load = useCallback(async () => {
     const loadId = ++loadIdRef.current;
@@ -1548,7 +1470,6 @@ export default function ExecutiveDashboard2027() {
     ? Math.round((Date.parse(averageEndDate) - Date.parse(startDate)) / 86_400_000) + 1
     : 0;
 
-  const lowDoctors = useMemo(() => [...state.doctorSales].slice(-6).reverse(), [state.doctorSales]);
   const doctorsByBranch = useMemo(() => {
     const map = new Map<string, DoctorSales[]>();
     state.doctorSales.forEach((row) => {
@@ -1660,26 +1581,6 @@ export default function ExecutiveDashboard2027() {
     }
     return [];
   }, [state.incentiveSummary]);
-
-  const navCards = [
-    {
-      id: 'branch-performance',
-      title: 'أداء الفروع',
-      value: getSectionValue({
-        value: `${branchPerformance.length || 0} فرع`,
-        loading: branchPerformanceLoading,
-        error: branchPerformanceError,
-        loadedAt: branchPerformanceLoadedAt,
-      }),
-      tone: 'cyan' as const,
-    },
-    {
-      id: 'doctor-competitions',
-      title: 'مسابقة الدكاترة',
-      value: 'الدورة',
-      tone: 'amber' as const,
-    },
-  ];
 
   if (!canViewExecutive) {
     return (
@@ -1920,7 +1821,7 @@ export default function ExecutiveDashboard2027() {
         )}
 
         {managerMode ? null : <Panel className="p-5">
-          <div className={`grid gap-5 ${managerMode ? '' : 'xl:grid-cols-[1.3fr_1fr]'} xl:items-center`}>
+          <div className="grid gap-5">
             <div className="order-2 xl:order-1">
               <button
                 type="button"
@@ -2020,18 +1921,6 @@ export default function ExecutiveDashboard2027() {
             </div>
             </div>
 
-            <div className={`order-1 text-right xl:order-2 ${managerMode ? 'hidden' : ''}`}>
-              <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-[var(--dawaa-theme-accent-border)] bg-[var(--dawaa-theme-accent-soft)] px-4 py-1 text-xs font-black text-[var(--dawaa-theme-primary-strong)]">
-                <Sparkles className="h-4 w-4" />
-                Dawaa Pharmacy 2027
-              </div>
-              <h1 className="text-4xl font-black leading-tight tracking-tight text-[var(--dawaa-theme-heading)] md:text-5xl">
-                مركز القيادة التشغيلي
-              </h1>
-              <p className="mt-2 text-sm font-semibold text-[var(--dawaa-theme-text)]">
-                لوحة قيادة تنفيذية شاملة للمبيعات، الفروع، الموظفين، خدمة العملاء، والتشغيل.
-              </p>
-            </div>
           </div>
         </Panel>}
 
@@ -2043,69 +1932,9 @@ export default function ExecutiveDashboard2027() {
 
         {managerMode ? managerKpiSection : null}
 
-        {managerMode ? null : <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-          {navCards.map((card) => (
-            <KpiCard
-              key={card.id}
-              title={card.title}
-              value={card.value}
-              subtitle="اضغط للانتقال داخل الداشبورد"
-              icon={<BarChart3 className="h-6 w-6" />}
-              tone={card.tone}
-              onClick={() =>
-                document
-                  .getElementById(card.id)
-                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-              }
-            />
-          ))}
-        </section>}
-
-        {managerMode ? null : <Panel className="p-5">
-          <SectionTitle
-            title="مهام الفريق اليوم"
-            subtitle="ملخص مهام التشغيل اليومية حسب الدور والفرع والحالة"
-            icon={<ClipboardList className="h-5 w-5" />}
-          />
-          {teamTaskSummary && teamTaskSummary.total > 0 ? (
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
-              <button onClick={() => navigate('/employee-operating-system')} className="rounded-2xl border border-[var(--dawaa-theme-accent-border)] bg-[var(--dawaa-theme-accent-soft)] p-4 text-right hover:bg-[var(--dawaa-theme-accent-soft)]">
-                <div className="text-xs font-black text-[var(--dawaa-theme-primary-strong)]">إجمالي المهام</div>
-                <div className="mt-2 text-2xl font-black text-[var(--dawaa-theme-heading)]">{count(teamTaskSummary.total)}</div>
-              </button>
-              <button onClick={() => navigate('/employee-operating-system?status=completed')} className="rounded-2xl border border-[var(--dawaa-status-success-border)] bg-[var(--dawaa-status-success-bg)] p-4 text-right hover:bg-[var(--dawaa-status-success-bg)]">
-                <div className="text-xs font-black text-[var(--dawaa-status-success-text)]">مكتمل</div>
-                <div className="mt-2 text-2xl font-black text-[var(--dawaa-theme-heading)]">{count(teamTaskSummary.completed)}</div>
-              </button>
-              <button onClick={() => navigate('/employee-operating-system?status=late')} className="rounded-2xl border border-[var(--dawaa-status-danger-border)] bg-[var(--dawaa-status-danger-bg)] p-4 text-right hover:bg-[var(--dawaa-status-danger-bg)]">
-                <div className="text-xs font-black text-[var(--dawaa-status-danger-text)]">متأخر</div>
-                <div className="mt-2 text-2xl font-black text-[var(--dawaa-theme-heading)]">{count(teamTaskSummary.late)}</div>
-              </button>
-              <button onClick={() => navigate('/employee-operating-system?status=pending')} className="rounded-2xl border border-[var(--dawaa-status-warning-border)] bg-[var(--dawaa-status-warning-bg)] p-4 text-right hover:bg-[var(--dawaa-status-warning-bg)]">
-                <div className="text-xs font-black text-[var(--dawaa-status-warning-text)]">يحتاج تدخل</div>
-                <div className="mt-2 text-2xl font-black text-[var(--dawaa-theme-heading)]">{count(teamTaskSummary.needsIntervention)}</div>
-              </button>
-              <button onClick={() => navigate(teamTaskSummary.topLateRole ? `/employee-operating-system?role=${encodeURIComponent(teamTaskSummary.topLateRole)}` : '/employee-operating-system?status=late')} className="rounded-2xl border border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-surface)] p-4 text-right hover:bg-[var(--dawaa-theme-surface)]">
-                <div className="text-xs font-black text-[var(--dawaa-theme-muted)]">أعلى دور متأخر</div>
-                <div className="mt-2 truncate text-lg font-black text-[var(--dawaa-theme-heading)]">{teamTaskSummary.topLateRole || 'لا يوجد'}</div>
-              </button>
-              <button onClick={() => navigate('/employee-operating-system?status=completed')} className="rounded-2xl border border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-surface)] p-4 text-right hover:bg-[var(--dawaa-theme-surface)]">
-                <div className="text-xs font-black text-[var(--dawaa-theme-muted)]">أفضل التزام اليوم</div>
-                <div className="mt-2 truncate text-lg font-black text-[var(--dawaa-theme-heading)]">{teamTaskSummary.bestCommitment || 'لا يوجد'}</div>
-              </button>
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-surface)] p-6 text-center">
-              <div className="font-black text-[var(--dawaa-theme-heading)]">لم يتم إنشاء مهام اليوم بعد</div>
-              <p className="mt-2 text-sm font-bold text-[var(--dawaa-theme-muted)]">{teamTaskIssue || 'افتح صفحة مهام الفريق لإنشاء مهام اليوم حسب الدور.'}</p>
-              <button onClick={() => navigate('/employee-operating-system')} className="mt-4 rounded-2xl bg-[var(--dawaa-theme-accent-soft)] px-5 py-2 text-sm font-black text-[var(--dawaa-theme-heading)]">
-                فتح مهام الفريق
-              </button>
-            </div>
-          )}
-        </Panel>}
-
-        {/* Who is in now lives on the attendance page for the branch manager. */}
+        {/* Owner 2026-12-12: the jump cards, the never-ticked team tasks (all «pending» every day), the accounts
+            count and the per-branch «lowest doctors» list (it ranked doctors by a branch they barely work in) left the page.
+            Who is in now lives on the attendance page for the branch manager. */}
         {managerMode ? null : <Panel className="p-5">
           <SectionTitle
             title="الموجودون الآن"
@@ -2162,7 +1991,6 @@ export default function ExecutiveDashboard2027() {
           </div>
         </Panel>}
 
-        {managerMode || lockedBranch ? null : <StaffAccountsHealthPanel />}
 
         {!!state.errors.length && (
           <div className="rounded-2xl border border-[var(--dawaa-status-warning-border)] bg-[var(--dawaa-status-warning-bg)] px-5 py-3 text-sm font-bold text-[var(--dawaa-status-warning-text)]">
@@ -2293,7 +2121,6 @@ export default function ExecutiveDashboard2027() {
                   {[
                     { key: 'sales', label: 'sales', state: salesKPILoading ? 'loading' : salesKPIError || salesKPITimedOut ? 'error' : salesKPILoadedAt ? 'loaded' : 'loading' },
                     { key: 'staff', label: 'staff', state: staffAttendanceLoading ? 'loading' : staffAttendanceError || staffAttendanceTimedOut ? 'error' : staffAttendanceLoadedAt ? 'loaded' : 'loading' },
-                    { key: 'dailyTasks', label: 'dailyTasks', state: dailyTasksLoading ? 'loading' : dailyTasksError || dailyTasksTimedOut ? 'error' : dailyTasksLoadedAt ? 'loaded' : 'loading' },
                     { key: 'health', label: 'health', state: dataHealthLoading ? 'loading' : dataHealthError ? 'error' : 'loaded' },
                   ].map((item) => (
                     <div key={item.key} className="rounded-2xl border border-[var(--dawaa-theme-accent-border)] bg-[var(--dawaa-theme-surface)] p-4">
@@ -2746,30 +2573,6 @@ export default function ExecutiveDashboard2027() {
           </Panel>
         </section>
 
-        <Panel className="p-5">
-          <SectionTitle
-            title="الأداء الأقل يحتاج متابعة"
-            subtitle="أقل 6 دكاترة مبيعات في الفترة المختارة"
-            icon={<AlertTriangle className="h-5 w-5" />}
-          />
-          <div className="space-y-2">
-            {lowDoctors.length ? (
-              lowDoctors.slice(0, 5).map((row, index) => (
-                <button
-                  key={`${row.doctor_name}-${index}`}
-                  onClick={() => void navigateToStaff(row.doctor_name, row.branch)}
-                  className="grid w-full grid-cols-[1fr_auto_auto] gap-2 rounded-xl bg-[var(--dawaa-theme-surface)] px-3 py-2 text-right text-xs hover:bg-[var(--dawaa-theme-accent-soft)]"
-                >
-                  <span className="font-black text-[var(--dawaa-theme-heading)]">{row.doctor_name || 'غير محدد'}</span>
-                  <span className="text-[var(--dawaa-theme-text)]">{count(row.invoices_count)} فاتورة</span>
-                  <span className="text-[var(--dawaa-status-warning-text)]">{money(row.sales_total)}</span>
-                </button>
-              ))
-            ) : (
-              <p className="text-center text-xs font-bold text-[var(--dawaa-theme-muted)]">لا توجد بيانات</p>
-            )}
-          </div>
-        </Panel>
         </ManagerAnalysisFold>
       </main>
     </div>
