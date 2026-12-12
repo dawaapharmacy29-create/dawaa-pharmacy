@@ -26,6 +26,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { loadDashboardCache, saveDashboardCache, clearDashboardCache } from '@/lib/dashboard/dashboardOptimizations';
 import { Panel, SectionTitle, KpiCard, MiniBox, EmptyState } from '@/components/dashboard/DashboardPrimitives';
+import { GmDailyReviewPanel } from '@/components/dashboard/GmDailyReviewPanel';
 /* recharts will be dynamically imported inside the component to reduce initial bundle size */
 import { supabase } from '@/lib/supabase';
 import { formatCycleDate, getCurrentCycle, getPreviousCycle, getPharmacyCycleRange } from '@/lib/pharmacy-cycle';
@@ -1787,18 +1788,9 @@ export default function ExecutiveDashboard2027() {
           </Panel>
         ) : null}
 
-        {/* Top management works its own daily review; the branch managers' lists are followed through the
-            compliance panel below, never ticked on their behalf. */}
-        {!lockedBranch && ['general_manager', 'executive_manager'].includes(role) && (
-          // The review itself is one page («مراجعتي اليومية»); loading it here too slowed the home page down.
-          <button
-            type="button"
-            onClick={() => navigate('/daily-command')}
-            className="dawaa-badge dawaa-badge--info flex min-h-[48px] w-full items-center justify-center rounded-2xl px-4 text-sm font-black"
-          >
-            افتح مراجعتي اليومية
-          </button>
-        )}
+        {/* Owner 2026-12-12: «مراجعتي اليومية» is where he reviews the day, so it is the home page's checklist
+            (it left the side menu; /daily-command still opens it). */}
+        {!lockedBranch && ['general_manager', 'executive_manager'].includes(role) && <GmDailyReviewPanel />}
 
         {/* Owner 2026-12-12: he runs both branches himself, so the branch managers' daily list and its compliance
             panel left the app (components kept, not deleted). */}
