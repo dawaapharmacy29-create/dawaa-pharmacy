@@ -90,6 +90,22 @@ function normalizeAssistantName(value: unknown) {
     .trim();
 }
 
+/** The targets change once a month (owner 2026-12-12): a small bar, the editor and its read only when opened. */
+function FoldedTargetEditor() {
+  const [open, setOpen] = useState(false);
+  return open ? (
+    <BranchTargetEditor compact />
+  ) : (
+    <button
+      type="button"
+      onClick={() => setOpen(true)}
+      className="dawaa-theme-border dawaa-caption w-full rounded-xl border px-3 py-2 text-start text-xs font-black"
+    >
+      تعديل تارجت الفروع
+    </button>
+  );
+}
+
 export default function LayoutRuntime({ children }: { children: React.ReactNode }) {
   const { user, checkPermission } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
@@ -169,7 +185,7 @@ export default function LayoutRuntime({ children }: { children: React.ReactNode 
           <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
             <div className="animate-fade-in mx-auto min-h-[calc(100vh-120px)] max-w-[1720px] space-y-4">
               <PageSectionsPreview path={location.pathname} />
-              {showTargetEditor ? <BranchTargetEditor compact /> : null}
+              {showTargetEditor ? <FoldedTargetEditor /> : null}
               {showReviewsHub ? (
                 <Suspense fallback={<div className="dawaa-card p-4 text-sm text-[var(--dawaa-theme-muted)]">جاري تحميل تحليلات التقييمات…</div>}>
                   <ReviewsInsightsHub />
