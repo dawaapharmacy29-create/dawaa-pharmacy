@@ -20,6 +20,7 @@ import { normalizeName } from '@/lib/purchaseReview/ledger';
 import {
   isHeld,
   loadHeldInvoices,
+  rowsByBranch,
   rowsToImport,
   syncHeldInvoices,
 } from '@/lib/customerServiceTasks/heldInvoices';
@@ -301,33 +302,51 @@ function SalesUpload({
       const batch = `import-sales-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}`;
       // المعلقة مش لازم توقف رفع المبيعات: لو قايمتها ماتحمّلتش الملف بيتحفظ كله.
       const open = await loadHeldInvoices().catch(() => null);
-      const all = parsed.result.rows;
-      const s = await importInvoicesToDB(
-        open ? rowsToImport(all, lastDay(branch), open.rows.filter((h) => h.branch === branch)) : all,
-        branch,
-        batch,
-        (d, t) => setProgress(t ? Math.round((d / t) * 100) : 0),
-        {
-          fileName: parsed.file,
-          importedBy: userId,
-          importedAt: new Date().toISOString(),
-          parseErrors: parsed.result.errors,
-        }
-      );
-      const confirmed = s.confirmedExistingInvoices ?? s.updatedInvoices ?? 0;
-      const mismatch = (s.errors || []).find((e) => e.field === 'الفرع');
-      if (!mismatch)
-        await syncHeldInvoices(all, branch).catch((e) =>
-          toast.error(`المبيعات اترفعت، بس الفواتير المعلقة لأ: ${e instanceof Error ? e.message : String(e)}`)
+      // ملف «الكل» فيه الفرعين: كل فرع بيتحفظ لوحده وفواتيره المعلقة بتتابع على فرعها.
+      const groups = rowsByBranch(parsed.result.rows, branch, BRANCHES);
+      const lines: string[] = [];
+      let failed = false;
+      for (const [i, g] of groups.entries()) {
+        const all = g.rows;
+        const s = await importInvoicesToDB(
+          open
+            ? rowsToImport(
+                all,
+                lastDay(g.branch),
+                open.rows.filter((h) => h.branch === g.branch)
+              )
+            : all,
+          g.branch,
+          groups.length > 1 ? `${batch}-${i + 1}` : batch,
+          (d, t) => setProgress(t ? Math.round(((i + d / t) / groups.length) * 100) : 0),
+          {
+            fileName: parsed.file,
+            importedBy: userId,
+            importedAt: new Date().toISOString(),
+            parseErrors: i === 0 ? parsed.result.errors : [],
+          }
         );
-      const held = all.filter(isHeld).length;
-      setSummary(
-        `${branch}: اتضاف ${s.insertedRows} فاتورة جديدة، و${confirmed} كانت موجودة${
-          s.skippedDuplicates ? `، و${s.skippedDuplicates} مكررة اتسابت` : ''
-        }${s.needsReviewRows ? `، و${s.needsReviewRows} محتاجة مراجعة الإدارة` : ''}${held ? `، و${held} معلقة` : ''}.`
-      );
-      if (mismatch) toast.error(mismatch.message, { duration: 15000 });
-      else toast.success('ملف المبيعات اترفع');
+        const confirmed = s.confirmedExistingInvoices ?? s.updatedInvoices ?? 0;
+        const mismatch = (s.errors || []).find((e) => e.field === 'الفرع');
+        if (!mismatch)
+          await syncHeldInvoices(all, g.branch).catch((e) =>
+            toast.error(
+              `${g.branch}: المبيعات اترفعت، بس الفواتير المعلقة لأ: ${e instanceof Error ? e.message : String(e)}`
+            )
+          );
+        else {
+          failed = true;
+          toast.error(`${g.branch}: ${mismatch.message}`, { duration: 15000 });
+        }
+        const held = all.filter(isHeld).length;
+        lines.push(
+          `${g.branch}: اتضاف ${s.insertedRows} فاتورة جديدة، و${confirmed} كانت موجودة${
+            s.skippedDuplicates ? `، و${s.skippedDuplicates} مكررة اتسابت` : ''
+          }${s.needsReviewRows ? `، و${s.needsReviewRows} محتاجة مراجعة الإدارة` : ''}${held ? `، و${held} معلقة` : ''}.`
+        );
+      }
+      setSummary(lines.join(' '));
+      if (!failed) toast.success('ملف المبيعات اترفع');
       setParsed(null);
       await onDone();
     } catch (e) {
@@ -342,6 +361,11 @@ function SalesUpload({
   const dates = rows
     .map((r) => r.date)
     .filter(Boolean)
+    .sort();
+  const fileBranches = rowsByBranch(rows, branch, BRANCHES);
+  const heldDays = rows
+    .filter(isHeld)
+    .map((r) => r.date)
     .sort();
 
   return (
@@ -373,10 +397,20 @@ function SalesUpload({
         <div className="rounded-2xl border border-[var(--dawaa-theme-border)] p-3 text-sm">
           <div className="font-black">{parsed.file}</div>
           <div className="mt-1">
-            {branch} · {rows.length.toLocaleString('ar-EG')} فاتورة · {money(total)} ج
+            {fileBranches.length > 1
+              ? fileBranches
+                  .map((g) => `${g.branch} ${g.rows.length.toLocaleString('ar-EG')}`)
+                  .join(' + ')
+              : branch}{' '}
+            · {rows.length.toLocaleString('ar-EG')} فاتورة · {money(total)} ج
             {dates.length ? ` · من ${dates[0]} لـ ${dates[dates.length - 1]}` : ''}
             {parsed.result.errors.length ? ` · ${parsed.result.errors.length} صف مش مقروء` : ''}
           </div>
+          {heldDays.length ? (
+            <div className="mt-1 text-xs">
+              {`فيه ${heldDays.length.toLocaleString('ar-EG')} فاتورة معلقة، أقدمها يوم ${heldDays[0]}: ارفعي من اليوم ده أو قبله لحد ما تتقفل.`}
+            </div>
+          ) : null}
           <div className="mt-2 flex gap-2">
             <button
               className="btn-primary inline-flex items-center gap-1"
@@ -391,7 +425,9 @@ function SalesUpload({
             </button>
           </div>
           <p className="mt-1 text-xs opacity-70">
-            اتأكدي إن الفرع اللي فوق هو فرع الملف قبل ما ترفعي.
+            {fileBranches.length > 1
+              ? 'الملف فيه الفرعين: كل فاتورة هتتحفظ على فرعها من عمود المخزن.'
+              : 'اتأكدي إن الفرع اللي فوق هو فرع الملف قبل ما ترفعي.'}
           </p>
         </div>
       ) : null}
@@ -441,7 +477,8 @@ function CustomersUpload({ onDone }: { onDone: () => Promise<void> }) {
           s.needsReviewRows ? `، و${s.needsReviewRows} محتاجين مراجعة` : ''
         }.${failed ? ` حصلت مشكلة في ${s.errors.length} جزء: ${failed}` : ''}`
       );
-      if (failed && !s.newCustomers && !s.updatedCustomers) toast.error(failed, { duration: 15000 });
+      if (failed && !s.newCustomers && !s.updatedCustomers)
+        toast.error(failed, { duration: 15000 });
       else toast.success('ملف العملاء اترفع');
       setParsed(null);
       await onDone();
@@ -494,7 +531,8 @@ function purchaseReviewLinks(report: Awaited<ReturnType<typeof readEPlusFile>>) 
     if (time >= '09:00:00') end.setUTCDate(end.getUTCDate() + 1);
     const day = end.toISOString().slice(0, 10);
     const shokry = report.branch === 'فرع شكري';
-    const internal = invoice.supplier_code === (shokry ? '475' : '300') ||
+    const internal =
+      invoice.supplier_code === (shokry ? '475' : '300') ||
       invoice.supplier_name.trim() === (shokry ? 'دواء الشامي' : 'دواء ابو العزم');
     const tab = internal ? 'transfers' : 'purchases';
     const key = `${tab}:${day}`;
@@ -569,7 +607,11 @@ function PurchasesUpload({ onDone }: { onDone: () => Promise<void> }) {
               {l.ok ? '✔' : '✖'} {l.text}
               {l.links?.length ? (
                 <div className="mt-1 flex flex-wrap gap-1">
-                  {l.links.map((link) => <Link key={link.href} className="btn-secondary text-xs" to={link.href}>{link.label}</Link>)}
+                  {l.links.map((link) => (
+                    <Link key={link.href} className="btn-secondary text-xs" to={link.href}>
+                      {link.label}
+                    </Link>
+                  ))}
                 </div>
               ) : null}
             </li>

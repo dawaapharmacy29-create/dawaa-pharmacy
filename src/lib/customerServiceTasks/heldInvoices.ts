@@ -88,6 +88,27 @@ export function rowsToImport<T extends Row>(
   );
 }
 
+/**
+ * A file exported for «all stores» holds both branches; each row already carries its branch from the store column.
+ * Groups the rows by branch so each branch is saved and its held invoices tracked on their own (صاحب الصيدلية
+ * 2026-12-13). A row with no known branch goes with the branch picked on the page.
+ */
+export function rowsByBranch<T extends { branch: string }>(
+  rows: T[],
+  picked: string,
+  known: readonly string[]
+): Array<{ branch: string; rows: T[] }> {
+  const groups = new Map<string, T[]>();
+  for (const r of rows) {
+    const b = known.includes(r.branch) ? r.branch : picked;
+    if (!groups.has(b)) groups.set(b, []);
+    groups.get(b)!.push(r);
+  }
+  return Array.from(groups, ([branch, list]) => ({ branch, rows: list })).sort(
+    (a, b) => known.indexOf(a.branch) - known.indexOf(b.branch)
+  );
+}
+
 export function syncPayload(rows: RawInvoiceRow[], today: string) {
   const days = rows.map((r) => r.date).sort();
   return {
