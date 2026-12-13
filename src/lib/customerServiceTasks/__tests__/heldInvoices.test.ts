@@ -1,9 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
 import { parseInvoiceFile } from '@/lib/invoiceImporter';
-import { heldMessage, heldProblem, rowsToImport, syncPayload, type HeldInvoice } from '../heldInvoices';
+import {
+  heldMessage,
+  heldProblem,
+  rowsByBranch,
+  rowsToImport,
+  syncPayload,
+  type HeldInvoice,
+} from '../heldInvoices';
 
-const HEAD = ['الرقم', 'النوع', 'الكود', 'العميل', 'التاريخ', 'ق.الصافى', 'المستخدم', 'ملاحظات', 'النوع'];
+const HEAD = [
+  'الرقم',
+  'النوع',
+  'الكود',
+  'العميل',
+  'التاريخ',
+  'ق.الصافى',
+  'المستخدم',
+  'ملاحظات',
+  'النوع',
+];
 function file(rows: unknown[][]) {
   const ws = XLSX.utils.aoa_to_sheet([['فواتير المبيعات'], HEAD, ...rows]);
   const wb = XLSX.utils.book_new();
@@ -25,9 +42,31 @@ const parsed = () =>
   ).rows;
 
 const held = (x: Partial<HeldInvoice>): HeldInvoice => ({
-  id: '1', branch: 'فرع شكري', number: '1', day: '2026-12-01', at: '', code: null, customer: 'منى', net: 52, seller: 'د عمر',
-  staff_id: null, staff_name: null, driver: null, note: null, note_kind: null, note_due: null, closed_at: null, note_days: 0, hours: 30, seen_at: '', grace_until: null,
-  state: 'open', marks: [], pending: 0, deducted: 0, ...x,
+  id: '1',
+  branch: 'فرع شكري',
+  number: '1',
+  day: '2026-12-01',
+  at: '',
+  code: null,
+  customer: 'منى',
+  net: 52,
+  seller: 'د عمر',
+  staff_id: null,
+  staff_name: null,
+  driver: null,
+  note: null,
+  note_kind: null,
+  note_due: null,
+  closed_at: null,
+  note_days: 0,
+  hours: 30,
+  seen_at: '',
+  grace_until: null,
+  state: 'open',
+  marks: [],
+  pending: 0,
+  deducted: 0,
+  ...x,
 });
 
 describe('held invoices', () => {
@@ -54,10 +93,54 @@ describe('held invoices', () => {
     const T = '2026-12-11';
     expect(heldProblem(held({ hours: 20 }), T)).toBeNull();
     expect(heldProblem(held({}), T)).toBe('من غير ملحوظة');
-    expect(heldProblem(held({ note: 'هتحول', note_kind: 'weak' }), T)).toBe('الملحوظة ناقصة: إمتى؟');
-    expect(heldProblem(held({ note: 'هتحول بكرة', note_kind: 'clear', note_due: T, hours: 200 }), T)).toBeNull();
-    expect(heldProblem(held({ note: 'هتحول بكرة', note_kind: 'clear', note_due: '2026-12-10' }), T)).toBe('ميعاد الملحوظة فات (10/12)');
+    expect(heldProblem(held({ note: 'هتحول', note_kind: 'weak' }), T)).toBe(
+      'الملحوظة ناقصة: إمتى؟'
+    );
+    expect(
+      heldProblem(held({ note: 'هتحول بكرة', note_kind: 'clear', note_due: T, hours: 200 }), T)
+    ).toBeNull();
+    expect(
+      heldProblem(held({ note: 'هتحول بكرة', note_kind: 'clear', note_due: '2026-12-10' }), T)
+    ).toBe('ميعاد الملحوظة فات (10/12)');
     expect(heldMessage([held({ hours: 20 })], 'فرع شكري', T)).toBe('');
-    expect(heldMessage([held({})], 'فرع شكري', T)).toContain('• 1 · منى · 52 ج · د عمر · بقالها يوم · من غير ملحوظة');
+    expect(heldMessage([held({})], 'فرع شكري', T)).toContain(
+      '• 1 · منى · 52 ج · د عمر · بقالها يوم · من غير ملحوظة'
+    );
+  });
+});
+
+describe('rowsByBranch', () => {
+  const known = ['فرع شكري', 'فرع الشامي'] as const;
+  it('splits a file for all stores into one group per branch, in branch order', () => {
+    const rows = [
+      { branch: 'فرع الشامي', n: 1 },
+      { branch: 'فرع شكري', n: 2 },
+      { branch: 'فرع الشامي', n: 3 },
+    ];
+    expect(rowsByBranch(rows, 'فرع شكري', known)).toEqual([
+      { branch: 'فرع شكري', rows: [{ branch: 'فرع شكري', n: 2 }] },
+      {
+        branch: 'فرع الشامي',
+        rows: [
+          { branch: 'فرع الشامي', n: 1 },
+          { branch: 'فرع الشامي', n: 3 },
+        ],
+      },
+    ]);
+  });
+  it('puts a row with no known branch with the branch picked on the page', () => {
+    const rows = [
+      { branch: '', n: 1 },
+      { branch: 'فرع الشامي', n: 2 },
+    ];
+    expect(rowsByBranch(rows, 'فرع الشامي', known)).toEqual([
+      {
+        branch: 'فرع الشامي',
+        rows: [
+          { branch: '', n: 1 },
+          { branch: 'فرع الشامي', n: 2 },
+        ],
+      },
+    ]);
   });
 });
