@@ -151,7 +151,7 @@ export async function buildTodayTasks(): Promise<BuildResult> {
   return data as BuildResult;
 }
 
-/** Keeps each member's day to the daily maximum, most important first (dawaa_cs_daily_cap_apply_v1). */
+/** Was the daily maximum per member; since 2026-12-13 nothing is cut (dawaa_cs_daily_cap_apply_v1 is a no-op). */
 export async function applyDailyCap(): Promise<void> {
   const { error } = await supabase.rpc('dawaa_cs_daily_cap_apply_v1', { p_day: null });
   if (error) throw fail(error.message);
