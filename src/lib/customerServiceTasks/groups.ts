@@ -250,6 +250,8 @@ export type FollowupImport = {
   credited: number;
   no_customer: number;
   old: number;
+  /** Already saved from another phone's export: the sender's name differs, the time and text do not. */
+  duplicates: number;
 };
 
 export async function importFollowups(
@@ -291,6 +293,7 @@ export async function importFollowups(
     credited: num(d.credited),
     no_customer: num(d.no_customer),
     old: num(d.old),
+    duplicates: num(d.duplicates),
   };
 }
 
