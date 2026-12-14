@@ -6,7 +6,6 @@ import { readHeldNote } from './heldNote';
 // الفواتير المعلقة (صاحب الصيدلية 2026-12-11): جاية من ملف المبيعات نفسه. الرفع بيسيبها بره المبيعات، وهنا بنتابعها.
 
 export const HELD_AMOUNT = 50;
-export const HELD_MAX = 5;
 
 export type HeldInvoice = {
   id: string;
