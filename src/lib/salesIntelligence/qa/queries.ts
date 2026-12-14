@@ -2,10 +2,8 @@
 // Normal case open never re-runs the pipeline or resolves product identity.
 // Missing snapshots are visible and require an explicit canonical refresh.
 //
-// Dataset size discipline: the Sales Intelligence dataset is a supervised backfill (currently ~150
-// cases), never an unbounded high-volume table — the list fetch below caps at MAX_LIST_ROWS rather
-// than paginating server-side, deliberately kept small per CLAUDE.md's standing constraint against
-// unbounded high-volume reads.
+// Dataset size discipline: the list shows the newest MAX_LIST_ROWS cases (read in PostgREST-sized
+// pages) and reads only those cases' related rows, by id — never an unbounded read of a table.
 import { parseWhatsAppExport, type WhatsAppParsedMessage } from '../../whatsappConversationParser';
 import { readInvoiceItemCommercialMeta, reconciledLegacyBconnectMeta } from '../../invoices/invoiceItemCommercialMeta';
 import {
@@ -293,57 +291,94 @@ export function filterCaseListRows(rows: QaCaseListRow[], filters: QaListFilters
   });
 }
 
+/** PostgREST returns at most this many rows per request, whatever the query's own limit says. */
+const PAGE_ROWS = 1000;
+/** ids per `.in()` filter: keeps each request's URL well under the gateway's limit. */
+const ID_CHUNK = 150;
+
+/**
+ * Rows of `table` whose `column` is one of `ids`, read chunk by chunk. The list reads its related
+ * rows by the ids of the cases it shows: an unordered `limit` over a table larger than the cap
+ * returned some other cases' rows, and the newest cases lost their customer, invoice and evidence
+ * (owner report 2026-12-14: «عميل غير مسمى» and «–» on every row once the tables passed 2,000 rows).
+ */
+async function readRowsByIds<T>(
+  supabaseClient: any,
+  table: string,
+  select: string,
+  column: string,
+  ids: string[],
+  currentOnly = false
+): Promise<T[]> {
+  const unique = Array.from(new Set(ids.filter(Boolean)));
+  const chunks: string[][] = [];
+  for (let index = 0; index < unique.length; index += ID_CHUNK) chunks.push(unique.slice(index, index + ID_CHUNK));
+  const results = await Promise.all(
+    chunks.map((chunk) => {
+      let query = supabaseClient.from(table).select(select);
+      if (currentOnly) query = query.eq('is_current_evaluation', true);
+      return query.in(column, chunk).limit(PAGE_ROWS);
+    })
+  );
+  const rows: T[] = [];
+  for (const { data, error } of results as Array<{ data: T[] | null; error: unknown }>) {
+    if (error) throw error;
+    rows.push(...(data ?? []));
+  }
+  return rows;
+}
+
 export async function fetchQaCaseList(supabaseClient: any): Promise<QaCaseListRow[]> {
-  const [
-    { data: analyses, error: analysesError },
-    { data: attributions, error: attributionsError },
-    { data: matches, error: matchesError },
-    { data: cases, error: casesError },
-    { data: conversations, error: conversationsError },
-  ] = await Promise.all([
-    supabaseClient
+  const analyses: RawCaseAnalysisRow[] = [];
+  for (let from = 0; from < MAX_LIST_ROWS; from += PAGE_ROWS) {
+    const { data, error } = await supabaseClient
       .from('sales_intelligence_current_case_analyses')
       .select(
         'analysis_id, case_id, canonical_sales_outcome:evidence_snapshot->canonicalSalesOutcome, case_branch:evidence_snapshot->caseBranch, case_type, identity_branch_name_raw, case_started_at, case_ended_at, historical_closure_level, protocol_applicability, commercial_confirmation_state, attribution_level, integrity_evaluation_scope, needs_human_review, human_review_reasons'
       )
       .order('case_started_at', { ascending: false })
-      .limit(MAX_LIST_ROWS),
-    supabaseClient
-      .from('sales_intelligence_current_attributions')
-      .select(
-        'analysis_id, selected_invoice_id, selected_invoice_number, competing_case_ids, candidate_count, attribution_level, identity_conflict, branch_conflict, is_official_for_staff_evaluation, legacy_evidence_used, primary_evidence, contradictions, rule_ids, confidence_score'
-      )
-      .limit(MAX_LIST_ROWS),
+      .order('analysis_id', { ascending: true })
+      .range(from, Math.min(from + PAGE_ROWS, MAX_LIST_ROWS) - 1);
+    if (error) throw error;
+    const page = (data ?? []) as RawCaseAnalysisRow[];
+    analyses.push(...page);
+    if (page.length < PAGE_ROWS) break;
+  }
+  const analysisIds = analyses.map((row) => row.analysis_id);
+  const [attributions, matches, cases] = await Promise.all([
+    readRowsByIds<RawAttributionRow>(
+      supabaseClient,
+      'sales_intelligence_current_attributions',
+      'analysis_id, selected_invoice_id, selected_invoice_number, competing_case_ids, candidate_count, attribution_level, identity_conflict, branch_conflict, is_official_for_staff_evaluation, legacy_evidence_used, primary_evidence, contradictions, rule_ids, confidence_score',
+      'analysis_id',
+      analysisIds
+    ),
     // Not a "current_*" view (none exists for this table) — filtered directly, same as fetchQaCaseDetail.
-    supabaseClient
-      .from('sales_intelligence_basket_invoice_matches')
-      .select('analysis_id, integrity_evaluation_scope, item_evidence_ready, header_evidence_ready, total_match, differences, needs_human_review, human_review_reasons')
-      .eq('is_current_evaluation', true)
-      .limit(MAX_LIST_ROWS),
-    supabaseClient
-      .from('sales_intelligence_cases')
-      .select('case_id, conversation_id, customer_id, customer_phone')
-      .limit(MAX_LIST_ROWS),
-    supabaseClient
-      .from('whatsapp_review_sources')
-      .select('id, source_filename, customer_id, customer_name, customer_code, customer_phone, conversation_started_at, conversation_ended_at, message_count, created_at, review_status')
-      .limit(MAX_LIST_ROWS),
+    readRowsByIds<RawMatchRow>(
+      supabaseClient,
+      'sales_intelligence_basket_invoice_matches',
+      'analysis_id, integrity_evaluation_scope, item_evidence_ready, header_evidence_ready, total_match, differences, needs_human_review, human_review_reasons',
+      'analysis_id',
+      analysisIds,
+      true
+    ),
+    readRowsByIds<RawCaseIdentityRow>(
+      supabaseClient,
+      'sales_intelligence_cases',
+      'case_id, conversation_id, customer_id, customer_phone',
+      'case_id',
+      analyses.map((row) => row.case_id)
+    ),
   ]);
-  if (analysesError) throw analysesError;
-  if (attributionsError) throw attributionsError;
-  if (matchesError) throw matchesError;
-  if (casesError) throw casesError;
-  if (conversationsError) throw conversationsError;
-  const conversationRows = (conversations ?? []) as RawConversationIdentityRow[];
-  const { canonicalIds } = await loadCanonicalAnalyticalSources(supabaseClient, conversationRows);
-  return mergeCaseListRows(
-    (analyses ?? []) as RawCaseAnalysisRow[],
-    (attributions ?? []) as RawAttributionRow[],
-    (matches ?? []) as RawMatchRow[],
-    (cases ?? []) as RawCaseIdentityRow[],
-    conversationRows,
-    canonicalIds
+  const conversationRows = await readRowsByIds<RawConversationIdentityRow>(
+    supabaseClient,
+    'whatsapp_review_sources',
+    'id, source_filename, customer_id, customer_name, customer_code, customer_phone, conversation_started_at, conversation_ended_at, message_count, created_at, review_status',
+    'id',
+    cases.map((row) => row.conversation_id ?? '')
   );
+  const { canonicalIds } = await loadCanonicalAnalyticalSources(supabaseClient, conversationRows);
+  return mergeCaseListRows(analyses, attributions, matches, cases, conversationRows, canonicalIds);
 }
 
 export const QA_BRANCH_OPTIONS_QUERY = 'identity_branch_name_raw, case_branch:evidence_snapshot->caseBranch';
