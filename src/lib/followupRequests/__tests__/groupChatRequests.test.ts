@@ -55,6 +55,9 @@ describe('parseGroupChat case descriptions and repeats', () => {
   it.each(['الحاله توفت', 'بتسأل عالكاش باك', 'بيسأل عالبوينتس', 'المندوب يروحلها بدري'])('keeps %s for review', (text) => {
     expect(verdicts(line('08:12', text))).toEqual(['review']);
   });
+  it.each(['كاشفة علي ابنها', 'كاشف عند د دينا'])('counts %s: a doctor visit, not the cash back', (text) => {
+    expect(verdicts(line('08:12', text))).toEqual(['request']);
+  });
   it('does not read متوفر as a death', () => {
     expect(verdicts(line('08:12', 'محتاج علبه اول ما تتوفر'))).toEqual(['request']);
   });

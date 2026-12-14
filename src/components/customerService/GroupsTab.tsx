@@ -357,6 +357,7 @@ function FollowupsSection({
       ];
       if (r.no_customer) parts.push(`${r.no_customer} من غير كود ولا رقم`);
       if (r.old) parts.push(`${r.old} أقدم من ٣ أيام ماتعملهاش مهمة`);
+      if (r.duplicates) parts.push(`${r.duplicates} كانت مرفوعة قبل كده من موبايل تاني`);
       toast.success(parts.join(' · '), { duration: 10000 });
       if (r.tasks) onTasksAdded?.();
       onUploaded?.();

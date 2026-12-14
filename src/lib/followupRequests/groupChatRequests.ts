@@ -29,7 +29,8 @@ const normalize = (value: string) =>
   value.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
 
 /** An invoice photo with one of these is news or a points question, not a case to follow up. */
-const NOT_A_CASE = /(^|\s)ا?توف(ت|ي)(\s|$)|كاش|نقاط|بوينت|مندوب/;
+// «كاش» هو الكاش باك، مش «كاشفة/كاشف علي ابنها» (كشف عند دكتور) اللي هي حالة نتطمن عليها.
+const NOT_A_CASE = /(^|\s)ا?توف(ت|ي)(\s|$)|كاش(?!ف)|نقاط|بوينت|مندوب/;
 
 function classify(body: string, hasImage: boolean): RequestVerdict {
   const text = normalize(body);
