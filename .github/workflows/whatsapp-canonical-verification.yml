@@ -80,6 +80,10 @@ jobs:
         run: npm run test:db:points-edit-whatsapp-audit:native
       - name: Financial approval and lifecycle concurrency scenarios
         run: npm run test:db:master-brain:native
+      - name: Inventory delta native PostgreSQL parity and overlap
+        run: python3 scripts/staging/test-inventory-delta-native.py dawaa-mb-verify-pg
+      - name: Payroll cache delta native PostgreSQL parity and cycle concurrency
+        run: python3 scripts/staging/test-payroll-cache-delta-native.py dawaa-mb-verify-pg
       - name: Remove disposable database
         if: always()
         run: docker rm -f dawaa-mb-verify-pg
