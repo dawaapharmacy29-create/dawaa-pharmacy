@@ -1128,6 +1128,19 @@ export function parseInvoiceFile(
   }
 
   const { headers } = parsed;
+  // «مبيعات الأصناف» فيه سطر لكل صنف: لو اترفع هنا كل سطر بيتحفظ فاتورة وهمية رقمها رقم السطر.
+  if (headers.some((h) => /^(ك\.?\s*صنف|كود الصنف)$/.test(h.trim())))
+    return {
+      rows,
+      errors: [
+        {
+          row: 0,
+          field: 'الملف',
+          message: 'ده ملف مبيعات الأصناف، مش ملف الفواتير. ارفعه من خانة أصناف الفواتير.',
+        },
+      ],
+      headers,
+    };
   const nameIdx = findColumn(headers, NAME_KEYS);
   const amountIdx = findColumn(headers, AMOUNT_KEYS);
   const dateIdx = findColumn(headers, DATE_KEYS);
