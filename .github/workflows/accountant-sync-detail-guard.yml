@@ -1,0 +1,34 @@
+name: Accountant Sync Detail Guard
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/staging/*accountant-sync-detail-guard*'
+      - '.github/workflows/accountant-sync-detail-guard.yml'
+      - 'supabase/migrations/*accountant_sync_detail_guard*'
+permissions:
+  contents: read
+concurrency:
+  group: accountant-sync-detail-guard-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-pg17:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Start isolated Postgres
+        run: |
+          docker run -d --name dawaa-accountant-guard-pg --network none -e POSTGRES_PASSWORD=isolated-test-only postgres:17
+          for attempt in {1..30}; do
+            if docker exec dawaa-accountant-guard-pg pg_isready -U postgres; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Verify accounting snapshot parity and redundant writes
+        run: python3 scripts/staging/test-accountant-sync-detail-guard-native.py dawaa-accountant-guard-pg
+      - name: Remove isolated Postgres
+        if: always()
+        run: docker rm -f dawaa-accountant-guard-pg
