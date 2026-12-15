@@ -21,7 +21,20 @@ const queryClient = new QueryClient({
     queries: {
       staleTime: 5 * 60 * 1000,
       gcTime: 30 * 60 * 1000,
-      retry: 2,
+      // Avoid synchronized retry storms when multiple branches experience the same outage.
+      retry: (failureCount, error) => {
+        const detail = error as { status?: number | string; statusCode?: number | string; code?: string; name?: string } | null;
+        const status = Number(detail?.status ?? detail?.statusCode ?? 0);
+        const code = String(detail?.code ?? '');
+        if (detail?.name === 'AbortError' || code === '57014') return false;
+        if (status >= 400 && status < 500 && status !== 408 && status !== 429) return false;
+        if (status === 429 || status >= 500 || code === 'PGRST003') return failureCount < 1;
+        return failureCount < 2;
+      },
+      retryDelay: (attemptIndex) => {
+        const base = Math.min(2000 * 2 ** attemptIndex, 15000);
+        return base + Math.random() * base;
+      },
       refetchOnWindowFocus: false,
     },
   },
