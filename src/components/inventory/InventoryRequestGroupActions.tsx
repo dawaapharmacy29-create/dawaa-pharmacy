@@ -6,14 +6,14 @@ type Action='notify_task'|'close'|'reopen';
 type Group={fingerprint:string;branch:string;request_day:string;customer:string|null;customer_code:string|null;status:string;customer_verified:boolean;total_items:number;excluded:number;linked:number;sold:number;stock_day:string|null;stock:Array<{code:string;needed:number;available:number;negative:boolean}>;can_notify:boolean;can_close:boolean;notify_task_id:string|null;task_status:string|null;closure_id:string|null};
 const label:Record<Action,string>={notify_task:'إنشاء مهمة إبلاغ في خدمة العملاء',close:'إغلاق الطلب بعد مطابقة كل البنود',reopen:'إعادة فتح الطلب للمراجعة'};
 const n=(v:number)=>Number(v).toLocaleString('ar-EG',{maximumFractionDigits:3});
-export default function InventoryRequestGroupActions({branch,q,onChanged}:{branch:string;q:string;onChanged:()=>void}){
+export default function InventoryRequestGroupActions({branch,q,fingerprint='',onChanged}:{branch:string;q:string;fingerprint?:string;onChanged:()=>void}){
  const [rev,setRev]=useState(0),[state,setState]=useState<{key:string;rows?:Group[];error?:string}>();
  const [draft,setDraft]=useState<{g:Group;action:Action;note:string;checked:boolean}|null>(null),[busy,setBusy]=useState(false);
  const [pageState,setPageState]=useState({key:'',page:1});
  const key=JSON.stringify([branch,rev]),current=state?.key===key?state:undefined;
  useEffect(()=>{let active=true;void(async()=>{try{const {data,error}=await supabase.rpc('list_inventory_request_group_actions_v1',{p_branch:branch||null});if(error)throw new Error(error.message);if(data?.complete!==true||!Array.isArray(data.rows))throw new Error('تعذر التحقق من جاهزية الطلبات');if(active)setState({key,rows:data.rows as Group[]});}catch(e){if(active)setState({key,error:e instanceof Error?e.message:String(e)});}})();return()=>{active=false;};},[key,branch]);
- const rows=current?.rows?.filter(g=>[g.customer,g.customer_code,g.branch,g.request_day,...g.stock.map(s=>s.code)].join(' ').toLowerCase().includes(q.trim().toLowerCase()))??[];
- const scope=JSON.stringify([key,q]),page=pageState.key===scope?pageState.page:1;
+ const rows=current?.rows?.filter(g=>(!fingerprint||g.fingerprint===fingerprint)&&[g.customer,g.customer_code,g.branch,g.request_day,...g.stock.map(s=>s.code)].join(' ').toLowerCase().includes(q.trim().toLowerCase()))??[];
+ const scope=JSON.stringify([key,q,fingerprint]),page=pageState.key===scope?pageState.page:1;
  async function save(){
   if(!draft||busy||!draft.checked||!draft.note.trim())return;
   setBusy(true);try{const {data,error}=await supabase.rpc('act_inventory_request_group_v1',{p_fingerprint:draft.g.fingerprint,p_action:draft.action,p_note:draft.note.trim()});if(error)throw new Error(error.message==='customer_already_has_daily_task_review_first'?'العميل له مهمة بالفعل اليوم؛ راجعها في خدمة العملاء قبل إنشاء مهمة أخرى':error.message);if(data?.saved!==true)throw new Error('تعذر تأكيد القرار');setDraft(null);setRev(v=>v+1);onChanged();toast.success('تم حفظ القرار وسجل المراجعة');}catch(e){toast.error(e instanceof Error?e.message:String(e));}finally{setBusy(false);}

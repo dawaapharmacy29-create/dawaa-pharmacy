@@ -12,7 +12,7 @@ const LABEL:Record<Action,string>={notified:'تم إبلاغ العميل',unrea
 const num=(x:number|null|undefined)=>x==null?'غير مؤكدة':Number(x).toLocaleString('ar-EG',{maximumFractionDigits:3});
 const dt=(x:string)=>new Date(x).toLocaleString('ar-EG',{timeZone:'Africa/Cairo'});
 const PAGE=25;
-export default function InventoryRequestFulfillment({branch,q,onChanged}:{branch:string;q:string;onChanged:()=>void}){
+export default function InventoryRequestFulfillment({branch,q,fingerprint='',onChanged}:{branch:string;q:string;fingerprint?:string;onChanged:()=>void}){
  const [rev,setRev]=useState(0);
  const [state,setState]=useState<{key:string;data?:Data;error?:string}>();
  const [view,setView]=useState<'all'|'review'|'confirmed'>('all');
@@ -33,14 +33,14 @@ export default function InventoryRequestFulfillment({branch,q,onChanged}:{branch
  }
  const rows=useMemo(()=>data?.rows.filter(r=>{
   const confirmed=r.events.some(e=>e.action==='sale_confirmed'&&!e.voided_at&&e.current_evidence);
-  return (view==='all'||(view==='confirmed'?confirmed:!confirmed))&&[r.product_name,r.code,r.display_customer,r.customer_code,r.branch,r.source_item.name].join(' ').toLowerCase().includes(q.trim().toLowerCase());
- })??[],[data,q,view]);
- const scope=JSON.stringify([key,view,q]),page=pageState.key===scope?pageState.page:1;
+  return (!fingerprint||r.fingerprint===fingerprint)&&(view==='all'||(view==='confirmed'?confirmed:!confirmed))&&[r.product_name,r.code,r.display_customer,r.customer_code,r.branch,r.source_item.name].join(' ').toLowerCase().includes(q.trim().toLowerCase());
+ })??[],[data,q,view,fingerprint]);
+ const scope=JSON.stringify([key,view,q,fingerprint]),page=pageState.key===scope?pageState.page:1;
  if(!current)return <p className="flex gap-2 p-4 text-sm"><Loader2 className="animate-spin" size={16}/> جاري تحميل أدلة التوفير والبيع</p>;
  if(current.error||!data)return <p className="p-3 text-sm">{current.error||'تعذر التحميل'} <button type="button" className="btn-secondary" onClick={()=>setRev(v=>v+1)}><RefreshCw size={14}/> إعادة المحاولة</button></p>;
  return <div className="space-y-4">
-  <InventoryRequestGroupActions key={rev} branch={branch} q={q} onChanged={refresh}/>
-  <div className="rounded-xl border border-[var(--dawaa-theme-border)] p-3 space-y-2"><h3 className="font-black">متابعة توفير طلب العميل والبيع</h3><p className="text-xs opacity-80">طلبات الواتساب المرتبطة بصنف · الرصيد بتاريخ {data.day||'غير متاح'} · أحدث يوم بتفاصيل المبيعات {data.latest_sales_detail_day||'غير متاح'}. الرصيد والفواتير أدلة للمراجعة؛ لا تعني حجزًا أو تسليمًا. تأكيد التواصل أو البيع يسجل دليلاً إداريًا فقط ولا يغلق الطلب الأصلي أو يغير حافزًا أو يرسل رسالة.</p><div className="grid grid-cols-3 gap-2 text-xs"><div>بنود مرتبطة<b className="block text-lg">{num(data.linked_items)}</b></div><div>صنف وكمية مؤكدة<b className="block text-lg">{num(data.manual_qty_items)}</b></div><div>بنود لها فاتورة مرشحة<b className="block text-lg">{num(data.sale_candidate_items)}</b></div></div></div>
+  <InventoryRequestGroupActions key={rev} branch={branch} q={q} fingerprint={fingerprint} onChanged={refresh}/>
+  <div className="rounded-xl border border-[var(--dawaa-theme-border)] p-3 space-y-2"><h3 className="font-black">متابعة توفير طلب العميل والبيع</h3><p className="text-xs opacity-80">طلبات الواتساب المرتبطة بصنف · الرصيد بتاريخ {data.day||'غير متاح'} · أحدث يوم بتفاصيل المبيعات {data.latest_sales_detail_day||'غير متاح'}. الرصيد والفواتير أدلة للمراجعة؛ لا تعني حجزًا أو تسليمًا. تأكيد التواصل أو البيع يسجل دليلاً إداريًا فقط ولا يغلق الطلب الأصلي أو يغير حافزًا أو يرسل رسالة.</p>{fingerprint&&<p className="text-xs font-bold">المؤشرات التالية تخص نطاق الفرع كله.</p>}<div className="grid grid-cols-3 gap-2 text-xs"><div>بنود مرتبطة<b className="block text-lg">{num(data.linked_items)}</b></div><div>صنف وكمية مؤكدة<b className="block text-lg">{num(data.manual_qty_items)}</b></div><div>بنود لها فاتورة مرشحة<b className="block text-lg">{num(data.sale_candidate_items)}</b></div></div></div>
   <div className="flex flex-wrap gap-2">{([['all','الكل'],['review','تحتاج متابعة'],['confirmed','بيع مطابق معتمد']] as const).map(([v,label])=><button type="button" key={v} className="btn-secondary text-xs" aria-pressed={view===v} onClick={()=>{setView(v);setDraft(null);setReversal(null);}}>{label}</button>)}</div>
   {rows.length===0&&<p className="p-4 text-xs">لا توجد بنود في هذا النطاق. أكمل الربط من تبويب «ربط طلبات العملاء بالشراء».</p>}
   {rows.slice((page-1)*PAGE,page*PAGE).map(r=>{

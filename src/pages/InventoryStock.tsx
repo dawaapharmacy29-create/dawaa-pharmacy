@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Boxes, Download, FileUp, Loader2, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState, Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
@@ -115,13 +116,15 @@ const ADVICE: Record<RequestAdvice, { label: string; tone: string }> = {
 };
 
 export default function InventoryStock() {
-  const [branch,setBranch]=useState('');
+  const [params,setParams]=useSearchParams();
+  const focus=params.get('request')?.trim()||'';
+  const [branch,setBranch]=useState(()=>focus&&Object.prototype.hasOwnProperty.call(BRANCH_OWNER,params.get('branch')||'')?params.get('branch')!:'');
   const [cover,setCover]=useState(21);
   const [budgetText,setBudgetText]=useState('');
   const [budget,setBudget]=useState<number|null>(null);
   const applyBudget=()=>{const value=budgetText.trim().replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٬|,/g,'').replace('٫','.');if(!value){setBudget(null);return;}if(!/^\d+(\.\d{1,2})?$/.test(value)||!Number.isFinite(Number(value))||Number(value)<=0){toast.error('أدخل ميزانية موجبة أو امسحها لإلغاء السقف');return;}setBudget(Number(value));};
   const [refresh,setRefresh]=useState(0);
-  const [tab,setTab]=useState<Tab>('home');
+  const [tab,setTab]=useState<Tab>(()=>focus?(params.get('tab')==='request_fulfillment'?'request_fulfillment':'request_links'):'home');
   const [q,setQ]=useState('');
   const [summaryOpen,setSummaryOpen]=useState(false);
   const [headerResult,setHeaderResult]=useState<{key:string;data?:InventoryWorkspaceHeader|null;error?:string}>();
@@ -129,7 +132,8 @@ export default function InventoryStock() {
   const current=headerResult?.key===key?headerResult:undefined;
   const data=current?.data;
   const reload=()=>setRefresh(v=>v+1);
-  const navigate=(t:Tab)=>{setTab(t);setQ('');};
+  const clearFocus=()=>{if(!focus)return;const next=new URLSearchParams(params);next.delete('request');next.delete('branch');next.delete('tab');setParams(next,{replace:true});};
+  const navigate=(t:Tab)=>{setTab(t);setQ('');if(focus){if(t==='request_links'||t==='request_fulfillment'){const next=new URLSearchParams(params);next.set('tab',t);setParams(next,{replace:true});}else clearFocus();}};
   const needsLegacy=summaryOpen||LEGACY_TABS.includes(tab);
   const [legacyResult,setLegacyResult]=useState<{key:string;data?:InventoryOverview|null;error?:string}>();
   const legacy=legacyResult?.key===key?legacyResult:undefined;
@@ -155,7 +159,7 @@ export default function InventoryStock() {
     <Panel>
       <SectionTitle icon={<Boxes size={18}/>} title="إدارة المخزون والمشتريات" subtitle="مركز القرارات اليومية · الرصيد والمبيعات وطلبات العملاء والموردين"/>
       <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-        <label className="flex items-center gap-2 font-bold">الفرع<select className="input-field !w-auto" aria-label="الفرع" value={branch} onChange={e=>{setBranch(e.target.value);setQ('');}}><option value="">الفرعين</option>{Object.entries(BRANCH_OWNER).map(([b,o])=><option key={b} value={b}>{b} · {o}</option>)}</select></label>
+        <label className="flex items-center gap-2 font-bold">الفرع<select className="input-field !w-auto" aria-label="الفرع" value={branch} onChange={e=>{clearFocus();setBranch(e.target.value);setQ('');}}><option value="">الفرعين</option>{Object.entries(BRANCH_OWNER).map(([b,o])=><option key={b} value={b}>{b} · {o}</option>)}</select></label>
         <button className="btn-secondary inline-flex items-center gap-1" disabled={!current} onClick={reload}>{!current?<Loader2 size={15} className="animate-spin"/>:<RefreshCw size={15}/>} تحديث البيانات</button>
       </div>
       <details className="mt-3 border-t border-[var(--dawaa-theme-border)] pt-2"><summary className="cursor-pointer text-sm font-bold">رفع ملف الرصيد من B-Connect</summary><UploadBox onDone={reload}/></details>
@@ -168,11 +172,12 @@ export default function InventoryStock() {
       <SnapshotStatus data={data} branch={branch}/>
       {tab==='home'?<DecisionHome data={data} onOpen={navigate}/>:<Panel>
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-black">{TABS[tab]}</h2><span className="text-xs opacity-70">{scopedLabel} · {dm(data.upload.day)}</span></div>
+        {focus&&(tab==='request_links'||tab==='request_fulfillment')&&<div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 text-xs"><span>مراجعة الطلب المحدد من سجل الواتساب فقط؛ مؤشرات الفرع العامة ليست مؤشرات هذا الطلب.</span><button type="button" className="btn-secondary" onClick={()=>{clearFocus();setQ('');}}>عرض كل الطلبات</button></div>}
         {tab==='orders'&&<div className="mt-3 rounded-lg border p-3 text-xs space-y-2"><div className="flex flex-wrap gap-3 items-center"><label className="flex items-center gap-1 font-bold">ميزانية كل فرع<input className="input-field !w-32" inputMode="numeric" placeholder="بدون سقف" value={budgetText} onChange={e=>setBudgetText(e.target.value)}/> ج</label><button type="button" className="btn-secondary text-xs" onClick={applyBudget}>تطبيق الميزانية</button><span className="text-xs opacity-75">السقف الحالي: {budget==null?'بدون سقف':money(budget)}</span></div><details><summary className="cursor-pointer font-bold">إعداد متقدم: نافذة الاحتياج النظري</summary><label className="mt-2 flex items-center gap-2">الاحتياج النظري<select className="input-field !w-auto" value={cover} onChange={e=>setCover(Number(e.target.value))}>{[7,14,21,30,45].map(d=><option key={d} value={d}>{d} يوم</option>)}</select></label><p className="opacity-75">هذا ليس أمر شراء. الشراء الفعلي المقترح له مدة أقصر مستقلة في الجدول.</p></details></div>}
         {tab==='items'?<div className="mt-3"><ItemSearch/></div>:<>
           <div className="relative mt-3"><Search size={16} className="absolute top-1/2 right-3 -translate-y-1/2 opacity-50"/><input className="input-field !pr-9" aria-label="البحث في القائمة الحالية" value={q} onChange={e=>setQ(e.target.value)} placeholder="ابحث بالاسم أو الكود أو المورد أو العميل"/></div>
           <div className="mt-3">
-            {tab==='orders'&&orderData?<OrdersTable key={JSON.stringify([key,budget,cover])} data={orderData} q={q} branch={branch}/>:tab==='transfers'?<InventoryTransferWorkspace day={data.upload.day} branch={branch} q={q}/>:tab==='expiry_control'?<><ExpiryAlert state={expiryState} onOpen={()=>setQ('')}/><InventoryExpiryControl state={expiryState} q={q}/><details className="mt-3 rounded-lg border p-3"><summary className="cursor-pointer font-bold text-sm">التاريخ الشهري وتفاصيل الأماكن</summary><InventoryExpiryHistory branch={branch}/></details></>:tab==='request_links'?<InventoryRequestLinks day={data.upload.day} branch={branch} q={q} onChanged={reload}/>:tab==='request_fulfillment'?<InventoryRequestFulfillment branch={branch} q={q} onChanged={reload}/>:tab==='supplier_orders'?<InventorySupplierOrders branch={branch} q={q} onChanged={reload}/>:legacyBody()}
+            {tab==='orders'&&orderData?<OrdersTable key={JSON.stringify([key,budget,cover])} data={orderData} q={q} branch={branch}/>:tab==='transfers'?<InventoryTransferWorkspace day={data.upload.day} branch={branch} q={q}/>:tab==='expiry_control'?<><ExpiryAlert state={expiryState} onOpen={()=>setQ('')}/><InventoryExpiryControl state={expiryState} q={q}/><details className="mt-3 rounded-lg border p-3"><summary className="cursor-pointer font-bold text-sm">التاريخ الشهري وتفاصيل الأماكن</summary><InventoryExpiryHistory branch={branch}/></details></>:tab==='request_links'?<InventoryRequestLinks key={focus} day={data.upload.day} branch={branch} q={q} fingerprint={focus} onChanged={reload}/>:tab==='request_fulfillment'?<InventoryRequestFulfillment key={focus} branch={branch} q={q} fingerprint={focus} onChanged={reload}/>:tab==='supplier_orders'?<InventorySupplierOrders branch={branch} q={q} onChanged={reload}/>:legacyBody()}
           </div>
         </>}
       </Panel>}
