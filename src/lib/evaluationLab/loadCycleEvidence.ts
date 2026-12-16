@@ -8,6 +8,7 @@ import type { BrainRequest, LabEvidence } from './buildCycleScores';
 import { selectInvoiceCycleWindow } from '@/lib/readModels/invoiceRecordReadModel';
 import { invoiceShiftOf, isInternalCustomerCode } from './catalog';
 import { EARNED_RULES } from './earnedIncentive';
+import { cairoWallMs } from './hourlyTarget';
 import { expectedInventoryWeeks, type InventoryItemEvidence, type InventorySessionEvidence } from './inventoryAccuracy';
 import { FULFILLMENT_WINDOW_DAYS, matchRequestFulfillment, type FulfillmentItem, type FulfillmentResult } from './requestFulfillment';
 import type { ViolationCategory } from './complianceFactor';
@@ -65,11 +66,10 @@ async function parallelPages(
   return rows;
 }
 
-const CAIRO_HOUR = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', hourCycle: 'h23' });
 /** Shift of the invoice's real timestamp (invoice_date is often a date at midnight). */
 function cairoShift(value: unknown): string | null {
-  const at = Date.parse(text(value));
-  return Number.isFinite(at) ? invoiceShiftOf(Number(CAIRO_HOUR.format(at))) : null;
+  const wall = cairoWallMs(text(value));
+  return wall === null ? null : invoiceShiftOf(new Date(wall).getUTCHours());
 }
 
 /**
@@ -265,7 +265,8 @@ async function loadPreviousCycle(cycle: LabCycle): Promise<{
     const length = Math.round((day(cycle.endExclusive) - day(cycle.start)) / 86_400_000);
     const likeEndAt = new Date(day(shift(cycle.start)) + length * 86_400_000).toISOString().slice(0, 10);
     const likeEnd = likeEndAt < cycle.start ? likeEndAt : cycle.start;
-    const cairoDay = (at: unknown) => new Date(String(at)).toLocaleString('sv-SE', { timeZone: 'Africa/Cairo' }).slice(0, 10);
+    // An unreadable date sorts after every day, so it stays out of the like-for-like days.
+    const cairoDay = (at: unknown) => { const wall = cairoWallMs(String(at)); return wall === null ? 'unreadable' : new Date(wall).toISOString().slice(0, 10); };
     const byBranch = new Map<string, { branch: string; invoices: number; net: number }>();
     for (const row of rows) {
       const net = num(row.net_amount ?? row.total_amount);

@@ -15,18 +15,39 @@ import { EARNED_RULES } from './earnedIncentive';
 //    is read on the same hours, so overlapping shifts are handled hour by hour.
 
 const HOUR = 36e5;
-const branchKey = (value: string | null | undefined) => normalizeBranchName(value || '') || '';
+// The edge function that runs this has 2 s of CPU for ~15,000 invoices, so the two conversions every invoice
+// needs (its branch and its Cairo hour) are computed once per distinct value.
+const branchKeys = new Map<string, string>();
+/** Normalised branch of a label (remembered: an evaluation reads a handful of labels thousands of times). */
+export function branchKey(value: string | null | undefined): string {
+  const label = value || '';
+  let key = branchKeys.get(label);
+  if (key === undefined) { key = normalizeBranchName(label) || ''; branchKeys.set(label, key); }
+  return key;
+}
 
 const CAIRO = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
 
+const cairoOffsets = new Map<number, number>();
+/** Cairo's offset from UTC in the UTC hour of an instant (summer time changes on the hour). */
+function cairoOffset(at: number): number {
+  const hour = Math.floor(at / HOUR);
+  let offset = cairoOffsets.get(hour);
+  if (offset === undefined) {
+    const p = Object.fromEntries(CAIRO.formatToParts(new Date(hour * HOUR)).map((part) => [part.type, part.value]));
+    offset = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second)) - hour * HOUR;
+    cairoOffsets.set(hour, offset);
+  }
+  return offset;
+}
+
 /** Cairo wall clock of an instant, as a UTC-based millisecond value (for hour arithmetic). */
 export function cairoWallMs(iso: string): number | null {
   const at = Date.parse(iso);
   if (!Number.isFinite(at)) return null;
-  const p = Object.fromEntries(CAIRO.formatToParts(new Date(at)).map((part) => [part.type, part.value]));
-  return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
+  return Math.floor(at / 1000) * 1000 + cairoOffset(at);
 }
 
 /** `YYYY-MM-DD|HH` of a Cairo wall-clock millisecond value. */
