@@ -5,6 +5,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: {}, isSupabaseConfigured: false }))
 import {
   buildBranchMessage,
   buildDesignPack,
+  buildPackMessage,
   designPackWindows,
   type PackFacts,
   type PackMetricsInput,
@@ -65,6 +66,22 @@ describe('designPackWindows', () => {
     const windows = designPackWindows('cycle', '2026-11-08');
     expect(windows.current).toEqual({ start: '2026-10-26', end: '2026-11-08' });
     expect(windows.previous).toEqual({ start: '2026-09-26', end: '2026-10-09' });
+  });
+});
+
+describe('buildPackMessage', () => {
+  it('asks the design to show every doctor of the branch, with their number', () => {
+    const message = buildPackMessage(build());
+    const request = message.slice(message.indexOf('صمملي'));
+    expect(request).toContain('لازم كل الدكاترة');
+    expect(request).toContain('فرع شكري (العدد: ٢)');
+    expect(message).toMatch(/[١٢]\. د اميرة:/);
+    expect(message).toMatch(/[١٢]\. د عمر:/);
+  });
+  it('does not ask for doctors when no branch has any', () => {
+    const message = buildPackMessage(build({ facts: facts({ sales: [] }) }));
+    expect(message).toContain('صمملي');
+    expect(message).not.toContain('لازم كل الدكاترة');
   });
 });
 

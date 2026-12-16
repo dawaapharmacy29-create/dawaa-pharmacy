@@ -599,7 +599,18 @@ export function buildBranchMessage(pack: DesignPack, branch: PackBranch): string
 
 export function buildPackMessage(pack: DesignPack): string {
   const body = pack.branches.map((branch) => buildBranchMessage(pack, branch)).join('\n\n━━━━━━━━━━\n\n');
-  return `${body}\n\nصمملي من الملف ده تصميم قوي لكل فرع لمسابقة ${pack.mode_label}.`;
+  const lines = [`صمملي من الملف ده تصميم قوي لكل فرع لمسابقة ${pack.mode_label}.`];
+  // A design tends to keep only the leaders and stars, so the request names how many doctors it must show.
+  const counts = pack.branches
+    .filter((branch) => branch.doctors.length)
+    .map((branch) => `${branch.branch} (العدد: ${branch.doctors.length.toLocaleString('ar-EG')})`);
+  if (counts.length) {
+    lines.push(
+      `لازم كل الدكاترة اللي في «ترتيب المسابقة» يظهروا في تصميم فرعهم بالاسم والترتيب والنقط، من الأول للأخير، ومتكتفيش بالأوائل أو النجوم: ${counts.join(' · ')}.`,
+      'قبل ما تسلّم، راجع إن عدد الدكاترة في كل تصميم هو نفس العدد ده.'
+    );
+  }
+  return `${body}\n\n${lines.join('\n')}`;
 }
 
 export async function loadDesignPack(params: {
