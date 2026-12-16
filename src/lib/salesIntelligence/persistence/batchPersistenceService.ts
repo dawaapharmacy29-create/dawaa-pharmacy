@@ -8,6 +8,7 @@
 // up to and including row-mapping/version-decisions but executes zero INSERT/UPDATE/DELETE/RPC
 // mutation (instruction #14) — the same code path is used for both modes so a dry-run plan can
 // never drift from what a real run would actually do.
+import { errorText } from './writeSafety';
 import {
   normalizeDawaaCustomerCode,
   normalizeEgyptianCustomerPhone,
@@ -778,7 +779,7 @@ export async function runBatchPersistence(supabaseClient: any, input: RunBatchPe
         outcome.success = true;
       } catch (err) {
         outcome.success = false;
-        outcome.error = err instanceof Error ? err.message : String(err);
+        outcome.error = errorText(err);
       }
       caseOutcomes.push(outcome);
     }

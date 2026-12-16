@@ -15,6 +15,7 @@
 // directly; dawaa_reconcile_sales_intelligence_case_v22_v1 is the only proof writer for active
 // cases, while sales_intelligence_reconcile_case_set_v1 may only revoke proof owned by a case that
 // has just left the latest canonical segmentation set.
+import { errorText } from '../persistence/writeSafety';
 import { runBatchPersistence } from '../persistence/batchPersistenceService';
 import { projectCanonicalFollowupsToActions, type CanonicalFollowupPublication } from '../persistence/canonicalFollowupProjector';
 import { projectCanonicalCustomerRequestsToActions } from '../persistence/canonicalCustomerRequestProjector';
@@ -504,7 +505,7 @@ export async function runCanonicalSalesIntelligenceRefresh(
     };
   } catch (error) {
     projectionErrors.push(
-      `canonical_followup_projection_failed: ${error instanceof Error ? error.message : String(error)}`
+      `canonical_followup_projection_failed: ${errorText(error)}`
     );
   }
   try {
@@ -520,7 +521,7 @@ export async function runCanonicalSalesIntelligenceRefresh(
     };
   } catch (error) {
     projectionErrors.push(
-      `canonical_customer_request_projection_failed: ${error instanceof Error ? error.message : String(error)}`
+      `canonical_customer_request_projection_failed: ${errorText(error)}`
     );
   }
   try {
@@ -536,7 +537,7 @@ export async function runCanonicalSalesIntelligenceRefresh(
     };
   } catch (error) {
     projectionErrors.push(
-      `canonical_complaint_projection_failed: ${error instanceof Error ? error.message : String(error)}`
+      `canonical_complaint_projection_failed: ${errorText(error)}`
     );
   }
   const operationalProjection = {
@@ -573,7 +574,7 @@ export async function runCanonicalSalesIntelligenceRefresh(
     try {
       systemEvidence = await loadConversationEvaluationSystemEvidenceWithClient(service, view);
     } catch (error) {
-      warning = `system_evidence_unavailable: ${error instanceof Error ? error.message : String(error)}`;
+      warning = `system_evidence_unavailable: ${errorText(error)}`;
     }
 
     const evaluation = analyzeConversationEvaluation(view, systemEvidence);
@@ -604,7 +605,7 @@ export async function runCanonicalSalesIntelligenceRefresh(
         evidenceCoveragePercent: evaluation.summary.evidenceCoveragePercent,
         automaticReliabilityPercent: evaluation.summary.automaticReliabilityPercent,
         warning,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorText(error),
       });
     }
   }

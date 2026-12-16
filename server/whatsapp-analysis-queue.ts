@@ -37,17 +37,22 @@ export function queueOutcomeOf(refresh: any): QueueOutcome {
       error: JSON.stringify(refresh.persistenceFailures ?? null),
     };
   }
-  if (refresh.operationalProjection?.errors?.length) {
-    return {
-      ok: false,
-      outcome: 'operational_projection_failure',
-      error: refresh.operationalProjection.errors.join('; '),
-    };
-  }
   const evaluations: any[] = refresh.conversationEvaluations || [];
   const failed = evaluations.find((row) => row?.status === 'failed');
   if (failed) {
     return { ok: false, outcome: 'evaluation_failed', error: String(failed.error || 'unknown') };
+  }
+  // A conversation without a branch or customer name cannot create a follow-up; retrying the same
+  // data changes nothing.
+  const missingData = (error: string) =>
+    error.endsWith('canonical_followup_projection_metadata_incomplete');
+  const projectionErrors: string[] = refresh.operationalProjection?.errors || [];
+  if (projectionErrors.some((error) => !missingData(error))) {
+    return {
+      ok: false,
+      outcome: 'operational_projection_failure',
+      error: projectionErrors.join('; '),
+    };
   }
   const blocked = refresh.blockedSources?.[0];
   if (blocked) {
@@ -59,8 +64,10 @@ export function queueOutcomeOf(refresh: any): QueueOutcome {
   }
   return {
     ok: true,
-    outcome:
+    outcome: [
       Array.from(new Set(evaluations.map((row) => String(row?.status)))).join(',') || 'refreshed',
+      ...(projectionErrors.length ? ['followup_missing_branch_or_name'] : []),
+    ].join(' | '),
     error: null,
   };
 }

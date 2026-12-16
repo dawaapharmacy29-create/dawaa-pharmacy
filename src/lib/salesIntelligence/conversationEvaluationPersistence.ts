@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { monthCycleFromDate } from '@/lib/conversationReviews';
 import { logSupabaseError } from '@/lib/supabaseError';
+import { dropBrokenCharacters } from './persistence/writeSafety';
 import type { CaseIntelligenceView } from './types';
 import type {
   ConversationEvaluationFinalItem,
@@ -255,6 +256,62 @@ export function buildCaseConversationReviewPayload(input: {
   };
 }
 
+const customerKey = (row: any) =>
+  String(row.customer_code ?? '').trim() ||
+  String(row.customer_id ?? '').trim() ||
+  String(row.customer_name ?? '').trim().toLowerCase();
+
+/**
+ * The same conversation was uploaded again under another source. One review per doctor, customer
+ * and start time: an active review stays as it is, a retired one is taken over by the new case.
+ */
+async function resolveSameConversationReview(
+  client: any,
+  currentPayload: Record<string, any>
+): Promise<CaseConversationReviewPersistOutcome> {
+  const finalScore = currentPayload.final_score ?? null;
+  const failed = (error: string, reviewId: string | null = null) =>
+    ({ status: 'failed', reviewId, finalScore, error }) as const;
+
+  const { data, error } = await client
+    .from('conversation_sales_reviews')
+    .select(
+      'id, customer_code, customer_id, customer_name, superseded_at, superseded_reason, manager_reviewed_at, final_score'
+    )
+    .eq('evaluation_kind', 'automatic')
+    .eq('staff_id', currentPayload.staff_id)
+    .eq('conversation_date', currentPayload.conversation_date);
+  if (error) return failed(error.message);
+
+  const rows = (data || []).filter((row: any) => customerKey(row) === customerKey(currentPayload));
+  const active = rows.find((row: any) => !row.superseded_at);
+  if (active) {
+    return {
+      status: 'skipped_existing',
+      reviewId: String(active.id),
+      finalScore: active.final_score ?? null,
+      error: null,
+    };
+  }
+  const retired = rows.find(
+    (row: any) =>
+      row.superseded_reason === 'sales_intelligence_case_retired' && !row.manager_reviewed_at
+  );
+  if (!retired) return failed('automatic_review_race_resolution_failed');
+
+  const { data: taken, error: takeError } = await client
+    .from('conversation_sales_reviews')
+    .update(currentPayload)
+    .eq('id', retired.id)
+    .not('superseded_at', 'is', null)
+    .is('manager_reviewed_at', null)
+    .select('id')
+    .maybeSingle();
+  if (takeError) return failed(takeError.message, String(retired.id));
+  if (!taken?.id) return failed('retired_review_changed', String(retired.id));
+  return { status: 'updated', reviewId: String(taken.id), finalScore, error: null };
+}
+
 /**
  * Persists ONE canonical Sales Intelligence case/interaction.
  *
@@ -414,7 +471,7 @@ export async function persistAutomaticCaseConversationReviewWithClient(
     };
   }
 
-  const payload = buildCaseConversationReviewPayload({
+  const { submission_fingerprint: insertFingerprint, ...payload } = dropBrokenCharacters(buildCaseConversationReviewPayload({
     sourceId,
     view,
     evaluation,
@@ -425,7 +482,9 @@ export async function persistAutomaticCaseConversationReviewWithClient(
       branch_id: staffRow.branch_id ?? null,
       role: staffRow.role ?? null,
     },
-  });
+  }));
+  // The database derives the fingerprint on insert (doctor + customer + time). Updates must not
+  // overwrite it, or the same conversation could later be counted twice.
   const currentPayload = {
     ...payload,
     is_current: true,
@@ -458,7 +517,7 @@ export async function persistAutomaticCaseConversationReviewWithClient(
 
   const { data: inserted, error: insertError } = await client
     .from('conversation_sales_reviews')
-    .insert(currentPayload)
+    .insert({ ...currentPayload, submission_fingerprint: insertFingerprint })
     .select('id')
     .single();
 
@@ -470,6 +529,9 @@ export async function persistAutomaticCaseConversationReviewWithClient(
         .eq('whatsapp_review_source_id', sourceId)
         .eq('sales_intelligence_case_id', view.caseId)
         .maybeSingle();
+      if (!racedError && !raced?.id) {
+        return resolveSameConversationReview(client, currentPayload);
+      }
       if (racedError || !raced?.id || String(raced.evaluation_kind || '') !== 'automatic') {
         return {
           status: 'failed',

@@ -5,6 +5,27 @@
 import { createHash } from "node:crypto";
 import { createClient as createClient2 } from "@supabase/supabase-js";
 
+// src/lib/salesIntelligence/persistence/writeSafety.ts
+function errorText(error) {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === "object") {
+    const { code, message: message2, details } = error;
+    const text6 = [code, message2, details].filter(Boolean).map(String).join(" | ");
+    return text6 || JSON.stringify(error);
+  }
+  return String(error);
+}
+function dropBrokenCharacters(value) {
+  if (typeof value === "string") return value.replace(new RegExp("\\p{Surrogate}", "gu"), "");
+  if (Array.isArray(value)) return value.map(dropBrokenCharacters);
+  if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [key, dropBrokenCharacters(entry)])
+    );
+  }
+  return value;
+}
+
 // src/lib/customers/customerIdentity.ts
 var INVALID_TEXT_VALUES = /* @__PURE__ */ new Set([
   "",
@@ -10166,7 +10187,7 @@ async function persistCaseAnalysis(supabaseClient, caseId, rawWhatsAppExportText
   });
   const { data, error } = await supabaseClient.rpc(deferPublication ? "sales_intelligence_stage_case_analysis_v1" : "sales_intelligence_write_case_analysis", {
     p_case_id: caseId,
-    p_row: {
+    p_row: dropBrokenCharacters({
       pipeline_version: PIPELINE_VERSION,
       engine_version_case_segmentation: ENGINE_VERSIONS.caseSegmentation,
       engine_version_historical_closure: ENGINE_VERSIONS.historicalClosure,
@@ -10193,7 +10214,7 @@ async function persistCaseAnalysis(supabaseClient, caseId, rawWhatsAppExportText
       failure_reasons: content.failureReasons,
       pipeline_warnings: content.pipelineWarnings,
       evidence_snapshot: content.evidenceSnapshot
-    }
+    })
   });
   if (error) throw error;
   return {
@@ -11294,7 +11315,7 @@ async function runBatchPersistence(supabaseClient, input) {
         outcome.success = true;
       } catch (err) {
         outcome.success = false;
-        outcome.error = err instanceof Error ? err.message : String(err);
+        outcome.error = errorText(err);
       }
       caseOutcomes.push(outcome);
     }
@@ -15732,6 +15753,33 @@ function buildCaseConversationReviewPayload(input) {
     submission_fingerprint: `auto-case:${sourceId}:${view.caseId}`
   };
 }
+var customerKey = (row) => String(row.customer_code ?? "").trim() || String(row.customer_id ?? "").trim() || String(row.customer_name ?? "").trim().toLowerCase();
+async function resolveSameConversationReview(client, currentPayload) {
+  const finalScore = currentPayload.final_score ?? null;
+  const failed = (error2, reviewId = null) => ({ status: "failed", reviewId, finalScore, error: error2 });
+  const { data, error } = await client.from("conversation_sales_reviews").select(
+    "id, customer_code, customer_id, customer_name, superseded_at, superseded_reason, manager_reviewed_at, final_score"
+  ).eq("evaluation_kind", "automatic").eq("staff_id", currentPayload.staff_id).eq("conversation_date", currentPayload.conversation_date);
+  if (error) return failed(error.message);
+  const rows = (data || []).filter((row) => customerKey(row) === customerKey(currentPayload));
+  const active = rows.find((row) => !row.superseded_at);
+  if (active) {
+    return {
+      status: "skipped_existing",
+      reviewId: String(active.id),
+      finalScore: active.final_score ?? null,
+      error: null
+    };
+  }
+  const retired = rows.find(
+    (row) => row.superseded_reason === "sales_intelligence_case_retired" && !row.manager_reviewed_at
+  );
+  if (!retired) return failed("automatic_review_race_resolution_failed");
+  const { data: taken, error: takeError } = await client.from("conversation_sales_reviews").update(currentPayload).eq("id", retired.id).not("superseded_at", "is", null).is("manager_reviewed_at", null).select("id").maybeSingle();
+  if (takeError) return failed(takeError.message, String(retired.id));
+  if (!taken?.id) return failed("retired_review_changed", String(retired.id));
+  return { status: "updated", reviewId: String(taken.id), finalScore, error: null };
+}
 async function persistAutomaticCaseConversationReviewWithClient(client, input) {
   const { sourceId, view, evaluation } = input;
   if (evaluation.caseId !== view.caseId) {
@@ -15841,7 +15889,7 @@ async function persistAutomaticCaseConversationReviewWithClient(client, input) {
       error: staffError?.message ?? "staff_not_found"
     };
   }
-  const payload = buildCaseConversationReviewPayload({
+  const { submission_fingerprint: insertFingerprint, ...payload } = dropBrokenCharacters(buildCaseConversationReviewPayload({
     sourceId,
     view,
     evaluation,
@@ -15852,7 +15900,7 @@ async function persistAutomaticCaseConversationReviewWithClient(client, input) {
       branch_id: staffRow.branch_id ?? null,
       role: staffRow.role ?? null
     }
-  });
+  }));
   const currentPayload = {
     ...payload,
     is_current: true,
@@ -15878,10 +15926,13 @@ async function persistAutomaticCaseConversationReviewWithClient(client, input) {
       error: null
     };
   }
-  const { data: inserted, error: insertError } = await client.from("conversation_sales_reviews").insert(currentPayload).select("id").single();
+  const { data: inserted, error: insertError } = await client.from("conversation_sales_reviews").insert({ ...currentPayload, submission_fingerprint: insertFingerprint }).select("id").single();
   if (insertError) {
     if (insertError.code === "23505") {
       const { data: raced, error: racedError } = await client.from("conversation_sales_reviews").select("id, evaluation_kind").eq("whatsapp_review_source_id", sourceId).eq("sales_intelligence_case_id", view.caseId).maybeSingle();
+      if (!racedError && !raced?.id) {
+        return resolveSameConversationReview(client, currentPayload);
+      }
       if (racedError || !raced?.id || String(raced.evaluation_kind || "") !== "automatic") {
         return {
           status: "failed",
@@ -16155,7 +16206,7 @@ async function projectCanonicalSemanticsToV22(service, v22CaseIds, nowIso = (/* 
       }
     } catch (error) {
       for (const v22Id of chunk) {
-        out.push({ v22CaseId: v22Id, status: "skipped", reason: "projection_lookup_failed", patch: null, error: errorText(error) });
+        out.push({ v22CaseId: v22Id, status: "skipped", reason: "projection_lookup_failed", patch: null, error: errorText2(error) });
       }
     }
   }
@@ -16165,17 +16216,17 @@ var ROW_COLUMNS = ["id", "case_json", "confirmed_outcome", "updated_at", "media_
 async function projectOne(service, v22Id, facts, nowIso) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const { data: row, error } = await service.from("whatsapp_customer_cases_v22").select(ROW_COLUMNS).eq("id", v22Id).maybeSingle();
-    if (error) return { v22CaseId: v22Id, status: "skipped", reason: "v22_lookup_failed", patch: null, error: errorText(error) };
+    if (error) return { v22CaseId: v22Id, status: "skipped", reason: "v22_lookup_failed", patch: null, error: errorText2(error) };
     if (!row) return { v22CaseId: v22Id, status: "skipped", reason: "v22_case_not_found", patch: null };
     const decision = decideV22Projection(row, facts, nowIso);
     if (decision.status !== "projected") return decision;
     const { data: updated, error: updateError } = await service.from("whatsapp_customer_cases_v22").update({ ...decision.patch, updated_at: nowIso }).eq("id", v22Id).eq("updated_at", row.updated_at).select("id");
-    if (updateError) return { ...decision, status: "skipped", reason: "v22_update_failed", error: errorText(updateError) };
+    if (updateError) return { ...decision, status: "skipped", reason: "v22_update_failed", error: errorText2(updateError) };
     if ((updated || []).length) return decision;
   }
   return { v22CaseId: v22Id, status: "skipped", reason: "concurrent_update_retry_exhausted", patch: null };
 }
-function errorText(error) {
+function errorText2(error) {
   if (error instanceof Error) return error.message;
   if (error && typeof error === "object" && "message" in error) return String(error.message);
   return String(error);
@@ -16478,7 +16529,7 @@ async function runCanonicalSalesIntelligenceRefresh(service, input) {
     };
   } catch (error) {
     projectionErrors.push(
-      `canonical_followup_projection_failed: ${error instanceof Error ? error.message : String(error)}`
+      `canonical_followup_projection_failed: ${errorText(error)}`
     );
   }
   try {
@@ -16494,7 +16545,7 @@ async function runCanonicalSalesIntelligenceRefresh(service, input) {
     };
   } catch (error) {
     projectionErrors.push(
-      `canonical_customer_request_projection_failed: ${error instanceof Error ? error.message : String(error)}`
+      `canonical_customer_request_projection_failed: ${errorText(error)}`
     );
   }
   try {
@@ -16510,7 +16561,7 @@ async function runCanonicalSalesIntelligenceRefresh(service, input) {
     };
   } catch (error) {
     projectionErrors.push(
-      `canonical_complaint_projection_failed: ${error instanceof Error ? error.message : String(error)}`
+      `canonical_complaint_projection_failed: ${errorText(error)}`
     );
   }
   const operationalProjection = {
@@ -16542,7 +16593,7 @@ async function runCanonicalSalesIntelligenceRefresh(service, input) {
     try {
       systemEvidence = await loadConversationEvaluationSystemEvidenceWithClient(service, view);
     } catch (error) {
-      warning = `system_evidence_unavailable: ${error instanceof Error ? error.message : String(error)}`;
+      warning = `system_evidence_unavailable: ${errorText(error)}`;
     }
     const evaluation = analyzeConversationEvaluation(view, systemEvidence);
     try {
@@ -16572,7 +16623,7 @@ async function runCanonicalSalesIntelligenceRefresh(service, input) {
         evidenceCoveragePercent: evaluation.summary.evidenceCoveragePercent,
         automaticReliabilityPercent: evaluation.summary.automaticReliabilityPercent,
         warning,
-        error: error instanceof Error ? error.message : String(error)
+        error: errorText(error)
       });
     }
   }
@@ -17033,17 +17084,19 @@ function queueOutcomeOf(refresh) {
       error: JSON.stringify(refresh.persistenceFailures ?? null)
     };
   }
-  if (refresh.operationalProjection?.errors?.length) {
-    return {
-      ok: false,
-      outcome: "operational_projection_failure",
-      error: refresh.operationalProjection.errors.join("; ")
-    };
-  }
   const evaluations = refresh.conversationEvaluations || [];
   const failed = evaluations.find((row) => row?.status === "failed");
   if (failed) {
     return { ok: false, outcome: "evaluation_failed", error: String(failed.error || "unknown") };
+  }
+  const missingData = (error) => error.endsWith("canonical_followup_projection_metadata_incomplete");
+  const projectionErrors = refresh.operationalProjection?.errors || [];
+  if (projectionErrors.some((error) => !missingData(error))) {
+    return {
+      ok: false,
+      outcome: "operational_projection_failure",
+      error: projectionErrors.join("; ")
+    };
   }
   const blocked = refresh.blockedSources?.[0];
   if (blocked) {
@@ -17055,7 +17108,10 @@ function queueOutcomeOf(refresh) {
   }
   return {
     ok: true,
-    outcome: Array.from(new Set(evaluations.map((row) => String(row?.status)))).join(",") || "refreshed",
+    outcome: [
+      Array.from(new Set(evaluations.map((row) => String(row?.status)))).join(",") || "refreshed",
+      ...projectionErrors.length ? ["followup_missing_branch_or_name"] : []
+    ].join(" | "),
     error: null
   };
 }
