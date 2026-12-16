@@ -53,6 +53,7 @@ import {
 import { getStaffSessionToken } from '@/lib/auth/staffSession';
 import type { CanonicalCaseSummary } from '@/lib/salesIntelligence/refresh/refreshClient';
 import WhatsAppStoredSourcesRefresh from '@/components/salesIntelligence/WhatsAppStoredSourcesRefresh';
+import WhatsAppAnalysisQueueStatus from '@/components/salesIntelligence/WhatsAppAnalysisQueueStatus';
 import WhatsAppStaffIdentityReview from '@/components/salesIntelligence/WhatsAppStaffIdentityReview';
 
 const OPERATIONAL_STATE_LABEL: Record<string, string> = {
@@ -668,9 +669,8 @@ export default function WhatsAppSmartFolderWatcher() {
         }
       };
 
-      // ملفان فقط بالتوازي: يختصر زمن إعادة تحليل فولدر كامل، مع سقف محافظ لطلبات
-      // قاعدة البيانات. تحديث الواجهة مرة لكل batch بدل rerender بعد كل ملف.
-      const FILE_CONCURRENCY = 2;
+      // ملف واحد في المرة: الرفع المتوازي مع تحليل السيرفر وقّع قاعدة البيانات يوم 16/12/2026.
+      const FILE_CONCURRENCY = 1;
       for (let index = 0; index < candidates.length; index += FILE_CONCURRENCY) {
         const batch = candidates.slice(index, index + FILE_CONCURRENCY);
         const results = await Promise.all(batch.map(processCandidate));
@@ -721,8 +721,8 @@ export default function WhatsAppSmartFolderWatcher() {
 
   async function importFiles(files: File[]) {
     if (!files.length || scanningRef.current) return;
-    if (files.length > 10) {
-      toast.error('اختر حتى 10 ملفات في المرة الواحدة');
+    if (files.length > 50) {
+      toast.error('اختر حتى 50 ملف في المرة الواحدة');
       return;
     }
     if (files.some((file) => !/\.(txt|zip)$/i.test(file.name))) {
@@ -941,7 +941,8 @@ export default function WhatsAppSmartFolderWatcher() {
           </div>
         </div>
 
-        <p className="px-4 py-2 text-xs text-slate-400">ارفع حتى 10 ملفات TXT أو ZIP. يُحفظ التحليل والتقييم المقترح في المسار الرسمي مع منع تكرار المصادر؛ الاعتماد البشري منفصل. عند فشل الاستيراد أعد اختيار الملف للمحاولة.</p>
+        <p className="px-4 py-2 text-xs text-slate-400">ارفع حتى 50 ملف TXT أو ZIP. كل محادثة بتتحفظ الأول، وبعدها تتحلل بالدور واحدة واحدة، والتقييم يظهر لما دورها ييجي. الملف المكرر مابيتسجلش مرتين. لو ملف فشل، اختاره تاني.</p>
+        <WhatsAppAnalysisQueueStatus refreshKey={`${runs.length}|${scanning}`} />
 
         <div className="border-t border-slate-800 p-3"><WhatsAppStoredSourcesRefresh /></div>
         <div className="border-t border-slate-800 p-3"><WhatsAppStaffIdentityReview /></div>
@@ -1068,6 +1069,9 @@ export default function WhatsAppSmartFolderWatcher() {
                           <div className="font-black">ملاحظات جانبية (لا تمنع V22 ولا Sales Intelligence)</div>
                           {run.processing.warnings.map((warning) => <div key={warning}>• {warning}</div>)}
                         </div>
+                      ) : null}
+                      {run.salesIntelligence?.status === 'queued' ? (
+                        <div className="mb-3 rounded-xl border border-cyan-800/40 bg-cyan-950/15 p-3 text-xs font-bold text-cyan-100">المحادثات اتحفظت ودخلت دور التحليل، والتقييم الرسمي هيظهر لما دورها يخلص.</div>
                       ) : null}
                       {run.salesIntelligence?.status === 'refreshed' ? (
                         <div className="mb-3 space-y-2 rounded-xl border border-cyan-800/40 bg-cyan-950/15 p-3 text-xs text-cyan-100">

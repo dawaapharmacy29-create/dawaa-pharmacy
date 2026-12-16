@@ -15,6 +15,7 @@ import {
   authorizeRefreshActor,
   isRefreshSourceInActorScope,
 } from './sales-intelligence-refresh-authorization';
+import { drainWhatsAppAnalysisQueue, parseEnqueueSourceIds } from './whatsapp-analysis-queue';
 
 function json(res: any, status: number, body: unknown) {
   res.status(status).setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -53,6 +54,21 @@ export default async function handler(req: any, res: any) {
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!serviceRoleKey) {
     return json(res, 503, { error: 'missing_service_role_key' });
+  }
+
+  // Queue worker: woken by the database with a short-lived token that only the database can verify.
+  const queueToken = String(req.headers['x-dawaa-queue-token'] || '').trim();
+  if (queueToken) {
+    try {
+      const drained = await drainWhatsAppAnalysisQueue(
+        getServiceClient(supabaseUrl, serviceRoleKey),
+        queueToken
+      );
+      return json(res, drained.authorized ? 200 : 401, drained);
+    } catch (error) {
+      console.error('[whatsapp-analysis-queue] worker failed', error);
+      return json(res, 500, { error: 'queue_worker_failed' });
+    }
   }
 
   const authHeader = String(req.headers.authorization || '');
@@ -118,6 +134,55 @@ export default async function handler(req: any, res: any) {
     } catch {
       return json(res, 400, { error: 'invalid_json_body' });
     }
+  }
+
+  if (body.enqueue === true) {
+    const sourceIds = parseEnqueueSourceIds(body.sourceIds);
+    if (!sourceIds) return json(res, 400, { error: 'invalid_source_ids' });
+    const { data: rows, error: rowsError } = await service
+      .from('whatsapp_review_sources')
+      .select('id,staff_id,branch')
+      .in('id', sourceIds)
+      .is('deleted_at', null);
+    if (rowsError) {
+      return json(res, 500, { error: 'source_lookup_failed', detail: rowsError.message });
+    }
+    try {
+      // Scope depends only on the owner and branch, so each distinct pair is checked once.
+      const scopes = new Map<string, boolean>();
+      for (const row of rows || []) {
+        const key = `${row.staff_id}|${row.branch}`;
+        if (!scopes.has(key)) {
+          scopes.set(
+            key,
+            await isRefreshSourceInActorScope({
+              client: permissionClient,
+              actor: staff,
+              source: row,
+              topManagement: refreshActorAuthorization.topManagement,
+            })
+          );
+        }
+        if (!scopes.get(key)) {
+          return json(res, 403, {
+            error: 'not_authorized_for_sales_intelligence_refresh',
+            sourceId: String(row.id),
+          });
+        }
+      }
+    } catch (error) {
+      console.error('[whatsapp-analysis-queue] source scope check failed', error);
+      return json(res, 503, { error: 'refresh_authorization_check_failed' });
+    }
+    const ids = (rows || []).map((row) => String(row.id));
+    const { data: queued, error: enqueueError } = await service.rpc(
+      'enqueue_whatsapp_analysis_v1',
+      { p_source_ids: ids, p_requested_by: String(staff.id), p_bulk: body.bulk === true }
+    );
+    if (enqueueError) {
+      return json(res, 500, { error: 'queue_write_failed', detail: enqueueError.message });
+    }
+    return json(res, 200, { ok: true, queued: Number(queued || 0), queuedSourceIds: ids });
   }
 
   const sourceId = String(body.sourceId || '').trim();
