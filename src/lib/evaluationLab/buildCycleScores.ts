@@ -1,4 +1,3 @@
-import { normalizeBranchName } from '@/lib/branch';
 import { inventoryAccuracy, type InventoryItemEvidence, type InventorySessionEvidence } from './inventoryAccuracy';
 import {
   ABSENCE_WITH_DEDUCTION, INVALID_REQUEST_STATUS, LAB_CURRENT_VERSION, LAB_VERSION_ORDER, LAB_THRESHOLDS, MISSING_PUNCH, NON_PUNCTUALITY_ATTENDANCE,
@@ -6,7 +5,7 @@ import {
 } from './catalog';
 import { canonicalStaffRole } from '@/lib/staff/staffRoleCapabilities';
 import { summarizeFulfillment, type FulfillmentResult } from './requestFulfillment';
-import { hourlyTargets, cairoHourKey, type HourlyInvoice, type HourlyOutput, type HourlyShift } from './hourlyTarget';
+import { branchKey, hourlyTargets, cairoHourKey, type HourlyInvoice, type HourlyOutput, type HourlyShift } from './hourlyTarget';
 import { personCompliance, type ComplianceResult, type ViolationCategory } from './complianceFactor';
 import { EARNED_RULES, attendanceCounts, credibleAverage, doctorTargetsFor, earnedDoctorAxes, earnedIncentive, hoursFactorFor, type EarnedIncentive } from './earnedIncentive';
 import { completeRequestCounts, type GroupRequest } from './groupRequests';
@@ -195,7 +194,6 @@ type AxisDraft = Omit<AxisResult, 'label' | 'weight'>;
 /** Approved leave days: paid as worked hours in the v7.1 hours factor (weekly days off are not). */
 const APPROVED_LEAVE = /^(approved_time_off|approved_leave|manager_approved_leave|approved_absence_permission)$/;
 const round = (value: number, digits = 1) => Math.round(value * 10 ** digits) / 10 ** digits;
-const branchKey = (value: string | null | undefined) => normalizeBranchName(value || '') || '';
 const egp = (value: number) => Math.round(value).toLocaleString('ar-EG');
 
 interface PersonFacts {
