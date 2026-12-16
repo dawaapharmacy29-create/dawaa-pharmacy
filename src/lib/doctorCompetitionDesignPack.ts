@@ -139,6 +139,9 @@ export interface PackBranch {
     list_units: number | null;
     late_days: number | null;
     absence_days: number | null;
+    /** Official conversation reviews of the branch doctors, and their average; null when none is official. */
+    conversation_reviews: number | null;
+    conversation_average: number | null;
   };
   daily: PackDay[];
   best_day: PackDay | null;
@@ -452,12 +455,17 @@ function buildBranch(
     ...star('الأكتر التزامًا بالحضور', bestBy(doctors, (d) => ((d.attendance?.shift_days ?? 0) >= MIN_SHIFTS_FOR_COMMITMENT_STAR ? d.commitment_percent : null)), (d) => `${(d.commitment_percent ?? 0).toLocaleString('ar-EG')}% · ${(d.attendance?.shift_days ?? 0).toLocaleString('ar-EG')} شيفت`),
   ];
 
+  const reviewed = doctors.filter((d) => d.review_average !== null && (d.review_count ?? 0) > 0);
+  const reviewCount = reviewed.reduce((total, d) => total + (d.review_count ?? 0), 0);
+  const reviewTotal = reviewed.reduce((total, d) => total + (d.review_average ?? 0) * (d.review_count ?? 0), 0);
+
   const notes: string[] = [];
   if (!totalInvoices) notes.push('مفيش فواتير مرفوعة للفرع ده في الفترة دي.');
   if (!metrics) {
     notes.push('تعذر تحميل نقاط المسابقة والتقييمات واللستة، فمش موجودة في الملف.');
   } else {
-    if (!metrics.reviews) notes.push('مفيش تقييمات محادثات متاحة للفترة دي.');
+    // Automatic analyses nobody approved are not official, so a branch can have none while others do.
+    if (!metrics.reviews || (doctors.length > 0 && !reviewed.length)) notes.push('مفيش تقييمات محادثات معتمدة للفترة دي، فمتكتبش رقم محادثات في التصميم.');
     if (!metrics.items) notes.push('حوافز اللستة والرواكد مش متاحة للفترة دي.');
   }
   if (followupRows === null) notes.push('تعذر تحميل طلبات المتابعة، فمش موجودة في الملف.');
@@ -494,6 +502,8 @@ function buildBranch(
       list_units: scorecard ? round(doctors.reduce((total, d) => total + (d.list_units ?? 0), 0)) : null,
       late_days: scorecard?.attendance ? doctors.reduce((total, d) => total + (d.attendance?.late_days ?? 0), 0) : null,
       absence_days: scorecard?.attendance ? doctors.reduce((total, d) => total + (d.attendance?.absence_days ?? 0), 0) : null,
+      conversation_reviews: reviewCount || null,
+      conversation_average: reviewCount ? round(reviewTotal / reviewCount, 1) : null,
     },
     daily,
     best_day: bestBy(daily, (day) => day.sales),
@@ -586,6 +596,9 @@ function doctorDetails(doctor: PackDoctor): string {
     const target = doctor.followup_target ? ` من ${doctor.followup_target.toLocaleString('ar-EG')}` : '';
     parts.push(`متابعات ${doctor.followup_requests.toLocaleString('ar-EG')}${target}`);
   }
+  if (doctor.review_average !== null && doctor.review_count) {
+    parts.push(`محادثات ${doctor.review_average.toLocaleString('ar-EG')} من ١٠٠ (${doctor.review_count.toLocaleString('ar-EG')} تقييم)`);
+  }
   if (doctor.customer_requests !== null) parts.push(`طلبات عملاء ${doctor.customer_requests.toLocaleString('ar-EG')}`);
   if (doctor.attendance && doctor.commitment_percent !== null) {
     parts.push(`التزام ${doctor.commitment_percent.toLocaleString('ar-EG')}% (${doctor.attendance.late_days.toLocaleString('ar-EG')} تأخير من ${doctor.attendance.shift_days.toLocaleString('ar-EG')} شيفت)`);
@@ -641,6 +654,9 @@ export function buildBranchMessage(pack: DesignPack, branch: PackBranch): string
     const target = pack.mode === 'cycle' ? ` من ${totals.followup_requests_target.toLocaleString('ar-EG')}` : '';
     lines.push(`📝 طلبات المتابعة ${FOLLOWUP_LABEL[pack.mode]}: ${totals.followup_requests.toLocaleString('ar-EG')}${target}`);
   }
+  if (totals.conversation_average !== null) {
+    lines.push(`💬 تقييم المحادثات: ${totals.conversation_average.toLocaleString('ar-EG')} من ١٠٠ (${(totals.conversation_reviews ?? 0).toLocaleString('ar-EG')} تقييم)`);
+  }
   if (branch.peak_hour) lines.push(`⏰ ساعة الذروة: ${branch.peak_hour.label}`);
   if (branch.best_day) lines.push(`🔥 أقوى يوم: ${branch.best_day.weekday} ${branch.best_day.date} — ${money(branch.best_day.sales)}`);
   if (branch.target_pace) lines.push(...targetLines(branch.target_pace));
@@ -678,14 +694,23 @@ export function buildBranchMessage(pack: DesignPack, branch: PackBranch): string
 export function buildPackMessage(pack: DesignPack): string {
   const body = pack.branches.map((branch) => buildBranchMessage(pack, branch)).join('\n\n━━━━━━━━━━\n\n');
   const lines = [
-    `صمملي من الملف ده تصميم ${pack.mode === 'cycle' ? 'مبسط وجميل' : 'قوي'} لكل فرع لمسابقة ${pack.mode_label}.`,
+    `صمملي من الملف ده تصميم ${pack.mode === 'cycle' ? 'جميل وواضح' : 'قوي'} لكل فرع لمسابقة ${pack.mode_label}.`,
   ];
   if (pack.mode === 'cycle') {
     const pace = pack.branches.some((branch) => branch.target_pace)
       ? '، ومبيعات الفرع من التارجت والمتوقع آخر الشهر'
       : '';
+    const shown = pack.branches.flatMap((branch) => branch.doctors);
+    // Only figures somebody has are asked for, so a missing source is not drawn as an empty column.
+    const columns = [
+      'المبيعات',
+      ...(shown.some((doctor) => doctor.followup_requests !== null) ? ['المتابعات وهدفها'] : []),
+      ...(shown.some((doctor) => doctor.review_average !== null) ? ['تقييم المحادثات'] : []),
+      ...(shown.some((doctor) => doctor.commitment_percent !== null) ? ['الالتزام بالمواعيد'] : []),
+      'النقط',
+    ].join('، ');
     lines.push(
-      `التصميم فيه بس: نجم الشهر، وترتيب الدكاترة${pace}. باقي التفاصيل اكتبهالي في رسالة أبعتها مع الصورة.`
+      `التصميم فيه: نجم الشهر وأرقامه، وجدول بكل الدكاترة فيه: ${columns}${pace}. باقي التفاصيل اكتبهالي في رسالة أبعتها مع الصورة.`
     );
   }
   // A design tends to keep only the leaders and stars, so the request names how many doctors it must show.
