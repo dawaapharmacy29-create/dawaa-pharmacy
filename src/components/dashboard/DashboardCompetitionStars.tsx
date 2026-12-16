@@ -147,10 +147,10 @@ export function DashboardCompetitionStars({ branch }: { branch: string | null })
 
 function BranchCompetition({ branch, onOpen }: { branch: PackBranch; onOpen: () => void }) {
   const stars = new Map(branch.stars.map((star) => [star.title, star]));
-  const top = branch.doctors
+  // Every doctor of the branch, so nobody with points looks missing from the competition.
+  const ranked = branch.doctors
     .filter((doctor) => doctor.competition_points !== null)
-    .sort((a, b) => a.rank - b.rank)
-    .slice(0, 5);
+    .sort((a, b) => a.rank - b.rank);
   return (
     <section>
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
@@ -184,9 +184,9 @@ function BranchCompetition({ branch, onOpen }: { branch: PackBranch; onOpen: () 
           );
         })}
       </div>
-      {top.length ? (
+      {ranked.length ? (
         <ol className="mt-2 space-y-1.5">
-          {top.map((doctor) => (
+          {ranked.map((doctor) => (
             <li key={doctor.staff_id || doctor.name}>
               <button
                 type="button"
