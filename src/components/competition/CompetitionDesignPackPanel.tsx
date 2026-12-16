@@ -39,7 +39,7 @@ export default function CompetitionDesignPackPanel(props: {
     setCopied(false);
     setPack(null);
     try {
-      const result = await loadDesignPack({ mode, anchor, branches: branch ? [branch] : branches, branch, userBranch });
+      const result = await loadDesignPack({ mode, anchor, branches: branch ? [branch] : branches, branch, userBranch, includeTargetPace: true });
       if (request === latestRequest.current) setPack(result);
     } catch (loadError) {
       console.error('[CompetitionDesignPack] load failed', loadError);

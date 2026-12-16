@@ -7,6 +7,7 @@ import {
   buildDesignPack,
   buildPackMessage,
   designPackWindows,
+  targetPace,
   type PackFacts,
   type PackMetricsInput,
 } from '../doctorCompetitionDesignPack';
@@ -85,6 +86,70 @@ describe('buildPackMessage', () => {
   });
 });
 
+describe('targetPace', () => {
+  const shamy = {
+    target: 1300000,
+    sales: 743531.17,
+    start: '2026-11-26',
+    end: '2026-12-25',
+    through: '2026-12-15',
+  };
+  const cycleMessage = (pace: ReturnType<typeof targetPace>) =>
+    buildPackMessage(
+      buildDesignPack({
+        mode: 'cycle',
+        windows: designPackWindows('cycle', '2026-11-08'),
+        facts: facts(),
+        metrics: metrics(),
+        eligibleStaffIds: new Set(['s1', 's2']),
+        followupRequests: null,
+        followupTargets: new Map(),
+        targetPaces: pace ? new Map([[branch, pace]]) : undefined,
+        branches: [branch],
+        generatedAt: '2026-11-09T12:00:00Z',
+      })
+    );
+  it('carries the average of the counted days to the end of the cycle', () => {
+    expect(targetPace(shamy)).toMatchObject({
+      elapsed_days: 20,
+      remaining_days: 10,
+      achieved_percent: 57.2,
+      projected_sales: expect.closeTo(1115296.76, 1),
+      projected_percent: 85.8,
+      required_daily: 55646.88,
+    });
+  });
+  it('gives nothing without a target, sales or a counted day', () => {
+    expect(targetPace({ ...shamy, target: 0 })).toBeNull();
+    expect(targetPace({ ...shamy, sales: 0 })).toBeNull();
+    expect(targetPace({ ...shamy, through: '2026-11-25' })).toBeNull();
+  });
+  it('writes the pace in the month message and asks for a clear design', () => {
+    const message = cycleMessage(targetPace(shamy));
+    expect(message).toContain('٧٤٣٬٥٣١ ج من ١٬٣٠٠٬٠٠٠ ج (٥٧%)');
+    expect(message).toContain('١٬١١٥٬٢٩٧ ج (٨٦% من التارجت)');
+    expect(message).toContain('٥٥٬٦٤٧ ج في اليوم');
+    expect(message).toContain('تصميم جميل وواضح');
+  });
+  it('does not project a finished cycle or ask for more after the target is met', () => {
+    const message = cycleMessage(targetPace({ ...shamy, sales: 1400000, through: '2026-12-25' }));
+    expect(message).toContain('التارجت اتحقق');
+    expect(message).not.toContain('بنفس المعدل');
+    expect(message).not.toContain('محتاجين');
+  });
+  it('asks for the columns that have figures only', () => {
+    const message = cycleMessage(null);
+    const request = message.slice(message.indexOf('صمملي'));
+    expect(request).toContain('فيه: المبيعات، تقييم المحادثات، النقط');
+    expect(request).not.toContain('الالتزام');
+    expect(message).toContain('💬 تقييم المحادثات: ٩٠ من ١٠٠ (٤ تقييم)');
+    expect(message).toContain('محادثات ٩٠ من ١٠٠ (٤ تقييم)');
+  });
+  it('leaves the target out when it is unavailable', () => {
+    expect(cycleMessage(null)).not.toContain('التارجت');
+  });
+});
+
 describe('buildDesignPack', () => {
   it('totals the branch and compares it with the previous day', () => {
     expect(build().branches[0].totals).toMatchObject({ sales: 3000, invoices: 9, average_invoice: 333.33, sales_change_percent: 200 });
@@ -133,6 +198,12 @@ describe('buildDesignPack', () => {
     expect(result.doctors[0].followup_requests).toBeNull();
     expect(result.stars.map((s) => s.title)).not.toContain('بطل طلبات المتابعة');
     expect(result.notes.join(' ')).toContain('طلبات المتابعة');
+  });
+  it('says so when no conversation review of the branch is official', () => {
+    const pack = build({ metrics: metrics({ rows: [], reviews: true }) });
+    expect(pack.branches[0].totals.conversation_average).toBeNull();
+    expect(pack.branches[0].notes.join(' ')).toContain('مفيش تقييمات محادثات معتمدة');
+    expect(buildBranchMessage(pack, pack.branches[0])).not.toContain('💬');
   });
   it('needs five invoices for the average-invoice star', () => {
     expect(build().branches[0].stars.find((s) => s.title === 'أعلى متوسط فاتورة')?.name).toBe('د عمر');

@@ -5,6 +5,7 @@ import {
   type DoctorCompetitionScore,
 } from '@/lib/doctorCompetitionMetrics';
 import { getPharmacyCycleRange } from '@/lib/pharmacy-cycle';
+import { loadSalesAnalyticsSummary } from '@/lib/salesAnalyticsSummaryService';
 import { supabase } from '@/lib/supabase';
 import {
   DEFAULT_BRANCH_REQUEST_TARGET,
@@ -102,7 +103,23 @@ export interface PackDoctor {
 }
 export interface PackStar { title: string; name: string; value: string }
 export interface PackDay { date: string; weekday: string; sales: number; invoices: number; average_invoice: number; top_doctor: string | null }
+/** Where the branch stands against its monthly target, and where the same pace would end. */
+export interface PackTargetPace {
+  target: number;
+  /** Every sale of the branch, as on the home page target; not only the competition's doctors. */
+  sales: number;
+  /** Last day counted. Today is never counted: a running day would lower the pace. */
+  through: string;
+  elapsed_days: number;
+  remaining_days: number;
+  achieved_percent: number;
+  projected_sales: number;
+  projected_percent: number;
+  required_daily: number;
+}
 export interface PackBranch {
+  /** null: not the running cycle, no target saved, or the figures could not be read. */
+  target_pace: PackTargetPace | null;
   branch: string;
   totals: {
     sales: number;
@@ -122,6 +139,9 @@ export interface PackBranch {
     list_units: number | null;
     late_days: number | null;
     absence_days: number | null;
+    /** Official conversation reviews of the branch doctors, and their average; null when none is official. */
+    conversation_reviews: number | null;
+    conversation_average: number | null;
   };
   daily: PackDay[];
   best_day: PackDay | null;
@@ -230,7 +250,7 @@ function buildBranch(
   eligibleStaffIds: Set<string>,
   followupRequests: FollowupRequestCount[] | null,
   followupTarget: number,
-): PackBranch {
+): Omit<PackBranch, 'target_pace'> {
   const belongs = (value: string) => (normalizeBranchName(value) || value) === branch;
   // Same rule as the competition list: a linked seller must be an eligible doctor.
   const sales = facts.sales.filter(
@@ -435,12 +455,17 @@ function buildBranch(
     ...star('الأكتر التزامًا بالحضور', bestBy(doctors, (d) => ((d.attendance?.shift_days ?? 0) >= MIN_SHIFTS_FOR_COMMITMENT_STAR ? d.commitment_percent : null)), (d) => `${(d.commitment_percent ?? 0).toLocaleString('ar-EG')}% · ${(d.attendance?.shift_days ?? 0).toLocaleString('ar-EG')} شيفت`),
   ];
 
+  const reviewed = doctors.filter((d) => d.review_average !== null && (d.review_count ?? 0) > 0);
+  const reviewCount = reviewed.reduce((total, d) => total + (d.review_count ?? 0), 0);
+  const reviewTotal = reviewed.reduce((total, d) => total + (d.review_average ?? 0) * (d.review_count ?? 0), 0);
+
   const notes: string[] = [];
   if (!totalInvoices) notes.push('مفيش فواتير مرفوعة للفرع ده في الفترة دي.');
   if (!metrics) {
     notes.push('تعذر تحميل نقاط المسابقة والتقييمات واللستة، فمش موجودة في الملف.');
   } else {
-    if (!metrics.reviews) notes.push('مفيش تقييمات محادثات متاحة للفترة دي.');
+    // Automatic analyses nobody approved are not official, so a branch can have none while others do.
+    if (!metrics.reviews || (doctors.length > 0 && !reviewed.length)) notes.push('مفيش تقييمات محادثات معتمدة للفترة دي، فمتكتبش رقم محادثات في التصميم.');
     if (!metrics.items) notes.push('حوافز اللستة والرواكد مش متاحة للفترة دي.');
   }
   if (followupRows === null) notes.push('تعذر تحميل طلبات المتابعة، فمش موجودة في الملف.');
@@ -477,6 +502,8 @@ function buildBranch(
       list_units: scorecard ? round(doctors.reduce((total, d) => total + (d.list_units ?? 0), 0)) : null,
       late_days: scorecard?.attendance ? doctors.reduce((total, d) => total + (d.attendance?.late_days ?? 0), 0) : null,
       absence_days: scorecard?.attendance ? doctors.reduce((total, d) => total + (d.attendance?.absence_days ?? 0), 0) : null,
+      conversation_reviews: reviewCount || null,
+      conversation_average: reviewCount ? round(reviewTotal / reviewCount, 1) : null,
     },
     daily,
     best_day: bestBy(daily, (day) => day.sales),
@@ -484,6 +511,31 @@ function buildBranch(
     doctors,
     stars,
     notes,
+  };
+}
+
+export function targetPace(input: {
+  target: number;
+  sales: number;
+  start: string;
+  end: string;
+  through: string;
+}): PackTargetPace | null {
+  const { target, sales, start, end, through } = input;
+  if (!(target > 0) || !(sales > 0) || through < start || through > end) return null;
+  const elapsed = dayDiff(start, through) + 1;
+  const remaining = dayDiff(through, end);
+  const projected = (sales / elapsed) * (elapsed + remaining);
+  return {
+    target,
+    sales: round(sales),
+    through,
+    elapsed_days: elapsed,
+    remaining_days: remaining,
+    achieved_percent: round((sales / target) * 100, 1),
+    projected_sales: round(projected),
+    projected_percent: round((projected / target) * 100, 1),
+    required_daily: remaining > 0 ? round(Math.max(target - sales, 0) / remaining) : 0,
   };
 }
 
@@ -497,6 +549,7 @@ export function buildDesignPack(input: {
   eligibleStaffIds: Set<string>;
   followupRequests: FollowupRequestCount[] | null;
   followupTargets: Map<string, number>;
+  targetPaces?: Map<string, PackTargetPace>;
   branches: readonly string[];
   generatedAt: string;
 }): DesignPack {
@@ -513,7 +566,20 @@ export function buildDesignPack(input: {
     generated_at: generatedAt,
     last_invoice_date: facts.last_sale_date,
     last_import_at: facts.last_import_at,
-    branches: branches.map((branch) => buildBranch(branch, mode, facts, windows, metrics, scorecard, eligibleStaffIds, followupRequests, followupTargets.get(branch) ?? DEFAULT_BRANCH_REQUEST_TARGET)),
+    branches: branches.map((branch) => ({
+      ...buildBranch(
+        branch,
+        mode,
+        facts,
+        windows,
+        metrics,
+        scorecard,
+        eligibleStaffIds,
+        followupRequests,
+        followupTargets.get(branch) ?? DEFAULT_BRANCH_REQUEST_TARGET
+      ),
+      target_pace: input.targetPaces?.get(branch) ?? null,
+    })),
   };
 }
 
@@ -530,11 +596,35 @@ function doctorDetails(doctor: PackDoctor): string {
     const target = doctor.followup_target ? ` من ${doctor.followup_target.toLocaleString('ar-EG')}` : '';
     parts.push(`متابعات ${doctor.followup_requests.toLocaleString('ar-EG')}${target}`);
   }
+  if (doctor.review_average !== null && doctor.review_count) {
+    parts.push(`محادثات ${doctor.review_average.toLocaleString('ar-EG')} من ١٠٠ (${doctor.review_count.toLocaleString('ar-EG')} تقييم)`);
+  }
   if (doctor.customer_requests !== null) parts.push(`طلبات عملاء ${doctor.customer_requests.toLocaleString('ar-EG')}`);
   if (doctor.attendance && doctor.commitment_percent !== null) {
     parts.push(`التزام ${doctor.commitment_percent.toLocaleString('ar-EG')}% (${doctor.attendance.late_days.toLocaleString('ar-EG')} تأخير من ${doctor.attendance.shift_days.toLocaleString('ar-EG')} شيفت)`);
   }
   return parts.join(' | ');
+}
+
+function targetLines(pace: PackTargetPace): string[] {
+  const percent = (value: number) => `${Math.round(value).toLocaleString('ar-EG')}%`;
+  const lines = [
+    '',
+    `🎯 التارجت (لحد ${pace.through})`,
+    `• مبيعات الفرع كلها، مش دكاترة المسابقة بس: ${money(pace.sales)} من ${money(pace.target)} (${percent(pace.achieved_percent)})`,
+  ];
+  if (pace.remaining_days > 0) {
+    lines.push(
+      `• لو كملنا بنفس المعدل هنقفل الشهر على حوالي ${money(pace.projected_sales)} (${percent(pace.projected_percent)} من التارجت) إن شاء الله`
+    );
+  }
+  if (pace.sales >= pace.target) lines.push('• التارجت اتحقق 🎉');
+  else if (pace.remaining_days > 0) {
+    lines.push(
+      `• عشان نقفل التارجت محتاجين ${money(pace.required_daily)} في اليوم (عدد الأيام الباقية: ${pace.remaining_days.toLocaleString('ar-EG')})`
+    );
+  }
+  return lines;
 }
 
 /** The ready-to-send text for one branch. Unavailable figures are left out, never written as 0. */
@@ -564,8 +654,12 @@ export function buildBranchMessage(pack: DesignPack, branch: PackBranch): string
     const target = pack.mode === 'cycle' ? ` من ${totals.followup_requests_target.toLocaleString('ar-EG')}` : '';
     lines.push(`📝 طلبات المتابعة ${FOLLOWUP_LABEL[pack.mode]}: ${totals.followup_requests.toLocaleString('ar-EG')}${target}`);
   }
+  if (totals.conversation_average !== null) {
+    lines.push(`💬 تقييم المحادثات: ${totals.conversation_average.toLocaleString('ar-EG')} من ١٠٠ (${(totals.conversation_reviews ?? 0).toLocaleString('ar-EG')} تقييم)`);
+  }
   if (branch.peak_hour) lines.push(`⏰ ساعة الذروة: ${branch.peak_hour.label}`);
   if (branch.best_day) lines.push(`🔥 أقوى يوم: ${branch.best_day.weekday} ${branch.best_day.date} — ${money(branch.best_day.sales)}`);
+  if (branch.target_pace) lines.push(...targetLines(branch.target_pace));
   if (branch.stars.length) {
     lines.push('', '⭐ النجوم');
     branch.stars.forEach((item) => lines.push(`• ${item.title}: ${item.name} — ${item.value}`));
@@ -599,7 +693,26 @@ export function buildBranchMessage(pack: DesignPack, branch: PackBranch): string
 
 export function buildPackMessage(pack: DesignPack): string {
   const body = pack.branches.map((branch) => buildBranchMessage(pack, branch)).join('\n\n━━━━━━━━━━\n\n');
-  const lines = [`صمملي من الملف ده تصميم قوي لكل فرع لمسابقة ${pack.mode_label}.`];
+  const lines = [
+    `صمملي من الملف ده تصميم ${pack.mode === 'cycle' ? 'جميل وواضح' : 'قوي'} لكل فرع لمسابقة ${pack.mode_label}.`,
+  ];
+  if (pack.mode === 'cycle') {
+    const pace = pack.branches.some((branch) => branch.target_pace)
+      ? '، ومبيعات الفرع من التارجت والمتوقع آخر الشهر'
+      : '';
+    const shown = pack.branches.flatMap((branch) => branch.doctors);
+    // Only figures somebody has are asked for, so a missing source is not drawn as an empty column.
+    const columns = [
+      'المبيعات',
+      ...(shown.some((doctor) => doctor.followup_requests !== null) ? ['المتابعات وهدفها'] : []),
+      ...(shown.some((doctor) => doctor.review_average !== null) ? ['تقييم المحادثات'] : []),
+      ...(shown.some((doctor) => doctor.commitment_percent !== null) ? ['الالتزام بالمواعيد'] : []),
+      'النقط',
+    ].join('، ');
+    lines.push(
+      `التصميم فيه: نجم الشهر وأرقامه، وجدول بكل الدكاترة فيه: ${columns}${pace}. باقي التفاصيل اكتبهالي في رسالة أبعتها مع الصورة.`
+    );
+  }
   // A design tends to keep only the leaders and stars, so the request names how many doctors it must show.
   const counts = pack.branches
     .filter((branch) => branch.doctors.length)
@@ -613,6 +726,51 @@ export function buildPackMessage(pack: DesignPack): string {
   return `${body}\n\n${lines.join('\n')}`;
 }
 
+/** Only the running cycle has a saved target, so any other period gets none. */
+async function loadTargetPaces(
+  period: PackWindow,
+  lastSaleDate: string | null,
+  branch: string | null
+): Promise<Map<string, PackTargetPace>> {
+  const paces = new Map<string, PackTargetPace>();
+  const yesterday = addDays(
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date()),
+    -1
+  );
+  const through = [period.end, yesterday, lastSaleDate ?? yesterday].sort()[0];
+  if (through < period.start) return paces;
+  const [targets, summary] = await Promise.all([
+    supabase.rpc('get_dashboard_branch_targets_v171', { p_branch: branch }),
+    loadSalesAnalyticsSummary(
+      { startDate: period.start, endDate: through, branch: branch ?? undefined },
+      false,
+      { includeCustomerCards: false }
+    ),
+  ]);
+  if (targets.error) throw targets.error;
+  const sales = new Map(summary.branchRows.map((row) => [row.branch, row.netSales]));
+  (
+    (targets.data || []) as {
+      branch: string;
+      cycle_start: string;
+      cycle_end: string;
+      target_amount: number | string;
+    }[]
+  )
+    .filter((row) => row.cycle_start === period.start)
+    .forEach((row) => {
+      const pace = targetPace({
+        target: Number(row.target_amount),
+        sales: sales.get(row.branch) ?? 0,
+        start: row.cycle_start,
+        end: row.cycle_end,
+        through,
+      });
+      if (pace) paces.set(row.branch, pace);
+    });
+  return paces;
+}
+
 export async function loadDesignPack(params: {
   mode: DesignPackMode;
   anchor: string;
@@ -620,6 +778,8 @@ export async function loadDesignPack(params: {
   /** The one branch asked for, or null for all of them. */
   branch: string | null;
   userBranch?: string | null;
+  /** Only the message shows the target; other readers of the pack skip its extra reads. */
+  includeTargetPace?: boolean;
 }): Promise<DesignPack> {
   const windows = designPackWindows(params.mode, params.anchor);
   const start = windows.previous.start < windows.series.start ? windows.previous.start : windows.series.start;
@@ -645,10 +805,22 @@ export async function loadDesignPack(params: {
   if (factsResult.error) throw factsResult.error;
   if (eligibleResult.error) throw eligibleResult.error;
 
+  const packFacts = factsResult.data as PackFacts;
+  const targetPaces =
+    params.includeTargetPace && params.mode === 'cycle'
+      ? await loadTargetPaces(windows.current, packFacts.last_sale_date, params.branch).catch(
+          (error) => {
+            console.error('[DesignPack] target pace unavailable', error);
+            return undefined;
+          }
+        )
+      : undefined;
+
   return buildDesignPack({
     mode: params.mode,
     windows,
-    facts: factsResult.data as PackFacts,
+    facts: packFacts,
+    targetPaces,
     metrics: metricsResult
       ? {
           rows: metricsResult.rows,
