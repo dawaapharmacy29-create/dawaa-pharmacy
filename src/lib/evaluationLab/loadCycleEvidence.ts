@@ -7,6 +7,7 @@ import { cairoDateBoundaryIso } from '@/lib/time/cairoDateBoundary';
 import type { BrainRequest, LabEvidence } from './buildCycleScores';
 import { selectInvoiceCycleWindow } from '@/lib/readModels/invoiceRecordReadModel';
 import { invoiceShiftOf, isInternalCustomerCode } from './catalog';
+import { EARNED_RULES } from './earnedIncentive';
 import { expectedInventoryWeeks, type InventoryItemEvidence, type InventorySessionEvidence } from './inventoryAccuracy';
 import { FULFILLMENT_WINDOW_DAYS, matchRequestFulfillment, type FulfillmentItem, type FulfillmentResult } from './requestFulfillment';
 import type { ViolationCategory } from './complianceFactor';
@@ -342,6 +343,19 @@ async function loadReviewSamples(cycle: LabCycle): Promise<{ scores: LabEvidence
   return { scores, targets };
 }
 
+/** Every conversation each doctor handled himself in the cycle; undefined for cycles before the rule, null when unreadable. */
+async function loadOwnConversations(cycle: LabCycle): Promise<LabEvidence['ownConversations']> {
+  if (cycle.start < EARNED_RULES.ownConversationsFrom) return undefined;
+  return supabase.rpc('get_evaluation_own_conversation_scores_v1', { p_cycle_start: cycle.start })
+    .then(({ data, error }) => (error ? null : ((data || []) as Row[]).map((row) => ({
+      staffId: text(row.staff_id),
+      reviews: num(row.reviews),
+      human: num(row.human_reviews),
+      awaiting: num(row.awaiting),
+      average: row.average == null ? null : num(row.average),
+    }))), () => null);
+}
+
 /** Customer requests posted in the branches' WhatsApp groups during the cycle; null when unreadable. */
 async function loadGroupRequests(cycle: LabCycle): Promise<LabEvidence['groupRequests']> {
   const last = new Date(`${cycle.endExclusive}T12:00:00Z`);
@@ -486,6 +500,7 @@ export async function loadCycleEvidence(cycle: LabCycle, options: { actorId?: st
     loadFollowupRequests(cycle),
     loadGroupRequests(cycle),
     loadReviewSamples(cycle),
+    loadOwnConversations(cycle),
   ]);
   // The invoice items behind fulfilment need only the requests, so they start as soon as those arrive.
   const requestsLoad = pages(() => supabase.from('customer_requests')
@@ -513,7 +528,7 @@ export async function loadCycleEvidence(cycle: LabCycle, options: { actorId?: st
     if (probe.error) throw new Error(`${label}: ${probe.error.message}`);
   }
 
-  const [fulfillment, teamEvaluations, [brainRequests, previous, purchaseInvoices, inventoryCounts, violations, followups, groupRequests, reviewSamples]] = await Promise.all([
+  const [fulfillment, teamEvaluations, [brainRequests, previous, purchaseInvoices, inventoryCounts, violations, followups, groupRequests, reviewSamples, ownConversations]] = await Promise.all([
     fulfillmentLoad,
     loadTeamEvaluations(cycle, options.actorId || null, [...new Set(targetRows.map((row) => text(row.branch_name)).filter(Boolean))]),
     independent,
@@ -607,6 +622,7 @@ export async function loadCycleEvidence(cycle: LabCycle, options: { actorId?: st
     followupTargets: followups.targets,
     groupRequests,
     reviewScores: reviewSamples.scores,
+    ownConversations,
     cycleTargets: reviewSamples.targets,
     // Purchases come only from the ePlus upload (purchase_invoices). The old Base44 copy was retired 2026-12-09
     // and its read timed out on every lab load, so it is no longer a fallback.

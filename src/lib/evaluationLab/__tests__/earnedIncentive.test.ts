@@ -57,6 +57,15 @@ describe('v7.1 fair targets and weekly samples', () => {
     expect(score({ sampledConversations: { reviewed: 3, missing: 2, average: 90 } }, 'conversation_quality')?.status).toBe('not_measurable');
     expect(score({ sampledConversations: null }, 'conversation_quality')?.status).toBe('not_measurable');
   });
+  it('from 26/11 all the doctor own conversations win over the sample, with the monthly minimum', () => {
+    const own = (reviews: number, average: number | null) => ({ reviews, human: 0, awaiting: 4, average });
+    const sampledConversations = { reviewed: 6, missing: 0, average: 70 };
+    expect(score({ minReviews: 20, sampledConversations, ownConversations: own(57, 85) }, 'conversation_quality')?.score).toBe(75);
+    expect(score({ minReviews: 20, sampledConversations, ownConversations: own(14, 87) }, 'conversation_quality')?.status).toBe('not_measurable');
+    expect(score({ minReviews: 20, sampledConversations, ownConversations: null }, 'conversation_quality')?.status).toBe('not_measurable');
+    // An earlier cycle has no own conversations: the sample still decides.
+    expect(score({ minReviews: 20, sampledConversations: { reviewed: 6, missing: 0, average: 80 } }, 'conversation_quality')?.score).toBe(50);
+  });
   it('the invoice camera review maps 50 → 0 and 90+ → full, and needs 6 reviews', () => {
     expect(score({ invoiceReview: { reviewed: 6, average: 70 } }, 'invoice_review')?.score).toBe(50);
     expect(score({ invoiceReview: { reviewed: 6, average: 95 } }, 'invoice_review')?.score).toBe(100);

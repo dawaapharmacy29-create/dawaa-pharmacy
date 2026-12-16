@@ -345,12 +345,13 @@ const V70: Record<LabFamily, LabAxisDefinition[]> = {
 // Follow-ups and complete requests: the branch's monthly target (evaluation_branch_cycle_targets_v1) split by
 // the customers who came in the doctor's hours. Average invoice: the previous cycle's average in his hours,
 // raised by the branch's growth (√ of target ÷ last cycle, at most +15%). Conversations: the weekly random
-// sample (a chat not uploaded in 2 days scores 0). Invoice camera review: 2–3 random cash invoices a week.
+// sample (a chat not uploaded in 2 days scores 0); from the 26/11 cycle, all the doctor's own conversations
+// instead, at least 30 a month (owner 2026-12-16). Invoice camera review: 2–3 random cash invoices a week.
 const V71: Record<LabFamily, LabAxisDefinition[]> = {
   ...V70,
   doctor: [
     { key: 'followup_requests', label: 'طلبات المتابعة (نصيبه حسب العملاء في ساعاته)', weight: 30 },
-    { key: 'conversation_quality', label: 'المحادثات (العينة الأسبوعية، 90+ = كاملة)', weight: 25 },
+    { key: 'conversation_quality', label: 'المحادثات (كل محادثاته، متوسط 90+ = كاملة)', weight: 25 },
     { key: 'invoice_review', label: 'مراجعة جودة البيع (90+ = كاملة)', weight: 15 },
     { key: 'complete_requests', label: 'طلبات العملاء الكاملة (نصيبه حسب العملاء في ساعاته)', weight: 15 },
     { key: 'avg_invoice_target', label: 'متوسط الفاتورة مقابل تارجت ساعاته', weight: 15 },

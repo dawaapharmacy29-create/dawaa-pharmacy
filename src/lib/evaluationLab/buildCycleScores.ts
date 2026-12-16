@@ -93,6 +93,8 @@ export interface LabEvidence {
   groupRequests?: GroupRequest[] | null;
   /** v7.1: weekly random review results per seller in this cycle (null when unreadable). */
   reviewScores?: Array<{ staffId: string; invoiceReviews: number; invoiceAvg: number | null; conversationReviews: number; conversationMissing: number; conversationAvg: number | null }> | null;
+  /** From 26/11/2026: each doctor's own conversations in the cycle (undefined for earlier cycles; null when unreadable). */
+  ownConversations?: Array<{ staffId: string; reviews: number; human: number; awaiting: number; average: number | null }> | null;
   /** v7.1: the owner-approved monthly branch targets for follow-ups and complete requests. */
   cycleTargets?: Array<{ branch: string; cycleStart: string; followups: number | null; requests: number | null }> | null;
   /** Sources with no rows in the cycle (followups, assistant_checklist, delivery_ratings): shown as dormant. */
@@ -688,6 +690,8 @@ function earnedAxesFor(
         avgInvoiceTarget: fairOwn.avgInvoiceTarget, avgInvoiceNote: fairOwn.avgNote,
         sampledConversations: sample === undefined ? undefined : sample === null ? null
           : { reviewed: sample.conversationReviews, missing: sample.conversationMissing, average: sample.conversationAvg },
+        ownConversations: evidence.ownConversations === undefined ? undefined : evidence.ownConversations === null ? null
+          : evidence.ownConversations.find((row) => row.staffId === id) || { reviews: 0, human: 0, awaiting: 0, average: null },
         invoiceReview: sample === undefined ? undefined : sample === null ? null : { reviewed: sample.invoiceReviews, average: sample.invoiceAvg },
         minSampleReviews: minSample,
       } : {}),

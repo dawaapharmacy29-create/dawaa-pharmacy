@@ -56,6 +56,8 @@ export const EARNED_RULES = {
   followupTargetByCycle: { '2026-10-26': 700 } as Readonly<Record<string, number>>,
   /** v7.0: official conversation reviews a doctor needs in a full cycle for the item to count. */
   minConversationReviews: 30,
+  /** From this cycle the conversation item reads all the doctor's own conversations, not the weekly sample (owner 2026-12-16). */
+  ownConversationsFrom: '2026-11-26',
   /** Complete customer requests (customer number + item, not cancelled) for the full item. */
   completeRequestsTarget: 20,
   /** Late (>15 min) or early-leave days allowed; each day after costs an eighth, ten or more lose it all. */
@@ -208,6 +210,8 @@ export interface EarnedDoctorInput {
   avgInvoiceNote?: string;
   /** v7.1: the weekly conversation sample (undefined before v7.1; null when unreadable). */
   sampledConversations?: { reviewed: number; missing: number; average: number | null } | null;
+  /** From 26/11/2026: every conversation the doctor handled himself (undefined before; null when unreadable). Wins over the sample. */
+  ownConversations?: { reviews: number; human: number; awaiting: number; average: number | null } | null;
   /** v7.1: the weekly invoice camera review (undefined before v7.1; null when unreadable). */
   invoiceReview?: { reviewed: number; average: number | null } | null;
   minSampleReviews?: number;
@@ -253,7 +257,19 @@ export function earnedDoctorAxes(input: EarnedDoctorInput): AxisDraft[] {
 
   // Conversations: official reviews, 70 → 0, 90+ → full.
   const minSample = input.minSampleReviews ?? EARNED_RULES.minSampleReviews;
-  if (input.sampledConversations !== undefined) {
+  if (input.ownConversations !== undefined) {
+    const own = input.ownConversations;
+    const waiting = own?.awaiting ? ` · ${ar(own.awaiting)} مستنية مراجعة ومش محسوبة` : '';
+    if (!own) {
+      out.push(notMeasurable('conversation_quality', 'تقييم المحادثات مش متاح للقراءة من الجلسة دي'));
+    } else if (own.reviews < input.minReviews || own.average === null) {
+      out.push(notMeasurable('conversation_quality', `${ar(own.reviews)} محادثة متقيّمة بس (الحد ${ar(input.minReviews)})${waiting}`));
+    } else {
+      out.push(measured('conversation_quality', round(own.average),
+        clamp100(((own.average - EARNED_RULES.conversationFloor) / (EARNED_RULES.conversationFull - EARNED_RULES.conversationFloor)) * 100),
+        `${ar(own.reviews)} محادثة اتكلم فيها بنفسه${own.human ? ` (${ar(own.human)} اتراجعت يدوي)` : ''} · متوسط ${round(own.average)}/100 · ${EARNED_RULES.conversationFull} أو أكتر = كاملة${waiting}`));
+    }
+  } else if (input.sampledConversations !== undefined) {
     // v7.1: the weekly random sample; a chat not uploaded by its deadline counts 0.
     const sample = input.sampledConversations;
     if (!sample) {
