@@ -9,7 +9,13 @@ import {
 } from './pharmacyProducts/pharmacyProductResolverV2';
 import { normalizePharmacyText } from './pharmacyProducts/pharmacyNormalization';
 
-const catalogCache = new WeakMap<object, Promise<PharmacyProductIndex>>();
+// Reading the whole catalog costs ~13 database pages, so one client reuses it for a short while.
+// The limit keeps a long-lived server instance from missing newly synced products or prices.
+export const PRODUCT_CATALOG_TTL_MS = 10 * 60 * 1000;
+const catalogCache = new WeakMap<
+  object,
+  { promise: Promise<PharmacyProductIndex>; loadedAt: number }
+>();
 
 async function fetchAllProductRows(supabaseClient: any): Promise<RawProductRow[]> {
   const rows: RawProductRow[] = [];
@@ -48,13 +54,10 @@ export async function fetchPharmacyProductIndex(
   supabaseClient: any,
   options: { forceRefresh?: boolean } = {}
 ): Promise<PharmacyProductIndex> {
-  if (
-    !options.forceRefresh &&
-    supabaseClient &&
-    typeof supabaseClient === 'object' &&
-    catalogCache.has(supabaseClient)
-  ) {
-    return catalogCache.get(supabaseClient)!;
+  const cacheable = Boolean(supabaseClient) && typeof supabaseClient === 'object';
+  const cached = cacheable ? catalogCache.get(supabaseClient) : undefined;
+  if (!options.forceRefresh && cached && Date.now() - cached.loadedAt < PRODUCT_CATALOG_TTL_MS) {
+    return cached.promise;
   }
 
   const promise = (async () => {
@@ -66,14 +69,12 @@ export async function fetchPharmacyProductIndex(
     return buildPharmacyProductIndex(catalog);
   })();
 
-  if (supabaseClient && typeof supabaseClient === 'object') {
-    catalogCache.set(supabaseClient, promise);
-  }
+  if (cacheable) catalogCache.set(supabaseClient, { promise, loadedAt: Date.now() });
 
   try {
     return await promise;
   } catch (error) {
-    if (supabaseClient && typeof supabaseClient === 'object') {
+    if (cacheable && catalogCache.get(supabaseClient)?.promise === promise) {
       catalogCache.delete(supabaseClient);
     }
     throw error;

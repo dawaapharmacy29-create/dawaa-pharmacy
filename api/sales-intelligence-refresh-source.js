@@ -9774,6 +9774,7 @@ function countNormalizedNames(rows) {
 }
 
 // src/lib/salesIntelligence/pharmacyProductCatalogRepository.ts
+var PRODUCT_CATALOG_TTL_MS = 10 * 60 * 1e3;
 var catalogCache = /* @__PURE__ */ new WeakMap();
 async function fetchAllProductRows(supabaseClient) {
   const rows = [];
@@ -9798,8 +9799,10 @@ async function fetchAllProductRows(supabaseClient) {
   return rows;
 }
 async function fetchPharmacyProductIndex(supabaseClient, options = {}) {
-  if (!options.forceRefresh && supabaseClient && typeof supabaseClient === "object" && catalogCache.has(supabaseClient)) {
-    return catalogCache.get(supabaseClient);
+  const cacheable = Boolean(supabaseClient) && typeof supabaseClient === "object";
+  const cached = cacheable ? catalogCache.get(supabaseClient) : void 0;
+  if (!options.forceRefresh && cached && Date.now() - cached.loadedAt < PRODUCT_CATALOG_TTL_MS) {
+    return cached.promise;
   }
   const promise = (async () => {
     const rows = await fetchAllProductRows(supabaseClient);
@@ -9809,13 +9812,11 @@ async function fetchPharmacyProductIndex(supabaseClient, options = {}) {
     );
     return buildPharmacyProductIndex(catalog);
   })();
-  if (supabaseClient && typeof supabaseClient === "object") {
-    catalogCache.set(supabaseClient, promise);
-  }
+  if (cacheable) catalogCache.set(supabaseClient, { promise, loadedAt: Date.now() });
   try {
     return await promise;
   } catch (error) {
-    if (supabaseClient && typeof supabaseClient === "object") {
+    if (cacheable && catalogCache.get(supabaseClient)?.promise === promise) {
       catalogCache.delete(supabaseClient);
     }
     throw error;
@@ -17019,6 +17020,19 @@ function json(res, status, body) {
   res.status(status).setHeader("Content-Type", "application/json; charset=utf-8");
   res.end(JSON.stringify(body));
 }
+var sharedService = null;
+function createServiceClient(url, serviceRoleKey) {
+  return createClient2(url, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false }
+  });
+}
+function getServiceClient(url, serviceRoleKey) {
+  const key = `${url}|${serviceRoleKey}`;
+  if (sharedService?.key !== key) {
+    sharedService = { key, client: createServiceClient(url, serviceRoleKey) };
+  }
+  return sharedService.client;
+}
 async function handler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
@@ -17035,9 +17049,7 @@ async function handler(req, res) {
   const authHeader = String(req.headers.authorization || "");
   const token2 = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
   if (!token2) return json(res, 401, { error: "missing_user_token" });
-  const service = createClient2(supabaseUrl2, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
+  const service = getServiceClient(supabaseUrl2, serviceRoleKey);
   const tokenHash = createHash("sha256").update(token2).digest("hex");
   const { data: loginSession, error: sessionLookupError } = await service.from("staff_login_sessions").select("id,staff_account_id,expires_at,revoked_at").eq("token_hash", tokenHash).maybeSingle();
   if (sessionLookupError) return json(res, 500, { error: "staff_session_lookup_failed" });

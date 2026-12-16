@@ -21,6 +21,24 @@ function json(res: any, status: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
+// One service client per warm instance: it carries no actor state, and the product catalog cache is
+// keyed by client, so a new client per request re-read the whole catalog for every conversation.
+let sharedService: { key: string; client: ReturnType<typeof createServiceClient> } | null = null;
+
+function createServiceClient(url: string, serviceRoleKey: string) {
+  return createClient(url, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+function getServiceClient(url: string, serviceRoleKey: string) {
+  const key = `${url}|${serviceRoleKey}`;
+  if (sharedService?.key !== key) {
+    sharedService = { key, client: createServiceClient(url, serviceRoleKey) };
+  }
+  return sharedService!.client;
+}
+
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -41,9 +59,7 @@ export default async function handler(req: any, res: any) {
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   if (!token) return json(res, 401, { error: 'missing_user_token' });
 
-  const service = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const service = getServiceClient(supabaseUrl, serviceRoleKey);
 
   const tokenHash = createHash('sha256').update(token).digest('hex');
   const { data: loginSession, error: sessionLookupError } = await service
