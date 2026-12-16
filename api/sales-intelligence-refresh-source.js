@@ -573,9 +573,9 @@ function inferPharmacySender(messages) {
   for (const sender of senders) {
     const owned = nonSystem.filter((m) => m.sender === sender);
     let score = 0;
-    for (const message of owned) {
-      if (STAFF_INTRO_PATTERNS.some((rx) => rx.test(message.text))) score += 8;
-      if (PHARMACY_TEXT_RX.test(message.text)) score += 2;
+    for (const message2 of owned) {
+      if (STAFF_INTRO_PATTERNS.some((rx) => rx.test(message2.text))) score += 8;
+      if (PHARMACY_TEXT_RX.test(message2.text)) score += 2;
     }
     if (!best || score > best.score) best = { sender, score };
   }
@@ -583,7 +583,7 @@ function inferPharmacySender(messages) {
 }
 function finalizeDirections(messages) {
   const humans = messages.filter(
-    (message) => message.kind !== "system" && message.direction !== "system"
+    (message2) => message2.kind !== "system" && message2.direction !== "system"
   );
   if (!humans.some((m) => m.direction === "outbound")) {
     const pharmacySender = inferPharmacySender(humans);
@@ -819,9 +819,9 @@ function rebaseTextTimelineToTrustedStart(messages, trustedConversationStartedAt
   if (Number.isNaN(trusted.getTime())) return messages;
   const delta = trusted.getTime() - messages[0].timestamp.getTime();
   if (!Number.isFinite(delta) || delta === 0) return messages;
-  return messages.map((message, index) => {
-    const timestamp = new Date(message.timestamp.getTime() + delta);
-    return { ...message, timestamp, id: messageId(index, timestamp, message.sender) };
+  return messages.map((message2, index) => {
+    const timestamp = new Date(message2.timestamp.getTime() + delta);
+    return { ...message2, timestamp, id: messageId(index, timestamp, message2.sender) };
   });
 }
 function parseWhatsAppExport(text6, options = {}) {
@@ -830,8 +830,8 @@ function parseWhatsAppExport(text6, options = {}) {
   }
   return rebaseTextTimelineToTrustedStart(parseTextExport(text6), options.trustedConversationStartedAt);
 }
-function isCustomerServiceIntroduction(message) {
-  return Boolean(extractIntroducedStaffName(message)) && /من\s+خدمة\s*(?:ال)?عملاء/u.test(message.text);
+function isCustomerServiceIntroduction(message2) {
+  return Boolean(extractIntroducedStaffName(message2)) && /من\s+خدمة\s*(?:ال)?عملاء/u.test(message2.text);
 }
 var STAFF_INTRO_TAIL_RX = /(?:^|\s)(?:[اأإ]?قدر|[اأ]ساعد|نقدر|نساعد|[اإ]زا[يى]|تحت\s+[اأ]مر|(?:في|فى|ف)\s+خدم[ةه]|يسعدن[يى]|من\s+(?:فرع|خدم[ةه]|صيدليات))(?=\s|[؟?!.،,]|$)[\s\S]*$/u;
 function cleanIntroducedStaffName(raw) {
@@ -841,10 +841,10 @@ function cleanIntroducedStaffName(raw) {
   if (!words.length || words.length > 3) return null;
   return name;
 }
-function extractIntroducedStaffName(message) {
-  if (message.direction !== "outbound") return null;
+function extractIntroducedStaffName(message2) {
+  if (message2.direction !== "outbound") return null;
   for (const pattern of STAFF_INTRO_PATTERNS) {
-    const match = message.text.match(pattern);
+    const match = message2.text.match(pattern);
     const name = cleanIntroducedStaffName(match?.[1]);
     if (name) return name;
   }
@@ -852,8 +852,8 @@ function extractIntroducedStaffName(message) {
 }
 function extractStaffNames(messages) {
   const names = /* @__PURE__ */ new Set();
-  for (const message of messages.filter((m) => m.direction === "outbound")) {
-    const name = extractIntroducedStaffName(message);
+  for (const message2 of messages.filter((m) => m.direction === "outbound")) {
+    const name = extractIntroducedStaffName(message2);
     if (name) names.add(name);
   }
   return [...names];
@@ -862,8 +862,8 @@ function buildSession(messages, index) {
   const first = messages[0];
   const last = messages[messages.length - 1];
   const mediaKinds = messages.reduce(
-    (acc, message) => {
-      acc[message.kind] = (acc[message.kind] || 0) + 1;
+    (acc, message2) => {
+      acc[message2.kind] = (acc[message2.kind] || 0) + 1;
       return acc;
     },
     {}
@@ -897,14 +897,14 @@ function splitWhatsAppSessions(messages, gapMinutes = 120) {
   const sorted = humans.slice().sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
   const groups = [];
   let current = [];
-  for (const message of sorted) {
+  for (const message2 of sorted) {
     const previous = current[current.length - 1];
-    const gap = previous ? (message.timestamp.getTime() - previous.timestamp.getTime()) / 6e4 : 0;
+    const gap = previous ? (message2.timestamp.getTime() - previous.timestamp.getTime()) / 6e4 : 0;
     if (current.length && gap > gapMinutes) {
       groups.push(current);
       current = [];
     }
-    current.push(message);
+    current.push(message2);
   }
   if (current.length) groups.push(current);
   return groups.map((group, index) => buildSession(group, index));
@@ -1008,16 +1008,16 @@ var ACCEPT_OFFER_RX = /(?:تمام|ماشي|اوك|ok|خلاص|ايوه|ايوا
 var CONSIDERING_RX = /هفكر|أفكر|افكر|هشوف\s*و?\s*(?:أرد|ارد|أقولك|اقولك)|هرد\s*عليك|هقولك|هبلغك|هستشير|هسأل\s*(?:الدكتور|دكتور)|بعدين\s*(?:أقولك|اقولك|أرد|ارد)/i;
 var PRODUCT_REFERENCE_RX = /(?<![\p{L}\p{N}])(?:ده|دي|دول|منه|منها)(?![\p{L}\p{N}])|واحد\s*من\s*(?:ده|دا)|الاتنين|نفس\s*اللي\s*فات|اللي\s*حضرتك\s*قولت?\s*عليه|البديل\s*ده|(?<![\p{L}\p{N}])التاني(?![\p{L}\p{N}])/iu;
 var STAFF_NON_PRODUCT_TEMPLATE_RX = /أهلا\s*وسهلا|نورت(?:نا|ينا)|صيدليات\s*دواء|خدمة\s*التوصيل|على\s*مدار\s*24\s*ساعة|مع\s*حضرتك|تحت\s*أمر\s*حضرتك|تشرفنا\s*بخدمت/i;
-function isPlausibleStaffProductOffer(message) {
-  if (message.role !== "staff" || !message.isMeaningful) return false;
-  const text6 = message.text.trim();
+function isPlausibleStaffProductOffer(message2) {
+  if (message2.role !== "staff" || !message2.isMeaningful) return false;
+  const text6 = message2.text.trim();
   if (!text6 || STAFF_NON_PRODUCT_TEMPLATE_RX.test(text6)) return false;
   if (WEAK_IMPLICIT_RX.test(text6) || classifyConfirmationStrength(text6) !== "none") return false;
   return PRICE_RX.test(text6) || /متوفر|موجود|عندنا|بديل|ترشيح|أنسب|افضل|أفضل|سعر|عبوة|علبة|شريط|كبسول|قرص|جل|كريم|شامبو|غسول|سيرم|سيروم|لوشن|spray|cream|gel|shampoo|serum|lotion/i.test(text6) || /[A-Za-z]{3,}/.test(text6);
 }
-function isPlausibleCustomerProductMention(message) {
-  if (message.role !== "customer" || !message.isMeaningful) return false;
-  const text6 = message.text.trim();
+function isPlausibleCustomerProductMention(message2) {
+  if (message2.role !== "customer" || !message2.isMeaningful) return false;
+  const text6 = message2.text.trim();
   if (!text6) return false;
   if (GREETING_ONLY_RX.test(text6) || THANKS_CLOSING_ONLY_RX.test(text6) || ACCEPTANCE_RX.test(text6) || REJECTION_RX.test(text6)) return false;
   const strippedForwarded = text6.replace(/^\s*\[?forwarded\]?\s*/i, "").trim();
@@ -1054,27 +1054,27 @@ var OPERATIONAL_SERVICE_CLOSURE_RX = /(?:الممرض|التمريض|الممر�
 var INDEPENDENT_COMMERCIAL_NEED_RX = new RegExp("(?:\u0639\u0644\u0628(?:\u0629|\u0647|\u062A\u064A\u0646|\u0627\u062A)?|\u0634\u0631\u064A\u0637|\u0631\u0648\u0634\u062A[\u0629\u0647]|\u0623\u0642\u0631\u0627\u0635|\u0627\u0642\u0631\u0627\u0635|\u062D\u0628\u0648\u0628|(?<!\\p{L})(?:\u0627\u0644|\u0648|\u0628)?\u062F\u0648\u0627\u0621?(?!\\p{L})|\u0634\u0631\u0627\u0628|\u0643\u0628\u0633\u0648\u0644|\u0627\u0645\u0628\u0648\u0644|\u0623\u0645\u0628\u0648\u0644|\u0641\u064A\u0627\u0644|\u0643\u0631\u064A\u0645|\u0628\u0643\u0627\u0645|\u0633\u0639\u0631|\u0639\u0646\u062F\u0643\u0645|\u0645\u062A\u0648\u0641\u0631|\u0645\u062A\u0627\u062D)", "iu");
 var EXPLICIT_PRODUCT_OR_PRICE_RX = new RegExp("(?:\u0639\u0644\u0628(?:\u0629|\u0647|\u062A\u064A\u0646|\u0627\u062A)?|\u0634\u0631\u064A\u0637|\u0631\u0648\u0634\u062A[\u0629\u0647]|\u0623\u0642\u0631\u0627\u0635|\u0627\u0642\u0631\u0627\u0635|\u062D\u0628\u0648\u0628|(?<!\\p{L})(?:\u0627\u0644|\u0648|\u0628)?\u062F\u0648\u0627\u0621?(?!\\p{L})|\u0634\u0631\u0627\u0628|\u0643\u0628\u0633\u0648\u0644|\u0627\u0645\u0628\u0648\u0644|\u0623\u0645\u0628\u0648\u0644|\u0641\u064A\u0627\u0644|\u0643\u0631\u064A\u0645|\u0628\u0643\u0627\u0645|\u0633\u0639\u0631)", "iu");
 var SERVICE_NEED_REFERENCE_RX = /(?:ممرض|تمريض|كانيولا|بيسرب|تسريب|ييجي|يجي|هيجي|جاي|يوصل|اتأخر|شوفه\s+تاني)/iu;
-function isOperationalServiceRequest(message) {
-  return message.role === "customer" && message.isMeaningful && OPERATIONAL_SERVICE_REQUEST_RX.test(message.text || "");
+function isOperationalServiceRequest(message2) {
+  return message2.role === "customer" && message2.isMeaningful && OPERATIONAL_SERVICE_REQUEST_RX.test(message2.text || "");
 }
-function isOperationalServiceClosure(message) {
-  return message.isMeaningful && OPERATIONAL_SERVICE_CLOSURE_RX.test(message.text || "");
+function isOperationalServiceClosure(message2) {
+  return message2.isMeaningful && OPERATIONAL_SERVICE_CLOSURE_RX.test(message2.text || "");
 }
-function startsIndependentCommercialNeed(message) {
-  return message.role === "customer" && message.isMeaningful && (REQUEST_VERB_RX.test(message.text || "") && !OPERATIONAL_SERVICE_REQUEST_RX.test(message.text || "") || INDEPENDENT_COMMERCIAL_NEED_RX.test(message.text || ""));
+function startsIndependentCommercialNeed(message2) {
+  return message2.role === "customer" && message2.isMeaningful && (REQUEST_VERB_RX.test(message2.text || "") && !OPERATIONAL_SERVICE_REQUEST_RX.test(message2.text || "") || INDEPENDENT_COMMERCIAL_NEED_RX.test(message2.text || ""));
 }
-function startsIndependentCommercialNeedDuringOpenService(message) {
-  if (!startsIndependentCommercialNeed(message)) return false;
-  const text6 = message.text || "";
+function startsIndependentCommercialNeedDuringOpenService(message2) {
+  if (!startsIndependentCommercialNeed(message2)) return false;
+  const text6 = message2.text || "";
   return !SERVICE_NEED_REFERENCE_RX.test(text6) || EXPLICIT_PRODUCT_OR_PRICE_RX.test(text6);
 }
 function isThanksOrClosingOnly(text6) {
   const value = (text6 || "").trim();
   return THANKS_CLOSING_ONLY_RX.test(value) || COURTESY_ONLY_TOKENS_RX.test(value) && THANKS_WORD_RX.test(value);
 }
-function isRequestCandidate(message) {
-  if (message.role !== "customer" || !message.isMeaningful) return false;
-  const text6 = message.text;
+function isRequestCandidate(message2) {
+  if (message2.role !== "customer" || !message2.isMeaningful) return false;
+  const text6 = message2.text;
   if (isGreetingOnly(text6)) return false;
   if (/^(?:لو\s*سمحت(?:ي)?|من\s*فضلك|بعد\s*[إا]ذنك)(?:\s*بس)?[\s؟?!.،]*$/u.test(text6.trim())) return false;
   if (isBareAcknowledgementOnly(text6)) return false;
@@ -1259,7 +1259,7 @@ function extractProductReferenceSignals(messages) {
 function resolveReference(messages, index) {
   const { before } = contextWindowV32(messages, index, 4, 0);
   const candidates = before.filter(
-    (message) => isPlausibleStaffProductOffer(message) || isPlausibleCustomerProductMention(message)
+    (message2) => isPlausibleStaffProductOffer(message2) || isPlausibleCustomerProductMention(message2)
   );
   if (candidates.length === 0) return null;
   if (candidates.length >= 2) {
@@ -1424,27 +1424,27 @@ function extractCustomerTimingRequestsV32(messages) {
   const rows = messages.filter((m) => m.isMeaningful && (m.role === "customer" || m.role === "staff"));
   const results = [];
   for (let index = 0; index < rows.length; index++) {
-    const message = rows[index];
-    if (message.role !== "customer") continue;
-    const direct = classifyCustomerTimingRequestV32(message.text);
+    const message2 = rows[index];
+    if (message2.role !== "customer") continue;
+    const direct = classifyCustomerTimingRequestV32(message2.text);
     if (direct) {
-      results.push({ message, timing: direct, evidenceMessageIds: [message.id] });
+      results.push({ message: message2, timing: direct, evidenceMessageIds: [message2.id] });
       continue;
     }
-    if (!/(?:بس|لما|بعد\s*ما)\s*(?:[تاأن]خلص|[اأ]نتهي|ينتهي)(?![\p{L}])/u.test(message.text)) continue;
+    if (!/(?:بس|لما|بعد\s*ما)\s*(?:[تاأن]خلص|[اأ]نتهي|ينتهي)(?![\p{L}])/u.test(message2.text)) continue;
     let offerIndex = index - 1;
     while (offerIndex >= 0 && rows[offerIndex].role === "customer" && index - offerIndex <= 5) offerIndex--;
     const offer = rows[offerIndex];
-    if (!offer || offer.role !== "staff" || message.timestamp.getTime() - offer.timestamp.getTime() > 5 * 6e4) continue;
+    if (!offer || offer.role !== "staff" || message2.timestamp.getTime() - offer.timestamp.getTime() > 5 * 6e4) continue;
     if (!/(?:تسمح|ممكن|ينفع|[اأ]ذن|فرص[ةه]|وقت).{0,60}(?:[اأ]تصل|[اأ]كلم|نتواصل)/u.test(offer.text)) continue;
     const burst = [];
     for (let next = offerIndex + 1; next < rows.length && next <= offerIndex + 5; next++) {
       const part = rows[next];
-      if (part.role !== "customer" || part.sender !== message.sender || part.timestamp.getTime() - offer.timestamp.getTime() > 5 * 6e4) break;
+      if (part.role !== "customer" || part.sender !== message2.sender || part.timestamp.getTime() - offer.timestamp.getTime() > 5 * 6e4) break;
       burst.push(part);
     }
-    if (!burst.some((part) => part.id === message.id) || burst.some((part) => WHEN_IN_STOCK_RX.test(part.text))) continue;
-    results.push({ message, timing: { when: "unspecified", days: null }, evidenceMessageIds: [offer.id, ...burst.map((part) => part.id)] });
+    if (!burst.some((part) => part.id === message2.id) || burst.some((part) => WHEN_IN_STOCK_RX.test(part.text))) continue;
+    results.push({ message: message2, timing: { when: "unspecified", days: null }, evidenceMessageIds: [offer.id, ...burst.map((part) => part.id)] });
   }
   return results;
 }
@@ -1533,9 +1533,9 @@ function hasPaymentSettlementHandoffText(text6) {
 var OPEN_SERVICE_NEED_MAX_GAP_MS = 12 * 60 * 60 * 1e3;
 function openServiceNeed(current) {
   let open = null;
-  for (const message of current) {
-    if (isOperationalServiceRequest(message)) open = message;
-    else if (open && isOperationalServiceClosure(message)) open = null;
+  for (const message2 of current) {
+    if (isOperationalServiceRequest(message2)) open = message2;
+    else if (open && isOperationalServiceClosure(message2)) open = null;
   }
   return open;
 }
@@ -1557,18 +1557,18 @@ var TOPIC_SHIFT_MARKER_RX = /بالمناسبة|كمان\s*حاجة|سؤال\s*�
 var CUSTOMER_COURTESY_RESPONSE_RX = /^(?:ولا\s*يهمك(?:\s+يا\s+(?:حبيبتي|حبيبي|فندم))?|العفو(?:\s+يا\s+فندم)?|شك(?:را|رًا)(?:\s+على\s+ذوق\s+حضرتك)?|ربنا\s+(?:يكرمك|يخليك)|تسلم(?:ي)?)[!.، ]*$/iu;
 function lastMeaningfulOfRole(current, role) {
   for (let i = current.length - 1; i >= 0; i -= 1) {
-    const message = current[i];
-    if (message.isMeaningful && message.role === role) return message;
+    const message2 = current[i];
+    if (message2.isMeaningful && message2.role === role) return message2;
   }
   return null;
 }
 function currentHasOrderCommitment(current) {
   return current.some(
-    (message) => message.role === "staff" && message.isMeaningful && PRIOR_ORDER_COMMITMENT_RX.test(message.text)
+    (message2) => message2.role === "staff" && message2.isMeaningful && PRIOR_ORDER_COMMITMENT_RX.test(message2.text)
   );
 }
 function currentHasMeaningfulStaff(current) {
-  return current.some((message) => message.role === "staff" && message.isMeaningful);
+  return current.some((message2) => message2.role === "staff" && message2.isMeaningful);
 }
 function hasPendingCustomerNeed(current) {
   const customer = lastMeaningfulOfRole(current, "customer");
@@ -1635,37 +1635,37 @@ function hasStrongSemanticContinuation(current, next, gapMs) {
 }
 function shouldKeepSemanticContinuation(current, next, gapMs) {
   if (current.length && gapMs >= 0 && gapMs <= SEMANTIC_CONTINUATION_MAX_GAP_MS && next.role === "staff" && BRANDED_COURTESY_SIGNATURE_RX.test(next.text) && !isOperationalServiceRequest(next) && !startsIndependentCommercialNeed(next)) return true;
-  if (current.length && gapMs >= 0 && gapMs <= SEMANTIC_CONTINUATION_MAX_GAP_MS && next.role === "customer" && current.some((message) => message.role === "staff" && message.isMeaningful) && isCustomerFulfilmentConfirmationOnly(next.text) && !startsIndependentCommercialNeed(next)) return true;
+  if (current.length && gapMs >= 0 && gapMs <= SEMANTIC_CONTINUATION_MAX_GAP_MS && next.role === "customer" && current.some((message2) => message2.role === "staff" && message2.isMeaningful) && isCustomerFulfilmentConfirmationOnly(next.text) && !startsIndependentCommercialNeed(next)) return true;
   if (hasStrongSemanticContinuation(current, next, gapMs)) return true;
   return gapMs <= INTERACTION_GAP_MS && next.role === "customer" && next.isMeaningful && currentHasOrderCommitment(current) && ADDITIVE_REQUEST_RX.test(next.text);
 }
-function isExplicitCommercialRequest(message) {
-  if (message.role !== "customer" || !message.isMeaningful) return false;
-  return extractRequestSignals([message]).some(
-    (signal) => signal.messageId === message.id && signal.ruleId === "request.explicit_verb"
+function isExplicitCommercialRequest(message2) {
+  if (message2.role !== "customer" || !message2.isMeaningful) return false;
+  return extractRequestSignals([message2]).some(
+    (signal) => signal.messageId === message2.id && signal.ruleId === "request.explicit_verb"
   );
 }
-function normalizeMessage(message, staffNames, customerName) {
-  const isSystemGenerated = message.direction === "system" || message.kind === "system";
-  const isAutomated = !isSystemGenerated && AUTOMATED_REPLY_RX.test(message.text || "");
-  const isEmojiOnly = !isSystemGenerated && isEmojiOnlyText(message.text || "");
-  const hasText = Boolean((message.text || "").trim());
-  const visibleText = (message.text || "").replace(/<[^<>]*\bomitted>|\[(?:voice message|image|video|document|file|sticker)\]/gi, "").trim();
-  const hasVisibleCaption = visibleText !== (message.text || "").trim() && NON_EMOJI_MEANINGFUL_RX.test(visibleText);
-  const isMediaPlaceholder = isPlaceholderOnlyText(message.text) || Boolean(message.mediaPlaceholder) && !hasVisibleCaption;
+function normalizeMessage(message2, staffNames, customerName) {
+  const isSystemGenerated = message2.direction === "system" || message2.kind === "system";
+  const isAutomated = !isSystemGenerated && AUTOMATED_REPLY_RX.test(message2.text || "");
+  const isEmojiOnly = !isSystemGenerated && isEmojiOnlyText(message2.text || "");
+  const hasText = Boolean((message2.text || "").trim());
+  const visibleText = (message2.text || "").replace(/<[^<>]*\bomitted>|\[(?:voice message|image|video|document|file|sticker)\]/gi, "").trim();
+  const hasVisibleCaption = visibleText !== (message2.text || "").trim() && NON_EMOJI_MEANINGFUL_RX.test(visibleText);
+  const isMediaPlaceholder = isPlaceholderOnlyText(message2.text) || Boolean(message2.mediaPlaceholder) && !hasVisibleCaption;
   const hasRealContent = NON_EMOJI_MEANINGFUL_RX.test(visibleText);
   const isMeaningful = hasText && hasRealContent && !isSystemGenerated && !isAutomated && !isEmojiOnly && !isMediaPlaceholder;
   let role = "unknown";
   if (isSystemGenerated) role = "system";
-  else if (message.direction === "outbound" || staffNames.has(message.sender)) role = "staff";
-  else if (message.direction === "inbound") role = "customer";
+  else if (message2.direction === "outbound" || staffNames.has(message2.sender)) role = "staff";
+  else if (message2.direction === "inbound") role = "customer";
   return {
-    id: message.id,
-    timestamp: message.timestamp,
-    direction: message.direction,
+    id: message2.id,
+    timestamp: message2.timestamp,
+    direction: message2.direction,
     role,
-    sender: message.sender,
-    text: message.text || "",
+    sender: message2.sender,
+    text: message2.text || "",
     isSystemGenerated,
     isAutomated,
     isEmojiOnly,
@@ -1675,8 +1675,8 @@ function normalizeMessage(message, staffNames, customerName) {
     requestBurstId: null
   };
 }
-function isServiceMessage(message) {
-  return message.staffFunction === "customer_service" || isCustomerServiceIntroduction(message);
+function isServiceMessage(message2) {
+  return message2.staffFunction === "customer_service" || isCustomerServiceIntroduction(message2);
 }
 function serviceToNewNeedBoundary(current, next) {
   const consultation = (m) => m.role === "customer" && m.isMeaningful && /(?:عايز|عاوز|محتاج|ممكن|عندي).{0,30}(?:استشار[ةه]|سؤال\s*طبي)|(?:ممكن|عايز|عاوز)\s*(?:اسأل|أسأل)\s*(?:ال)?دكتور/u.test(m.text);
@@ -1722,28 +1722,28 @@ function segmentInteractions(messages) {
     continuationEvidence = [];
     sawClosingSinceLastMeaningfulInbound = false;
   };
-  messages.forEach((message, i) => {
+  messages.forEach((message2, i) => {
     const prev = messages[i - 1];
     let longGapContinuation = null;
     if (prev && current.length) {
       const previousMeaningful = [...current].reverse().find((candidate) => candidate.isMeaningful) || prev;
-      const gapMs = message.timestamp.getTime() - previousMeaningful.timestamp.getTime();
-      const semanticContinuation = shouldKeepSemanticContinuation(current, message, gapMs);
+      const gapMs = message2.timestamp.getTime() - previousMeaningful.timestamp.getTime();
+      const semanticContinuation = shouldKeepSemanticContinuation(current, message2, gapMs);
       const fulfilledCurrentOrder = currentHasOrderCommitment(current);
-      const additiveRequest = ADDITIVE_REQUEST_RX.test(message.text);
-      const serviceBoundary = serviceToNewNeedBoundary(current, message);
+      const additiveRequest = ADDITIVE_REQUEST_RX.test(message2.text);
+      const serviceBoundary = serviceToNewNeedBoundary(current, message2);
       const interactionCountBefore = interactions.length;
-      if (gapMs > INTERACTION_GAP_MS && semanticContinuation && message.isMeaningful) {
+      if (gapMs > INTERACTION_GAP_MS && semanticContinuation && message2.isMeaningful) {
         longGapContinuation = {
-          messageId: message.id,
-          reason: continuesOpenServiceNeed(current, message, gapMs) ? "open_service_need_followup" : "semantic_continuation"
+          messageId: message2.id,
+          reason: continuesOpenServiceNeed(current, message2, gapMs) ? "open_service_need_followup" : "semantic_continuation"
         };
       }
       const openService = Boolean(openServiceNeed(current));
-      if (openService && startsIndependentCommercialNeedDuringOpenService(message)) {
+      if (openService && startsIndependentCommercialNeedDuringOpenService(message2)) {
         flush();
         reason = "new_commercial_need";
-      } else if (!openService && isOperationalServiceRequest(message) && current.some((m) => m.role === "customer" && m.isMeaningful && startsIndependentCommercialNeed(m)) && !startsIndependentCommercialNeed(message)) {
+      } else if (!openService && isOperationalServiceRequest(message2) && current.some((m) => m.role === "customer" && m.isMeaningful && startsIndependentCommercialNeed(m)) && !startsIndependentCommercialNeed(message2)) {
         flush();
         reason = "new_service_need";
       } else if (serviceBoundary !== null) {
@@ -1754,47 +1754,47 @@ function segmentInteractions(messages) {
       } else if (gapMs > INTERACTION_GAP_MS && !semanticContinuation) {
         flush();
         reason = "time_gap";
-      } else if (message.role === "customer" && message.isMeaningful && TOPIC_SHIFT_MARKER_RX.test(message.text) && !hasStrongSemanticContinuation(current, message, gapMs)) {
+      } else if (message2.role === "customer" && message2.isMeaningful && TOPIC_SHIFT_MARKER_RX.test(message2.text) && !hasStrongSemanticContinuation(current, message2, gapMs)) {
         flush();
         reason = "topic_shift_marker";
-      } else if (message.role === "customer" && message.isMeaningful && sawClosingSinceLastMeaningfulInbound && !semanticContinuation && !isCustomerCourtesyOrResponseOnly(message.text)) {
+      } else if (message2.role === "customer" && message2.isMeaningful && sawClosingSinceLastMeaningfulInbound && !semanticContinuation && !isCustomerCourtesyOrResponseOnly(message2.text)) {
         flush();
         reason = "reopened_after_closing";
-      } else if (fulfilledCurrentOrder && isExplicitCommercialRequest(message) && !additiveRequest && !semanticContinuation) {
+      } else if (fulfilledCurrentOrder && isExplicitCommercialRequest(message2) && !additiveRequest && !semanticContinuation) {
         flush();
         reason = "new_commercial_need";
       }
       if (longGapContinuation && interactions.length === interactionCountBefore) continuationEvidence.push(longGapContinuation);
     }
-    if (message.role === "staff" && message.isMeaningful && CLOSING_RX.test(message.text)) {
+    if (message2.role === "staff" && message2.isMeaningful && CLOSING_RX.test(message2.text)) {
       sawClosingSinceLastMeaningfulInbound = true;
     }
-    if (message.role === "customer" && message.isMeaningful) {
+    if (message2.role === "customer" && message2.isMeaningful) {
       sawClosingSinceLastMeaningfulInbound = false;
     }
-    current.push(message);
+    current.push(message2);
   });
   flush();
   return interactions;
 }
 function buildConversationUnderstandingV32(session, context = {}) {
   const staffNames = new Set(session.outboundStaffNames || []);
-  const messages = session.messages.slice().sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime()).map((message) => normalizeMessage(message, staffNames, session.customerName));
-  for (const message of messages) {
-    if (message.role === "staff" && context.customerServiceMessageIds?.has(message.id)) message.staffFunction = "customer_service";
+  const messages = session.messages.slice().sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime()).map((message2) => normalizeMessage(message2, staffNames, session.customerName));
+  for (const message2 of messages) {
+    if (message2.role === "staff" && context.customerServiceMessageIds?.has(message2.id)) message2.staffFunction = "customer_service";
   }
   const interactions = segmentInteractions(messages);
   const burstIdByMessageId = computeRequestBurstIds(messages);
-  messages.forEach((message) => {
-    message.requestBurstId = burstIdByMessageId.get(message.id) || null;
+  messages.forEach((message2) => {
+    message2.requestBurstId = burstIdByMessageId.get(message2.id) || null;
   });
   const signals = buildSemanticSignalsV32(messages);
   const participants = [];
   const seen = /* @__PURE__ */ new Set();
-  messages.forEach((message) => {
-    if (seen.has(message.sender)) return;
-    seen.add(message.sender);
-    participants.push({ name: message.sender, role: message.role });
+  messages.forEach((message2) => {
+    if (seen.has(message2.sender)) return;
+    seen.add(message2.sender);
+    participants.push({ name: message2.sender, role: message2.role });
   });
   return {
     version: "whatsapp-conversation-understanding-v32",
@@ -1865,10 +1865,10 @@ function detectPaymentSettlementSignals(messages) {
     let amountIndex = -1;
     let amount = null;
     for (let i = totalQuestionIndex + 1; i < ordered4.length; i += 1) {
-      const message = ordered4[i];
-      if (!withinGap(totalQuestion, message, TOTAL_TO_AMOUNT_MAX_MS)) break;
-      if (message.role !== "staff" || !message.isMeaningful) continue;
-      const parsed = parseCompactAmount(message.text);
+      const message2 = ordered4[i];
+      if (!withinGap(totalQuestion, message2, TOTAL_TO_AMOUNT_MAX_MS)) break;
+      if (message2.role !== "staff" || !message2.isMeaningful) continue;
+      const parsed = parseCompactAmount(message2.text);
       if (parsed != null) {
         amountIndex = i;
         amount = parsed;
@@ -1888,15 +1888,15 @@ function detectPaymentSettlementSignals(messages) {
     let proofIndex = -1;
     let proofKind = "none";
     for (let i = amountIndex + 1; i < ordered4.length; i += 1) {
-      const message = ordered4[i];
-      if (!withinGap(amountMessage, message, AMOUNT_TO_PROOF_MAX_MS)) break;
-      if (message.role !== "customer") continue;
-      if (PAYMENT_TEXT_PROOF_RX.test(message.text)) {
+      const message2 = ordered4[i];
+      if (!withinGap(amountMessage, message2, AMOUNT_TO_PROOF_MAX_MS)) break;
+      if (message2.role !== "customer") continue;
+      if (PAYMENT_TEXT_PROOF_RX.test(message2.text)) {
         proofIndex = i;
-        proofKind = PAYMENT_MEDIA_RX.test(message.text) ? "customer_media" : "customer_text";
+        proofKind = PAYMENT_MEDIA_RX.test(message2.text) ? "customer_media" : "customer_text";
         break;
       }
-      if (proofWasRequested && PAYMENT_MEDIA_RX.test(message.text)) {
+      if (proofWasRequested && PAYMENT_MEDIA_RX.test(message2.text)) {
         proofIndex = i;
         proofKind = "customer_media";
         break;
@@ -1906,11 +1906,11 @@ function detectPaymentSettlementSignals(messages) {
     let receiptIndex = -1;
     if (proof) {
       for (let i = proofIndex + 1; i < ordered4.length; i += 1) {
-        const message = ordered4[i];
-        if (!withinGap(proof, message, PROOF_TO_RECEIPT_MAX_MS)) break;
-        if (message.role !== "staff" || !message.isMeaningful) continue;
-        const explicitAck = EXPLICIT_RECEIPT_ACK_RX.test(message.text);
-        const contextBoundBareAck = BARE_RECEIPT_ACK_RX.test(message.text) && (proofKind === "customer_text" || proofWasRequested);
+        const message2 = ordered4[i];
+        if (!withinGap(proof, message2, PROOF_TO_RECEIPT_MAX_MS)) break;
+        if (message2.role !== "staff" || !message2.isMeaningful) continue;
+        const explicitAck = EXPLICIT_RECEIPT_ACK_RX.test(message2.text);
+        const contextBoundBareAck = BARE_RECEIPT_ACK_RX.test(message2.text) && (proofKind === "customer_text" || proofWasRequested);
         if (explicitAck || contextBoundBareAck) {
           receiptIndex = i;
           break;
@@ -1938,14 +1938,14 @@ function isCustomerPaymentSettlementContinuation(messages, messageId2) {
   const ordered4 = [...messages].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
   const index = ordered4.findIndex((m) => m.id === messageId2);
   if (index < 0) return false;
-  const message = ordered4[index];
-  if (message.role !== "customer") return false;
+  const message2 = ordered4[index];
+  if (message2.role !== "customer") return false;
   const priorPaymentContext = [...ordered4.slice(0, index)].reverse().find(
-    (m) => m.role === "staff" && m.isMeaningful && PAYMENT_CONTEXT_RX.test(m.text) && withinGap(m, message, PAYMENT_CONTINUATION_MAX_MS)
+    (m) => m.role === "staff" && m.isMeaningful && PAYMENT_CONTEXT_RX.test(m.text) && withinGap(m, message2, PAYMENT_CONTINUATION_MAX_MS)
   );
   if (!priorPaymentContext) return false;
-  if (PAYMENT_CONTINUATION_RX.test(message.text)) return true;
-  return PAYMENT_MEDIA_RX.test(message.text) && PAYMENT_PROOF_REQUEST_RX.test(priorPaymentContext.text);
+  if (PAYMENT_CONTINUATION_RX.test(message2.text)) return true;
+  return PAYMENT_MEDIA_RX.test(message2.text) && PAYMENT_PROOF_REQUEST_RX.test(priorPaymentContext.text);
 }
 
 // src/lib/salesIntelligence/orderTotalLanguage.ts
@@ -1974,9 +1974,9 @@ function hasUnresolvedMultipleRequests(messages, requestMessages) {
   const independentRequests = requestMessages.filter(
     // Request candidates include symptoms, answers and delivery context. Those are useful
     // need evidence, but their mere adjacency does not establish independent orders.
-    (message) => (startsIndependentCommercialNeed(message) || // An additive reference to an omitted image still signals another requested item.
+    (message2) => (startsIndependentCommercialNeed(message2) || // An additive reference to an omitted image still signals another requested item.
     // Keep it unresolved; the missing media must never be treated as a known product.
-    /^و\s*(?:دا|ده|دي|هذا|هذه)(?:\s+(?:كمان|أيضا|ايضا))?[.!؟?،\s]*$/u.test(message.text.trim())) && !isCustomerPaymentSettlementContinuation(messages, message.id) && !isOrderTotalQuestionOnly(message.text)
+    /^و\s*(?:دا|ده|دي|هذا|هذه)(?:\s+(?:كمان|أيضا|ايضا))?[.!؟?،\s]*$/u.test(message2.text.trim())) && !isCustomerPaymentSettlementContinuation(messages, message2.id) && !isOrderTotalQuestionOnly(message2.text)
   );
   if (independentRequests.length < 2) return false;
   for (let i = 1; i < independentRequests.length; i += 1) {
@@ -1993,8 +1993,8 @@ var NURSING_VISIT_REQUEST_RX = OPERATIONAL_SERVICE_REQUEST_RX;
 var NURSING_SERVICE_CHASE_RX = /(?:شوفه\s+تاني|كلم\s+الممرض|هكلم\s+الممرض|فين\s+الممرض|الممرض\s+فين|الممرض\s+مجاش|التمريض\s+مجاش|مجاش\s+لسه)/iu;
 var EXPLICIT_MEDICINE_REQUEST_RX = /(?:علب(?:ة|تين|ات)?|شريط|روشتة|روشته|أقراص|اقراص|حبوب|دواء|دواءين|شراب|كبسولات|امبولات|امبول|فيال)/iu;
 function serviceOnlyIntent(messages, previousServiceRequestAt) {
-  const customerMessages2 = messages.filter((message) => message.role === "customer");
-  const customerText = customerMessages2.map((message) => message.text).join(" ");
+  const customerMessages2 = messages.filter((message2) => message2.role === "customer");
+  const customerText = customerMessages2.map((message2) => message2.text).join(" ");
   if (!customerText || EXPLICIT_MEDICINE_REQUEST_RX.test(customerText) || /(?:وكمان|وممكن|وعايز|وعاوز|ومحتاج)(?=\s)/u.test(customerText)) return null;
   if (NURSING_VISIT_REQUEST_RX.test(customerText)) return "nursing_visit";
   const firstTime = customerMessages2[0]?.timestamp.getTime() ?? NaN;
@@ -2127,9 +2127,9 @@ function deriveCaseOwnershipContext(input) {
   const introductions = input.messages.filter((m) => Boolean(extractIntroducedStaffName(m)));
   const ids = /* @__PURE__ */ new Set();
   const blockers = [];
-  for (const message of input.messages.filter((m) => m.role === "staff")) {
-    const introduced = Boolean(extractIntroducedStaffName(message));
-    const id = introduced ? input.staffIdByIntroductionMessageId?.[message.id] : input.staffIdBySender?.[message.sender];
+  for (const message2 of input.messages.filter((m) => m.role === "staff")) {
+    const introduced = Boolean(extractIntroducedStaffName(message2));
+    const id = introduced ? input.staffIdByIntroductionMessageId?.[message2.id] : input.staffIdBySender?.[message2.sender];
     if (id) ids.add(id);
     else if (introduced) blockers.push("introduced_staff_unresolved");
   }
@@ -2142,10 +2142,10 @@ function deriveCaseOwnershipContext(input) {
   });
   const department = hasService && hasPharmacy ? "mixed" : hasService ? "customer_service" : hasPharmacy ? "pharmacy" : "unresolved";
   const explicit = /* @__PURE__ */ new Set();
-  for (const message of introductions) {
-    const match = message.text.match(/من\s+فرع\s+(شكري|الشامي)(?=[\s،,.!?؟]|$)/u);
+  for (const message2 of introductions) {
+    const match = message2.text.match(/من\s+فرع\s+(شكري|الشامي)(?=[\s،,.!?؟]|$)/u);
     if (match) {
-      const id = input.staffIdByIntroductionMessageId?.[message.id];
+      const id = input.staffIdByIntroductionMessageId?.[message2.id];
       if (id && input.staffProfilesById?.[id]?.function === "pharmacist") {
         explicit.add(normalizeBranchName(match[1]));
       } else {
@@ -2189,10 +2189,10 @@ function deriveCaseOwnershipContext(input) {
 function deriveCaseStaffContributions(input) {
   const buckets = /* @__PURE__ */ new Map();
   let introduced = null;
-  for (const message of input.messages) {
-    if (message.role !== "staff" || !message.isMeaningful) continue;
-    if (extractIntroducedStaffName(message)) introduced = input.staffIdByIntroductionMessageId?.[message.id] ?? null;
-    const id = input.staffIdByIntroductionMessageId?.[message.id] ?? input.staffIdBySender?.[message.sender] ?? introduced;
+  for (const message2 of input.messages) {
+    if (message2.role !== "staff" || !message2.isMeaningful) continue;
+    if (extractIntroducedStaffName(message2)) introduced = input.staffIdByIntroductionMessageId?.[message2.id] ?? null;
+    const id = input.staffIdByIntroductionMessageId?.[message2.id] ?? input.staffIdBySender?.[message2.sender] ?? introduced;
     const key = id ?? "unresolved";
     const profile = id ? input.staffProfilesById?.[id] : void 0;
     const bucket = buckets.get(key) ?? {
@@ -2201,7 +2201,7 @@ function deriveCaseStaffContributions(input) {
       function: profile?.function ?? (id ? "other" : "unresolved"),
       messageIds: []
     };
-    bucket.messageIds.push(message.id);
+    bucket.messageIds.push(message2.id);
     buckets.set(key, bucket);
   }
   return [...buckets.values()];
@@ -2279,21 +2279,21 @@ function deriveCareFollowUpSuggestion(conversationCase, messages) {
   const problems = /* @__PURE__ */ new Set();
   const labels2 = [];
   const evidence = /* @__PURE__ */ new Set();
-  for (const message of messages) {
-    if (!message.isMeaningful) continue;
-    if (message.role === "customer") {
+  for (const message2 of messages) {
+    if (!message2.isMeaningful) continue;
+    if (message2.role === "customer") {
       for (const [problem, rx, label] of PROBLEM_RX) {
-        if (rx.test(message.text) && !problems.has(problem)) {
+        if (rx.test(message2.text) && !problems.has(problem)) {
           problems.add(problem);
           labels2.push(label);
-          evidence.add(message.id);
+          evidence.add(message2.id);
         }
       }
     }
-    if (DELAY_RX.test(message.text)) {
+    if (DELAY_RX.test(message2.text)) {
       if (!problems.has("delay")) labels2.push("\u062A\u0623\u062E\u0631 \u0627\u0644\u0645\u0645\u0631\u0636");
       problems.add("delay");
-      evidence.add(message.id);
+      evidence.add(message2.id);
     }
   }
   if (!problems.size) return null;
@@ -2949,11 +2949,11 @@ function parseQuantityRevision(text6) {
 function assessment(level, score, ruleId, evidence) {
   return { level, score, ruleIds: [ruleId], evidence };
 }
-function refFor(message, description) {
+function refFor(message2, description) {
   return {
     sourceTable: "whatsapp_review_sources",
     sourceId: "",
-    messageIds: [message.id],
+    messageIds: [message2.id],
     description
   };
 }
@@ -2981,17 +2981,17 @@ function productNamedInAvailabilityQuestion(text6) {
 }
 var PRICE_INQUIRY_RX = /بكام|عامل\s*كام|سعر(?:ه|ها)?|كام\s*(?:جنيه|العلبة|العلبه)|فيها\s*كام/i;
 var STAFF_RECAP_CONTEXT_RX = /يعني\s*(?:كدا|كده|حضرتك)|حضرتك\s*محتاج|تكرر|كرر|تأمر|تحت\s*امر/i;
-function extractNaturalUnitItems(message) {
-  if (!message.isMeaningful) return [];
-  if (message.role === "customer" && PRICE_INQUIRY_RX.test(message.text)) return [];
-  if (message.role === "staff" && !STAFF_RECAP_CONTEXT_RX.test(message.text)) return [];
+function extractNaturalUnitItems(message2) {
+  if (!message2.isMeaningful) return [];
+  if (message2.role === "customer" && PRICE_INQUIRY_RX.test(message2.text)) return [];
+  if (message2.role === "staff" && !STAFF_RECAP_CONTEXT_RX.test(message2.text)) return [];
   const items = [];
-  for (const match of message.text.matchAll(NATURAL_UNIT_ITEM_RX)) {
+  for (const match of message2.text.matchAll(NATURAL_UNIT_ITEM_RX)) {
     const quantityInfo = NATURAL_UNIT_QTY[match[1]];
     if (!quantityInfo) continue;
     let productNameRaw = match[2].trim().replace(POLITENESS_RX, " ").replace(/^واحد[ةه]?\s+/i, "").replace(/^(?:من\s+فضلك|لو\s*سمحت|ان\s*شاء\s*الله)\s*/i, "").replace(/\s+(?:صح|مظبوط|ان\s*شاء\s*الله)\??$/i, "").trim();
     if (UNNAMED_QUANTITY_TAIL_RX.test(productNameRaw)) {
-      const named = productNamedInAvailabilityQuestion(message.text.slice(0, match.index));
+      const named = productNamedInAvailabilityQuestion(message2.text.slice(0, match.index));
       if (!named) continue;
       productNameRaw = named;
     }
@@ -3001,26 +3001,26 @@ function extractNaturalUnitItems(message) {
       productId: null,
       quantity: quantityInfo.quantity,
       unit: quantityInfo.unit,
-      sourceMessageId: message.id,
+      sourceMessageId: message2.id,
       confidence: assessment("strongly_inferred", 0.8, "basket.item.natural_arabic_unit_form", [
-        refFor(message, `\u0635\u064A\u0627\u063A\u0629 \u0637\u0644\u0628 \u0639\u0631\u0628\u064A\u0629 \u0637\u0628\u064A\u0639\u064A\u0629 \u0628\u0643\u0645\u064A\u0629 \u0636\u0645\u0646\u064A\u0629/\u0645\u062B\u0646\u0649: "${match[0].trim()}".`)
+        refFor(message2, `\u0635\u064A\u0627\u063A\u0629 \u0637\u0644\u0628 \u0639\u0631\u0628\u064A\u0629 \u0637\u0628\u064A\u0639\u064A\u0629 \u0628\u0643\u0645\u064A\u0629 \u0636\u0645\u0646\u064A\u0629/\u0645\u062B\u0646\u0649: "${match[0].trim()}".`)
       ]),
       resolutionStatus: "proven"
     });
   }
-  if (!items.length && message.role === "customer") {
-    const tail = message.text.match(NATURAL_UNIT_TAIL_RX);
+  if (!items.length && message2.role === "customer") {
+    const tail = message2.text.match(NATURAL_UNIT_TAIL_RX);
     const quantityInfo = tail ? NATURAL_UNIT_QTY[tail[1]] : void 0;
-    const named = tail && tail.index != null ? productNamedInAvailabilityQuestion(message.text.slice(0, tail.index)) : null;
+    const named = tail && tail.index != null ? productNamedInAvailabilityQuestion(message2.text.slice(0, tail.index)) : null;
     if (tail && quantityInfo && named && named.length >= 2 && !NON_PRODUCT_PHRASE_RX.test(named) && !isGenericDeicticProductPhrase(named)) {
       items.push({
         productNameRaw: named,
         productId: null,
         quantity: quantityInfo.quantity,
         unit: quantityInfo.unit,
-        sourceMessageId: message.id,
+        sourceMessageId: message2.id,
         confidence: assessment("strongly_inferred", 0.8, "basket.item.natural_arabic_unit_form", [
-          refFor(message, `\u0635\u064A\u0627\u063A\u0629 \u0637\u0644\u0628 \u0639\u0631\u0628\u064A\u0629 \u0637\u0628\u064A\u0639\u064A\u0629 \u0628\u0643\u0645\u064A\u0629 \u0636\u0645\u0646\u064A\u0629/\u0645\u062B\u0646\u0649: "${tail[0].trim()}".`)
+          refFor(message2, `\u0635\u064A\u0627\u063A\u0629 \u0637\u0644\u0628 \u0639\u0631\u0628\u064A\u0629 \u0637\u0628\u064A\u0639\u064A\u0629 \u0628\u0643\u0645\u064A\u0629 \u0636\u0645\u0646\u064A\u0629/\u0645\u062B\u0646\u0649: "${tail[0].trim()}".`)
         ]),
         resolutionStatus: "proven"
       });
@@ -3028,9 +3028,9 @@ function extractNaturalUnitItems(message) {
   }
   return items;
 }
-function parseSummaryItems(message) {
+function parseSummaryItems(message2) {
   const items = [];
-  const matches = message.text.matchAll(QUANTITY_UNIT_ITEM_RX);
+  const matches = message2.text.matchAll(QUANTITY_UNIT_ITEM_RX);
   for (const m of matches) {
     const quantity = parseNumberToken(m[1]);
     const unit = m[2];
@@ -3041,15 +3041,15 @@ function parseSummaryItems(message) {
       productId: null,
       quantity,
       unit,
-      sourceMessageId: message.id,
+      sourceMessageId: message2.id,
       confidence: assessment("strongly_inferred", 0.8, "basket.item.parsed_from_staff_summary", [
-        refFor(message, `\u0628\u0646\u062F \u0645\u0646 \u0645\u0644\u062E\u0635 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u0646\u0647\u0627\u0626\u064A: "${m[0].trim()}".`)
+        refFor(message2, `\u0628\u0646\u062F \u0645\u0646 \u0645\u0644\u062E\u0635 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u0646\u0647\u0627\u0626\u064A: "${m[0].trim()}".`)
       ]),
       resolutionStatus: "proven"
     });
   }
   const explicitKeys = new Set(items.map((item) => normalizeProductKey(item.productNameRaw)));
-  for (const natural of extractNaturalUnitItems(message)) {
+  for (const natural of extractNaturalUnitItems(message2)) {
     const key = normalizeProductKey(natural.productNameRaw);
     if (!key || explicitKeys.has(key)) continue;
     items.push(natural);
@@ -3089,11 +3089,11 @@ function antecedentProductName(antecedent) {
 }
 function extractDraftItemsFromScope(allMessages, restrictToIds) {
   const items = [];
-  const scopedMessages = restrictToIds ? allMessages.filter((message) => restrictToIds.has(message.id)) : allMessages;
-  scopedMessages.forEach((message) => items.push(...extractNaturalUnitItems(message)));
-  scopedMessages.forEach((message) => {
-    if (message.role !== "customer" || !message.isMeaningful) return;
-    const match = message.text.trim().match(/^(?:(?:هو|هي)\s+)?(.+?)\s+بكام[؟?!.\s]*$/u);
+  const scopedMessages = restrictToIds ? allMessages.filter((message2) => restrictToIds.has(message2.id)) : allMessages;
+  scopedMessages.forEach((message2) => items.push(...extractNaturalUnitItems(message2)));
+  scopedMessages.forEach((message2) => {
+    if (message2.role !== "customer" || !message2.isMeaningful) return;
+    const match = message2.text.trim().match(/^(?:(?:هو|هي)\s+)?(.+?)\s+بكام[؟?!.\s]*$/u);
     const name = match?.[1].trim();
     if (!name || name.split(/\s+/u).length > 4 || /روشت|رشت|حساب|اجمالي|إجمالي|توصيل|شريطين|علبتين/u.test(name) || isGenericDeicticProductPhrase(name) || /^(?:ده|دي|دا|دول|كله|كلهم|السعر)$/u.test(name)) return;
     items.push({
@@ -3101,8 +3101,8 @@ function extractDraftItemsFromScope(allMessages, restrictToIds) {
       productId: null,
       quantity: null,
       unit: null,
-      sourceMessageId: message.id,
-      confidence: assessment("weakly_inferred", 0.6, "basket.item.named_price_inquiry", [refFor(message, "\u0627\u0633\u0645 \u0635\u0646\u0641 \u0638\u0627\u0647\u0631 \u0641\u064A \u0633\u0624\u0627\u0644 \u0627\u0644\u0633\u0639\u0631\u061B \u0627\u0644\u0647\u0648\u064A\u0629 \u0648\u0627\u0644\u0643\u0645\u064A\u0629 \u0648\u0627\u0644\u0634\u0631\u0627\u0621 \u063A\u064A\u0631 \u0645\u062B\u0628\u062A\u0629.")]),
+      sourceMessageId: message2.id,
+      confidence: assessment("weakly_inferred", 0.6, "basket.item.named_price_inquiry", [refFor(message2, "\u0627\u0633\u0645 \u0635\u0646\u0641 \u0638\u0627\u0647\u0631 \u0641\u064A \u0633\u0624\u0627\u0644 \u0627\u0644\u0633\u0639\u0631\u061B \u0627\u0644\u0647\u0648\u064A\u0629 \u0648\u0627\u0644\u0643\u0645\u064A\u0629 \u0648\u0627\u0644\u0634\u0631\u0627\u0621 \u063A\u064A\u0631 \u0645\u062B\u0628\u062A\u0629.")]),
       resolutionStatus: "partially_proven"
     });
   });
@@ -3110,44 +3110,44 @@ function extractDraftItemsFromScope(allMessages, restrictToIds) {
     (s) => !restrictToIds || restrictToIds.has(s.messageId)
   );
   quantitySignals.forEach((signal) => {
-    const message = allMessages.find((m) => m.id === signal.messageId);
-    if (!message) return;
+    const message2 = allMessages.find((m) => m.id === signal.messageId);
+    if (!message2) return;
     if (signal.ruleId === "quantity.digit_or_word_plus_unit") {
       const phrase = signal.extractedValue || "";
       const [numToken, ...unitParts] = phrase.trim().split(/\s+/);
       const quantity2 = parseNumberToken(numToken);
       const unit = unitParts.join(" ") || null;
-      const productNameRaw = stripRequestPrefix(message.text.replace(phrase, " ")) || message.text.trim();
+      const productNameRaw = stripRequestPrefix(message2.text.replace(phrase, " ")) || message2.text.trim();
       if (NON_PRODUCT_PHRASE_RX.test(productNameRaw) || isGenericDeicticProductPhrase(productNameRaw)) return;
       items.push({
         productNameRaw,
         productId: null,
         quantity: quantity2,
         unit,
-        sourceMessageId: message.id,
+        sourceMessageId: message2.id,
         confidence: assessment("strongly_inferred", 0.75, "basket.item.quantity_unit_in_message", [
-          refFor(message, `\u0627\u0644\u0639\u0645\u064A\u0644/\u0627\u0644\u0645\u0648\u0638\u0641 \u0630\u0643\u0631 \u0643\u0645\u064A\u0629 \u0648\u0648\u062D\u062F\u0629 \u0635\u0631\u064A\u062D\u0629: "${phrase}" \u0641\u064A \u0631\u0633\u0627\u0644\u0629 "${message.text.slice(0, 60)}".`)
+          refFor(message2, `\u0627\u0644\u0639\u0645\u064A\u0644/\u0627\u0644\u0645\u0648\u0638\u0641 \u0630\u0643\u0631 \u0643\u0645\u064A\u0629 \u0648\u0648\u062D\u062F\u0629 \u0635\u0631\u064A\u062D\u0629: "${phrase}" \u0641\u064A \u0631\u0633\u0627\u0644\u0629 "${message2.text.slice(0, 60)}".`)
         ]),
         resolutionStatus: "proven"
       });
       return;
     }
-    const index = allMessages.indexOf(message);
+    const index = allMessages.indexOf(message2);
     const antecedent = resolveReference(allMessages, index);
     const antecedentName = antecedent ? antecedentProductName(antecedent) : null;
     const resolved = antecedent && antecedentName ? { ...antecedent, text: antecedentName } : null;
     const numberMatch = (signal.extractedValue || "").match(/\d+|واحد[ةه]?|اتنين|تلات[ةه]?|أربع[ةه]?|خمس[ةه]?/);
     const quantity = numberMatch ? parseNumberToken(numberMatch[0]) : null;
     items.push({
-      productNameRaw: resolved ? resolved.text.trim() : message.text.trim(),
+      productNameRaw: resolved ? resolved.text.trim() : message2.text.trim(),
       productId: null,
       quantity,
       unit: null,
-      sourceMessageId: message.id,
+      sourceMessageId: message2.id,
       confidence: resolved ? assessment("strongly_inferred", 0.65, "basket.item.reference_resolved_to_prior_offer", [
-        refFor(message, `\u0643\u0645\u064A\u0629 \u0645\u0631\u062C\u0639\u064A\u0629 "${signal.extractedValue}" \u062A\u064F\u062D\u0644 \u0625\u0644\u0649 \u0627\u0644\u0639\u0631\u0636 \u0627\u0644\u0633\u0627\u0628\u0642: "${resolved.text.slice(0, 60)}".`)
+        refFor(message2, `\u0643\u0645\u064A\u0629 \u0645\u0631\u062C\u0639\u064A\u0629 "${signal.extractedValue}" \u062A\u064F\u062D\u0644 \u0625\u0644\u0649 \u0627\u0644\u0639\u0631\u0636 \u0627\u0644\u0633\u0627\u0628\u0642: "${resolved.text.slice(0, 60)}".`)
       ]) : assessment("unknown", 0.3, "basket.item.reference_unresolved", [
-        refFor(message, `\u0643\u0645\u064A\u0629 \u0645\u0631\u062C\u0639\u064A\u0629 "${signal.extractedValue}" \u0628\u062F\u0648\u0646 \u0639\u0631\u0636 \u0633\u0627\u0628\u0642 \u0648\u0627\u0636\u062D \u064A\u064F\u062D\u0644 \u0625\u0644\u064A\u0647 \u0627\u0644\u0645\u0631\u062C\u0639.`)
+        refFor(message2, `\u0643\u0645\u064A\u0629 \u0645\u0631\u062C\u0639\u064A\u0629 "${signal.extractedValue}" \u0628\u062F\u0648\u0646 \u0639\u0631\u0636 \u0633\u0627\u0628\u0642 \u0648\u0627\u0636\u062D \u064A\u064F\u062D\u0644 \u0625\u0644\u064A\u0647 \u0627\u0644\u0645\u0631\u062C\u0639.`)
       ]),
       resolutionStatus: resolved ? "partially_proven" : "unknown"
     });
@@ -3158,10 +3158,10 @@ function extractDraftItemsFromScope(allMessages, restrictToIds) {
   productRefSignals.forEach((signal) => {
     const alreadyCaptured = quantitySignals.some((q) => q.messageId === signal.messageId);
     if (alreadyCaptured) return;
-    const message = allMessages.find((m) => m.id === signal.messageId);
-    if (!message) return;
-    if (message.role === "staff") return;
-    const index = allMessages.indexOf(message);
+    const message2 = allMessages.find((m) => m.id === signal.messageId);
+    if (!message2) return;
+    if (message2.role === "staff") return;
+    const index = allMessages.indexOf(message2);
     const antecedent = resolveReference(allMessages, index);
     const antecedentName = antecedent ? antecedentProductName(antecedent) : null;
     const resolved = antecedent && antecedentName ? { ...antecedent, text: antecedentName } : null;
@@ -3171,25 +3171,25 @@ function extractDraftItemsFromScope(allMessages, restrictToIds) {
       productId: null,
       quantity: null,
       unit: null,
-      sourceMessageId: message.id,
+      sourceMessageId: message2.id,
       confidence: assessment("strongly_inferred", 0.6, "basket.item.product_reference_resolved_no_quantity", [
-        refFor(message, `\u0625\u0634\u0627\u0631\u0629 \u0644\u0645\u0646\u062A\u062C \u0628\u062F\u0648\u0646 \u0643\u0645\u064A\u0629\u060C \u062A\u064F\u062D\u0644 \u0625\u0644\u0649 \u0627\u0644\u0639\u0631\u0636 \u0627\u0644\u0633\u0627\u0628\u0642: "${resolved.text.slice(0, 60)}".`)
+        refFor(message2, `\u0625\u0634\u0627\u0631\u0629 \u0644\u0645\u0646\u062A\u062C \u0628\u062F\u0648\u0646 \u0643\u0645\u064A\u0629\u060C \u062A\u064F\u062D\u0644 \u0625\u0644\u0649 \u0627\u0644\u0639\u0631\u0636 \u0627\u0644\u0633\u0627\u0628\u0642: "${resolved.text.slice(0, 60)}".`)
       ]),
       resolutionStatus: "partially_proven"
     });
   });
-  scopedMessages.forEach((message) => {
-    if (message.role !== "customer" || !message.isMeaningful || !EXPLICIT_REQUEST_VERB_RX.test(message.text)) return;
-    if (items.some((item) => item.sourceMessageId === message.id)) return;
-    for (const productNameRaw of explicitRequestProductPhrases(message.text.replace(ONLY_THIS_RX, ""))) {
+  scopedMessages.forEach((message2) => {
+    if (message2.role !== "customer" || !message2.isMeaningful || !EXPLICIT_REQUEST_VERB_RX.test(message2.text)) return;
+    if (items.some((item) => item.sourceMessageId === message2.id)) return;
+    for (const productNameRaw of explicitRequestProductPhrases(message2.text.replace(ONLY_THIS_RX, ""))) {
       items.push({
         productNameRaw,
         productId: null,
         quantity: null,
         unit: null,
-        sourceMessageId: message.id,
+        sourceMessageId: message2.id,
         confidence: assessment("weakly_inferred", 0.55, "basket.item.explicit_named_request_no_quantity", [
-          refFor(message, `\u0627\u0644\u0639\u0645\u064A\u0644 \u0637\u0644\u0628 \u0627\u0644\u0635\u0646\u0641 \u0628\u0627\u0644\u0627\u0633\u0645 \u062F\u0648\u0646 \u0643\u0645\u064A\u0629: "${message.text.slice(0, 80)}".`)
+          refFor(message2, `\u0627\u0644\u0639\u0645\u064A\u0644 \u0637\u0644\u0628 \u0627\u0644\u0635\u0646\u0641 \u0628\u0627\u0644\u0627\u0633\u0645 \u062F\u0648\u0646 \u0643\u0645\u064A\u0629: "${message2.text.slice(0, 80)}".`)
         ]),
         resolutionStatus: "partially_proven"
       });
@@ -3197,22 +3197,22 @@ function extractDraftItemsFromScope(allMessages, restrictToIds) {
   });
   return items.map((item) => item.resolutionStatus === "unknown" ? item : { ...item, productNameRaw: tidyBasketItemName(item.productNameRaw) || item.productNameRaw }).filter((item) => item.resolutionStatus === "unknown" || !isNonProductBasketName(item.productNameRaw));
 }
-function directCatalogMentionItem(message, productIndex) {
-  if (!message.isMeaningful || message.role !== "customer") return null;
-  const resolution = resolveProductMention(message.text, productIndex);
+function directCatalogMentionItem(message2, productIndex) {
+  if (!message2.isMeaningful || message2.role !== "customer") return null;
+  const resolution = resolveProductMention(message2.text, productIndex);
   const selected2 = resolution.selected;
   if (resolution.ambiguous || !selected2 || !isBasketEligibleProductResolution(selected2)) return null;
   return {
-    productNameRaw: message.text.trim(),
+    productNameRaw: message2.text.trim(),
     productId: selected2.product.productId,
     quantity: null,
     unit: null,
-    sourceMessageId: message.id,
+    sourceMessageId: message2.id,
     confidence: assessment(
       selected2.confidence,
       selected2.score,
       "basket.item.direct_catalog_mention",
-      [refFor(message, `\u062A\u0637\u0627\u0628\u0642 \u0645\u0628\u0627\u0634\u0631 \u0648\u0622\u0645\u0646 \u0645\u0639 \u0643\u062A\u0627\u0644\u0648\u062C \u0627\u0644\u0645\u0646\u062A\u062C\u0627\u062A (${selected2.basis}): "${message.text.slice(0, 80)}".`)]
+      [refFor(message2, `\u062A\u0637\u0627\u0628\u0642 \u0645\u0628\u0627\u0634\u0631 \u0648\u0622\u0645\u0646 \u0645\u0639 \u0643\u062A\u0627\u0644\u0648\u062C \u0627\u0644\u0645\u0646\u062A\u062C\u0627\u062A (${selected2.basis}): "${message2.text.slice(0, 80)}".`)]
     ),
     resolutionStatus: selected2.confidence === "proven" ? "proven" : "partially_proven"
   };
@@ -3267,14 +3267,14 @@ function extractAnnouncedTotal(scopedMessages, summaryMessage, version) {
   }
   return null;
 }
-function isFinalBasketSummary(message) {
-  return message.role === "staff" && message.isMeaningful && (FINAL_BASKET_SUMMARY_MARKER_RX.test(message.text) || NATURAL_FINAL_RECAP_RX.test(message.text));
+function isFinalBasketSummary(message2) {
+  return message2.role === "staff" && message2.isMeaningful && (FINAL_BASKET_SUMMARY_MARKER_RX.test(message2.text) || NATURAL_FINAL_RECAP_RX.test(message2.text));
 }
-function isStaffFinalConfirmation(message) {
-  if (message.role !== "staff" || !message.isMeaningful) return false;
-  const match = message.text.match(STAFF_FINAL_CONFIRMATION_RX);
+function isStaffFinalConfirmation(message2) {
+  if (message2.role !== "staff" || !message2.isMeaningful) return false;
+  const match = message2.text.match(STAFF_FINAL_CONFIRMATION_RX);
   if (!match) return false;
-  return !/(?:مش|لم|لن|ما|لسه)\s*$/u.test(message.text.slice(0, match.index).trimEnd());
+  return !/(?:مش|لم|لن|ما|لسه)\s*$/u.test(message2.text.slice(0, match.index).trimEnd());
 }
 function classifyCustomerModification(text6) {
   if (MODIFICATION_QTY_CHANGE_RX.test(text6) || parseQuantityRevision(text6) != null) return "quantity_change";
@@ -3297,9 +3297,9 @@ function isLinkedToSummary(scopedMessages, candidateMessageId, summaryMessageId)
   const { before } = contextWindowV32(scopedMessages, index, 5, 0);
   return before.some((m) => m.id === summaryMessageId) || scopedMessages[index - 1]?.id === summaryMessageId;
 }
-function recommendationNames(message) {
-  if (message.role !== "staff" || !message.isMeaningful) return [];
-  const match = message.text.match(/(?:^|\s)(?:ناخد|نستخدم)\s+(.+)/u);
+function recommendationNames(message2) {
+  if (message2.role !== "staff" || !message2.isMeaningful) return [];
+  const match = message2.text.match(/(?:^|\s)(?:ناخد|نستخدم)\s+(.+)/u);
   if (!match) return [];
   const phrase = match[1].split(/\s+(?:ناخدهم|نستخدمهم|بالتبادل|كل\s*[\d٠-٩])/u)[0];
   const parts = phrase.replace(/ان\s*شاء\s*الله/gu, "").split(/\s+مع\s+|\s+و\s+/u).map((p) => p.trim().replace(/\s+/gu, " ")).filter(Boolean);
@@ -3321,8 +3321,8 @@ function quantityChoiceOptions(text6) {
 function clarificationCourtesy(text6) {
   return /^(?:(?:تمام|شكرا|شكرًا|يا\s*دكتور|يادكتور|لحضرتك|حضرتك|🙏|[.!،])\s*)+$/u.test(text6.trim());
 }
-function dialogueMeaningful(message) {
-  return message.isMeaningful;
+function dialogueMeaningful(message2) {
+  return message2.isMeaningful;
 }
 function clarificationContext(messages, index) {
   const context = [];
@@ -3335,7 +3335,7 @@ function clarificationContext(messages, index) {
 function buildCaseBaskets(caseId, scopedMessages, productIndex) {
   const messages = scopedMessages.slice().sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
   const orderRequests = new Set(extractRequestSignals(messages).map((signal) => signal.messageId));
-  const orderIntentMessages = messages.filter((message) => message.role === "customer" && orderRequests.has(message.id) && !isOrderTotalQuestionOnly(message.text));
+  const orderIntentMessages = messages.filter((message2) => message2.role === "customer" && orderRequests.has(message2.id) && !isOrderTotalQuestionOnly(message2.text));
   const baskets = [];
   const itemsByBasketId = {};
   const summaryEvents = [];
@@ -3424,22 +3424,22 @@ function buildCaseBaskets(caseId, scopedMessages, productIndex) {
   }
   let acceptedRecommendation = null;
   let quantityChoice = null;
-  messages.forEach((message, messageIndex) => {
-    const prior = message.role === "customer" ? clarificationContext(messages, messageIndex) : [];
+  messages.forEach((message2, messageIndex) => {
+    const prior = message2.role === "customer" ? clarificationContext(messages, messageIndex) : [];
     const lastStaff = [...prior].reverse().find((m) => m.role === "staff");
-    const inWindow = (at) => message.timestamp.getTime() - at >= 0 && message.timestamp.getTime() - at <= 5 * 6e4;
-    const proposed = recommendationNames(message);
-    if (proposed.length && !isFinalBasketSummary(message)) return;
-    if (message.role === "staff" && acceptedRecommendation && status === "draft") {
-      const options = quantityChoiceOptions(message.text);
+    const inWindow = (at) => message2.timestamp.getTime() - at >= 0 && message2.timestamp.getTime() - at <= 5 * 6e4;
+    const proposed = recommendationNames(message2);
+    if (proposed.length && !isFinalBasketSummary(message2)) return;
+    if (message2.role === "staff" && acceptedRecommendation && status === "draft") {
+      const options = quantityChoiceOptions(message2.text);
       if (options && acceptedRecommendation.keys.length === 2 && inWindow(acceptedRecommendation.requestedAt) && acceptedRecommendation.keys.every((key) => items.has(key))) {
-        quantityChoice = { questionId: message.id, keys: [...acceptedRecommendation.keys], options, at: message.timestamp.getTime() };
+        quantityChoice = { questionId: message2.id, keys: [...acceptedRecommendation.keys], options, at: message2.timestamp.getTime() };
         return;
       }
     }
-    if (message.role === "customer" && dialogueMeaningful(message) && status === "draft") {
-      if (/^(?:مش|لا)\s*(?:عايز[هة]?|عاوز[هة]?|محتاج[هة]?)\s*منهم(?:\s+شريطين)?[.!،\s]*$/u.test(message.text.trim())) return;
-      const pluralOrder = /^(?:و?عايز[هة]?|و?عاوز[هة]?|محتاج[هة]?)\s+منهم\s+شريطين[.!،\s]*$/u.test(message.text.trim());
+    if (message2.role === "customer" && dialogueMeaningful(message2) && status === "draft") {
+      if (/^(?:مش|لا)\s*(?:عايز[هة]?|عاوز[هة]?|محتاج[هة]?)\s*منهم(?:\s+شريطين)?[.!،\s]*$/u.test(message2.text.trim())) return;
+      const pluralOrder = /^(?:و?عايز[هة]?|و?عاوز[هة]?|محتاج[هة]?)\s+منهم\s+شريطين[.!،\s]*$/u.test(message2.text.trim());
       if (pluralOrder) {
         const names = lastStaff && inWindow(lastStaff.timestamp.getTime()) ? recommendationNames(lastStaff) : [];
         const sinceOffer = lastStaff ? prior.slice(prior.indexOf(lastStaff) + 1) : [];
@@ -3454,22 +3454,22 @@ function buildCaseBaskets(caseId, scopedMessages, productIndex) {
               // "شريطين" for two named products does not establish the allocation.
               quantity: existing?.quantity ?? null,
               unit: "\u0634\u0631\u064A\u0637",
-              sourceMessageId: message.id,
+              sourceMessageId: message2.id,
               confidence: assessment("strongly_inferred", 0.75, "basket.item.customer_orders_named_recommendation", [
                 refFor(lastStaff, "\u0623\u0633\u0645\u0627\u0621 \u0623\u0635\u0646\u0627\u0641 \u0627\u0644\u062A\u0631\u0634\u064A\u062D \u0627\u0644\u0635\u0631\u064A\u062D\u0629."),
-                refFor(message, "\u0637\u0644\u0628 \u0627\u0644\u0639\u0645\u064A\u0644 \u0627\u0644\u0635\u0631\u064A\u062D \u0645\u0646 \u0627\u0644\u0623\u0635\u0646\u0627\u0641 \u0627\u0644\u0645\u0631\u0634\u062D\u0629\u061B \u062A\u0648\u0632\u064A\u0639 \u0627\u0644\u0643\u0645\u064A\u0629 \u063A\u064A\u0631 \u0645\u062D\u0633\u0648\u0645.")
+                refFor(message2, "\u0637\u0644\u0628 \u0627\u0644\u0639\u0645\u064A\u0644 \u0627\u0644\u0635\u0631\u064A\u062D \u0645\u0646 \u0627\u0644\u0623\u0635\u0646\u0627\u0641 \u0627\u0644\u0645\u0631\u0634\u062D\u0629\u061B \u062A\u0648\u0632\u064A\u0639 \u0627\u0644\u0643\u0645\u064A\u0629 \u063A\u064A\u0631 \u0645\u062D\u0633\u0648\u0645.")
               ]),
               resolutionStatus: "partially_proven"
             });
           });
-          acceptedRecommendation = { keys, requestedAt: message.timestamp.getTime() };
+          acceptedRecommendation = { keys, requestedAt: message2.timestamp.getTime() };
           quantityChoice = null;
-          sourceMessageIds.push(lastStaff.id, message.id);
+          sourceMessageIds.push(lastStaff.id, message2.id);
           return;
         }
         return;
       }
-      const pair = stripPair(message.text);
+      const pair = stripPair(message2.text);
       if (pair) {
         if (quantityChoice && lastStaff?.id === quantityChoice.questionId && inWindow(quantityChoice.at) && quantityChoice.keys.every((key) => items.has(key)) && prior.slice(prior.findIndex((m) => m.id === quantityChoice.questionId) + 1).every((m) => m.role === "customer" && clarificationCourtesy(m.text)) && quantityChoice.options.some((option) => option.every((quantity, i) => quantity === pair[i]))) {
           const question = lastStaff;
@@ -3480,11 +3480,11 @@ function buildCaseBaskets(caseId, scopedMessages, productIndex) {
               updated.set(key, { ...item, quantity: pair[index], confidence: {
                 ...item.confidence,
                 ruleIds: [...item.confidence.ruleIds, "basket.item.quantity_choice_confirmed"],
-                evidence: [...item.confidence.evidence, refFor(question, "\u0633\u0624\u0627\u0644 \u062A\u0648\u0632\u064A\u0639 \u0627\u0644\u0643\u0645\u064A\u0629 \u0639\u0644\u0649 \u0627\u0644\u0635\u0646\u0641\u064A\u0646."), refFor(message, "\u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u0639\u0645\u064A\u0644 \u0627\u0644\u0635\u0631\u064A\u062D \u0644\u062A\u0648\u0632\u064A\u0639 \u0627\u0644\u0643\u0645\u064A\u0629.")]
+                evidence: [...item.confidence.evidence, refFor(question, "\u0633\u0624\u0627\u0644 \u062A\u0648\u0632\u064A\u0639 \u0627\u0644\u0643\u0645\u064A\u0629 \u0639\u0644\u0649 \u0627\u0644\u0635\u0646\u0641\u064A\u0646."), refFor(message2, "\u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u0639\u0645\u064A\u0644 \u0627\u0644\u0635\u0631\u064A\u062D \u0644\u062A\u0648\u0632\u064A\u0639 \u0627\u0644\u0643\u0645\u064A\u0629.")]
               } });
             });
             if (quantityChoice.keys.some((key, index) => items.get(key).quantity !== pair[index])) {
-              const evidenceIds = [...sourceMessageIds, question.id, message.id];
+              const evidenceIds = [...sourceMessageIds, question.id, message2.id];
               flushCurrentBasket("superseded");
               startNewVersion(updated, "draft");
               sourceMessageIds.push(...evidenceIds);
@@ -3493,7 +3493,7 @@ function buildCaseBaskets(caseId, scopedMessages, productIndex) {
         }
         return;
       }
-      if (/^[\d٠-٩]+(?:\.[\d٠-٩]+)?(?:\s*(?:mg|مجم|ملجم))?[.!،\s]*$/iu.test(message.text.trim()) && lastStaff && /^(?:تركيز\s*(?:ايه|إيه|كام)|(?:ايه|إيه|كام)\s*التركيز)/u.test(lastStaff.text.trim()) && inWindow(lastStaff.timestamp.getTime())) {
+      if (/^[\d٠-٩]+(?:\.[\d٠-٩]+)?(?:\s*(?:mg|مجم|ملجم))?[.!،\s]*$/iu.test(message2.text.trim()) && lastStaff && /^(?:تركيز\s*(?:ايه|إيه|كام)|(?:ايه|إيه|كام)\s*التركيز)/u.test(lastStaff.text.trim()) && inWindow(lastStaff.timestamp.getTime())) {
         const beforeQuestion = prior.slice(0, prior.indexOf(lastStaff));
         const lastCustomer = [...beforeQuestion].reverse().find((m) => m.role === "customer");
         const candidates = lastCustomer ? [...items.entries()].filter(([, item]) => item.sourceMessageId === lastCustomer.id) : [];
@@ -3507,15 +3507,15 @@ function buildCaseBaskets(caseId, scopedMessages, productIndex) {
                 confidence: assessment("unknown", 0.3, "basket.item.strength_answer_requires_review", [
                   ...item2.confidence.evidence,
                   refFor(lastStaff, "\u0633\u0624\u0627\u0644 \u0627\u0644\u062A\u0631\u0643\u064A\u0632."),
-                  refFor(message, "\u062C\u0648\u0627\u0628 \u062A\u0631\u0643\u064A\u0632 \u0645\u062A\u0639\u0627\u0631\u0636 \u0623\u0648 \u063A\u064A\u0631 \u0645\u062D\u0633\u0648\u0645 \u0628\u064A\u0646 \u0623\u0635\u0646\u0627\u0641 \u0645\u062A\u0639\u062F\u062F\u0629\u061B \u064A\u0644\u0632\u0645 \u0645\u0631\u0627\u062C\u0639\u0629 \u0628\u0634\u0631\u064A\u0629.")
+                  refFor(message2, "\u062C\u0648\u0627\u0628 \u062A\u0631\u0643\u064A\u0632 \u0645\u062A\u0639\u0627\u0631\u0636 \u0623\u0648 \u063A\u064A\u0631 \u0645\u062D\u0633\u0648\u0645 \u0628\u064A\u0646 \u0623\u0635\u0646\u0627\u0641 \u0645\u062A\u0639\u062F\u062F\u0629\u061B \u064A\u0644\u0632\u0645 \u0645\u0631\u0627\u062C\u0639\u0629 \u0628\u0634\u0631\u064A\u0629.")
                 ])
               });
             }
-            sourceMessageIds.push(lastStaff.id, message.id);
+            sourceMessageIds.push(lastStaff.id, message2.id);
             return;
           }
           const [key, item] = candidates[0];
-          const strength = message.text.trim().replace(/[.!،]+$/u, "");
+          const strength = message2.text.trim().replace(/[.!،]+$/u, "");
           const name = `${item.productNameRaw} ${strength}`;
           items.delete(key);
           items.set(normalizeProductKey(name), {
@@ -3526,15 +3526,15 @@ function buildCaseBaskets(caseId, scopedMessages, productIndex) {
             confidence: {
               ...item.confidence,
               ruleIds: [...item.confidence.ruleIds, "basket.item.strength_answer_linked"],
-              evidence: [...item.confidence.evidence, refFor(lastStaff, "\u0633\u0624\u0627\u0644 \u0635\u0631\u064A\u062D \u0639\u0646 \u062A\u0631\u0643\u064A\u0632 \u0627\u0644\u0635\u0646\u0641 \u0627\u0644\u0623\u062E\u064A\u0631."), refFor(message, "\u062C\u0648\u0627\u0628 \u0627\u0644\u062A\u0631\u0643\u064A\u0632 \u0645\u0631\u062A\u0628\u0637 \u0628\u0627\u0644\u0633\u0624\u0627\u0644\u061B \u0644\u0627 \u064A\u062D\u062F\u062F \u0643\u0645\u064A\u0629 \u0627\u0644\u0637\u0644\u0628.")]
+              evidence: [...item.confidence.evidence, refFor(lastStaff, "\u0633\u0624\u0627\u0644 \u0635\u0631\u064A\u062D \u0639\u0646 \u062A\u0631\u0643\u064A\u0632 \u0627\u0644\u0635\u0646\u0641 \u0627\u0644\u0623\u062E\u064A\u0631."), refFor(message2, "\u062C\u0648\u0627\u0628 \u0627\u0644\u062A\u0631\u0643\u064A\u0632 \u0645\u0631\u062A\u0628\u0637 \u0628\u0627\u0644\u0633\u0624\u0627\u0644\u061B \u0644\u0627 \u064A\u062D\u062F\u062F \u0643\u0645\u064A\u0629 \u0627\u0644\u0637\u0644\u0628.")]
             }
           });
-          sourceMessageIds.push(lastStaff.id, message.id);
+          sourceMessageIds.push(lastStaff.id, message2.id);
         }
         return;
       }
       const proposedStrength = lastStaff?.text.trim().match(/^(?:ال)?تركيز\s*([\d٠-٩]+(?:\.[\d٠-٩]+)?)\s*(?:mg|مجم|ملجم)?\s*(?:صح|صحيح|مظبوط|مضبوط|مطبوط)?\s*[؟?]+$/iu);
-      if (proposedStrength && productIndex && lastStaff && inWindow(lastStaff.timestamp.getTime()) && prior.indexOf(lastStaff) === prior.length - 1 && /^(?:م[ظضط]+ب+و+[طظض]+|صح+|صحيح|ايو[هةا]|أيو[هةا]|اه|آه|نعم|تمام)[.!،\s]*$/u.test(message.text.trim())) {
+      if (proposedStrength && productIndex && lastStaff && inWindow(lastStaff.timestamp.getTime()) && prior.indexOf(lastStaff) === prior.length - 1 && /^(?:م[ظضط]+ب+و+[طظض]+|صح+|صحيح|ايو[هةا]|أيو[هةا]|اه|آه|نعم|تمام)[.!،\s]*$/u.test(message2.text.trim())) {
         const strength = proposedStrength[1].replace(/[٠-٩]/gu, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d)));
         const fitting = [...items.entries()].filter(([, item]) => !item.productId && !/[\d٠-٩]/u.test(item.productNameRaw) && !resolveProductMention(item.productNameRaw, productIndex).selected && Boolean(resolveProductMention(`${item.productNameRaw} ${strength}`, productIndex).selected));
         if (fitting.length === 1) {
@@ -3544,68 +3544,68 @@ function buildCaseBaskets(caseId, scopedMessages, productIndex) {
           items.set(normalizeProductKey(name), { ...item, productNameRaw: name, resolutionStatus: "partially_proven", confidence: {
             ...item.confidence,
             ruleIds: [...item.confidence.ruleIds, "basket.item.staff_strength_confirmed"],
-            evidence: [...item.confidence.evidence, refFor(lastStaff, "\u0633\u0624\u0627\u0644 \u0627\u0644\u0635\u064A\u062F\u0644\u064A \u0639\u0646 \u062A\u0631\u0643\u064A\u0632 \u0645\u062D\u062F\u062F."), refFor(message, "\u062A\u0623\u0643\u064A\u062F \u0627\u0644\u0639\u0645\u064A\u0644 \u0644\u0644\u062A\u0631\u0643\u064A\u0632 \u0627\u0644\u0645\u0642\u062A\u0631\u062D\u061B \u0627\u0644\u0643\u062A\u0627\u0644\u0648\u062C \u064A\u0637\u0627\u0628\u0642\u0647 \u0644\u0635\u0646\u0641 \u0648\u0627\u062D\u062F \u0641\u0642\u0637.")]
+            evidence: [...item.confidence.evidence, refFor(lastStaff, "\u0633\u0624\u0627\u0644 \u0627\u0644\u0635\u064A\u062F\u0644\u064A \u0639\u0646 \u062A\u0631\u0643\u064A\u0632 \u0645\u062D\u062F\u062F."), refFor(message2, "\u062A\u0623\u0643\u064A\u062F \u0627\u0644\u0639\u0645\u064A\u0644 \u0644\u0644\u062A\u0631\u0643\u064A\u0632 \u0627\u0644\u0645\u0642\u062A\u0631\u062D\u061B \u0627\u0644\u0643\u062A\u0627\u0644\u0648\u062C \u064A\u0637\u0627\u0628\u0642\u0647 \u0644\u0635\u0646\u0641 \u0648\u0627\u062D\u062F \u0641\u0642\u0637.")]
           } });
-          sourceMessageIds.push(lastStaff.id, message.id);
+          sourceMessageIds.push(lastStaff.id, message2.id);
         }
         return;
       }
     }
-    if (isFinalBasketSummary(message)) {
+    if (isFinalBasketSummary(message2)) {
       if (!hasOpenBasket) startNewVersion(/* @__PURE__ */ new Map(), "draft");
       else if (status === "confirmed" || status === "awaiting_confirmation") {
       }
-      const summaryItems = parseSummaryItems(message);
+      const summaryItems = parseSummaryItems(message2);
       if (summaryItems.length > 0) items = draftItemsToMap(summaryItems);
       status = "awaiting_confirmation";
-      createdAt = createdAt ?? message.timestamp.toISOString();
-      sourceMessageIds.push(message.id);
-      announcedTotal = extractAnnouncedTotal(messages, message, version) ?? announcedTotal;
-      lastSummaryMessageId = message.id;
+      createdAt = createdAt ?? message2.timestamp.toISOString();
+      sourceMessageIds.push(message2.id);
+      announcedTotal = extractAnnouncedTotal(messages, message2, version) ?? announcedTotal;
+      lastSummaryMessageId = message2.id;
       summaryEvents.push({
-        eventId: `${currentBasketId()}:summary:${message.id}`,
+        eventId: `${currentBasketId()}:summary:${message2.id}`,
         caseId,
         basketId: currentBasketId(),
         basketVersion: version,
         staffId: null,
-        messageId: message.id,
-        presentedAt: message.timestamp.toISOString(),
-        evidence: [refFor(message, `\u0645\u0644\u062E\u0635 \u0637\u0644\u0628 \u0646\u0647\u0627\u0626\u064A: "${message.text.slice(0, 120)}".`)],
+        messageId: message2.id,
+        presentedAt: message2.timestamp.toISOString(),
+        evidence: [refFor(message2, `\u0645\u0644\u062E\u0635 \u0637\u0644\u0628 \u0646\u0647\u0627\u0626\u064A: "${message2.text.slice(0, 120)}".`)],
         ruleIds: ["commercial.final_summary.marker_matched"],
         confidence: assessment("strongly_inferred", 0.75, "commercial.final_summary.marker_matched", [
-          refFor(message, `\u062A\u0637\u0627\u0628\u0642\u062A \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0645\u0639 \u0639\u0644\u0627\u0645\u0627\u062A \u0645\u0644\u062E\u0635 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u0646\u0647\u0627\u0626\u064A: "${message.text.slice(0, 120)}".`)
+          refFor(message2, `\u062A\u0637\u0627\u0628\u0642\u062A \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0645\u0639 \u0639\u0644\u0627\u0645\u0627\u062A \u0645\u0644\u062E\u0635 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u0646\u0647\u0627\u0626\u064A: "${message2.text.slice(0, 120)}".`)
         ])
       });
       return;
     }
-    if (message.role === "staff" && message.isMeaningful && hasOpenBasket) {
+    if (message2.role === "staff" && message2.isMeaningful && hasOpenBasket) {
       const anchor = messages.find((m) => m.timestamp.toISOString() === createdAt) ?? messages[0];
-      const explicit = message.text.match(ANNOUNCED_TOTAL_RX);
-      const amount = explicit ? Number(explicit[1]) : contextualCompactTotal(messages, anchor, message);
+      const explicit = message2.text.match(ANNOUNCED_TOTAL_RX);
+      const amount = explicit ? Number(explicit[1]) : contextualCompactTotal(messages, anchor, message2);
       if (amount != null && Number.isFinite(amount)) {
         announcedTotal = {
           amount,
           currency: "EGP",
-          messageId: message.id,
+          messageId: message2.id,
           staffId: null,
-          announcedAt: message.timestamp.toISOString(),
+          announcedAt: message2.timestamp.toISOString(),
           basketVersion: version,
           supersededByTotalId: null
         };
-        sourceMessageIds.push(message.id);
+        sourceMessageIds.push(message2.id);
       }
     }
-    if (message.role === "customer" && message.isMeaningful) {
+    if (message2.role === "customer" && message2.isMeaningful) {
       if (hasOpenBasket && !lastSummaryMessageId && (status === "draft" || status === "confirmed")) {
-        if (WHOLE_BASKET_REJECTION_RX.test(message.text) && /الطلب|كل\s*حاج[هة]|أي\s*حاج[هة]/u.test(message.text)) {
+        if (WHOLE_BASKET_REJECTION_RX.test(message2.text) && /الطلب|كل\s*حاج[هة]|أي\s*حاج[هة]/u.test(message2.text)) {
           status = "cancelled";
           confirmedAt = null;
           confirmedByCustomerAt = null;
-          sourceMessageIds.push(message.id);
+          sourceMessageIds.push(message2.id);
           return;
         }
         if (status === "confirmed") {
-          const edits = extractDraftItemsFromScope(messages, /* @__PURE__ */ new Set([message.id]));
+          const edits = extractDraftItemsFromScope(messages, /* @__PURE__ */ new Set([message2.id]));
           if (edits.some((item) => {
             const prior2 = items.get(normalizeProductKey(item.productNameRaw));
             return !prior2 || item.quantity != null && prior2.quantity !== item.quantity;
@@ -3613,83 +3613,83 @@ function buildCaseBaskets(caseId, scopedMessages, productIndex) {
             flushCurrentBasket("superseded");
             startNewVersion(new Map(items), "draft");
             edits.forEach((item) => items.set(normalizeProductKey(item.productNameRaw), item));
-            sourceMessageIds.push(message.id);
+            sourceMessageIds.push(message2.id);
             return;
           }
         }
         const previous = messages[messageIndex - 1];
         const total = announcedTotal;
         const orderIntent = items.size > 0 || total && orderIntentMessages.some((request) => request.timestamp.getTime() <= Date.parse(total.announcedAt));
-        if (status === "draft" && orderIntent && total && previous?.id === total.messageId && message.timestamp.getTime() - Date.parse(total.announcedAt) <= 5 * 6e4 && COMPACT_TOTAL_ACCEPTANCE_RX.test(message.text.trim())) {
+        if (status === "draft" && orderIntent && total && previous?.id === total.messageId && message2.timestamp.getTime() - Date.parse(total.announcedAt) <= 5 * 6e4 && COMPACT_TOTAL_ACCEPTANCE_RX.test(message2.text.trim())) {
           status = "confirmed";
-          confirmedByCustomerAt = message.timestamp.toISOString();
-          sourceMessageIds.push(message.id);
+          confirmedByCustomerAt = message2.timestamp.toISOString();
+          sourceMessageIds.push(message2.id);
           customerConfirmationEvents.push({
-            eventId: `${currentBasketId()}:customer_confirm:${message.id}`,
+            eventId: `${currentBasketId()}:customer_confirm:${message2.id}`,
             caseId,
             basketId: currentBasketId(),
             basketVersion: version,
-            messageId: message.id,
-            confirmedAt: message.timestamp.toISOString(),
+            messageId: message2.id,
+            confirmedAt: message2.timestamp.toISOString(),
             relatedSummaryMessageId: null,
-            evidence: [{ ...refFor(message, "\u0642\u0628\u0648\u0644 \u0627\u0644\u0639\u0645\u064A\u0644 \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0644\u0625\u062C\u0645\u0627\u0644\u064A \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u062D\u0627\u0644\u064A\u061B \u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0644\u062E\u0635 \u0623\u0635\u0646\u0627\u0641 \u0631\u0633\u0645\u064A."), messageIds: [total.messageId, message.id] }],
+            evidence: [{ ...refFor(message2, "\u0642\u0628\u0648\u0644 \u0627\u0644\u0639\u0645\u064A\u0644 \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0644\u0625\u062C\u0645\u0627\u0644\u064A \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u062D\u0627\u0644\u064A\u061B \u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0644\u062E\u0635 \u0623\u0635\u0646\u0627\u0641 \u0631\u0633\u0645\u064A."), messageIds: [total.messageId, message2.id] }],
             ruleIds: ["commercial.customer_confirmation.linked_to_current_total"],
             confidence: assessment("strongly_inferred", 0.8, "commercial.customer_confirmation.linked_to_current_total", [])
           });
           return;
         }
       }
-      const modification = classifyCustomerModification(message.text);
+      const modification = classifyCustomerModification(message2.text);
       if (modification && hasOpenBasket && (status === "awaiting_confirmation" || status === "confirmed")) {
         flushCurrentBasket("superseded");
         const carried = new Map(items);
         if (modification === "remove") {
           const targetKey = Array.from(carried.keys()).find(
-            (key) => normalizeProductKey(message.text).includes(key.split(" ")[0])
+            (key) => normalizeProductKey(message2.text).includes(key.split(" ")[0])
           );
           if (targetKey) carried.delete(targetKey);
         }
         startNewVersion(carried, "draft");
-        sourceMessageIds.push(message.id);
+        sourceMessageIds.push(message2.id);
         if (modification === "add") {
-          const extra = extractDraftItemsFromScope(messages, /* @__PURE__ */ new Set([message.id]));
+          const extra = extractDraftItemsFromScope(messages, /* @__PURE__ */ new Set([message2.id]));
           if (extra.length > 0) {
             extra.forEach((item) => items.set(normalizeProductKey(item.productNameRaw), item));
           } else {
-            const productNameRaw = extractAddedProductName(message.text);
+            const productNameRaw = extractAddedProductName(message2.text);
             if (!isNonProductBasketName(productNameRaw)) items.set(normalizeProductKey(productNameRaw), {
               productNameRaw,
               productId: null,
               quantity: null,
               unit: null,
-              sourceMessageId: message.id,
+              sourceMessageId: message2.id,
               confidence: assessment("weakly_inferred", 0.4, "basket.item.add_fallback_from_customer_wording", [
-                refFor(message, `\u0627\u0644\u0639\u0645\u064A\u0644 \u0623\u0636\u0627\u0641 \u0635\u0646\u0641\u064B\u0627 \u062C\u062F\u064A\u062F\u064B\u0627 \u0628\u0627\u0644\u0627\u0633\u0645 \u0641\u0642\u0637 \u062F\u0648\u0646 \u0643\u0645\u064A\u0629 \u0623\u0648 \u0625\u0634\u0627\u0631\u0629 \u0645\u0631\u062C\u0639\u064A\u0629: "${message.text.slice(0, 80)}".`)
+                refFor(message2, `\u0627\u0644\u0639\u0645\u064A\u0644 \u0623\u0636\u0627\u0641 \u0635\u0646\u0641\u064B\u0627 \u062C\u062F\u064A\u062F\u064B\u0627 \u0628\u0627\u0644\u0627\u0633\u0645 \u0641\u0642\u0637 \u062F\u0648\u0646 \u0643\u0645\u064A\u0629 \u0623\u0648 \u0625\u0634\u0627\u0631\u0629 \u0645\u0631\u062C\u0639\u064A\u0629: "${message2.text.slice(0, 80)}".`)
               ]),
               resolutionStatus: "partially_proven"
             });
           }
         }
         if (modification === "quantity_change") {
-          const match = message.text.match(MODIFICATION_QTY_CHANGE_RX);
-          const newQty = match ? parseNumberToken(match[1]) : parseQuantityRevision(message.text);
+          const match = message2.text.match(MODIFICATION_QTY_CHANGE_RX);
+          const newQty = match ? parseNumberToken(match[1]) : parseQuantityRevision(message2.text);
           const lastKey = Array.from(items.keys())[0];
           if (lastKey && newQty != null) {
             const existing = items.get(lastKey);
-            items.set(lastKey, { ...existing, quantity: newQty, sourceMessageId: message.id });
+            items.set(lastKey, { ...existing, quantity: newQty, sourceMessageId: message2.id });
           }
         }
         if (modification === "substitute") {
           items.clear();
-          const productNameRaw = extractSubstituteProductName(message.text);
+          const productNameRaw = extractSubstituteProductName(message2.text);
           items.set(normalizeProductKey(productNameRaw), {
             productNameRaw,
             productId: null,
             quantity: null,
             unit: null,
-            sourceMessageId: message.id,
+            sourceMessageId: message2.id,
             confidence: assessment("weakly_inferred", 0.4, "basket.item.substitution_from_customer_wording", [
-              refFor(message, `\u0627\u0644\u0639\u0645\u064A\u0644 \u0637\u0644\u0628 \u0627\u0633\u062A\u0628\u062F\u0627\u0644 \u0627\u0644\u0635\u0646\u0641: "${message.text.slice(0, 80)}".`)
+              refFor(message2, `\u0627\u0644\u0639\u0645\u064A\u0644 \u0637\u0644\u0628 \u0627\u0633\u062A\u0628\u062F\u0627\u0644 \u0627\u0644\u0635\u0646\u0641: "${message2.text.slice(0, 80)}".`)
             ]),
             resolutionStatus: "partially_proven"
           });
@@ -3698,45 +3698,45 @@ function buildCaseBaskets(caseId, scopedMessages, productIndex) {
         return;
       }
       if (hasOpenBasket && status === "awaiting_confirmation" && lastSummaryMessageId) {
-        if (WHOLE_BASKET_REJECTION_RX.test(message.text) && isLinkedToSummary(messages, message.id, lastSummaryMessageId)) {
+        if (WHOLE_BASKET_REJECTION_RX.test(message2.text) && isLinkedToSummary(messages, message2.id, lastSummaryMessageId)) {
           status = "cancelled";
-          sourceMessageIds.push(message.id);
+          sourceMessageIds.push(message2.id);
           return;
         }
-        const rejectionSignal = extractRejectionSignals([message])[0];
-        const acceptanceSignal = extractAcceptanceSignals([message])[0];
-        const localComboConfirmation = CUSTOMER_BASKET_CONFIRMATION_RX.test(message.text);
-        const confirmationLinked = (acceptanceSignal || localComboConfirmation) && isLinkedToSummary(messages, message.id, lastSummaryMessageId) || extractConfirmationSignals(messages).filter(isSubstantiveConfirmationSignal).some((s) => s.relatedMessageIds?.includes(lastSummaryMessageId));
+        const rejectionSignal = extractRejectionSignals([message2])[0];
+        const acceptanceSignal = extractAcceptanceSignals([message2])[0];
+        const localComboConfirmation = CUSTOMER_BASKET_CONFIRMATION_RX.test(message2.text);
+        const confirmationLinked = (acceptanceSignal || localComboConfirmation) && isLinkedToSummary(messages, message2.id, lastSummaryMessageId) || extractConfirmationSignals(messages).filter(isSubstantiveConfirmationSignal).some((s) => s.relatedMessageIds?.includes(lastSummaryMessageId));
         if (confirmationLinked && !rejectionSignal) {
           status = "confirmed";
-          confirmedByCustomerAt = message.timestamp.toISOString();
-          sourceMessageIds.push(message.id);
+          confirmedByCustomerAt = message2.timestamp.toISOString();
+          sourceMessageIds.push(message2.id);
           customerConfirmationEvents.push({
-            eventId: `${currentBasketId()}:customer_confirm:${message.id}`,
+            eventId: `${currentBasketId()}:customer_confirm:${message2.id}`,
             caseId,
             basketId: currentBasketId(),
             basketVersion: version,
-            messageId: message.id,
-            confirmedAt: message.timestamp.toISOString(),
+            messageId: message2.id,
+            confirmedAt: message2.timestamp.toISOString(),
             relatedSummaryMessageId: lastSummaryMessageId,
-            evidence: [refFor(message, `\u062A\u0623\u0643\u064A\u062F \u0627\u0644\u0639\u0645\u064A\u0644: "${message.text.slice(0, 120)}", \u0645\u0631\u062A\u0628\u0637 \u0628\u0645\u0644\u062E\u0635 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 ${lastSummaryMessageId}.`)],
+            evidence: [refFor(message2, `\u062A\u0623\u0643\u064A\u062F \u0627\u0644\u0639\u0645\u064A\u0644: "${message2.text.slice(0, 120)}", \u0645\u0631\u062A\u0628\u0637 \u0628\u0645\u0644\u062E\u0635 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 ${lastSummaryMessageId}.`)],
             ruleIds: ["commercial.customer_confirmation.linked_to_summary"],
             confidence: assessment("strongly_inferred", 0.8, "commercial.customer_confirmation.linked_to_summary", [
-              refFor(message, `\u062A\u0623\u0643\u064A\u062F \u0627\u0644\u0639\u0645\u064A\u0644 \u0645\u0631\u062A\u0628\u0637 \u0628\u0633\u064A\u0627\u0642 \u0645\u0644\u062E\u0635 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u0623\u062E\u064A\u0631: "${message.text.slice(0, 120)}".`)
+              refFor(message2, `\u062A\u0623\u0643\u064A\u062F \u0627\u0644\u0639\u0645\u064A\u0644 \u0645\u0631\u062A\u0628\u0637 \u0628\u0633\u064A\u0627\u0642 \u0645\u0644\u062E\u0635 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u0623\u062E\u064A\u0631: "${message2.text.slice(0, 120)}".`)
             ])
           });
           return;
         }
       }
       if (!hasOpenBasket) startNewVersion(/* @__PURE__ */ new Map(), "draft");
-      const revisedQuantity = status === "draft" && items.size === 1 ? parseQuantityRevision(message.text) : null;
-      if (status === "draft" && items.size > 1 && ONLY_THIS_RX.test(message.text) && EXPLICIT_REQUEST_VERB_RX.test(message.text)) {
-        const keep = itemsNamedIn(message.text, Array.from(items.keys()));
+      const revisedQuantity = status === "draft" && items.size === 1 ? parseQuantityRevision(message2.text) : null;
+      if (status === "draft" && items.size > 1 && ONLY_THIS_RX.test(message2.text) && EXPLICIT_REQUEST_VERB_RX.test(message2.text)) {
+        const keep = itemsNamedIn(message2.text, Array.from(items.keys()));
         if (keep.length > 0 && keep.length < items.size) {
           const kept = new Map(Array.from(items.entries()).filter(([key]) => keep.includes(key)));
           flushCurrentBasket("superseded");
           startNewVersion(kept, "draft");
-          sourceMessageIds.push(message.id);
+          sourceMessageIds.push(message2.id);
           return;
         }
       }
@@ -3744,14 +3744,14 @@ function buildCaseBaskets(caseId, scopedMessages, productIndex) {
         const [key, existing] = Array.from(items.entries())[0];
         flushCurrentBasket("superseded");
         startNewVersion(new Map(items), "draft");
-        items.set(key, { ...existing, quantity: revisedQuantity, sourceMessageId: message.id });
-        sourceMessageIds.push(message.id);
+        items.set(key, { ...existing, quantity: revisedQuantity, sourceMessageId: message2.id });
+        sourceMessageIds.push(message2.id);
         return;
       }
       if (status === "draft") {
-        const newItems = extractDraftItemsFromScope(messages, /* @__PURE__ */ new Set([message.id]));
+        const newItems = extractDraftItemsFromScope(messages, /* @__PURE__ */ new Set([message2.id]));
         if (newItems.length > 0) announcedTotal = null;
-        const replaced = newItems.length ? unavailableKeysReplacedBy(message) : [];
+        const replaced = newItems.length ? unavailableKeysReplacedBy(message2) : [];
         const newKeys = new Set(newItems.map((item) => normalizeProductKey(item.productNameRaw)));
         const toRemove = replaced.filter((key) => !newKeys.has(key));
         if (toRemove.length) {
@@ -3760,10 +3760,10 @@ function buildCaseBaskets(caseId, scopedMessages, productIndex) {
         }
         newItems.forEach((item) => {
           items.set(normalizeProductKey(item.productNameRaw), item);
-          sourceMessageIds.push(message.id);
+          sourceMessageIds.push(message2.id);
         });
         if (newItems.length === 0 && productIndex) {
-          const direct = directCatalogMentionItem(message, productIndex);
+          const direct = directCatalogMentionItem(message2, productIndex);
           if (direct) {
             const sameProduct = Array.from(items.entries()).filter(([, item]) => {
               if (item.productId) return item.productId === direct.productId;
@@ -3776,34 +3776,34 @@ function buildCaseBaskets(caseId, scopedMessages, productIndex) {
             } else {
               items.set(normalizeProductKey(direct.productNameRaw), direct);
             }
-            sourceMessageIds.push(message.id);
+            sourceMessageIds.push(message2.id);
           }
         }
       }
       return;
     }
-    if (message.role === "staff" && message.isMeaningful && hasOpenBasket) {
-      if (status === "confirmed" && isStaffFinalConfirmation(message)) {
-        confirmedAt = message.timestamp.toISOString();
-        sourceMessageIds.push(message.id);
+    if (message2.role === "staff" && message2.isMeaningful && hasOpenBasket) {
+      if (status === "confirmed" && isStaffFinalConfirmation(message2)) {
+        confirmedAt = message2.timestamp.toISOString();
+        sourceMessageIds.push(message2.id);
         staffFinalConfirmationEvents.push({
-          eventId: `${currentBasketId()}:staff_confirm:${message.id}`,
+          eventId: `${currentBasketId()}:staff_confirm:${message2.id}`,
           caseId,
           basketId: currentBasketId(),
           basketVersion: version,
           staffId: null,
-          messageId: message.id,
-          confirmedAt: message.timestamp.toISOString(),
-          evidence: [refFor(message, `\u062A\u0623\u0643\u064A\u062F \u0646\u0647\u0627\u0626\u064A \u0645\u0646 \u0627\u0644\u0645\u0648\u0638\u0641 \u0628\u0639\u062F \u0642\u0628\u0648\u0644 \u0627\u0644\u0639\u0645\u064A\u0644: "${message.text.slice(0, 120)}".`)],
+          messageId: message2.id,
+          confirmedAt: message2.timestamp.toISOString(),
+          evidence: [refFor(message2, `\u062A\u0623\u0643\u064A\u062F \u0646\u0647\u0627\u0626\u064A \u0645\u0646 \u0627\u0644\u0645\u0648\u0638\u0641 \u0628\u0639\u062F \u0642\u0628\u0648\u0644 \u0627\u0644\u0639\u0645\u064A\u0644: "${message2.text.slice(0, 120)}".`)],
           ruleIds: ["commercial.staff_final_confirmation.after_customer_acceptance"],
           confidence: assessment("strongly_inferred", 0.85, "commercial.staff_final_confirmation.after_customer_acceptance", [
-            refFor(message, `\u0631\u0633\u0627\u0644\u0629 \u062A\u0623\u0643\u064A\u062F \u0646\u0647\u0627\u0626\u064A \u0645\u0646 \u0627\u0644\u0645\u0648\u0638\u0641: "${message.text.slice(0, 120)}".`)
+            refFor(message2, `\u0631\u0633\u0627\u0644\u0629 \u062A\u0623\u0643\u064A\u062F \u0646\u0647\u0627\u0626\u064A \u0645\u0646 \u0627\u0644\u0645\u0648\u0638\u0641: "${message2.text.slice(0, 120)}".`)
           ])
         });
         return;
       }
       if (status === "draft") {
-        extractDraftItemsFromScope(messages, /* @__PURE__ */ new Set([message.id])).forEach((item) => {
+        extractDraftItemsFromScope(messages, /* @__PURE__ */ new Set([message2.id])).forEach((item) => {
           items.set(normalizeProductKey(item.productNameRaw), item);
         });
       }
@@ -5764,8 +5764,8 @@ var HISTORICAL_STAFF_FULFILLMENT_RX = /جاري\s*(?:التجهيز|الإرسا
 function assessment5(level, score, ruleIds, evidence) {
   return { level, score, ruleIds, evidence };
 }
-function refFor2(message, description) {
-  return { sourceTable: "whatsapp_review_sources", sourceId: "", messageIds: [message.id], description };
+function refFor2(message2, description) {
+  return { sourceTable: "whatsapp_review_sources", sourceId: "", messageIds: [message2.id], description };
 }
 function deriveHistoricalCommercialClosureAssessment(caseId, scopedMessages, commercial, activeItems, announcedValueAvailable) {
   const customerMessages2 = scopedMessages.filter((m) => m.role === "customer" && m.isMeaningful);
@@ -6238,14 +6238,14 @@ var NO_COMPLAINT_ASSURANCE_RX = /^\s*(?:(?:تمام|حاضر|لا|لأ)\s*[,،]?
 function isNoComplaintAssurance(text6) {
   return NO_COMPLAINT_ASSURANCE_RX.test(text6.trim());
 }
-function isExplicitCustomerComplaint(message) {
-  return message.role === "customer" && !isNoComplaintAssurance(message.text) && COMPLAINT_RX.test(message.text);
+function isExplicitCustomerComplaint(message2) {
+  return message2.role === "customer" && !isNoComplaintAssurance(message2.text) && COMPLAINT_RX.test(message2.text);
 }
 var unique = (ids) => Array.from(new Set(ids.filter(Boolean)));
 function deriveCanonicalComplaintAssessment(input) {
-  const meaningful = input.messages.filter((message) => message.meaningful);
+  const meaningful = input.messages.filter((message2) => message2.meaningful);
   const firstComplaintIndex = meaningful.findIndex(
-    (message) => isExplicitCustomerComplaint(message)
+    (message2) => isExplicitCustomerComplaint(message2)
   );
   if (firstComplaintIndex < 0) {
     return {
@@ -6264,16 +6264,16 @@ function deriveCanonicalComplaintAssessment(input) {
     };
   }
   const afterComplaint = meaningful.slice(firstComplaintIndex + 1);
-  const complaintMessages = meaningful.slice(firstComplaintIndex).filter((message) => isExplicitCustomerComplaint(message));
-  const staffResponses = afterComplaint.filter((message) => message.role === "staff");
-  const apologies = staffResponses.filter((message) => APOLOGY_RX.test(message.text));
-  const remedies = staffResponses.filter((message) => REMEDY_RX.test(message.text));
-  const hostile = staffResponses.filter((message) => HOSTILE_RX.test(message.text));
-  const staffResolution = staffResponses.filter((message) => STAFF_RESOLUTION_RX.test(message.text));
+  const complaintMessages = meaningful.slice(firstComplaintIndex).filter((message2) => isExplicitCustomerComplaint(message2));
+  const staffResponses = afterComplaint.filter((message2) => message2.role === "staff");
+  const apologies = staffResponses.filter((message2) => APOLOGY_RX.test(message2.text));
+  const remedies = staffResponses.filter((message2) => REMEDY_RX.test(message2.text));
+  const hostile = staffResponses.filter((message2) => HOSTILE_RX.test(message2.text));
+  const staffResolution = staffResponses.filter((message2) => STAFF_RESOLUTION_RX.test(message2.text));
   const customerResolution = afterComplaint.filter(
-    (message) => message.role === "customer" && CUSTOMER_RESOLUTION_RX.test(message.text)
+    (message2) => message2.role === "customer" && CUSTOMER_RESOLUTION_RX.test(message2.text)
   );
-  const resolutionIds = unique([...staffResolution, ...customerResolution].map((message) => message.id));
+  const resolutionIds = unique([...staffResolution, ...customerResolution].map((message2) => message2.id));
   let state;
   const ruleIds = [];
   if (resolutionIds.length > 0) {
@@ -6290,11 +6290,11 @@ function deriveCanonicalComplaintAssessment(input) {
     ruleIds.push("complaint.unresolved.no_staff_response");
   }
   if (hostile.length > 0) ruleIds.push("complaint.hostile_response");
-  const complaintMessageIds = complaintMessages.map((message) => message.id);
-  const staffResponseMessageIds = staffResponses.map((message) => message.id);
-  const apologyMessageIds = apologies.map((message) => message.id);
-  const remedyAttemptMessageIds = remedies.map((message) => message.id);
-  const hostileResponseMessageIds = hostile.map((message) => message.id);
+  const complaintMessageIds = complaintMessages.map((message2) => message2.id);
+  const staffResponseMessageIds = staffResponses.map((message2) => message2.id);
+  const apologyMessageIds = apologies.map((message2) => message2.id);
+  const remedyAttemptMessageIds = remedies.map((message2) => message2.id);
+  const hostileResponseMessageIds = hostile.map((message2) => message2.id);
   const evidenceMessageIds = unique([
     ...complaintMessageIds,
     ...staffResponseMessageIds,
@@ -6429,15 +6429,15 @@ function classifyObjectionCategory(text6, explicitRejection, correction) {
   if (correction) return "unknown";
   return null;
 }
-function directRequestedProduct(message, quantityPhrase) {
-  let text6 = message.text;
+function directRequestedProduct(message2, quantityPhrase) {
+  let text6 = message2.text;
   if (quantityPhrase) text6 = text6.replace(quantityPhrase, " ");
   const stripped = stripRequestPrefix(text6).replace(/^(?:لو\s*سمحت|من\s*فضلك)\s*/i, "").replace(/[؟?!.،]+$/g, "").trim();
   return stripped.length >= 2 ? stripped : null;
 }
 function deriveCustomerNeedModel(input) {
   const messages = input.messages.slice().sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
-  const messageById = new Map(messages.map((message) => [message.id, message]));
+  const messageById = new Map(messages.map((message2) => [message2.id, message2]));
   const requestSignals = extractRequestSignals(messages);
   const rejectionSignals = extractRejectionSignals(messages);
   const correctionSignals = extractCorrectionSignals(messages);
@@ -6516,8 +6516,8 @@ function deriveCustomerNeedModel(input) {
     }
   }
   for (const signal of quantitySignals) {
-    const message = messageById.get(signal.messageId);
-    if (!message || message.role !== "customer") continue;
+    const message2 = messageById.get(signal.messageId);
+    if (!message2 || message2.role !== "customer") continue;
     let productNameRaw = null;
     let quantity = null;
     if (signal.ruleId === "quantity.digit_or_word_plus_unit") {
@@ -6525,9 +6525,9 @@ function deriveCustomerNeedModel(input) {
       const numberToken = phrase.trim().split(/\s+/)[0] || "";
       const digit = Number(numberToken);
       quantity = Number.isFinite(digit) ? digit : { \u0648\u0627\u062D\u062F: 1, \u0648\u0627\u062D\u062F\u0647: 1, \u0648\u0627\u062D\u062F\u0629: 1, \u0627\u062A\u0646\u064A\u0646: 2, \u062A\u0644\u0627\u062A\u0647: 3, \u062A\u0644\u0627\u062A\u0629: 3, \u0627\u0631\u0628\u0639\u0629: 4, \u0623\u0631\u0628\u0639\u0629: 4, \u062E\u0645\u0633\u0629: 5 }[numberToken] ?? null;
-      productNameRaw = directRequestedProduct(message, phrase);
+      productNameRaw = directRequestedProduct(message2, phrase);
     } else {
-      const index = messages.indexOf(message);
+      const index = messages.indexOf(message2);
       const resolved = resolveReference(messages, index);
       productNameRaw = resolved?.text.trim() ?? null;
       const numberMatch = (signal.extractedValue || "").match(/\d+|واحد[ةه]?|اتنين|تلات[ةه]?|أربع[ةه]?|خمس[ةه]?/);
@@ -6537,9 +6537,9 @@ function deriveCustomerNeedModel(input) {
       }
     }
     if (!productNameRaw) continue;
-    const ref3 = evidenceRef2(message.id, `\u0627\u0644\u0639\u0645\u064A\u0644 \u0637\u0644\u0628 \u0627\u0644\u0635\u0646\u0641 \u0628\u0643\u0645\u064A\u0629: "${message.text.slice(0, 120)}".`);
+    const ref3 = evidenceRef2(message2.id, `\u0627\u0644\u0639\u0645\u064A\u0644 \u0637\u0644\u0628 \u0627\u0644\u0635\u0646\u0641 \u0628\u0643\u0645\u064A\u0629: "${message2.text.slice(0, 120)}".`);
     const clarified = Array.from(products.values()).filter(
-      (product2) => product2.evidenceMessageIds.has(message.id) && product2.confidence.ruleIds.includes("basket.item.strength_answer_linked")
+      (product2) => product2.evidenceMessageIds.has(message2.id) && product2.confidence.ruleIds.includes("basket.item.strength_answer_linked")
     );
     const product = clarified.length === 1 ? clarified[0] : ensureProduct(
       productNameRaw,
@@ -6547,7 +6547,7 @@ function deriveCustomerNeedModel(input) {
     );
     if (!product) continue;
     product.roles.add("requested");
-    product.evidenceMessageIds.add(message.id);
+    product.evidenceMessageIds.add(message2.id);
     if (product.requestedQuantity == null && quantity != null) product.requestedQuantity = quantity;
   }
   for (const signal of referenceSignals) {
@@ -6588,15 +6588,15 @@ function deriveCustomerNeedModel(input) {
     }
   }
   for (const request of requestSignals) {
-    const message = messageById.get(request.messageId);
-    if (!message) continue;
-    const normalizedRequest = normalizeProductKey(stripRequestPrefix(message.text));
+    const message2 = messageById.get(request.messageId);
+    if (!message2) continue;
+    const normalizedRequest = normalizeProductKey(stripRequestPrefix(message2.text));
     for (const product of products.values()) {
       if (normalizedRequest === product.key || normalizedRequest.includes(product.key) || product.key.includes(normalizedRequest)) {
         product.roles.add("requested");
-        product.evidenceMessageIds.add(message.id);
-        if (product.requestedQuantity == null && message.role === "customer") {
-          const messageKey = normalizeProductKey(message.text);
+        product.evidenceMessageIds.add(message2.id);
+        if (product.requestedQuantity == null && message2.role === "customer") {
+          const messageKey = normalizeProductKey(message2.text);
           const stated = Object.entries(NATURAL_UNIT_QTY).filter(([unit]) => messageKey.includes(normalizeProductKey(`${unit} ${product.productNameRaw}`)));
           const quantities = new Set(stated.map(([, info]) => info.quantity));
           if (quantities.size === 1) product.requestedQuantity = [...quantities][0];
@@ -6606,29 +6606,29 @@ function deriveCustomerNeedModel(input) {
   }
   for (const signal of requestSignals) {
     if (signal.ruleId !== "request.explicit_verb") continue;
-    const message = messageById.get(signal.messageId);
-    if (!message || message.role !== "customer") continue;
-    if (Array.from(products.values()).some((product) => product.evidenceMessageIds.has(message.id))) continue;
-    for (const part of explicitRequestProductPhrases(message.text)) {
-      const ref3 = evidenceRef2(message.id, `\u0627\u0644\u0639\u0645\u064A\u0644 \u0637\u0644\u0628 \u0627\u0644\u0635\u0646\u0641 \u0628\u0627\u0644\u0627\u0633\u0645: "${message.text.slice(0, 120)}".`);
+    const message2 = messageById.get(signal.messageId);
+    if (!message2 || message2.role !== "customer") continue;
+    if (Array.from(products.values()).some((product) => product.evidenceMessageIds.has(message2.id))) continue;
+    for (const part of explicitRequestProductPhrases(message2.text)) {
+      const ref3 = evidenceRef2(message2.id, `\u0627\u0644\u0639\u0645\u064A\u0644 \u0637\u0644\u0628 \u0627\u0644\u0635\u0646\u0641 \u0628\u0627\u0644\u0627\u0633\u0645: "${message2.text.slice(0, 120)}".`);
       const product = ensureProduct(part, assessment6("weakly_inferred", 0.6, ["need.product.explicit_request_phrase"], [ref3]));
       if (!product) continue;
       product.roles.add("requested");
-      product.evidenceMessageIds.add(message.id);
+      product.evidenceMessageIds.add(message2.id);
     }
   }
-  for (const message of messages) {
-    if (message.role !== "staff" || !message.isMeaningful) continue;
-    for (const name of explicitStaffOfferProductNames(message.text)) {
-      const ref3 = evidenceRef2(message.id, "\u0627\u0633\u0645 \u0635\u0646\u0641 \u0648\u0631\u062F \u0635\u0631\u0627\u062D\u0629 \u0641\u064A \u0639\u0631\u0636/\u062A\u0631\u0634\u064A\u062D \u0627\u0644\u0645\u0648\u0638\u0641\u061B \u0644\u064A\u0633 \u0625\u062B\u0628\u0627\u062A \u0637\u0644\u0628 \u0623\u0648 \u0634\u0631\u0627\u0621 \u0645\u0646 \u0627\u0644\u0639\u0645\u064A\u0644.");
+  for (const message2 of messages) {
+    if (message2.role !== "staff" || !message2.isMeaningful) continue;
+    for (const name of explicitStaffOfferProductNames(message2.text)) {
+      const ref3 = evidenceRef2(message2.id, "\u0627\u0633\u0645 \u0635\u0646\u0641 \u0648\u0631\u062F \u0635\u0631\u0627\u062D\u0629 \u0641\u064A \u0639\u0631\u0636/\u062A\u0631\u0634\u064A\u062D \u0627\u0644\u0645\u0648\u0638\u0641\u061B \u0644\u064A\u0633 \u0625\u062B\u0628\u0627\u062A \u0637\u0644\u0628 \u0623\u0648 \u0634\u0631\u0627\u0621 \u0645\u0646 \u0627\u0644\u0639\u0645\u064A\u0644.");
       const product = ensureProduct(name, assessment6("weakly_inferred", 0.6, ["need.product.explicit_staff_offer"], [ref3]));
       if (!product) continue;
       product.roles.add("offered");
-      product.evidenceMessageIds.add(message.id);
+      product.evidenceMessageIds.add(message2.id);
     }
   }
   const staffIdFor = (sender) => input.staffIdBySender?.[sender] ?? null;
-  const indexById = new Map(messages.map((message, index) => [message.id, index]));
+  const indexById = new Map(messages.map((message2, index) => [message2.id, index]));
   const unlinkedAvailability = [];
   const unlinkedAlternatives = [];
   const catalogMentionIds = /* @__PURE__ */ new Map();
@@ -6649,8 +6649,8 @@ function deriveCustomerNeedModel(input) {
     if (named.length > 1) return null;
     const index = indexById.get(staffMessage.id) ?? -1;
     const before = messages.slice(0, Math.max(index, 0));
-    const lastStaffIndex = before.map((message) => message.role === "staff" && message.isMeaningful).lastIndexOf(true);
-    const customerTurn = before.slice(lastStaffIndex + 1).filter((message) => message.role === "customer" && isRequestCandidate(message));
+    const lastStaffIndex = before.map((message2) => message2.role === "staff" && message2.isMeaningful).lastIndexOf(true);
+    const customerTurn = before.slice(lastStaffIndex + 1).filter((message2) => message2.role === "customer" && isRequestCandidate(message2));
     const request = customerTurn.length === 1 ? customerTurn[0] : null;
     if (customerTurn.length > 1) return null;
     if (request) {
@@ -6680,23 +6680,23 @@ function deriveCustomerNeedModel(input) {
     return requested.length === 1 ? { product: requested[0], basis: "single_open_request" } : null;
   };
   const availabilityByMessageId = /* @__PURE__ */ new Map();
-  const namedInClause = (clause, message) => {
+  const namedInClause = (clause, message2) => {
     const clauseKey = normalizeProductKey(clause);
     return Array.from(products.values()).filter(
-      (product) => product.key.length >= 3 && product.key !== normalizeProductKey(message.text) && !product.evidenceMessageIds.has(message.id) && (clauseKey.includes(product.key) || catalogNamesProduct(clause, product))
+      (product) => product.key.length >= 3 && product.key !== normalizeProductKey(message2.text) && !product.evidenceMessageIds.has(message2.id) && (clauseKey.includes(product.key) || catalogNamesProduct(clause, product))
     );
   };
-  const availabilityFact = (message, state, basis, signalConfidence, ruleId) => ({
+  const availabilityFact = (message2, state, basis, signalConfidence, ruleId) => ({
     state,
-    messageId: message.id,
-    staffSender: message.sender,
-    staffId: staffIdFor(message.sender),
+    messageId: message2.id,
+    staffSender: message2.sender,
+    staffId: staffIdFor(message2.sender),
     linkBasis: basis,
     confidence: assessment6(
       basis === "product_named_in_message" ? "strongly_inferred" : "weakly_inferred",
       basis === "product_named_in_message" ? signalConfidence : Math.min(signalConfidence, 0.7),
       [ruleId, `need.availability.link.${basis}`],
-      [evidenceRef2(message.id, `\u0627\u0644\u0645\u0648\u0638\u0641 (${message.sender}) \u0642\u0627\u0644 \u0639\u0646 \u0627\u0644\u062A\u0648\u0641\u0631: "${message.text.slice(0, 120)}".`)]
+      [evidenceRef2(message2.id, `\u0627\u0644\u0645\u0648\u0638\u0641 (${message2.sender}) \u0642\u0627\u0644 \u0639\u0646 \u0627\u0644\u062A\u0648\u0641\u0631: "${message2.text.slice(0, 120)}".`)]
     )
   });
   const attach = (product, fact) => {
@@ -6707,22 +6707,22 @@ function deriveCustomerNeedModel(input) {
     }
   };
   for (const signal of extractAvailabilitySignals(messages)) {
-    const message = messageById.get(signal.messageId);
-    if (!message) continue;
-    const clauseLinks = availabilityStatementClausesV32(message.text).map((row) => ({ state: row.state, named: namedInClause(row.clause, message) })).filter((row) => row.named.length === 1);
+    const message2 = messageById.get(signal.messageId);
+    if (!message2) continue;
+    const clauseLinks = availabilityStatementClausesV32(message2.text).map((row) => ({ state: row.state, named: namedInClause(row.clause, message2) })).filter((row) => row.named.length === 1);
     if (clauseLinks.length > 0) {
       const seen = /* @__PURE__ */ new Set();
       for (const row of clauseLinks) {
         const product = row.named[0];
         if (seen.has(product.key)) continue;
         seen.add(product.key);
-        attach(product, availabilityFact(message, row.state, "product_named_in_message", signal.confidence, `availability.staff_statement.${row.state}`));
+        attach(product, availabilityFact(message2, row.state, "product_named_in_message", signal.confidence, `availability.staff_statement.${row.state}`));
       }
       continue;
     }
     const state = signal.extractedValue;
-    const link = linkProduct(message);
-    const fact = availabilityFact(message, state, link?.basis ?? "unlinked", signal.confidence, signal.ruleId);
+    const link = linkProduct(message2);
+    const fact = availabilityFact(message2, state, link?.basis ?? "unlinked", signal.confidence, signal.ruleId);
     if (!link) {
       unlinkedAvailability.push(fact);
       continue;
@@ -6734,9 +6734,9 @@ function deriveCustomerNeedModel(input) {
   const customerResponseTo = (offer, alternativeKey) => {
     const start = (indexById.get(offer.id) ?? -1) + 1;
     const replies = [];
-    for (const message of messages.slice(start)) {
-      if (alternativeMessageIds.has(message.id)) break;
-      if (message.role === "customer" && message.isMeaningful) replies.push(message);
+    for (const message2 of messages.slice(start)) {
+      if (alternativeMessageIds.has(message2.id)) break;
+      if (message2.role === "customer" && message2.isMeaningful) replies.push(message2);
       if (replies.length >= 3) break;
     }
     if (replies.length === 0) return { response: "no_response", messageId: null };
@@ -6821,7 +6821,7 @@ function deriveCustomerNeedModel(input) {
         -1,
         ...Array.from(target.evidenceMessageIds).map((id) => indexById.get(id) ?? -1)
       );
-      const next = targetLastIndex >= 0 ? messages.slice(targetLastIndex + 1).find((message) => message.isMeaningful) : void 0;
+      const next = targetLastIndex >= 0 ? messages.slice(targetLastIndex + 1).find((message2) => message2.isMeaningful) : void 0;
       const isShortDosageFormQualifier = next && next.role === "customer" && next.text.trim().split(/\s+/).filter(Boolean).length <= 4 && extractDosageForms(normalizeBaseText(next.text)).length > 0;
       const alreadyEvidenceElsewhere = next && Array.from(products.values()).some((product) => product.evidenceMessageIds.has(next.id));
       if (next && isShortDosageFormQualifier && !alreadyEvidenceElsewhere) {
@@ -6848,24 +6848,24 @@ function deriveCustomerNeedModel(input) {
   const correctionIds = new Set(correctionSignals.map((signal) => signal.messageId));
   const objections = [];
   const contactTimingIds = new Set(extractCustomerTimingRequestsV32(messages).filter((row) => row.timing.when !== "when_in_stock").map((row) => row.message.id));
-  for (const message of messages) {
-    if (message.role !== "customer" || !message.isMeaningful) continue;
-    const category = contactTimingIds.has(message.id) ? "timing" : classifyObjectionCategory(
-      message.text,
-      rejectionIds.has(message.id),
-      correctionIds.has(message.id)
+  for (const message2 of messages) {
+    if (message2.role !== "customer" || !message2.isMeaningful) continue;
+    const category = contactTimingIds.has(message2.id) ? "timing" : classifyObjectionCategory(
+      message2.text,
+      rejectionIds.has(message2.id),
+      correctionIds.has(message2.id)
     );
     if (!category) continue;
     const score = category === "unknown" ? 0.55 : 0.8;
     objections.push({
       category,
-      text: message.text,
-      messageId: message.id,
+      text: message2.text,
+      messageId: message2.id,
       confidence: assessment6(
         category === "unknown" ? "weakly_inferred" : "strongly_inferred",
         score,
         [`need.objection.${category}`],
-        [evidenceRef2(message.id, `\u0627\u0639\u062A\u0631\u0627\u0636/\u0639\u0627\u0626\u0642 \u0635\u0631\u064A\u062D \u0645\u0646 \u0627\u0644\u0639\u0645\u064A\u0644: "${message.text.slice(0, 120)}".`)]
+        [evidenceRef2(message2.id, `\u0627\u0639\u062A\u0631\u0627\u0636/\u0639\u0627\u0626\u0642 \u0635\u0631\u064A\u062D \u0645\u0646 \u0627\u0644\u0639\u0645\u064A\u0644: "${message2.text.slice(0, 120)}".`)]
       )
     });
   }
@@ -6878,7 +6878,7 @@ function deriveCustomerNeedModel(input) {
   const needDeclineMessageIds = Array.from(
     /* @__PURE__ */ new Set([
       ...objections.filter((objection) => objection.category === "customer_declined" && !alternativeAnswerIds.has(objection.messageId)).map((objection) => objection.messageId),
-      ...messages.filter((message) => message.role === "customer" && message.isMeaningful && classifyCustomerIntentStatementV32(message.text) === "final_decline").map((message) => message.id)
+      ...messages.filter((message2) => message2.role === "customer" && message2.isMeaningful && classifyCustomerIntentStatementV32(message2.text) === "final_decline").map((message2) => message2.id)
     ])
   );
   const explicitDecline = needDeclineMessageIds.length > 0;
@@ -6951,7 +6951,7 @@ function deriveCustomerNeedModel(input) {
     confidence3 = assessment6("unknown", 0.1, ["need.model.no_commercial_need_evidence"], []);
   }
   const complaint = input.complaintAssessment;
-  const complaintNeedMessage = productList.length === 0 && complaint?.caseId === input.caseId ? complaint.complaintMessageIds.map((id) => messageById.get(id)).find((message) => message?.role === "customer") : null;
+  const complaintNeedMessage = productList.length === 0 && complaint?.caseId === input.caseId ? complaint.complaintMessageIds.map((id) => messageById.get(id)).find((message2) => message2?.role === "customer") : null;
   const primaryNeedMessage = complaintNeedMessage ?? firstRequestMessage;
   if (complaintNeedMessage) {
     confidence3 = assessment6(
@@ -7145,8 +7145,8 @@ function followUpDecision(state, alternative, declinedNeed) {
 }
 function deriveUnavailableDemand(input) {
   const { conversationCase, customerNeed } = input;
-  const order = new Map(input.messages.map((message, index) => [message.id, index]));
-  const byId = new Map(input.messages.map((message) => [message.id, message]));
+  const order = new Map(input.messages.map((message2, index) => [message2.id, index]));
+  const byId = new Map(input.messages.map((message2) => [message2.id, message2]));
   const identityStatus = input.customerIdentityStatus ?? "not_provided";
   const customerId = identityStatus === "resolved" ? conversationCase.customerId : null;
   const declinedNeed = customerNeed.needDeclined;
@@ -7158,7 +7158,7 @@ function deriveUnavailableDemand(input) {
     const state = product.availability;
     const alternative = decisiveAlternative(product.alternatives, order);
     const followUp = followUpDecision(state, alternative, declinedNeed);
-    const customerRequestAt = product.evidenceMessageIds.map((id) => byId.get(id)).filter((message) => Boolean(message && message.role === "customer")).sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime())[0];
+    const customerRequestAt = product.evidenceMessageIds.map((id) => byId.get(id)).filter((message2) => Boolean(message2 && message2.role === "customer")).sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime())[0];
     const blockers = [];
     if (!customerId) blockers.push("customer_identity_unresolved");
     if (!conversationCase.branchId && !conversationCase.branchNameRaw) blockers.push("branch_unknown");
@@ -7385,10 +7385,10 @@ function deriveLostOpportunity(input) {
     explanation: v.explanation
   };
 }
-function staffAwaitsReply(message, messages, confirmation) {
-  if (extractClarificationQuestionSignals([message]).length) return true;
-  if (extractAlternativeOfferSignals(messages).some((s) => s.messageId === message.id)) return true;
-  return confirmation.currentState === "awaiting_customer_confirmation" && confirmation.primaryMessageIds.includes(message.id);
+function staffAwaitsReply(message2, messages, confirmation) {
+  if (extractClarificationQuestionSignals([message2]).length) return true;
+  if (extractAlternativeOfferSignals(messages).some((s) => s.messageId === message2.id)) return true;
+  return confirmation.currentState === "awaiting_customer_confirmation" && confirmation.primaryMessageIds.includes(message2.id);
 }
 function deriveProductLosses(customerNeed, demands, state) {
   const losses = [];
@@ -7434,17 +7434,17 @@ function compareText(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 function sortedTimeline(messages) {
-  const content = (message) => {
-    const row = message;
+  const content = (message2) => {
+    const row = message2;
     return [row.direction ?? "", row.sender ?? "", row.text ?? ""].join("");
   };
-  return messages.filter((message) => Number.isFinite(message.timestamp?.getTime?.())).sort(
+  return messages.filter((message2) => Number.isFinite(message2.timestamp?.getTime?.())).sort(
     (a, b) => a.timestamp.getTime() - b.timestamp.getTime() || compareText(content(a), content(b))
   );
 }
 function conversationEvidence(messages) {
   return messages.filter(
-    (message) => message.direction !== "system" && message.kind !== "system" && !message.isSystemGenerated
+    (message2) => message2.direction !== "system" && message2.kind !== "system" && !message2.isSystemGenerated
   );
 }
 function stableDigest(value) {
@@ -7512,16 +7512,16 @@ function contactToken(label) {
     return `tel:${normalizeEgyptianCustomerPhone(raw)}`;
   return normalizeFollowupKeyPart(raw) || "-";
 }
-function messageToken(message) {
-  const media = message.isMediaPlaceholder || message.mediaPlaceholder || MEDIA_KINDS.has(String(message.kind || "")) || MEDIA_LINE.test(String(message.text || ""));
-  const content = media ? "media" : normalizeFollowupKeyPart(message.text) || "-";
-  return [String(message.timestamp.getTime()), normalizeFollowupKeyPart(message.direction) || "-", content].join(":");
+function messageToken(message2) {
+  const media = message2.isMediaPlaceholder || message2.mediaPlaceholder || MEDIA_KINDS.has(String(message2.kind || "")) || MEDIA_LINE.test(String(message2.text || ""));
+  const content = media ? "media" : normalizeFollowupKeyPart(message2.text) || "-";
+  return [String(message2.timestamp.getTime()), normalizeFollowupKeyPart(message2.direction) || "-", content].join(":");
 }
 function conversationEpisodeAnchor(timeline, at) {
   const episode = episodeMessages(conversationEvidence(timeline), at);
   const opener = episode[0];
   if (!opener) return null;
-  const firstInbound = episode.find((message) => message.direction === "inbound") ?? null;
+  const firstInbound = episode.find((message2) => message2.direction === "inbound") ?? null;
   const evidence = [
     contactToken(firstInbound?.sender),
     messageToken(opener),
@@ -7573,16 +7573,16 @@ var DAY_MS = 24 * 60 * 60 * 1e3;
 function explicitCustomerAnswerLaterInSource(evidenceIds, scopedMessages, timeline) {
   const ids = new Set(evidenceIds);
   const offers = scopedMessages.filter(
-    (message) => message.role === "staff" && ids.has(message.id) && /(?:ابعت(?:هم|ها|ه|لحضرتك)?|أبعت(?:هم|ها|ه|لحضرتك)?|أجهز(?:ه|ها|هم)?|اجهز(?:ه|ها|هم)?)(?:[^؟?]{0,40})[؟?]/u.test(message.text)
+    (message2) => message2.role === "staff" && ids.has(message2.id) && /(?:ابعت(?:هم|ها|ه|لحضرتك)?|أبعت(?:هم|ها|ه|لحضرتك)?|أجهز(?:ه|ها|هم)?|اجهز(?:ه|ها|هم)?)(?:[^؟?]{0,40})[؟?]/u.test(message2.text)
   );
   if (!offers.length) return false;
-  const lastOfferAt = Math.max(...offers.map((message) => message.timestamp.getTime()));
+  const lastOfferAt = Math.max(...offers.map((message2) => message2.timestamp.getTime()));
   const windowMs = 120 * 60 * 1e3;
-  return timeline.some((message) => {
-    const at = message.timestamp?.getTime?.();
+  return timeline.some((message2) => {
+    const at = message2.timestamp?.getTime?.();
     if (!Number.isFinite(at) || at <= lastOfferAt || at - lastOfferAt > windowMs) return false;
-    if (message.direction !== "inbound") return false;
-    return /^(?:ايوا|ايوه|أيوه|اه|آه|نعم|موافق)\s*(?:(?:يا\s*)?(?:دكتور[ةه]?|فندم))?[!.،\s]*$/u.test(String(message.text || "").trim());
+    if (message2.direction !== "inbound") return false;
+    return /^(?:ايوا|ايوه|أيوه|اه|آه|نعم|موافق)\s*(?:(?:يا\s*)?(?:دكتور[ةه]?|فندم))?[!.،\s]*$/u.test(String(message2.text || "").trim());
   });
 }
 function deriveFollowUpOpportunities(input) {
@@ -7608,18 +7608,18 @@ function deriveFollowUpOpportunities(input) {
   }
   const candidates = [];
   const indexOf = new Map(messages.map((m, i) => [m.id, i]));
-  const laterStaffReply = (message) => meaningful.some((m) => m.role === "staff" && (indexOf.get(m.id) ?? 0) > (indexOf.get(message.id) ?? 0));
+  const laterStaffReply = (message2) => meaningful.some((m) => m.role === "staff" && (indexOf.get(m.id) ?? 0) > (indexOf.get(message2.id) ?? 0));
   const customerMessages2 = meaningful.filter((m) => m.role === "customer");
   const timingById = new Map(extractCustomerTimingRequestsV32(meaningful).map((row) => [row.message.id, row]));
   const waitRequests = [];
-  for (const message of customerMessages2) {
-    const timingEvidence = timingById.get(message.id);
+  for (const message2 of customerMessages2) {
+    const timingEvidence = timingById.get(message2.id);
     const timing = timingEvidence?.timing;
-    const willWait = classifyCustomerIntentStatementV32(message.text) === "will_wait";
+    const willWait = classifyCustomerIntentStatementV32(message2.text) === "will_wait";
     if (!timing && !willWait) continue;
     waitRequests.push({
-      message,
-      evidence: timingEvidence?.evidenceMessageIds ?? [message.id],
+      message: message2,
+      evidence: timingEvidence?.evidenceMessageIds ?? [message2.id],
       whenInStock: willWait || timing?.when === "when_in_stock",
       days: timing?.when === "days" ? timing.days : null,
       sameDay: timing?.when === "same_day"
@@ -7686,37 +7686,37 @@ function deriveFollowUpOpportunities(input) {
     });
   }
   const checkPendingIds = new Set(unavailableDemand.filter((d) => d.availabilityState === "check_pending").map((d) => d.availabilityMessageId));
-  for (const message of meaningful) {
-    if (message.role !== "staff" || !isStaffFollowUpPromiseV32(message.text)) continue;
-    const deliveryPromise = isDeliveryFollowUpPromiseV32(message.text);
-    const scheduledAt = explicitPromiseTime(message.text, message.timestamp);
+  for (const message2 of meaningful) {
+    if (message2.role !== "staff" || !isStaffFollowUpPromiseV32(message2.text)) continue;
+    const deliveryPromise = isDeliveryFollowUpPromiseV32(message2.text);
+    const scheduledAt = explicitPromiseTime(message2.text, message2.timestamp);
     const fulfilled = scheduledAt && meaningful.some(
-      (later) => later.role === "staff" && (indexOf.get(later.id) ?? 0) > (indexOf.get(message.id) ?? 0) && /(?:تم\s+(?:الاتصال|التواصل)|كلمت\s+حضرتك|بلغت\s+حضرتك)/.test(later.text) && !/(?:مش|لم|لم\s*يتم)\s/.test(later.text)
+      (later) => later.role === "staff" && (indexOf.get(later.id) ?? 0) > (indexOf.get(message2.id) ?? 0) && /(?:تم\s+(?:الاتصال|التواصل)|كلمت\s+حضرتك|بلغت\s+حضرتك)/.test(later.text) && !/(?:مش|لم|لم\s*يتم)\s/.test(later.text)
     );
     const deliveryCompleted = deliveryPromise && meaningful.some(
-      (later) => (indexOf.get(later.id) ?? 0) > (indexOf.get(message.id) ?? 0) && isDeliveryFollowUpCompletionV32(later.text)
+      (later) => (indexOf.get(later.id) ?? 0) > (indexOf.get(message2.id) ?? 0) && isDeliveryFollowUpCompletionV32(later.text)
     );
-    if (deliveryCompleted || fulfilled || !deliveryPromise && !scheduledAt && (checkPendingIds.has(message.id) || laterStaffReply(message))) continue;
+    if (deliveryCompleted || fulfilled || !deliveryPromise && !scheduledAt && (checkPendingIds.has(message2.id) || laterStaffReply(message2))) continue;
     candidates.push({
       reason: deliveryPromise ? "delivery_unresolved" : "staff_promised_check",
       explicit: true,
       demand: null,
-      assignedStaffName: message.sender,
-      assignedStaffId: input.staffIdBySender?.[message.sender] ?? null,
+      assignedStaffName: message2.sender,
+      assignedStaffId: input.staffIdBySender?.[message2.sender] ?? null,
       dueAt: scheduledAt,
       duePolicy: scheduledAt ? "customer_requested_time" : void 0,
-      evidence: [message.id],
+      evidence: [message2.id],
       level: "strongly_inferred",
       score: 0.85
     });
   }
-  for (const message of meaningful) {
-    if (message.role !== "staff" || !isPrescriptionRequestV32(message.text)) continue;
+  for (const message2 of meaningful) {
+    if (message2.role !== "staff" || !isPrescriptionRequestV32(message2.text)) continue;
     const provided = messages.some(
-      (m) => m.role === "customer" && (indexOf.get(m.id) ?? 0) > (indexOf.get(message.id) ?? 0) && (m.isMediaPlaceholder || mentionsPrescriptionV32(m.text))
+      (m) => m.role === "customer" && (indexOf.get(m.id) ?? 0) > (indexOf.get(message2.id) ?? 0) && (m.isMediaPlaceholder || mentionsPrescriptionV32(m.text))
     );
     if (!provided) {
-      candidates.push({ reason: "prescription_incomplete", explicit: false, demand: null, evidence: [message.id], level: "strongly_inferred", score: 0.75 });
+      candidates.push({ reason: "prescription_incomplete", explicit: false, demand: null, evidence: [message2.id], level: "strongly_inferred", score: 0.75 });
     }
   }
   const lostEvidence = lostOpportunity.evidenceMessageIds;
@@ -7731,8 +7731,8 @@ function deriveFollowUpOpportunities(input) {
     }
   }
   for (const objection of customerNeed.objections.filter((o) => o.category === "delivery")) {
-    const message = messages.find((m) => m.id === objection.messageId);
-    if (!message || laterStaffReply(message)) continue;
+    const message2 = messages.find((m) => m.id === objection.messageId);
+    if (!message2 || laterStaffReply(message2)) continue;
     candidates.push({ reason: "delivery_unresolved", explicit: true, demand: null, evidence: [objection.messageId], level: objection.confidence.level, score: objection.confidence.score });
   }
   const considering = customerMessages2.filter((m) => classifyCustomerIntentStatementV32(m.text) === "considering");
@@ -7878,17 +7878,17 @@ function buildCaseIntelligenceView(analysis, context) {
   const identityStatus = context.customerIdentityStatus ?? (conversationCase.customerId ? "resolved" : "not_provided");
   const identityResolved = identityStatus === "resolved";
   const participants = /* @__PURE__ */ new Map();
-  for (const message of messages) {
-    if (message.role !== "staff" || !message.isMeaningful) continue;
-    const row = participants.get(message.sender) ?? { sender: message.sender, staffId: staffIdFor(message.sender), messageIds: [] };
-    row.messageIds.push(message.id);
-    participants.set(message.sender, row);
+  for (const message2 of messages) {
+    if (message2.role !== "staff" || !message2.isMeaningful) continue;
+    const row = participants.get(message2.sender) ?? { sender: message2.sender, staffId: staffIdFor(message2.sender), messageIds: [] };
+    row.messageIds.push(message2.id);
+    participants.set(message2.sender, row);
   }
   const facts = [];
   const pushFact = (fact, messageId2, source, productKey, staffId) => {
-    const message = byId.get(messageId2);
-    if (!message || message.role !== "staff") return;
-    facts.push({ fact, messageId: messageId2, staffSender: message.sender, staffId: staffId ?? staffIdFor(message.sender), productKey, source });
+    const message2 = byId.get(messageId2);
+    if (!message2 || message2.role !== "staff") return;
+    facts.push({ fact, messageId: messageId2, staffSender: message2.sender, staffId: staffId ?? staffIdFor(message2.sender), productKey, source });
   };
   for (const product of customerNeed.products) {
     for (const evidence of product.availabilityEvidence) {
@@ -8433,12 +8433,12 @@ function enrichBasketProductIdentities(itemsByBasketId, productIndex) {
 function staffEvidenceForCase(input, scopedMessages) {
   const staffIdBySender = { ...input.staffIdBySender ?? {} };
   const introductionIdsBySender = /* @__PURE__ */ new Map();
-  for (const message of scopedMessages) {
-    const staffId = input.staffIdByIntroductionMessageId?.[message.id];
-    if (!staffId || message.direction !== "outbound") continue;
-    const ids = introductionIdsBySender.get(message.sender) ?? /* @__PURE__ */ new Set();
+  for (const message2 of scopedMessages) {
+    const staffId = input.staffIdByIntroductionMessageId?.[message2.id];
+    if (!staffId || message2.direction !== "outbound") continue;
+    const ids = introductionIdsBySender.get(message2.sender) ?? /* @__PURE__ */ new Set();
     ids.add(staffId);
-    introductionIdsBySender.set(message.sender, ids);
+    introductionIdsBySender.set(message2.sender, ids);
   }
   for (const [sender, staffIds2] of introductionIdsBySender) {
     if (staffIds2.size === 1) staffIdBySender[sender] = [...staffIds2][0];
@@ -8450,9 +8450,9 @@ function analyzeOneCase(conversationCase, scopedMessages, input, interaction = n
   const pipelineWarnings = [];
   const caseStaffIdBySender = staffEvidenceForCase(input, scopedMessages);
   const scopedIntroducedStaffIds = new Set(
-    scopedMessages.filter((message) => message.direction === "outbound").map((message) => input.staffIdByIntroductionMessageId?.[message.id]).filter((id) => Boolean(id))
+    scopedMessages.filter((message2) => message2.direction === "outbound").map((message2) => input.staffIdByIntroductionMessageId?.[message2.id]).filter((id) => Boolean(id))
   );
-  const caseHasNamedIntroduction = scopedMessages.some((message) => Boolean(extractIntroducedStaffName(message)));
+  const caseHasNamedIntroduction = scopedMessages.some((message2) => Boolean(extractIntroducedStaffName(message2)));
   const sourceStaffFallbackAllowed = !sourceHasMultipleIntroducedStaff && !caseHasNamedIntroduction;
   const caseKnownStaffIds = [
     .../* @__PURE__ */ new Set([
@@ -8485,11 +8485,11 @@ function analyzeOneCase(conversationCase, scopedMessages, input, interaction = n
   const activeItems = activeBasket ? itemsByBasketId[activeBasket.basketId] ?? [] : [];
   const complaintAssessment = deriveCanonicalComplaintAssessment({
     caseId: conversationCase.caseId,
-    messages: scopedMessages.map((message) => ({
-      id: message.id,
-      role: message.role,
-      text: message.text,
-      meaningful: message.isMeaningful
+    messages: scopedMessages.map((message2) => ({
+      id: message2.id,
+      role: message2.role,
+      text: message2.text,
+      meaningful: message2.isMeaningful
     }))
   });
   const customerNeed = deriveCustomerNeedModel({
@@ -8894,10 +8894,10 @@ function deriveSegmentedCases(input) {
       /* @__PURE__ */ new Set([...semanticSession.outboundStaffNames || [], ...input.knownStaffSenders])
     );
   }
-  const customerServiceMessageIds = new Set(semanticSession.messages.filter((message) => {
-    const id = input.staffIdByIntroductionMessageId?.[message.id] || input.staffIdBySender?.[message.sender];
+  const customerServiceMessageIds = new Set(semanticSession.messages.filter((message2) => {
+    const id = input.staffIdByIntroductionMessageId?.[message2.id] || input.staffIdBySender?.[message2.sender];
     return id && input.staffProfilesById?.[id]?.function === "customer_service";
-  }).map((message) => message.id));
+  }).map((message2) => message2.id));
   const understanding = buildConversationUnderstandingV32(semanticSession, { customerServiceMessageIds });
   const rawCases = deriveConversationCases({
     understanding,
@@ -8910,7 +8910,7 @@ function deriveSegmentedCases(input) {
   });
   const coarseSessionIndexByMessageId = /* @__PURE__ */ new Map();
   coarseSessions.forEach((session, sessionIndex) => {
-    session.messages.forEach((message) => coarseSessionIndexByMessageId.set(message.id, sessionIndex));
+    session.messages.forEach((message2) => coarseSessionIndexByMessageId.set(message2.id, sessionIndex));
   });
   const localInteractionCountBySession = /* @__PURE__ */ new Map();
   let crossedCoarseBoundary = false;
@@ -8980,7 +8980,7 @@ function deriveCasesOnly(input) {
 function runSalesIntelligencePipeline(input) {
   const segmented = deriveSegmentedCases(segmentationInputFromPipelineInput(input));
   const namedIntroductions = new Set(
-    (segmented.cases[0]?.conversationTimeline ?? []).map((message) => extractIntroducedStaffName(message)).filter((name) => Boolean(name)).map((name) => name.trim().toLocaleLowerCase("ar"))
+    (segmented.cases[0]?.conversationTimeline ?? []).map((message2) => extractIntroducedStaffName(message2)).filter((name) => Boolean(name)).map((name) => name.trim().toLocaleLowerCase("ar"))
   );
   const sourceHasMultipleIntroducedStaff = namedIntroductions.size > 1;
   const perCase = segmented.cases.map(
@@ -9918,21 +9918,21 @@ function resolveConversationStaffIdentity(conversation, context) {
   }
   const messages = parseWhatsAppExport(conversation.rawWhatsAppExportText, {
     trustedConversationStartedAt: conversation.trustedConversationStartedAt ?? null
-  }).filter((message) => message.direction !== "system" && message.kind !== "system");
+  }).filter((message2) => message2.direction !== "system" && message2.kind !== "system");
   const staffIdByIntroductionMessageId = {};
-  for (const message of messages) {
-    const introducedName = extractIntroducedStaffName(message);
+  for (const message2 of messages) {
+    const introducedName = extractIntroducedStaffName(message2);
     if (!introducedName) continue;
     const staffId = resolveCanonicalStaffIdByName(introducedName, staffIdentityMap) ?? managerConfirmedIntroStaffId(introducedName, conversation.managerConfirmedStaffId, context.staffNamesById);
-    if (staffId) staffIdByIntroductionMessageId[message.id] = staffId;
+    if (staffId) staffIdByIntroductionMessageId[message2.id] = staffId;
   }
   const customerName = normalizeDoctorName(conversation.customerNameHint ?? "");
   const directionBySender = /* @__PURE__ */ new Map();
-  for (const message of messages) {
-    const sender = String(message.sender ?? "").trim();
+  for (const message2 of messages) {
+    const sender = String(message2.sender ?? "").trim();
     if (!sender) continue;
     const directions = directionBySender.get(sender) ?? /* @__PURE__ */ new Set();
-    directions.add(message.direction);
+    directions.add(message2.direction);
     directionBySender.set(sender, directions);
   }
   const resolved = /* @__PURE__ */ new Map();
@@ -11577,13 +11577,13 @@ function buildCanonicalCustomerRequestActionRows(analyses, sources) {
         continue;
       }
       const operation = stableOperationIdentity({
-        timeline: timeline.map((message) => ({
-          timestamp: message.timestamp,
-          direction: message.direction,
-          sender: message.sender,
-          text: message.text,
-          kind: message.kind,
-          mediaPlaceholder: message.mediaPlaceholder
+        timeline: timeline.map((message2) => ({
+          timestamp: message2.timestamp,
+          direction: message2.direction,
+          sender: message2.sender,
+          text: message2.text,
+          kind: message2.kind,
+          mediaPlaceholder: message2.mediaPlaceholder
         })),
         evidenceAt,
         operationType: "customer_request",
@@ -11703,7 +11703,7 @@ function complaintConfidence(value) {
 }
 function firstEvidenceAt(analysis, evidenceIds) {
   const wanted = new Set(evidenceIds.map(String));
-  const values = analysis.caseIntelligence.interaction.messages.filter((message) => wanted.has(String(message.id))).map((message) => new Date(message.at)).filter((value) => Number.isFinite(value.getTime())).sort((a, b) => a.getTime() - b.getTime());
+  const values = analysis.caseIntelligence.interaction.messages.filter((message2) => wanted.has(String(message2.id))).map((message2) => new Date(message2.at)).filter((value) => Number.isFinite(value.getTime())).sort((a, b) => a.getTime() - b.getTime());
   return values[0] ?? null;
 }
 function buildCanonicalComplaintActionRows(analyses, sources) {
@@ -11749,13 +11749,13 @@ function buildCanonicalComplaintActionRows(analyses, sources) {
       skipped.push({ caseId: analysis.caseId, reason: "missing_complaint_time" });
       continue;
     }
-    const operationTimeline = timeline.map((message) => ({
-      timestamp: message.timestamp,
-      direction: message.direction,
-      sender: message.sender,
-      text: message.text,
-      kind: message.kind,
-      mediaPlaceholder: message.mediaPlaceholder
+    const operationTimeline = timeline.map((message2) => ({
+      timestamp: message2.timestamp,
+      direction: message2.direction,
+      sender: message2.sender,
+      text: message2.text,
+      kind: message2.kind,
+      mediaPlaceholder: message2.mediaPlaceholder
     }));
     let operation = stableOperationIdentity({
       timeline: operationTimeline,
@@ -12978,16 +12978,16 @@ function ordered(view) {
 }
 function contextWindow(messages, triggerIds) {
   const triggerSet = new Set(triggerIds);
-  const indexes = messages.map((message, index) => triggerSet.has(message.id) ? index : -1).filter((index) => index >= 0);
+  const indexes = messages.map((message2, index) => triggerSet.has(message2.id) ? index : -1).filter((index) => index >= 0);
   const picked = /* @__PURE__ */ new Set();
   for (const index of indexes) {
     for (let i = Math.max(0, index - 2); i <= Math.min(messages.length - 1, index + 2); i += 1) {
-      const message = messages[i];
-      if (message.role === "system") continue;
-      picked.add(message.id);
+      const message2 = messages[i];
+      if (message2.role === "system") continue;
+      picked.add(message2.id);
     }
   }
-  return messages.filter((message) => picked.has(message.id)).map((message) => message.id);
+  return messages.filter((message2) => picked.has(message2.id)).map((message2) => message2.id);
 }
 function section(messages, triggerMessageIds, kind) {
   if (!triggerMessageIds.length) {
@@ -13002,7 +13002,7 @@ function section(messages, triggerMessageIds, kind) {
   const evidenceMessageIds = contextWindow(messages, triggerMessageIds);
   const evidenceSet = new Set(evidenceMessageIds);
   const mediaContextMissing = messages.some(
-    (message) => evidenceSet.has(message.id) && MEDIA_PLACEHOLDER_RX.test(message.text)
+    (message2) => evidenceSet.has(message2.id) && MEDIA_PLACEHOLDER_RX.test(message2.text)
   );
   return {
     present: true,
@@ -13014,10 +13014,10 @@ function section(messages, triggerMessageIds, kind) {
 }
 function buildConversationClinicalReview(view) {
   const messages = ordered(view);
-  const consultationTriggers = messages.filter((message) => message.meaningful && CONSULTATION_CONTEXT_RX.test(message.text)).map((message) => message.id);
+  const consultationTriggers = messages.filter((message2) => message2.meaningful && CONSULTATION_CONTEXT_RX.test(message2.text)).map((message2) => message2.id);
   const dosageTriggers = messages.filter(
-    (message) => message.role === "staff" && message.meaningful && DOSAGE_USAGE_RX.test(message.text)
-  ).map((message) => message.id);
+    (message2) => message2.role === "staff" && message2.meaningful && DOSAGE_USAGE_RX.test(message2.text)
+  ).map((message2) => message2.id);
   const consultation = section(messages, consultationTriggers, "consultation");
   const dosageUsage = section(messages, dosageTriggers, "dosage");
   return {
@@ -13175,14 +13175,14 @@ function extraOfferCandidates(view) {
     const lifecycle = view.need.products.find((candidate) => candidate.key === product.productKey);
     if (!lifecycle?.confidence.ruleIds.includes("need.product.explicit_staff_offer")) return true;
     const ids = new Set(lifecycle.evidenceMessageIds);
-    return view.products.some((other) => other.roles.includes("requested") && other.productKey !== product.productKey) && view.interaction.messages.some((message) => message.role === "staff" && ids.has(message.id) && /كمان|معاه|معاها|بجانب|إضاف|اضاف|مكمل/u.test(message.text));
+    return view.products.some((other) => other.roles.includes("requested") && other.productKey !== product.productKey) && view.interaction.messages.some((message2) => message2.role === "staff" && ids.has(message2.id) && /كمان|معاه|معاها|بجانب|إضاف|اضاف|مكمل/u.test(message2.text));
   });
 }
 var ORDER_STATUS_INQUIRY_RX = /(?:الطلب|الاوردر|الأوردر|المندوب|الدليفري|التوصيل)[^\n]{0,30}(?:فين|امتى|إمتى|هيوصل|هيجي|اتأخر|اتاخر|متأخر|لسه|مجاش|موصلش)/u;
 function isOrderStatusServiceOnly(view) {
   if (view.products.length > 0 || hasSubstantiveBasket(view)) return false;
-  const customerTurns = view.interaction.messages.filter((message) => message.role === "customer" && message.meaningful);
-  return customerTurns.some((message) => ORDER_STATUS_INQUIRY_RX.test(message.text));
+  const customerTurns = view.interaction.messages.filter((message2) => message2.role === "customer" && message2.meaningful);
+  return customerTurns.some((message2) => ORDER_STATUS_INQUIRY_RX.test(message2.text));
 }
 function conversationComplaintAssessment(view) {
   return deriveCanonicalComplaintAssessment({
@@ -13205,7 +13205,7 @@ function uniq2(values) {
   return Array.from(new Set(values.filter(Boolean)));
 }
 function interactionEvidence(view) {
-  return view.interaction.messages.map((message) => message.id);
+  return view.interaction.messages.map((message2) => message2.id);
 }
 function sourceAvailability(view, external) {
   const available = /* @__PURE__ */ new Set();
@@ -13233,7 +13233,7 @@ function criterionApplicable(view, key, clinical) {
       return view.customer.identityStatus === "resolved";
     case "followup_after_wait":
       return view.interaction.messages.some(
-        (message) => message.role === "staff" && message.meaningful && isStaffFollowUpPromiseV32(message.text)
+        (message2) => message2.role === "staff" && message2.meaningful && isStaffFollowUpPromiseV32(message2.text)
       );
     case "consultation_quality":
       return clinical.consultation.present;
@@ -13251,7 +13251,7 @@ function criterionApplicable(view, key, clinical) {
     case "cross_sell_upsell":
       return salesCriteriaApplicable(view) && extraOfferCandidates(view).length > 0;
     case "angry_customer":
-      return view.coachingEvidence.delayComplaintMessageIds.length > 0 || view.interaction.messages.some((message) => /شكوى|زعلان|غاضب|مشكله|مشكلة|متأخر|تأخير/i.test(message.text));
+      return view.coachingEvidence.delayComplaintMessageIds.length > 0 || view.interaction.messages.some((message2) => /شكوى|زعلان|غاضب|مشكله|مشكلة|متأخر|تأخير/i.test(message2.text));
     case "order_delay_handling":
       return orderDelayEvidenceIds(view).length > 0;
     case "customer_request_registration":
@@ -13277,7 +13277,7 @@ function evidenceIdsFor(view, key, clinical) {
       return clinical.dosageUsage.evidenceMessageIds;
     case "followup_after_wait":
       return uniq2([
-        ...view.interaction.messages.filter((message) => message.role === "staff" && message.meaningful && isStaffFollowUpPromiseV32(message.text)).map((message) => message.id),
+        ...view.interaction.messages.filter((message2) => message2.role === "staff" && message2.meaningful && isStaffFollowUpPromiseV32(message2.text)).map((message2) => message2.id),
         ...view.followUp.opportunities.flatMap((item) => item.evidenceMessageIds)
       ]);
     case "order_delay_handling":
@@ -13419,12 +13419,12 @@ function firstCustomerAndReply(view) {
   const firstStaffAt = new Date(firstStaff.at).getTime();
   const openingStaff = [];
   for (let i = firstStaffIndex; i < messages.length; i += 1) {
-    const message = messages[i];
-    if (i > firstStaffIndex && message.role === "customer" && message.meaningful) break;
-    if (message.role !== "staff" || !message.meaningful) continue;
-    const at = new Date(message.at).getTime();
+    const message2 = messages[i];
+    if (i > firstStaffIndex && message2.role === "customer" && message2.meaningful) break;
+    if (message2.role !== "staff" || !message2.meaningful) continue;
+    const at = new Date(message2.at).getTime();
     if (Number.isFinite(at) && Number.isFinite(firstStaffAt) && at - firstStaffAt > 3 * 60 * 1e3) break;
-    openingStaff.push(message);
+    openingStaff.push(message2);
     if (openingStaff.length >= 4) break;
   }
   return { messages, firstCustomer, firstStaff, firstStaffIndex, openingStaff };
@@ -13536,7 +13536,7 @@ function assessDoctorName(view) {
   const { messages, firstStaff, openingStaff } = firstCustomerAndReply(view);
   const staffMessages2 = messages.filter((m) => m.role === "staff" && m.meaningful);
   const openingIds = new Set(openingStaff.map((m) => m.id));
-  const intro = staffMessages2.map((message) => ({ message, name: introducedStaffName(message.text) })).find((row) => Boolean(row.name));
+  const intro = staffMessages2.map((message2) => ({ message: message2, name: introducedStaffName(message2.text) })).find((row) => Boolean(row.name));
   if (intro) {
     const early = openingIds.has(intro.message.id);
     return officialChoice(
@@ -13582,8 +13582,8 @@ function assessCustomerName(view) {
     );
   }
   const staffMessages2 = orderedMessages(view).filter((m) => m.role === "staff" && m.meaningful);
-  const used = staffMessages2.find((message) => {
-    const normalized = normalizedArabic(message.text.replace(STAFF_INTRO_RX, " "));
+  const used = staffMessages2.find((message2) => {
+    const normalized = normalizedArabic(message2.text.replace(STAFF_INTRO_RX, " "));
     const words = new Set(normalized.split(" ").filter(Boolean));
     return tokens.some((token2) => {
       if (!words.has(token2)) return false;
@@ -13602,7 +13602,7 @@ function assessCustomerName(view) {
       canonicalName
     );
   }
-  const respectful = staffMessages2.find((message) => RESPECTFUL_ADDRESS_RX.test(message.text));
+  const respectful = staffMessages2.find((message2) => RESPECTFUL_ADDRESS_RX.test(message2.text));
   if (respectful) {
     return officialChoice(
       "customer_name",
@@ -13683,10 +13683,10 @@ function make(key, option, status, confidence3, reason, evidenceMessageIds) {
   };
 }
 function staffMessages(view) {
-  return view.interaction.messages.filter((message) => message.role === "staff" && message.meaningful).slice().sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+  return view.interaction.messages.filter((message2) => message2.role === "staff" && message2.meaningful).slice().sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 }
 function customerMessages(view) {
-  return view.interaction.messages.filter((message) => message.role === "customer" && message.meaningful).slice().sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+  return view.interaction.messages.filter((message2) => message2.role === "customer" && message2.meaningful).slice().sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 }
 function wordCount(value) {
   return String(value || "").trim().split(/\s+/).filter(Boolean).length;
@@ -13696,7 +13696,7 @@ function assessTone(view) {
   if (!staff.length) {
     return make("tone", null, "insufficient_evidence", 25, "\u0644\u0627 \u062A\u0648\u062C\u062F \u0631\u0633\u0627\u0626\u0644 \u0645\u0648\u0638\u0641 \u0643\u0627\u0641\u064A\u0629 \u0644\u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0623\u0633\u0644\u0648\u0628.", []);
   }
-  const hostile = staff.find((message) => STRONG_HOSTILITY_RX.test(message.text));
+  const hostile = staff.find((message2) => STRONG_HOSTILITY_RX.test(message2.text));
   if (hostile) {
     return make(
       "tone",
@@ -13707,7 +13707,7 @@ function assessTone(view) {
       [hostile.id]
     );
   }
-  const dismissive = staff.find((message) => DISMISSIVE_RX.test(message.text));
+  const dismissive = staff.find((message2) => DISMISSIVE_RX.test(message2.text));
   if (dismissive) {
     return make(
       "tone",
@@ -13718,9 +13718,9 @@ function assessTone(view) {
       [dismissive.id]
     );
   }
-  const respectMessages = staff.filter((message) => RESPECT_RX.test(message.text) || APOLOGY_RX2.test(message.text));
+  const respectMessages = staff.filter((message2) => RESPECT_RX.test(message2.text) || APOLOGY_RX2.test(message2.text));
   const serviceClarificationMessages = staff.filter(
-    (message) => !respectMessages.some((respect) => respect.id === message.id) && CLARIFICATION_RX.test(message.text)
+    (message2) => !respectMessages.some((respect) => respect.id === message2.id) && CLARIFICATION_RX.test(message2.text)
   );
   if (respectMessages.length >= 2 || respectMessages.length >= 1 && serviceClarificationMessages.length >= 1) {
     const evidence = [...respectMessages, ...serviceClarificationMessages];
@@ -13730,7 +13730,7 @@ function assessTone(view) {
       "assessed",
       94,
       respectMessages.length >= 2 ? "\u062A\u0643\u0631\u0631 \u0639\u0628\u0631 \u0623\u0643\u062B\u0631 \u0645\u0646 \u0631\u0633\u0627\u0644\u0629 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0645\u062E\u0627\u0637\u0628\u0629 \u0645\u062D\u062A\u0631\u0645\u0629/\u0627\u0647\u062A\u0645\u0627\u0645 \u0648\u0627\u0636\u062D \u0628\u062F\u0648\u0646 \u062F\u0644\u064A\u0644 \u0646\u0635\u064A \u0639\u0644\u0649 \u0625\u0633\u0627\u0621\u0629 \u0623\u0648 \u062A\u062C\u0627\u0647\u0644." : "\u0638\u0647\u0631 \u0627\u062D\u062A\u0631\u0627\u0645 \u0648\u0627\u0636\u062D \u0644\u0644\u0639\u0645\u064A\u0644 \u062B\u0645 \u0627\u0633\u062A\u064A\u0636\u0627\u062D \u0639\u0645\u0644\u064A \u0645\u0646\u0641\u0635\u0644 \u064A\u0633\u0627\u0639\u062F \u0639\u0644\u0649 \u062A\u0646\u0641\u064A\u0630 \u0627\u0644\u0637\u0644\u0628 \u0628\u062F\u0642\u0629\u060C \u0628\u062F\u0648\u0646 \u0625\u0633\u0627\u0621\u0629 \u0623\u0648 \u062A\u062C\u0627\u0647\u0644.",
-      evidence.map((message) => message.id)
+      evidence.map((message2) => message2.id)
     );
   }
   if (respectMessages.length === 1) {
@@ -13743,8 +13743,8 @@ function assessTone(view) {
       [respectMessages[0].id]
     );
   }
-  const terse = staff.filter((message) => {
-    const text6 = message.text.trim();
+  const terse = staff.filter((message2) => {
+    const text6 = message2.text.trim();
     return text6.length <= 14 && wordCount(text6) <= 2;
   });
   if (staff.length >= 3 && terse.length / staff.length >= 0.67) {
@@ -13754,7 +13754,7 @@ function assessTone(view) {
       "assessed",
       84,
       "\u0645\u0639\u0638\u0645 \u0631\u062F\u0648\u062F \u0627\u0644\u0645\u0648\u0638\u0641 \u0642\u0635\u064A\u0631\u0629 \u062C\u062F\u064B\u0627 \u0648\u0645\u062A\u062A\u0627\u0628\u0639\u0629 \u0628\u062F\u0648\u0646 \u0645\u0624\u0634\u0631\u0627\u062A \u0645\u062E\u0627\u0637\u0628\u0629 \u0645\u062D\u062A\u0631\u0645\u0629 \u0623\u0648 \u0627\u062D\u062A\u0648\u0627\u0621\u061B \u0627\u0644\u0646\u0645\u0637 \u0643\u0627\u0645\u0644\u064B\u0627 \u0647\u0648 \u0627\u0644\u062F\u0644\u064A\u0644 \u0648\u0644\u064A\u0633 \u0631\u0633\u0627\u0644\u0629 \u0648\u0627\u062D\u062F\u0629.",
-      terse.map((message) => message.id)
+      terse.map((message2) => message2.id)
     );
   }
   return make(
@@ -13763,12 +13763,12 @@ function assessTone(view) {
     "insufficient_evidence",
     55,
     "\u0644\u0627 \u064A\u0648\u062C\u062F \u062F\u0644\u064A\u0644 \u0643\u0627\u0641\u064D \u0644\u0645\u062F\u062D \u0627\u0644\u0623\u0633\u0644\u0648\u0628 \u0623\u0648 \u062E\u0635\u0645\u0647: \u0627\u0644\u0631\u062F\u0648\u062F \u0644\u064A\u0633\u062A \u0645\u0633\u064A\u0626\u0629\u060C \u0644\u0643\u0646 \u0644\u0627 \u062A\u0648\u062C\u062F \u0625\u0634\u0627\u0631\u0627\u062A \u0643\u0627\u0641\u064A\u0629 \u0644\u0644\u062D\u0643\u0645 \u0639\u0644\u0649 \u062C\u0648\u062F\u062A\u0647\u0627 \u0628\u062B\u0642\u0629.",
-    staff.slice(0, 3).map((message) => message.id)
+    staff.slice(0, 3).map((message2) => message2.id)
   );
 }
 function precedingStaffMessage(view, messageId2) {
   const ordered4 = view.interaction.messages.slice().sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
-  const index = ordered4.findIndex((message) => message.id === messageId2);
+  const index = ordered4.findIndex((message2) => message2.id === messageId2);
   if (index < 0) return null;
   for (let i = index - 1; i >= 0; i -= 1) {
     if (ordered4[i].role === "staff" && ordered4[i].meaningful) return ordered4[i];
@@ -13777,7 +13777,7 @@ function precedingStaffMessage(view, messageId2) {
   return null;
 }
 function assessUnderstanding(view) {
-  const unavailableMedia = view.interaction.messages.filter((message) => message.role === "customer" && (isUnavailableMediaPlaceholderText(message.text) || /<[^<>]*omitted>/i.test(message.text)));
+  const unavailableMedia = view.interaction.messages.filter((message2) => message2.role === "customer" && (isUnavailableMediaPlaceholderText(message2.text) || /<[^<>]*omitted>/i.test(message2.text)));
   if (!view.need.primaryNeed) {
     return make(
       "understanding",
@@ -13785,12 +13785,12 @@ function assessUnderstanding(view) {
       unavailableMedia.length ? "insufficient_evidence" : "not_applicable",
       95,
       unavailableMedia.length ? "\u0648\u0631\u062F \u0637\u0644\u0628 \u0639\u0628\u0631 \u0648\u0633\u064A\u0637 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u062D\u0643\u0645 \u0639\u0644\u0649 \u0641\u0647\u0645 \u0645\u062D\u062A\u0648\u0627\u0647 \u0623\u0648 \u0627\u0639\u062A\u0628\u0627\u0631\u0647 \u0628\u0644\u0627 \u0627\u062D\u062A\u064A\u0627\u062C. \u0644\u0627 \u064A\u0648\u062C\u062F \u062E\u0635\u0645 \u0622\u0644\u064A." : "\u0644\u0627 \u064A\u0648\u062C\u062F \u0627\u062D\u062A\u064A\u0627\u062C \u0639\u0645\u064A\u0644 \u0648\u0627\u0636\u062D \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u062A\u0641\u0627\u0639\u0644 \u064A\u062C\u0639\u0644 \u0628\u0646\u062F \u0641\u0647\u0645 \u0627\u0644\u0637\u0644\u0628 \u0642\u0627\u0628\u0644\u064B\u0627 \u0644\u0644\u062A\u0642\u064A\u064A\u0645.",
-      unavailableMedia.map((message) => message.id)
+      unavailableMedia.map((message2) => message2.id)
     );
   }
   const customers = customerMessages(view);
   const staff = staffMessages(view);
-  const correction = customers.find((message) => CUSTOMER_CORRECTION_RX.test(message.text));
+  const correction = customers.find((message2) => CUSTOMER_CORRECTION_RX.test(message2.text));
   if (correction) {
     const preceding = precedingStaffMessage(view, correction.id);
     if (preceding && CLARIFYING_QUESTION_RX.test(preceding.text)) {
@@ -13816,11 +13816,11 @@ function assessUnderstanding(view) {
   }
   if (isComplaintServiceOnly(view)) {
     const complaint = conversationComplaintAssessment(view);
-    const complaintMessages = customers.filter((message) => complaint.complaintMessageIds.includes(message.id) && !isUnavailableMediaPlaceholderText(message.text));
+    const complaintMessages = customers.filter((message2) => complaint.complaintMessageIds.includes(message2.id) && !isUnavailableMediaPlaceholderText(message2.text));
     const complaintAt = complaintMessages[0]?.at;
-    const responses = staff.filter((message) => complaint.staffResponseMessageIds.includes(message.id) && complaintAt && new Date(message.at) >= new Date(complaintAt));
-    const acknowledgments = responses.filter((message) => /فهما[كق]|فاهم|حق\s*(?:حضرتك|حضرتاك|ك)|الموقف|الموضوع|الشكوى|شكوتك/u.test(message.text) && !/(?:مش|غير|لم)\s*(?:فاهم|فاهما|[أا]فهم|واضح)/u.test(message.text));
-    const remedies = responses.filter((message) => complaint.remedyAttemptMessageIds.includes(message.id));
+    const responses = staff.filter((message2) => complaint.staffResponseMessageIds.includes(message2.id) && complaintAt && new Date(message2.at) >= new Date(complaintAt));
+    const acknowledgments = responses.filter((message2) => /فهما[كق]|فاهم|حق\s*(?:حضرتك|حضرتاك|ك)|الموقف|الموضوع|الشكوى|شكوتك/u.test(message2.text) && !/(?:مش|غير|لم)\s*(?:فاهم|فاهما|[أا]فهم|واضح)/u.test(message2.text));
+    const remedies = responses.filter((message2) => complaint.remedyAttemptMessageIds.includes(message2.id));
     if (complaintMessages.length && acknowledgments.length) {
       return make(
         "understanding",
@@ -13828,7 +13828,7 @@ function assessUnderstanding(view) {
         "assessed",
         93,
         remedies.length ? "\u0627\u0644\u0634\u0643\u0648\u0649 \u0648\u0627\u0636\u062D\u0629 \u0646\u0635\u064A\u064B\u0627\u060C \u0648\u0631\u062F \u0627\u0644\u0645\u0648\u0638\u0641 \u0628\u0627\u0639\u062A\u0631\u0627\u0641 \u0628\u0627\u0644\u0645\u0648\u0642\u0641 \u0648\u0625\u062C\u0631\u0627\u0621 \u0644\u0645\u0639\u0627\u0644\u062C\u062A\u0647. \u0627\u0644\u0635\u0648\u0631 \u0627\u0644\u0645\u0641\u0642\u0648\u062F\u0629 \u0644\u0627 \u062A\u0644\u063A\u064A \u0647\u0630\u0627 \u0627\u0644\u062F\u0644\u064A\u0644 \u0648\u0644\u0627 \u062A\u062B\u0628\u062A \u0625\u063A\u0644\u0627\u0642 \u0627\u0644\u0634\u0643\u0648\u0649." : "\u0627\u0644\u0634\u0643\u0648\u0649 \u0648\u0627\u0636\u062D\u0629 \u0646\u0635\u064A\u064B\u0627\u060C \u0648\u0623\u0642\u0631 \u0627\u0644\u0645\u0648\u0638\u0641 \u0628\u0627\u0644\u0645\u0648\u0642\u0641 \u0641\u064A \u0631\u0633\u0627\u0626\u0644\u0647\u061B \u0647\u0630\u0627 \u062F\u0644\u064A\u0644 \u0641\u0647\u0645\u060C \u0645\u0639 \u0628\u0642\u0627\u0621 \u0627\u0644\u0645\u0639\u0627\u0644\u062C\u0629 \u0648\u0627\u0644\u0625\u063A\u0644\u0627\u0642 \u0645\u0633\u062A\u0642\u0644\u064A\u0646.",
-        [...complaintMessages.map((message) => message.id), ...acknowledgments.map((message) => message.id), ...remedies.map((message) => message.id)]
+        [...complaintMessages.map((message2) => message2.id), ...acknowledgments.map((message2) => message2.id), ...remedies.map((message2) => message2.id)]
       );
     }
   }
@@ -13839,13 +13839,13 @@ function assessUnderstanding(view) {
       "insufficient_evidence",
       100,
       "\u0627\u0644\u0627\u062D\u062A\u064A\u0627\u062C \u0645\u0631\u062A\u0628\u0637 \u0628\u0645\u062D\u062A\u0648\u0649 \u063A\u064A\u0631 \u0638\u0627\u0647\u0631 \u0641\u064A \u0627\u0644\u062A\u0635\u062F\u064A\u0631 (\u0645\u062B\u0644 \u0635\u0648\u0631\u0629/\u0641\u0648\u064A\u0633) \u0648\u0644\u0627 \u062A\u0648\u062C\u062F \u0647\u0648\u064A\u0629 \u0635\u0646\u0641 \u0646\u0635\u064A\u0629 \u0645\u0648\u062B\u0648\u0642\u0629\u061B \u0644\u0627 \u064A\u062C\u0648\u0632 \u0645\u062F\u062D \u0623\u0648 \u062E\u0635\u0645 \u0641\u0647\u0645 \u0627\u0644\u0645\u0648\u0638\u0641 \u0645\u0646 \u062F\u0644\u064A\u0644 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D.",
-      [...view.need.evidenceMessageIds, ...unavailableMedia.map((message) => message.id)]
+      [...view.need.evidenceMessageIds, ...unavailableMedia.map((message2) => message2.id)]
     );
   }
-  const needAt = view.interaction.messages.find((message) => message.id === view.need.primaryNeedMessageId)?.at;
-  const replies = staff.filter((message) => !needAt || new Date(message.at) >= new Date(needAt));
-  const clarification = replies.find((message) => CLARIFICATION_RX.test(message.text));
-  const response = replies.find((message) => /حاضر|تحت\s*(?:أمر|امر)|هبعت|جاري|متوفر|موجود|تقصد|كام\s*سن[ةه]/i.test(message.text));
+  const needAt = view.interaction.messages.find((message2) => message2.id === view.need.primaryNeedMessageId)?.at;
+  const replies = staff.filter((message2) => !needAt || new Date(message2.at) >= new Date(needAt));
+  const clarification = replies.find((message2) => CLARIFICATION_RX.test(message2.text));
+  const response = replies.find((message2) => /حاضر|تحت\s*(?:أمر|امر)|هبعت|جاري|متوفر|موجود|تقصد|كام\s*سن[ةه]/i.test(message2.text));
   const requested = view.products.filter((product) => product.roles.includes("requested"));
   const coveredKeys = new Set(
     view.staff.facts.filter(
@@ -13899,7 +13899,7 @@ function assessUnderstanding(view) {
       "insufficient_evidence",
       65,
       "\u0627\u0644\u0637\u0644\u0628 \u0645\u0627 \u0632\u0627\u0644 \u063A\u064A\u0631 \u0645\u062D\u0633\u0648\u0645\u060C \u0644\u0643\u0646 \u0627\u0644\u062F\u0644\u064A\u0644 \u0627\u0644\u062D\u0627\u0644\u064A \u0644\u0627 \u064A\u062B\u0628\u062A \u0623\u0646 \u0627\u0644\u0633\u0628\u0628 \u0627\u0633\u062A\u0639\u062C\u0627\u0644 \u0623\u0648 \u0633\u0648\u0621 \u0641\u0647\u0645 \u0645\u0646 \u0627\u0644\u0645\u0648\u0638\u0641\u061B \u0644\u0630\u0644\u0643 \u0644\u0627 \u064A\u0648\u062C\u062F \u062E\u0635\u0645 \u062A\u0644\u0642\u0627\u0626\u064A.",
-      [...view.need.evidenceMessageIds, ...staff.slice(0, 2).map((message) => message.id)]
+      [...view.need.evidenceMessageIds, ...staff.slice(0, 2).map((message2) => message2.id)]
     );
   }
   return make(
@@ -14051,7 +14051,7 @@ function analyzeConversationEvaluationFollowUp(view) {
   }
   const ordered4 = view.interaction.messages.slice().sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
   const promises = ordered4.filter(
-    (message) => message.role === "staff" && message.meaningful && isStaffFollowUpPromiseV32(message.text)
+    (message2) => message2.role === "staff" && message2.meaningful && isStaffFollowUpPromiseV32(message2.text)
   );
   if (!promises.length) {
     return {
@@ -14065,14 +14065,14 @@ function analyzeConversationEvaluationFollowUp(view) {
   const unfulfilled = [];
   const observedUntil = ordered4.length ? ordered4[ordered4.length - 1].at : null;
   for (const promise of promises) {
-    const promiseIndex = ordered4.findIndex((message) => message.id === promise.id);
+    const promiseIndex = ordered4.findIndex((message2) => message2.id === promise.id);
     const after = ordered4.slice(promiseIndex + 1);
     const nextReturn = after.find(
-      (message) => message.role === "staff" && message.meaningful && !isStaffFollowUpPromiseV32(message.text) && (!isDeliveryFollowUpPromiseV32(promise.text) || isDeliveryFollowUpCompletionV32(message.text))
+      (message2) => message2.role === "staff" && message2.meaningful && !isStaffFollowUpPromiseV32(message2.text) && (!isDeliveryFollowUpPromiseV32(promise.text) || isDeliveryFollowUpCompletionV32(message2.text))
     );
-    const beforeReturn = nextReturn ? after.slice(0, after.findIndex((message) => message.id === nextReturn.id)) : after;
+    const beforeReturn = nextReturn ? after.slice(0, after.findIndex((message2) => message2.id === nextReturn.id)) : after;
     const substantiveNewCustomerRequest = beforeReturn.find(
-      (message) => message.role === "customer" && message.meaningful && !NUDGE_RX.test(message.text.trim())
+      (message2) => message2.role === "customer" && message2.meaningful && !NUDGE_RX.test(message2.text.trim())
     );
     if (substantiveNewCustomerRequest) {
       ambiguousEvidence.push(promise.id, substantiveNewCustomerRequest.id);
@@ -14194,7 +14194,7 @@ function make3(option, status, confidence3, reason, evidenceMessageIds, demandKe
 function staffEvidenceMessages(view, demand) {
   const ids = new Set(demand.evidenceMessageIds);
   return view.interaction.messages.filter(
-    (message) => ids.has(message.id) && message.role === "staff" && message.meaningful
+    (message2) => ids.has(message2.id) && message2.role === "staff" && message2.meaningful
   );
 }
 function hasOperationalHelp(view, demand) {
@@ -14207,7 +14207,7 @@ function hasOperationalHelp(view, demand) {
 function assessDemand(view, demand) {
   const staffMessages2 = staffEvidenceMessages(view, demand);
   if (demand.alternativeOffered) {
-    const explained = staffMessages2.some((message) => EXPLANATION_RX.test(message.text));
+    const explained = staffMessages2.some((message2) => EXPLANATION_RX.test(message2.text));
     return {
       option: explained ? "alternative_explained" : "alternative_no_explain",
       confidence: explained ? 93 : 96,
@@ -14429,19 +14429,19 @@ function assessCrossSell(view) {
     const lifecycle = view.need.products.find((candidate) => candidate.key === product.productKey);
     const evidenceIds = new Set(lifecycle?.evidenceMessageIds ?? []);
     const recommendations = view.interaction.messages.filter(
-      (message) => message.role === "staff" && evidenceIds.has(message.id) && recommendationRx.test(message.text)
+      (message2) => message2.role === "staff" && evidenceIds.has(message2.id) && recommendationRx.test(message2.text)
     );
     if (recommendations.length) {
-      staffRecommendationMessagesByProduct.set(product.productKey, recommendations.map((message) => message.id));
+      staffRecommendationMessagesByProduct.set(product.productKey, recommendations.map((message2) => message2.id));
     }
   }
   const hasRecommendationEvidence = offeredExtra.every((product) => staffRecommendationMessagesByProduct.has(product.productKey));
   const hasUnreadCustomerMediaBeforeOffer = offeredExtra.some((product) => {
     const offerIds = new Set(staffRecommendationMessagesByProduct.get(product.productKey) ?? []);
     if (!offerIds.size) return false;
-    const firstOfferIndex = view.interaction.messages.findIndex((message) => offerIds.has(message.id));
+    const firstOfferIndex = view.interaction.messages.findIndex((message2) => offerIds.has(message2.id));
     return view.interaction.messages.slice(0, firstOfferIndex).some(
-      (message) => message.role === "customer" && /<(?:image|audio|voice message) omitted>|\[(?:image|audio|voice message) omitted\]/iu.test(message.text)
+      (message2) => message2.role === "customer" && /<(?:image|audio|voice message) omitted>|\[(?:image|audio|voice message) omitted\]/iu.test(message2.text)
     );
   });
   if (!hasRecommendationEvidence || hasUnreadCustomerMediaBeforeOffer) {
@@ -14610,10 +14610,10 @@ function assessComplaint(view) {
 function assessDelay(view) {
   const messages = ordered2(view);
   const customerDelayIndex = messages.findIndex(
-    (message) => message.role === "customer" && message.meaningful && isCustomerOrderDelay(message.text)
+    (message2) => message2.role === "customer" && message2.meaningful && isCustomerOrderDelay(message2.text)
   );
   const proactiveNoticeIndex = messages.findIndex(
-    (message) => message.role === "staff" && message.meaningful && isStaffOrderDelayNotice(message.text)
+    (message2) => message2.role === "staff" && message2.meaningful && isStaffOrderDelayNotice(message2.text)
   );
   if (customerDelayIndex < 0 && proactiveNoticeIndex < 0) {
     return make5(
@@ -14627,16 +14627,16 @@ function assessDelay(view) {
   }
   const anchorIndex = customerDelayIndex >= 0 ? customerDelayIndex : proactiveNoticeIndex;
   const anchor = messages[anchorIndex];
-  const laterMessages = messages.slice(anchorIndex + 1).filter((message) => message.meaningful);
-  const laterStaff = laterMessages.filter((message) => message.role === "staff");
-  const apology = anchor.role === "staff" && APOLOGY_RX3.test(anchor.text) ? anchor : laterStaff.find((message) => APOLOGY_RX3.test(message.text)) || null;
-  const eta = anchor.role === "staff" && ETA_RX.test(anchor.text) ? anchor : laterStaff.find((message) => ETA_RX.test(message.text)) || null;
-  const progress = laterStaff.find((message) => DELIVERY_PROGRESS_RX.test(message.text)) || null;
+  const laterMessages = messages.slice(anchorIndex + 1).filter((message2) => message2.meaningful);
+  const laterStaff = laterMessages.filter((message2) => message2.role === "staff");
+  const apology = anchor.role === "staff" && APOLOGY_RX3.test(anchor.text) ? anchor : laterStaff.find((message2) => APOLOGY_RX3.test(message2.text)) || null;
+  const eta = anchor.role === "staff" && ETA_RX.test(anchor.text) ? anchor : laterStaff.find((message2) => ETA_RX.test(message2.text)) || null;
+  const progress = laterStaff.find((message2) => DELIVERY_PROGRESS_RX.test(message2.text)) || null;
   const closure = laterMessages.find(
-    (message) => (message.role === "customer" || message.role === "staff") && DELIVERY_CLOSURE_RX.test(message.text)
+    (message2) => (message2.role === "customer" || message2.role === "staff") && DELIVERY_CLOSURE_RX.test(message2.text)
   ) || null;
   const cancelled = messages.slice(anchorIndex + 1).find(
-    (message) => message.role === "customer" && message.meaningful && CANCEL_RX.test(message.text)
+    (message2) => message2.role === "customer" && message2.meaningful && CANCEL_RX.test(message2.text)
   );
   if (cancelled && view.lostOpportunity.reason === "delivery_issue") {
     return make5(
@@ -14694,7 +14694,7 @@ function assessDelay(view) {
     "assessed",
     78,
     "\u064A\u0648\u062C\u062F \u062A\u0639\u0627\u0645\u0644 \u0645\u0639 \u0627\u0644\u062A\u0623\u062E\u064A\u0631 \u0644\u0643\u0646\u0647 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644 \u0628\u0645\u0627 \u064A\u0643\u0641\u064A \u0644\u0625\u062B\u0628\u0627\u062A \u0645\u062A\u0627\u0628\u0639\u0629 \u0643\u0627\u0645\u0644\u0629.",
-    [anchor.id, ...laterStaff.slice(0, 2).map((message) => message.id)]
+    [anchor.id, ...laterStaff.slice(0, 2).map((message2) => message2.id)]
   );
 }
 function analyzeConversationEvaluationServiceRecovery(view) {
@@ -14768,7 +14768,7 @@ function analyzeConversationEvaluationOrderConfirmation(view) {
   }
   const missing = view.coachingEvidence.missingProtocolSteps;
   const evidence = view.sale.confirmationMessageIds;
-  if (view.need.unresolvedNeed && missing.includes("final_basket_summary") && view.interaction.messages.some((message) => /<[^<>]*omitted>/i.test(message.text))) {
+  if (view.need.unresolvedNeed && missing.includes("final_basket_summary") && view.interaction.messages.some((message2) => /<[^<>]*omitted>/i.test(message2.text))) {
     return {
       version: "conversation-evaluation-order-confirmation-v1",
       caseId: view.caseId,
@@ -14777,7 +14777,7 @@ function analyzeConversationEvaluationOrderConfirmation(view) {
         "insufficient_evidence",
         90,
         "\u0628\u0639\u0636 \u0645\u062D\u062A\u0648\u0649 \u0627\u0644\u0637\u0644\u0628 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0641\u064A \u0627\u0644\u062A\u0635\u062F\u064A\u0631 \u0648\u0644\u0627 \u064A\u0645\u0643\u0646 \u0645\u0637\u0627\u0628\u0642\u0629 \u062A\u0644\u062E\u064A\u0635 \u0627\u0644\u0633\u0644\u0629 \u0643\u0627\u0645\u0644\u0629\u061B \u0644\u0627 \u064A\u064F\u062E\u0635\u0645 \u0628\u0646\u062F \u0627\u0644\u062A\u0623\u0643\u064A\u062F \u0645\u0646 \u062F\u0644\u064A\u0644 \u0646\u0627\u0642\u0635. \u0627\u0644\u0625\u062C\u0645\u0627\u0644\u064A \u0627\u0644\u0638\u0627\u0647\u0631 \u0648\u0631\u062F\u0648\u062F \u0627\u0644\u0639\u0645\u064A\u0644 \u062A\u0628\u0642\u0649 \u0623\u062F\u0644\u0629 \u0645\u0633\u062A\u0642\u0644\u0629.",
-        [...evidence, ...view.interaction.messages.filter((message) => /<[^<>]*omitted>/i.test(message.text)).map((message) => message.id)],
+        [...evidence, ...view.interaction.messages.filter((message2) => /<[^<>]*omitted>/i.test(message2.text)).map((message2) => message2.id)],
         missing
       )
     };
@@ -15183,7 +15183,7 @@ function make8(option, status, confidence3, reason, evidenceMessageIds) {
   };
 }
 function ordered3(view) {
-  return view.interaction.messages.filter((message) => message.meaningful && (message.role === "staff" || message.role === "customer")).slice().sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+  return view.interaction.messages.filter((message2) => message2.meaningful && (message2.role === "staff" || message2.role === "customer")).slice().sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 }
 function analyzeConversationEvaluationClosing(view) {
   const ending = observableClosing(view);
@@ -15236,7 +15236,7 @@ function analyzeConversationEvaluationClosing(view) {
       "assessed",
       94,
       "\u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629 \u0648\u0635\u0644\u062A \u0644\u0646\u0647\u0627\u064A\u0629 \u0641\u0639\u0644\u064A\u0629\u060C \u0648\u0644\u0645 \u064A\u062A\u0645 \u0631\u0635\u062F \u0631\u0633\u0627\u0644\u0629 \u062E\u062A\u0627\u0645 \u0645\u062D\u062A\u0631\u0645\u0629 \u0642\u0631\u0628 \u0627\u0644\u0646\u0647\u0627\u064A\u0629.",
-      messages.slice(-3).map((message) => message.id)
+      messages.slice(-3).map((message2) => message2.id)
     )
   };
 }
@@ -15370,7 +15370,7 @@ function analyzeConversationEvaluation(view, systemEvidence = null) {
     if (byKey.has(item.key)) throw new Error(`Duplicate conversation evaluation criterion: ${item.key}`);
     byKey.set(item.key, item);
   }
-  const staffSpoke = view.interaction.messages.some((message) => message.role === "staff" && message.meaningful);
+  const staffSpoke = view.interaction.messages.some((message2) => message2.role === "staff" && message2.meaningful);
   const items = REVIEW_CRITERIA.map((criterion5) => {
     const item = byKey.get(criterion5.key);
     if (!item) throw new Error(`Missing conversation evaluation criterion: ${criterion5.key}`);
@@ -17015,6 +17015,106 @@ async function isRefreshSourceInActorScope(input) {
   return typeof actorBranch.data === "string" && actorBranch.data.length > 0 && actorBranch.data === sourceBranch.data;
 }
 
+// server/whatsapp-analysis-queue.ts
+var WORKER_BUDGET_MS = 4e4;
+var MAX_ENQUEUE_SOURCES = 200;
+var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+function parseEnqueueSourceIds(value) {
+  if (!Array.isArray(value) || !value.length || value.length > MAX_ENQUEUE_SOURCES) return null;
+  const ids = Array.from(new Set(value.map((id) => String(id || "").trim())));
+  return ids.every((id) => UUID.test(id)) ? ids : null;
+}
+var message = (error) => error && typeof error === "object" && "message" in error ? String(error.message) : String(error);
+function queueOutcomeOf(refresh) {
+  if (refresh.status === "persistence_partial_failure" || refresh.status === "case_set_reconciliation_failure" || refresh.status === "proof_bridge_transport_failure") {
+    return {
+      ok: false,
+      outcome: refresh.status,
+      error: JSON.stringify(refresh.persistenceFailures ?? null)
+    };
+  }
+  if (refresh.operationalProjection?.errors?.length) {
+    return {
+      ok: false,
+      outcome: "operational_projection_failure",
+      error: refresh.operationalProjection.errors.join("; ")
+    };
+  }
+  const evaluations = refresh.conversationEvaluations || [];
+  const failed = evaluations.find((row) => row?.status === "failed");
+  if (failed) {
+    return { ok: false, outcome: "evaluation_failed", error: String(failed.error || "unknown") };
+  }
+  const blocked = refresh.blockedSources?.[0];
+  if (blocked) {
+    return {
+      ok: true,
+      outcome: `blocked:${blocked.reason || blocked.error || "unknown"}`,
+      error: null
+    };
+  }
+  return {
+    ok: true,
+    outcome: Array.from(new Set(evaluations.map((row) => String(row?.status)))).join(",") || "refreshed",
+    error: null
+  };
+}
+async function analyseSource(service, sourceId) {
+  const { data, error } = await service.from("whatsapp_review_sources").select(CANONICAL_REFRESH_SOURCE_COLUMNS).eq("id", sourceId).is("deleted_at", null).maybeSingle();
+  if (error) throw error;
+  if (!String(data?.raw_text || "").trim()) {
+    return { ok: true, outcome: "source_empty", error: null };
+  }
+  const refresh = await runCanonicalSalesIntelligenceRefresh(service, {
+    sources: [data],
+    dryRun: false
+  });
+  const story = await refreshCustomerStoryProjectionsForSources(
+    service,
+    refresh.admittedSourceIds || []
+  );
+  if (story.errors.length) {
+    console.warn("[whatsapp-analysis-queue] story projection incomplete", {
+      sourceId,
+      errors: story.errors
+    });
+  }
+  return queueOutcomeOf(refresh);
+}
+async function drainWhatsAppAnalysisQueue(service, token2, deps = {}) {
+  const analyse = deps.analyse ?? analyseSource;
+  const now = deps.now ?? Date.now;
+  const startedAt = now();
+  const result = { authorized: true, processed: 0, failed: 0 };
+  do {
+    const { data: sourceId, error } = await service.rpc("claim_whatsapp_analysis_job_v1", {
+      p_token: token2
+    });
+    if (error) {
+      if (error.code === "42501") return { ...result, authorized: result.processed > 0 };
+      throw error;
+    }
+    if (!sourceId) break;
+    let outcome;
+    try {
+      outcome = await analyse(service, String(sourceId));
+    } catch (analysisError) {
+      outcome = { ok: false, outcome: "refresh_failed", error: message(analysisError) };
+    }
+    const { error: finishError } = await service.rpc("finish_whatsapp_analysis_job_v1", {
+      p_token: token2,
+      p_source_id: sourceId,
+      p_ok: outcome.ok,
+      p_outcome: outcome.outcome,
+      p_error: outcome.error
+    });
+    result.processed += 1;
+    if (!outcome.ok) result.failed += 1;
+    if (finishError || !outcome.ok) break;
+  } while (now() - startedAt < WORKER_BUDGET_MS);
+  return result;
+}
+
 // server/sales-intelligence-refresh-source.ts
 function json(res, status, body) {
   res.status(status).setHeader("Content-Type", "application/json; charset=utf-8");
@@ -17045,6 +17145,19 @@ async function handler(req, res) {
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!serviceRoleKey) {
     return json(res, 503, { error: "missing_service_role_key" });
+  }
+  const queueToken = String(req.headers["x-dawaa-queue-token"] || "").trim();
+  if (queueToken) {
+    try {
+      const drained = await drainWhatsAppAnalysisQueue(
+        getServiceClient(supabaseUrl2, serviceRoleKey),
+        queueToken
+      );
+      return json(res, drained.authorized ? 200 : 401, drained);
+    } catch (error) {
+      console.error("[whatsapp-analysis-queue] worker failed", error);
+      return json(res, 500, { error: "queue_worker_failed" });
+    }
   }
   const authHeader = String(req.headers.authorization || "");
   const token2 = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
@@ -17090,6 +17203,49 @@ async function handler(req, res) {
     } catch {
       return json(res, 400, { error: "invalid_json_body" });
     }
+  }
+  if (body.enqueue === true) {
+    const sourceIds = parseEnqueueSourceIds(body.sourceIds);
+    if (!sourceIds) return json(res, 400, { error: "invalid_source_ids" });
+    const { data: rows, error: rowsError } = await service.from("whatsapp_review_sources").select("id,staff_id,branch").in("id", sourceIds).is("deleted_at", null);
+    if (rowsError) {
+      return json(res, 500, { error: "source_lookup_failed", detail: rowsError.message });
+    }
+    try {
+      const scopes = /* @__PURE__ */ new Map();
+      for (const row of rows || []) {
+        const key = `${row.staff_id}|${row.branch}`;
+        if (!scopes.has(key)) {
+          scopes.set(
+            key,
+            await isRefreshSourceInActorScope({
+              client: permissionClient,
+              actor: staff,
+              source: row,
+              topManagement: refreshActorAuthorization.topManagement
+            })
+          );
+        }
+        if (!scopes.get(key)) {
+          return json(res, 403, {
+            error: "not_authorized_for_sales_intelligence_refresh",
+            sourceId: String(row.id)
+          });
+        }
+      }
+    } catch (error) {
+      console.error("[whatsapp-analysis-queue] source scope check failed", error);
+      return json(res, 503, { error: "refresh_authorization_check_failed" });
+    }
+    const ids = (rows || []).map((row) => String(row.id));
+    const { data: queued, error: enqueueError } = await service.rpc(
+      "enqueue_whatsapp_analysis_v1",
+      { p_source_ids: ids, p_requested_by: String(staff.id), p_bulk: body.bulk === true }
+    );
+    if (enqueueError) {
+      return json(res, 500, { error: "queue_write_failed", detail: enqueueError.message });
+    }
+    return json(res, 200, { ok: true, queued: Number(queued || 0), queuedSourceIds: ids });
   }
   const sourceId = String(body.sourceId || "").trim();
   const sourceFileName = String(body.sourceFileName || "").trim();
@@ -17175,15 +17331,15 @@ async function handler(req, res) {
       dryRun: false
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : error && typeof error === "object" && "message" in error && typeof error.message === "string" ? error.message : String(error);
+    const message2 = error instanceof Error ? error.message : error && typeof error === "object" && "message" in error && typeof error.message === "string" ? error.message : String(error);
     console.error("[sales-intelligence-refresh-source] canonical refresh failed", {
       ...page,
-      message,
+      message: message2,
       stack: error instanceof Error ? error.stack : null
     });
     return json(res, 500, {
-      error: message.startsWith("canonical_source_gate_") ? "canonical_source_gate_lookup_failed" : "canonical_refresh_failed",
-      detail: message
+      error: message2.startsWith("canonical_source_gate_") ? "canonical_source_gate_lookup_failed" : "canonical_refresh_failed",
+      detail: message2
     });
   }
   const storyProjection = await refreshCustomerStoryProjectionsForSources(

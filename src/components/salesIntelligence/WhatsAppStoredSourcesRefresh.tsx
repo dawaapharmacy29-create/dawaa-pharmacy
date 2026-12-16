@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { getStaffSessionToken } from '@/lib/auth/staffSession';
-import { requestCanonicalSalesIntelligenceRefresh } from '@/lib/salesIntelligence/refresh/refreshClient';
+import { enqueueCanonicalSalesIntelligenceRefresh } from '@/lib/salesIntelligence/refresh/refreshClient';
 
 type StoredSource = {
   id: string;
@@ -14,9 +14,8 @@ type StoredSource = {
 type RefreshOutcome = {
   id: string;
   file: string;
-  status: 'allowed' | 'blocked' | 'failed';
+  status: 'allowed' | 'blocked' | 'failed' | 'queued';
   detail: string;
-  evaluated: number;
 };
 
 /**
@@ -63,30 +62,26 @@ export default function WhatsAppStoredSourcesRefresh() {
     setRunning(true);
     setOutcomes([]);
     try {
-      const response = await requestCanonicalSalesIntelligenceRefresh({
+      const response = await enqueueCanonicalSalesIntelligenceRefresh({
         sourceIds: sources.map((source) => source.id),
         accessToken,
-        concurrency: 2,
+        bulk: true,
       });
       const bySource = new Map(sources.map((source) => [source.id, source]));
       const rows: RefreshOutcome[] = sources.map((source) => {
         const result = response.bySource[source.id];
-        const evaluations = response.conversationEvaluations.filter(
-          (evaluation) => evaluation.sourceId === source.id
-        );
         return {
           id: source.id,
           file: bySource.get(source.id)?.source_filename || 'مصدر بدون اسم',
           status: result?.status || 'failed',
           detail: result?.reason || response.errors.find((row) => row.sourceId === source.id)?.message || '',
-          evaluated: evaluations.filter((evaluation) => !evaluation.error).length,
         };
       });
       setOutcomes(rows);
-      const success = rows.filter((row) => row.status === 'allowed').length;
+      const success = rows.filter((row) => row.status === 'queued').length;
       if (response.authInvalid) toast.error('انتهت جلسة الموظف. سجّل الدخول مجددًا لاستكمال المصادر المتبقية.');
-      else if (success === rows.length) toast.success(`اكتمل التحديث القياسي لـ ${success} مصدر واتساب.`);
-      else toast.warning(`تم تحديث ${success} من ${rows.length} مصدر. راجع الحالات غير المكتملة أدناه.`);
+      else if (success === rows.length) toast.success(`${success} محادثة دخلت دور إعادة التحليل.`);
+      else toast.warning(`${success} من ${rows.length} محادثة دخلت الدور. راجع الباقي أدناه.`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'فشلت إعادة تحليل مصادر الواتساب');
     } finally {
@@ -94,7 +89,7 @@ export default function WhatsAppStoredSourcesRefresh() {
     }
   };
 
-  const success = outcomes.filter((row) => row.status === 'allowed').length;
+  const success = outcomes.filter((row) => row.status === 'queued').length;
   const failed = outcomes.length - success;
 
   return (
@@ -131,14 +126,14 @@ export default function WhatsAppStoredSourcesRefresh() {
       </div>
       {outcomes.length > 0 && (
         <div className="space-y-2 border-t border-slate-700 p-4" aria-live="polite">
-          <p className="text-xs font-bold text-white">النتيجة: {success} نجح، {failed} يحتاج استكمالًا — {outcomes.reduce((sum, row) => sum + row.evaluated, 0)} نتيجة تقييم محادثة مستلمة من المحرك</p>
-          {outcomes.filter((row) => row.status !== 'allowed').map((row) => (
+          <p className="text-xs font-bold text-white">{success} محادثة دخلت الدور، و{failed} مادخلتش. التحليل بيمشي واحدة واحدة بعد المحادثات الجديدة.</p>
+          {outcomes.filter((row) => row.status !== 'queued').map((row) => (
             <div key={row.id} className="flex items-start gap-2 text-xs text-amber-200">
               <AlertTriangle size={15} className="shrink-0" />
               <span>{row.file}: {row.status === 'blocked' ? 'المصدر غير مؤهل أو يحتاج مراجعة' : 'فشل التحديث'} — {row.detail || 'راجع سجل التحليل'}</span>
             </div>
           ))}
-          {failed === 0 && <div className="flex items-center gap-2 text-xs text-emerald-300"><CheckCircle2 size={15} /> اكتملت كل المصادر التي ظهرت في القائمة.</div>}
+          {failed === 0 && <div className="flex items-center gap-2 text-xs text-emerald-300"><CheckCircle2 size={15} /> كل المحادثات اللي في القايمة دخلت الدور.</div>}
           <p className="text-[11px] text-slate-400">نتائج التقييم الآلي تظل مقترحات حتى مراجعة واعتماد المدير. يمكن مراجعة تفاصيل كل حالة في مركز Sales Intelligence.</p>
         </div>
       )}

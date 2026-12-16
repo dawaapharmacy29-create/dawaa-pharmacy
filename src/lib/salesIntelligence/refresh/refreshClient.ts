@@ -6,7 +6,8 @@ import { CANONICAL_SOURCE_GATE_CODES } from '../persistence/canonicalSourceGate'
 export const CANONICAL_REFRESH_ENDPOINT = '/api/sales-intelligence-refresh-source';
 
 export type SalesIntelligenceStageStatus = {
-  status: 'allowed' | 'blocked' | 'failed';
+  /** queued = durably saved in the server queue; the analysis itself runs later, one at a time. */
+  status: 'allowed' | 'blocked' | 'failed' | 'queued';
   reason: string | null;
   saleProofState: string | null;
 };
@@ -202,6 +203,54 @@ export async function requestCanonicalSalesIntelligenceRefresh(input: {
         result.errors.push({ sourceId, message });
       }
     });
+    if (result.authInvalid) break;
+  }
+  return result;
+}
+
+/**
+ * Hands saved sources to the server queue and returns at once. Same endpoint and same permission and
+ * scope checks as a direct refresh; only the moment of analysis differs.
+ */
+export async function enqueueCanonicalSalesIntelligenceRefresh(input: {
+  sourceIds: string[];
+  accessToken: string;
+  /** Re-analysis of old conversations waits behind new uploads. */
+  bulk?: boolean;
+  fetchImpl?: typeof fetch;
+}): Promise<CanonicalRefreshClientResult> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const sourceIds = Array.from(new Set(input.sourceIds.filter(Boolean)));
+  const result = createResult();
+  const fail = (sourceId: string, message: string) => {
+    result.bySource[sourceId] = { status: 'failed', reason: message, saleProofState: null };
+    result.errors.push({ sourceId, message });
+  };
+  for (let index = 0; index < sourceIds.length; index += 200) {
+    const batch = sourceIds.slice(index, index + 200);
+    try {
+      const response = await fetchImpl(CANONICAL_REFRESH_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${input.accessToken}` },
+        body: JSON.stringify({ enqueue: true, sourceIds: batch, bulk: input.bulk === true }),
+      });
+      const payload: any = await response.json().catch(() => null);
+      if (!response.ok) {
+        const code = String(payload?.error || response.status);
+        if (response.status === 401 && AUTH_INVALID_CODES.has(code)) result.authInvalid = true;
+        batch.forEach((sourceId) => fail(sourceId, code));
+      } else {
+        const queued = new Set<string>((payload?.queuedSourceIds || []).map(String));
+        for (const sourceId of batch) {
+          if (queued.has(sourceId)) {
+            result.bySource[sourceId] = { status: 'queued', reason: null, saleProofState: null };
+          } else fail(sourceId, 'source_not_found');
+        }
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      batch.forEach((sourceId) => fail(sourceId, message));
+    }
     if (result.authInvalid) break;
   }
   return result;

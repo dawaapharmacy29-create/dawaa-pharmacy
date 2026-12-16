@@ -10,7 +10,7 @@ import {
   type JourneySyncResultV15,
 } from './whatsappCustomerJourneyPersistenceV15';
 import {
-  requestCanonicalSalesIntelligenceRefresh,
+  enqueueCanonicalSalesIntelligenceRefresh,
   type CanonicalCaseSummary,
   type CanonicalRefreshClientResult,
   type ConversationEvaluationRefreshResult,
@@ -22,7 +22,8 @@ import {
 //
 //   Parse -> Canonical Customer Identity -> Durable Source (per case unit)
 //     -> Customer Case V22 (critical)
-//     -> ONE canonical Sales Intelligence refresh for the V22-owned sources (critical)
+//     -> ONE durable hand-off of the V22-owned sources to the Sales Intelligence queue (critical);
+//        the server analyses them one at a time and retries by itself
 //     -> Review draft / Human approval (outside this module)
 //
 // Side projections — Journey V15, Story V16, evidence links, response timing — are best-effort:
@@ -180,7 +181,7 @@ export async function syncCanonicalCaseGraphForFile(input: {
 // Canonical Sales Intelligence stage + processing state
 // ---------------------------------------------------------------------------------------------
 
-export type CanonicalSalesIntelligenceStageStatus = 'refreshed' | 'partial' | 'failed' | 'skipped';
+export type CanonicalSalesIntelligenceStageStatus = 'refreshed' | 'queued' | 'partial' | 'failed' | 'skipped';
 
 export interface CanonicalSalesIntelligenceStageResult {
   status: CanonicalSalesIntelligenceStageStatus;
@@ -289,7 +290,8 @@ export function deriveWhatsAppFileProcessingState(input: {
   warnings.push(...(input.caseGraph?.journey.warnings || []));
 
   const si = input.salesIntelligence;
-  const siDone = si?.status === 'refreshed';
+  // Queued is done for the file: the hand-off is durable and the server owns the retries.
+  const siDone = si?.status === 'refreshed' || si?.status === 'queued';
   const salesIntelligence: WhatsAppFilePipelineStageStatus = !si
     ? 'skipped'
     : siDone
@@ -319,7 +321,9 @@ export function deriveWhatsAppFileProcessingState(input: {
   if (input.parsed) stageDetails.source_saved = `${input.savedSourceCount}/${input.expectedSourceCount}`;
   if (customerCase) stageDetails.case_graph_saved = `${customerCase.saved}/${customerCase.expected}`;
   if (si && si.requestedSourceIds.length) {
-    const allowed = si.requestedSourceIds.filter((id) => si.bySource[id]?.status === 'allowed').length;
+    const allowed = si.requestedSourceIds.filter((id) =>
+      ['allowed', 'queued'].includes(si.bySource[id]?.status)
+    ).length;
     stageDetails.sales_intelligence_refreshed = `${allowed}/${si.requestedSourceIds.length}`;
   }
 
@@ -421,9 +425,14 @@ export async function runCanonicalCaseGraphAndSalesIntelligence(
   }
 
   const errors = refresh.errors.map((row) => `${row.sourceId}: ${row.message}`);
-  const allowed = sourceIds.filter((id) => refresh.bySource[id]?.status === 'allowed').length;
+  const allowed = sourceIds.filter((id) =>
+    ['allowed', 'queued'].includes(refresh.bySource[id]?.status)
+  ).length;
+  const queued = sourceIds.some((id) => refresh.bySource[id]?.status === 'queued');
   const status: CanonicalSalesIntelligenceStageStatus = !errors.length
-    ? 'refreshed'
+    ? queued
+      ? 'queued'
+      : 'refreshed'
     : allowed > 0
       ? 'partial'
       : 'failed';
@@ -456,7 +465,7 @@ export function runCanonicalWhatsAppFilePipeline(input: {
     {
       syncCaseGraph: () => syncCanonicalCaseGraphForFile(input),
       refreshSalesIntelligence: ({ sourceIds, accessToken }) =>
-        requestCanonicalSalesIntelligenceRefresh({ sourceIds, accessToken }),
+        enqueueCanonicalSalesIntelligenceRefresh({ sourceIds, accessToken }),
     }
   );
 }
