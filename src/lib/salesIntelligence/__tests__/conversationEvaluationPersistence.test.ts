@@ -94,6 +94,69 @@ function evaluation(): ConversationEvaluationResult {
   };
 }
 
+/** The insert hits the fingerprint index because the conversation exists under another source. */
+function reuploadedClient(sameConversation: any[], takenOver: any = { id: 'old-review' }) {
+  const updates: any[] = [];
+  const client = {
+    from(table: string) {
+      const filters: Record<string, unknown> = {};
+      let op = 'select';
+      const chain: any = {
+        select() { return chain; },
+        eq(column: string, value: unknown) { filters[column] = value; return chain; },
+        not() { return chain; },
+        is() { return chain; },
+        limit() { return chain; },
+        update(payload: any) { op = 'update'; updates.push({ payload, filters }); return chain; },
+        insert() { op = 'insert'; return chain; },
+        single() { return Promise.resolve({ data: null, error: { code: '23505', message: 'duplicate key' } }); },
+        maybeSingle() {
+          if (table === 'sales_intelligence_current_case_analyses') return Promise.resolve({ data: { case_id: 'source-1:interaction:2' }, error: null });
+          if (table === 'sales_intelligence_cases') return Promise.resolve({ data: { case_id: 'source-1:interaction:2', conversation_id: 'source-1' }, error: null });
+          if (table === 'staff') return Promise.resolve({ data: { id: 'staff-1', name: 'د شبل' }, error: null });
+          return Promise.resolve({ data: op === 'update' ? takenOver : null, error: null });
+        },
+        then(resolve: any) { return resolve({ data: sameConversation, error: null }); },
+      };
+      return chain;
+    },
+  };
+  return { client, updates };
+}
+const persist = (client: any) =>
+  persistAutomaticCaseConversationReviewWithClient(client, { sourceId: 'source-1', view: view(), evaluation: evaluation() });
+const retired = { id: 'old-review', customer_code: '2490', superseded_at: '2026-12-03', superseded_reason: 'sales_intelligence_case_retired', manager_reviewed_at: null, final_score: 89 };
+
+describe('same conversation uploaded again', () => {
+  it('takes over the review of the retired upload', async () => {
+    const { client, updates } = reuploadedClient([retired]);
+    expect(await persist(client)).toMatchObject({ status: 'updated', reviewId: 'old-review', finalScore: 50 });
+    expect(updates[0].filters.id).toBe('old-review');
+    expect(updates[0].payload).toMatchObject({ whatsapp_review_source_id: 'source-1', is_current: true, superseded_at: null });
+    expect('submission_fingerprint' in updates[0].payload).toBe(false);
+  });
+  it('keeps an active review and does not count the conversation twice', async () => {
+    const { client, updates } = reuploadedClient([{ ...retired, superseded_at: null, superseded_reason: null }]);
+    expect(await persist(client)).toMatchObject({ status: 'skipped_existing', reviewId: 'old-review', finalScore: 89 });
+    expect(updates).toEqual([]);
+  });
+  it('never takes over a manager-reviewed, differently retired or other customer review', async () => {
+    for (const row of [
+      { ...retired, manager_reviewed_at: '2026-12-04' },
+      { ...retired, superseded_reason: 'whatsapp_scope_deleted' },
+      { ...retired, customer_code: '999' },
+    ]) {
+      const { client, updates } = reuploadedClient([row]);
+      expect((await persist(client)).status).toBe('failed');
+      expect(updates).toEqual([]);
+    }
+  });
+  it('reports a takeover that lost the race as failed', async () => {
+    const { client } = reuploadedClient([retired], null);
+    expect(await persist(client)).toMatchObject({ status: 'failed', error: 'retired_review_changed' });
+  });
+});
+
 describe('case-level conversation evaluation persistence 9N-B', () => {
   it('uses the injected service client and fails closed before any write for a non-current case', async () => {
     const calls:string[]=[];

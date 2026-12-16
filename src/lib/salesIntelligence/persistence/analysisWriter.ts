@@ -3,6 +3,7 @@
 // than a client-side read-then-write sequence — H.1B instruction #7 explicitly forbids improvising
 // a fragile multi-step transaction once a real concurrency hazard (two workers, same case_id) was
 // identified; the RPC is what makes "one current row per case_id, always" safe under real races.
+import { dropBrokenCharacters } from './writeSafety';
 import { computeSemanticSourceHash, type SemanticSourceHashInput } from './hashing';
 import type { CaseAnalysisRowContent } from './mappers';
 import { BRANCH_IDENTITY_MAPPING_VERSION, ENGINE_VERSIONS, PIPELINE_VERSION } from './versions';
@@ -45,7 +46,7 @@ export async function persistCaseAnalysis(
 
   const { data, error } = await supabaseClient.rpc(deferPublication ? 'sales_intelligence_stage_case_analysis_v1' : 'sales_intelligence_write_case_analysis', {
     p_case_id: caseId,
-    p_row: {
+    p_row: dropBrokenCharacters({
       pipeline_version: PIPELINE_VERSION,
       engine_version_case_segmentation: ENGINE_VERSIONS.caseSegmentation,
       engine_version_historical_closure: ENGINE_VERSIONS.historicalClosure,
@@ -72,7 +73,7 @@ export async function persistCaseAnalysis(
       failure_reasons: content.failureReasons,
       pipeline_warnings: content.pipelineWarnings,
       evidence_snapshot: content.evidenceSnapshot,
-    },
+    }),
   });
   if (error) throw error;
 
