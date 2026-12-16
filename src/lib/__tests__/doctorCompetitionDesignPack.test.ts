@@ -7,6 +7,7 @@ import {
   buildDesignPack,
   buildPackMessage,
   designPackWindows,
+  targetPace,
   type PackFacts,
   type PackMetricsInput,
 } from '../doctorCompetitionDesignPack';
@@ -82,6 +83,62 @@ describe('buildPackMessage', () => {
     const message = buildPackMessage(build({ facts: facts({ sales: [] }) }));
     expect(message).toContain('صمملي');
     expect(message).not.toContain('لازم كل الدكاترة');
+  });
+});
+
+describe('targetPace', () => {
+  const shamy = {
+    target: 1300000,
+    sales: 743531.17,
+    start: '2026-11-26',
+    end: '2026-12-25',
+    through: '2026-12-15',
+  };
+  const cycleMessage = (pace: ReturnType<typeof targetPace>) =>
+    buildPackMessage(
+      buildDesignPack({
+        mode: 'cycle',
+        windows: designPackWindows('cycle', '2026-11-08'),
+        facts: facts(),
+        metrics: metrics(),
+        eligibleStaffIds: new Set(['s1', 's2']),
+        followupRequests: null,
+        followupTargets: new Map(),
+        targetPaces: pace ? new Map([[branch, pace]]) : undefined,
+        branches: [branch],
+        generatedAt: '2026-11-09T12:00:00Z',
+      })
+    );
+  it('carries the average of the counted days to the end of the cycle', () => {
+    expect(targetPace(shamy)).toMatchObject({
+      elapsed_days: 20,
+      remaining_days: 10,
+      achieved_percent: 57.2,
+      projected_sales: expect.closeTo(1115296.76, 1),
+      projected_percent: 85.8,
+      required_daily: 55646.88,
+    });
+  });
+  it('gives nothing without a target, sales or a counted day', () => {
+    expect(targetPace({ ...shamy, target: 0 })).toBeNull();
+    expect(targetPace({ ...shamy, sales: 0 })).toBeNull();
+    expect(targetPace({ ...shamy, through: '2026-11-25' })).toBeNull();
+  });
+  it('writes the pace in the month message and asks for a simple design', () => {
+    const message = cycleMessage(targetPace(shamy));
+    expect(message).toContain('٧٤٣٬٥٣١ ج من ١٬٣٠٠٬٠٠٠ ج (٥٧%)');
+    expect(message).toContain('١٬١١٥٬٢٩٧ ج (٨٦% من التارجت)');
+    expect(message).toContain('٥٥٬٦٤٧ ج في اليوم');
+    expect(message).toContain('تصميم مبسط وجميل');
+  });
+  it('does not project a finished cycle or ask for more after the target is met', () => {
+    const message = cycleMessage(targetPace({ ...shamy, sales: 1400000, through: '2026-12-25' }));
+    expect(message).toContain('التارجت اتحقق');
+    expect(message).not.toContain('بنفس المعدل');
+    expect(message).not.toContain('محتاجين');
+  });
+  it('leaves the target out when it is unavailable', () => {
+    expect(cycleMessage(null)).not.toContain('التارجت');
   });
 });
 
