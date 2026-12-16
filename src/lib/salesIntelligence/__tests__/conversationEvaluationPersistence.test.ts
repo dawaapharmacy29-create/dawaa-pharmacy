@@ -133,7 +133,7 @@ describe('same conversation uploaded again', () => {
     expect(await persist(client)).toMatchObject({ status: 'updated', reviewId: 'old-review', finalScore: 50 });
     expect(updates[0].filters.id).toBe('old-review');
     expect(updates[0].payload).toMatchObject({ whatsapp_review_source_id: 'source-1', is_current: true, superseded_at: null });
-    expect(updates[0].payload).not.toHaveProperty('submission_fingerprint');
+    expect('submission_fingerprint' in updates[0].payload).toBe(false);
   });
   it('keeps an active review and does not count the conversation twice', async () => {
     const { client, updates } = reuploadedClient([{ ...retired, superseded_at: null, superseded_reason: null }]);
