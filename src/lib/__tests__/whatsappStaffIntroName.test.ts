@@ -23,6 +23,18 @@ describe('doctor name from the branch greeting', () => {
     expect(out('مع حضرتك هاجر من خدمة العملاء صيدليات دواء')).toBe('هاجر');
   });
 
+  it('reads the name written before «مع حضرتك»', () => {
+    expect(out('اهلا بحضرتك ي فندم ف صيدليات دواء 💚 د وليد مع حضرتك اقدر اساعد حضرتك ازاي 🥼؟')).toBe('وليد');
+    expect(out('صيدليات دواء د/ محمد وليد مع حضرتك أقدر أساعد حضرتك ازاي؟')).toBe('محمد وليد');
+    expect(out('دكتورة هدى مع حضرتك اقدر اساعد حضرتك ازاي')).toBe('هدى');
+  });
+
+  it('never starts a name-first introduction inside «دواء» or without the greeting', () => {
+    expect(out('صيدليات دواء مع حضرتك اقدر اساعد حضرتك ازاي')).toBeNull();
+    expect(out('تمام يا فندم د وليد مع حضرتك')).toBeNull();
+    expect(extractIntroducedStaffName({ direction: 'inbound', text: 'د وليد مع حضرتك اقدر اساعد' })).toBeNull();
+  });
+
   it('does not take ordinary replies as a name', () => {
     expect(out('تمام يا فندم مع حضرتك ان شاء الله')).toBeNull();
     expect(extractIntroducedStaffName({ direction: 'inbound', text: 'مع حضرتك د علا اقدر اساعد' })).toBeNull();

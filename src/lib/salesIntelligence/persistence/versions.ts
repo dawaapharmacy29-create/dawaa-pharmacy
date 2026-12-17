@@ -134,7 +134,10 @@
 // sentences; a resolved reference takes the antecedent's product name, not its sentence), and a
 // transliterated mention may link to one line of the selected invoice for display only
 // (matchedBy name_phonetic; never product proof). Sale proof, staff credit and payroll unchanged.
-export const PIPELINE_VERSION = 'sales-intelligence-v62-buyable-basket-lines';
+// v63: a name-first branch greeting («د وليد مع حضرتك اقدر اساعد حضرتك») introduces its doctor
+// like the name-after template, so those conversations reach staff attribution and evaluation.
+// The title must stand alone and the greeting phrase must follow. No proof or payroll rule changes.
+export const PIPELINE_VERSION = 'sales-intelligence-v63-name-first-greeting';
 
 export const ENGINE_VERSIONS = {
   caseSegmentation: 'case-segmentation-v15-caption-priced-offer-continuity',
