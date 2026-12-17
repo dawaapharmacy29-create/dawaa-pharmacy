@@ -500,7 +500,11 @@ var STAFF_INTRO_PATTERNS = [
   /(?:مع\s+حضرتك|معاك(?:ي)?)\s+(?:(?:دكتور(?:ة)?|دكتوره|د\.?\s*\/?)\s*)?([^\n،,.]+?)\s+(?:[اأإ]?قدر|[اأ]ساعد|نقدر|نساعد)(?=[\s،,.!?؟]|$)/i,
   /مع حضرتك\s+(?:دكتور(?:ة)?\s+|دكتوره\s+|د(?:[./-]\s*|\s+))([^\n،,.]+)/i,
   /معاك(?:ي)?\s+(?:دكتور(?:ة)?\s+|دكتوره\s+|د(?:[./-]\s*|\s+))([^\n،,.]+)/i,
-  /(?:د\.?|دكتور(?:ة)?|دكتوره)\s+([^\n،,.]+)\s+من\s+(?:خدمة (?:ال)?عملاء|صيدليات)\s+دواء/i
+  /(?:د\.?|دكتور(?:ة)?|دكتوره)\s+([^\n،,.]+)\s+من\s+(?:خدمة (?:ال)?عملاء|صيدليات)\s+دواء/i,
+  // Name-first branch template: "صيدليات دواء 💚 د وليد مع حضرتك اقدر اساعد حضرتك ازاي".
+  // The title must stand alone (so the «د» of «دواء» never starts a name) and the greeting
+  // phrase must follow, so an ordinary "… مع حضرتك" reply is never read as an introduction.
+  new RegExp("(?<!\\p{L})(?:\u062F\u0643\u062A\u0648\u0631(?:\u0629)?[^\\S\\n]+|\u062F\u0643\u062A\u0648\u0631\u0647[^\\S\\n]+|\u062F(?:[./-][^\\S\\n]*|[^\\S\\n]+))(\\p{L}+(?:[^\\S\\n]+\\p{L}+){0,2}?)[^\\S\\n]+\u0645\u0639[^\\S\\n]+\u062D\u0636\u0631\u062A\u0643[^\\S\\n]+(?:[\u0627\u0623\u0625]?\u0642\u062F\u0631|[\u0627\u0623]\u0633\u0627\u0639\u062F|\u0646\u0642\u062F\u0631|\u0646\u0633\u0627\u0639\u062F)(?=[\\s\u060C,.!?\u061F]|$)", "u")
 ];
 var PHARMACY_TEXT_RX = /(صيدليات دواء|مع حضرتك|تحت امر حضرتك|تحت أمر حضرتك|تم تأكيد الطلب|جاري الارسال|جاري الإرسال)/i;
 var MEDIA_KIND_SET = /* @__PURE__ */ new Set(["image", "voice", "video", "document"]);
@@ -10162,7 +10166,7 @@ async function computeMatchingInputHash(input) {
 }
 
 // src/lib/salesIntelligence/persistence/versions.ts
-var PIPELINE_VERSION = "sales-intelligence-v62-buyable-basket-lines";
+var PIPELINE_VERSION = "sales-intelligence-v63-name-first-greeting";
 var ENGINE_VERSIONS = {
   caseSegmentation: "case-segmentation-v15-caption-priced-offer-continuity",
   historicalClosure: "historical-closure-v1",
