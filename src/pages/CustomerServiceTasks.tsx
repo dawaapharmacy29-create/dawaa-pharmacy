@@ -13,6 +13,7 @@ import {
   applyDailyCap,
   buildTodayTasks,
   listTasks,
+  refreshTaskPurchasesForExport,
   loadSheetContext,
   loadOverview,
   loadTaskSettings,
@@ -25,6 +26,7 @@ import {
   type TaskMember,
   type TaskSettings,
 } from '@/lib/customerServiceTasks/api';
+import { isOutdatedInactivityTask } from '@/lib/customerServiceTasks/purchaseRecency';
 import { loadMyProgress } from '@/lib/customerServiceTasks/focus';
 import {
   OUTCOME_CHOICES,
@@ -560,6 +562,12 @@ function SheetTab({
     }
     setBusy('download');
     try {
+      // The visible tasks can be older than invoices imported after the page opened.
+      const fresh = await listTasks(today, all ? { all: true } : { staffAccountId: who });
+      const verified = await refreshTaskPurchasesForExport(fresh);
+      const exportTasks = verified.filter(t => !isOutdatedInactivityTask(t, today));
+      setTasks(verified);
+      if (exportTasks.length < verified.length) toast.info(`استُبعد ${verified.length - exportTasks.length} من مهام الانقطاع القديمة: العملاء اشتروا بالفعل.`);
       const onboarding = await loadOnboarding(
         today,
         all ? { all: true } : { staffAccountId: who }
@@ -568,7 +576,7 @@ function SheetTab({
         return [];
       });
       const [context, progress] = await Promise.all([
-        loadSheetContext(tasks.map((t) => t.id)).catch((e) => {
+        loadSheetContext(exportTasks.map((t) => t.id)).catch((e) => {
           toast.warning(`تفاصيل العملاء ماتحملتش: ${e instanceof Error ? e.message : String(e)}`);
           return {};
         }),
@@ -578,7 +586,7 @@ function SheetTab({
         ? `الأسبوع ده كلمتي ${progress.week_contacted} عميل · ${progress.week_returned} منهم رجعوا اشتروا`
         : '';
       const blob = await buildTaskWorkbook(
-        tasks,
+        exportTasks,
         today,
         whoName,
         onboarding,

@@ -1,5 +1,6 @@
 import { supabase } from '@/supabaseClient';
 import type { DoctorCase, TaskUpdate } from './tasks';
+import { latestPurchaseDay, withLatestTaskPurchase } from './purchaseRecency';
 
 // The page reads and writes only through these RPCs; each checks the customer_service_daily_tasks permission keys.
 
@@ -186,6 +187,26 @@ export async function listTasks(
   });
   if (error) throw fail(error.message);
   return (data ?? []) as DailyTask[];
+}
+
+/** Download-time exact-code lookup using the existing read-only invoice metrics RPC.
+ * No task rows are changed or deleted. Codes come only from the authorized daily list.
+ */
+export async function refreshTaskPurchasesForExport(tasks: DailyTask[]): Promise<DailyTask[]> {
+  const codes = [...new Set(tasks.map(t => String(t.customer_code ?? '').trim()).filter(Boolean))];
+  const latest = new Map<string, string>();
+  for (let i = 0; i < codes.length; i += 100) {
+    const { data, error } = await supabase.rpc('get_customer_invoice_metrics_batch_v1', {
+      p_customer_codes: codes.slice(i, i + 100),
+    });
+    if (error) throw fail('تعذر التأكد من أحدث مشتريات العملاء: ' + error.message);
+    for (const row of (data ?? []) as Array<{customer_code: string; last_purchase: string | null}>) {
+      const code = String(row.customer_code ?? '').trim();
+      const day = latestPurchaseDay(latest.get(code), row.last_purchase);
+      if (code && day) latest.set(code, day);
+    }
+  }
+  return tasks.map(t => withLatestTaskPurchase(t, latest.get(String(t.customer_code ?? '').trim())));
 }
 
 export async function submitSheet(
