@@ -1,3 +1,4 @@
+import { accurateInactivityReason, isOutdatedInactivityTask } from './purchaseRecency';
 import type { DailyTask, SheetContext } from './api';
 import {
   ANSWER_COLUMNS,
@@ -145,10 +146,10 @@ export function shortReason(reason: string | null | undefined): string {
 // Dates and amounts sit after the words, one fact per line, so Excel's right-to-left layout keeps them in order.
 function lastPurchase(t: DailyTask): string {
   if (!t.last_purchase_date) return '';
-  const amount = Math.round(Number(t.last_purchase_amount ?? 0));
+  const amount = t.last_purchase_amount == null ? null : Math.round(Number(t.last_purchase_amount));
   const avg = Math.round(Number(t.avg_invoice ?? 0));
   const avgLine = (t.invoices_150 ?? 0) > 1 && avg ? `\nمتوسط فاتورته ${avg} ج` : '';
-  return `يوم ${ddmm(t.last_purchase_date)} بـ ${amount} ج${avgLine}`;
+  return `يوم ${ddmm(t.last_purchase_date)}${amount === null ? '' : ` بـ ${amount} ج`}${avgLine}`;
 }
 
 function lastFollowup(t: DailyTask, c?: SheetContext): string {
@@ -575,7 +576,7 @@ export async function buildTaskWorkbook(
   // العملاء الجداد ليهم الشيت الأول بخطواتهم؛ المكالمات فيها الباقي.
   if (onboarding.length) addOnboardingSheet(wb, onboarding, day, owner);
   const onboardIds = new Set(onboarding.map((t) => t.id));
-  const tasks = allTasks.filter((t) => !onboardIds.has(t.id));
+  const tasks = allTasks.filter((t) => !onboardIds.has(t.id) && !isOutdatedInactivityTask(t, day));
 
   const branches = [...new Set(tasks.map((t) => t.branch))];
   const mixed = branches.length > 1;
@@ -762,7 +763,7 @@ export async function buildTaskWorkbook(
         branch: t.branch.replace('فرع ', ''),
         phone: localPhone(t.customer_phone),
         wa: wa ? { text: 'افتح واتساب', hyperlink: `https://wa.me/${wa}` } : '',
-        why: shortReason(t.reason) + (t.attempt_no > 1 ? `\nمحاولة رقم ${t.attempt_no}` : ''),
+        why: shortReason(accurateInactivityReason(t, day)) + (t.attempt_no > 1 ? `\nمحاولة رقم ${t.attempt_no}` : ''),
         bought: lastPurchase(t),
         last: lastFollowup(t, context[t.id]),
         items: boughtItems(context[t.id]),

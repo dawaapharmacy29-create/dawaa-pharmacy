@@ -1,3 +1,4 @@
+import { latestPurchaseDay } from '@/lib/customerServiceTasks/purchaseRecency';
 import { ALL_FILTER, normalizeCustomerMetric, type CustomerMetric } from '@/lib/api/customers';
 import { normalizeBranchName } from '@/lib/branch';
 import { getBestCustomerPhone, isValidEgyptPhone } from '@/lib/customerAnalyticsService';
@@ -104,6 +105,9 @@ function applyProfile<T extends EnrichableFollowup>(
     row.customer_name || row.name || metric?.customer_name || profileName(profile);
   const customerCode =
     rowCode(row) || metric?.customer_code || text(profile?.customer_code) || null;
+  // A matching live metric is allowed to advance an older followup snapshot, never regress it.
+  const exactMetric = metric && rowCode(row) && [metric.customer_code, metric.final_customer_key].includes(rowCode(row));
+  const lastPurchase = latestPurchaseDay(row.last_purchase_date, exactMetric ? metric?.last_purchase : null);
   return {
     ...row,
     customer_metrics: metric,
@@ -115,9 +119,9 @@ function applyProfile<T extends EnrichableFollowup>(
     branch: normalizeBranchName(row.branch || metric?.branch || profile?.branch),
     segment: row.segment || row.classification || metric?.segment || null,
     classification: row.classification || row.segment || metric?.segment || null,
-    customer_status: row.customer_status || metric?.customer_status || null,
+    customer_status: (exactMetric && lastPurchase === metric?.last_purchase ? metric?.customer_status : null) || row.customer_status || metric?.customer_status || null,
     total_spent: row.total_spent ?? metric?.total_spent ?? null,
-    last_purchase_date: row.last_purchase_date || metric?.last_purchase || null,
+    last_purchase_date: lastPurchase || row.last_purchase_date || metric?.last_purchase || null,
     customer_flags:
       (profile?.customer_flags as Record<string, boolean> | null) || row.customer_flags || null,
     customer_notes: (profile?.customer_notes as string | null) || row.customer_notes || null,

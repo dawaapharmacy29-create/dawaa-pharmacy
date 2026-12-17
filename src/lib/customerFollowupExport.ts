@@ -1,3 +1,4 @@
+import { latestPurchaseDay } from '@/lib/customerServiceTasks/purchaseRecency';
 import {
   buildCustomerIdentity,
   cleanCustomerDisplayName,
@@ -41,7 +42,9 @@ export function buildFollowupExportRow(row: Row, exportedAt = new Date()) {
   const rawPhone = String(value(row, 'customer_phone', 'phone'));
   const normalizedPhone = normalizeEgyptianPhone(rawPhone);
   const result = readFollowupResult(row);
-  const lastPurchase = String(value(row, 'last_purchase_date'));
+  const metrics = row.customer_metrics as Record<string, unknown> | null | undefined;
+  const metricsMatch = !!customerCode && [metrics?.customer_code, metrics?.final_customer_key].some(c => String(c ?? '').trim() === customerCode.trim());
+  const lastPurchase = latestPurchaseDay(value(row, 'last_purchase_date'), metricsMatch ? metrics?.last_purchase : null) ?? String(value(row, 'last_purchase_date'));
   const activity = getCustomerActivityState(lastPurchase || null, exportedAt);
   const completed = isCompletedHistoryFollowup(row);
   const cancelled = isCancelledHistoryFollowup(row);
