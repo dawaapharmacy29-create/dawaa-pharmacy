@@ -243,6 +243,7 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
   const [results, setResults] = useState<CustomerCard[] | null>(null);
   const [list, setList] = useState<LeadListDetail | null>(null);
   const [loading, setLoading] = useState(false);
+  const requestId = useRef(0);
   const [onlyNew, setOnlyNew] = useState(false);
   const [file, setFile] = useState<{ c: CustomerCard | ListMember; listId: string | null } | null>(null);
 
@@ -258,18 +259,24 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
 
   // اللي متعرض تحت بيتحمّل لما الاختيار يتغير.
   const loadView = useCallback(async (v: View) => {
-    if (v.kind !== 'search' && v.kind !== 'tag' && v.kind !== 'list') return;
+    const id = ++requestId.current;
+    if (v.kind !== 'search' && v.kind !== 'tag' && v.kind !== 'list') {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       if (v.kind === 'list') {
-        setList(await loadList(v.id));
+        const next = await loadList(v.id);
+        if (id === requestId.current) setList(next);
       } else {
-        setResults(await searchCustomers(v.kind === 'search' ? v.query : '', v.kind === 'tag' ? v.tag : null));
+        const next = await searchCustomers(v.kind === 'search' ? v.query : '', v.kind === 'tag' ? v.tag : null);
+        if (id === requestId.current) setResults(next);
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'تعذر التحميل');
+      if (id === requestId.current) toast.error(e instanceof Error ? e.message : 'تعذر التحميل');
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, []);
   useEffect(() => {
@@ -277,6 +284,7 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
   }, [view, loadView]);
 
   const go = (v: View) => {
+    ++requestId.current;
     if (v.kind !== 'search') setQuery('');
     setResults(null);
     if (v.kind !== 'list') setList(null);
