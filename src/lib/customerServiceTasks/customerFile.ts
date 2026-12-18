@@ -18,7 +18,54 @@ export type CustomerVoice = {
   created_at: string;
 };
 
+export type CustomerPurchaseAnalysis = {
+  as_of: string;
+  spend_365: number;
+  spend_30: number;
+  spend_prev_30: number;
+  spend_60: number;
+  spend_90: number;
+  visits_365: number;
+  invoices_365: number;
+  visits_30: number;
+  visits_prev_30: number;
+  average_invoice: number | null;
+  change_30_pct: number | null;
+  expected_next: string | null;
+  branch_breakdown: Array<{
+    branch: string;
+    last_day: string | null;
+    visits_365: number;
+    invoices_365: number;
+    spend_365: number;
+    spend_30: number | null;
+  }>;
+};
+
+export type CustomerFollowupComparison = {
+  contact_day: string;
+  cutoff: string | null;
+  observed_days: number | null;
+  prior_30: number;
+  last_30: number;
+  same_day: number;
+  matched_before: number | null;
+  after_net: number | null;
+  after_purchase_days: number | null;
+  after_invoices: number | null;
+  change_pct: number | null;
+  target_60_day: string;
+  reach: string | null;
+  outcome: string | null;
+  staff_name: string | null;
+};
+
 export type CustomerFile = {
+  followup_comparison?: CustomerFollowupComparison | null;
+  branches?: string[];
+  identity_review?: boolean;
+  points_branch?: string;
+  purchase_analysis?: CustomerPurchaseAnalysis;
   profile: {
     name: string | null;
     phone: string | null;
@@ -66,6 +113,8 @@ export type CustomerFile = {
     note: string | null;
     staff_name: string | null;
     created_at: string;
+    next_on?: string | null;
+    branch?: string;
   }>;
   points: { balance: number; last_credit: string | null } | null;
 };
@@ -157,8 +206,8 @@ export type CustomerHistory = {
   lead_followups: HistoryLeadFollowup[];
 };
 
-export async function loadCustomerHistory(code: string): Promise<CustomerHistory> {
-  const { data, error } = await supabase.rpc('dawaa_cs_customer_history_v1', { p_code: code });
+export async function loadCustomerHistory(branch: string, code: string): Promise<CustomerHistory> {
+  const { data, error } = await supabase.rpc('dawaa_cs_customer_history_scoped_v2', { p_branch: branch, p_code: code });
   if (error) throw new Error(error.message);
   const d = (data ?? {}) as Partial<CustomerHistory>;
   return { invoices: d.invoices ?? [], lines: d.lines ?? [], lead_followups: d.lead_followups ?? [] };
