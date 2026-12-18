@@ -25,6 +25,7 @@ import {
 } from '@/lib/customerServiceTasks/customerFile';
 import { cairoToday } from '@/lib/evaluationLab/reviewSamples';
 import { cleanCustomerName } from '@/lib/customerServiceTasks/tasks';
+import { STAGE_LABEL } from '@/lib/customerServiceTasks/leadWorkspace';
 
 // ملف العميل: صفحة واحدة فيها كل حاجة عنه. فوق: حالته وأرقامه. تحت ٣ أقسام (صاحب الصيدلية 2026-12-10):
 // المتابعات (كل اللي اتقال واتعمل معاه بالتاريخ)، الفواتير (كل فاتورة وأصنافها)، والأصناف (كل صنف اشتراه كام مرة).
@@ -244,17 +245,23 @@ export default function CustomerFileDrawer({
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
   }, [branch, code]);
   useEffect(load, [load]);
-  const loadHistory = useCallback(() => {
-    loadCustomerHistory(code)
-      .then(setHistory)
-      .catch((e: unknown) => setHistoryErr(e instanceof Error ? e.message : String(e)));
-  }, [code]);
-  useEffect(loadHistory, [loadHistory]);
+  // History is heavier than the summary; fetch only when invoices or products are opened.
+  useEffect(() => {
+    let active = true;
+    setHistory(null);
+    setHistoryErr('');
+    if (tab !== 'followups') {
+      loadCustomerHistory(branch, code)
+        .then((result) => { if (active) setHistory(result); })
+        .catch((e: unknown) => { if (active) setHistoryErr(e instanceof Error ? e.message : String(e)); });
+    }
+    return () => { active = false; };
+  }, [branch, code, tab]);
 
   // كل اللي اتعمل معاه في سطر واحد بالتاريخ: متابعات المسئولة (من الفرعين)، مكالمات الفريق، وكلام الدكاترة.
   const timeline = useMemo<TimelineRow[]>(() => {
     if (!file) return [];
-    const lead = history?.lead_followups ?? (file.lead_followups ?? []).map((f) => ({ ...f, at: f.created_at, staff: f.staff_name, next_on: null }));
+    const lead = (file.lead_followups ?? []).map((f) => ({ ...f, at: f.created_at, staff: f.staff_name, next_on: f.next_on ?? null }));
     const rows: TimelineRow[] = [
       ...lead.map((f) => ({
         day: f.at.slice(0, 10),
@@ -277,7 +284,7 @@ export default function CustomerFileDrawer({
       })),
     ];
     return rows.sort((a, b) => b.day.localeCompare(a.day));
-  }, [file, history]);
+  }, [file]);
 
   const add = async () => {
     setSaving(true);
@@ -295,6 +302,8 @@ export default function CustomerFileDrawer({
   };
 
   const p = file?.profile;
+  const analysis = file?.purchase_analysis;
+  const comparison = file?.followup_comparison;
   const phone = p?.phone ?? null;
   const wa = phone ? `https://wa.me/2${phone.replace(/\D/g, '').replace(/^2/, '')}` : null;
 
@@ -315,7 +324,7 @@ export default function CustomerFileDrawer({
           <div>
             <h2 className="text-lg font-black">{p?.name ? cleanCustomerName(p.name, code) : `عميل ${code}`}</h2>
             <div className="text-xs font-bold opacity-70">
-              كود {code} · {branch.replace('فرع ', '')}
+              كود {code} · {(file?.branches ?? [branch]).map((b) => b.replace('فرع ', '')).join(' + ')}
               {phone ? ` · ${phone}` : ''}
             </div>
           </div>
@@ -362,16 +371,78 @@ export default function CustomerFileDrawer({
               </div>
             ) : (
               <div className="rounded-2xl border border-[var(--dawaa-theme-border)] p-3 text-sm font-bold">
-                في معاده، مش محتاج حاجة دلوقتي.
+                {p?.stage ? STAGE_LABEL[p.stage] ?? p.stage : 'لا توجد مؤشرات كافية للتقييم.'}
               </div>
             )}
 
+            {file.identity_review ? (
+              <div className="rounded-xl border border-[var(--dawaa-theme-border)] p-3 text-xs font-bold text-[var(--dawaa-status-warning-text)]">
+                الكود موجود في الفرعين لكن الهوية تحتاج مراجعة. المعروض يخص {branch.replace('فرع ', '')} فقط.
+              </div>
+            ) : null}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <Fact label="آخر شرا" value={daysAgo(p?.last_day ?? null, today)} />
               <Fact label="بييجي كل" value={p?.med_gap ? `${p.med_gap} يوم` : '—'} />
               <Fact label="صرف السنة" value={money(p?.spend_365)} />
-              <Fact label="رصيد الكاش باك" value={money(file.points?.balance)} />
+              <Fact label={`كاش باك ${(file.points_branch ?? branch).replace('فرع ', '')}`} value={money(file.points?.balance)} />
             </div>
+            {analysis ? (
+              <section className="space-y-2 rounded-2xl border border-[var(--dawaa-theme-border)] p-3">
+                <h3 className="text-sm font-black">أداء المشتريات · آخر ٣٠ يوم مقابل الـ٣٠ يوم السابقة</h3>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  <Fact label="آخر ٣٠ يوم" value={money(analysis.spend_30)} />
+                  <Fact label="الـ٣٠ يوم السابقة" value={money(analysis.spend_prev_30)} />
+                  <Fact label="تغير المشتريات" value={analysis.change_30_pct == null ? 'لا أساس للمقارنة' : `${analysis.change_30_pct > 0 ? '+' : ''}${analysis.change_30_pct.toLocaleString('ar-EG')}٪`} />
+                  <Fact label="أيام شراء آخر ٣٠ يوم" value={analysis.visits_30.toLocaleString('ar-EG')} />
+                  <Fact label="أيام شراء الفترة السابقة" value={analysis.visits_prev_30.toLocaleString('ar-EG')} />
+                  <Fact label="ميعاد الشراء المتوقع" value={analysis.expected_next ?? 'غير كافٍ للتوقع'} />
+                  <Fact label="صرف ٦٠ يوم" value={money(analysis.spend_60)} />
+                  <Fact label="صرف ٩٠ يوم" value={money(analysis.spend_90)} />
+                  <Fact label="متوسط الفاتورة" value={money(analysis.average_invoice)} />
+                  <Fact label="عدد فواتير الشراء (سنة)" value={analysis.invoices_365.toLocaleString('ar-EG')} />
+                  <Fact label="أيام الشراء (سنة)" value={analysis.visits_365.toLocaleString('ar-EG')} />
+                </div>
+                <p className="text-[11px] opacity-70">الحساب من الفواتير المحفوظة حتى {analysis.as_of}، وصافي المشتريات يراعي المرتجعات. يوم مرتجع فقط لا يُعتبر زيارة شراء.</p>
+                {analysis.branch_breakdown.length > 1 ? (
+                  <div className="space-y-1 border-t border-[var(--dawaa-theme-border)] pt-2">
+                    <h4 className="text-xs font-black">تفاصيل كل فرع (من غير تكرار العميل)</h4>
+                    {analysis.branch_breakdown.map((b) => (
+                      <div key={b.branch} className="flex flex-wrap justify-between gap-1 text-xs">
+                        <span className="font-bold">{b.branch.replace('فرع ', '')}</span>
+                        <span>{money(b.spend_365)} · {b.invoices_365.toLocaleString('ar-EG')} فاتورة · آخر شرا {daysAgo(b.last_day, today)}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
+            {comparison ? (
+              <section className="space-y-2 rounded-2xl border border-[var(--dawaa-theme-border)] p-3">
+                <h3 className="text-sm font-black">أثر المتابعة · أول تسجيل بالدورة {comparison.contact_day}</h3>
+                <p className="text-xs opacity-80">
+                  {comparison.staff_name ? `${comparison.staff_name} · ` : ''}
+                  {followupLabel({ reach: comparison.reach as LeadReach, outcome: comparison.outcome as LeadOutcome | null })}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Fact label="شهر أسبق قبل المتابعة" value={money(comparison.prior_30)} />
+                  <Fact label="آخر شهر قبل المتابعة" value={money(comparison.last_30)} />
+                </div>
+                {comparison.observed_days != null && comparison.observed_days > 0 ? (
+                  <>
+                    <p className="text-xs font-bold">مقارنة نفس عدد الأيام: {comparison.observed_days.toLocaleString('ar-EG')} يوم قبل وبعد</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Fact label="قبل التواصل" value={money(comparison.matched_before)} />
+                      <Fact label="بعد التواصل" value={money(comparison.after_net)} />
+                      <Fact label="أيام شراء بعد التواصل" value={comparison.after_purchase_days?.toLocaleString('ar-EG') ?? '—'} />
+                      <Fact label="التغير" value={comparison.change_pct == null ? 'لا أساس للمقارنة' : `${comparison.change_pct.toLocaleString('ar-EG')}٪`} />
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-xs font-bold">لسه مفيش أيام فواتير لاحقة كفاية للتقييم.</p>
+                )}
+                <p className="text-[11px] opacity-75">شراء نفس يوم المتابعة: {money(comparison.same_day)} (غير محسوب بعد التواصل). آخر يوم بيانات ظاهر بالفرع/الفرعين: {comparison.cutoff ?? 'غير متاح'}. اكتمال مهلة الـ٦٠ يوم: {comparison.target_60_day}. الشراء اللاحق مش دليل لوحده إن المتابعة هي السبب.</p>
+              </section>
+            ) : null}
             {file.doctors.length ? (
               <p className="text-xs font-bold">
                 بيتعامل مع: {file.doctors.map((d) => `${d.name} (${d.n})`).join(' · ')}

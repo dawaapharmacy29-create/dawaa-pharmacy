@@ -36,6 +36,8 @@ export type LastTeam = { day: string; reach: string | null; result: string | nul
 /** One customer as the search and the lists show him: live numbers from the branch, tags, the last calls. */
 export type CustomerCard = {
   branch: string;
+  branches?: string[];
+  identity_review?: boolean;
   code: string;
   name: string | null;
   phone: string | null;
