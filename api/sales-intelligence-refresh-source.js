@@ -10166,7 +10166,7 @@ async function computeMatchingInputHash(input) {
 }
 
 // src/lib/salesIntelligence/persistence/versions.ts
-var PIPELINE_VERSION = "sales-intelligence-v63-name-first-greeting";
+var PIPELINE_VERSION = "sales-intelligence-v64-doctor-name-criterion-name-first";
 var ENGINE_VERSIONS = {
   caseSegmentation: "case-segmentation-v15-caption-priced-offer-continuity",
   historicalClosure: "historical-closure-v1",
@@ -13555,7 +13555,7 @@ function assessGreeting(view) {
 }
 function introducedStaffName(text6) {
   const match = text6.match(STAFF_INTRO_RX);
-  return cleanIntroducedStaffName(match?.[1]);
+  return cleanIntroducedStaffName(match?.[1]) ?? extractIntroducedStaffName({ direction: "outbound", text: text6 });
 }
 function assessDoctorName(view) {
   const { messages, firstStaff, openingStaff } = firstCustomerAndReply(view);

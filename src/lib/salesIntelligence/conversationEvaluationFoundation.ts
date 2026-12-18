@@ -5,7 +5,7 @@ import {
 import type { CaseIntelligenceView } from './types';
 import { buildConversationEvaluationEvidence } from './conversationEvaluationEvidence';
 import { isUnavailableMediaPlaceholderText } from '../whatsappConversationUnderstandingV32';
-import { cleanIntroducedStaffName } from '../whatsappConversationParser';
+import { cleanIntroducedStaffName, extractIntroducedStaffName } from '../whatsappConversationParser';
 
 export type FoundationCriterionKey =
   | 'first_response_speed'
@@ -269,7 +269,9 @@ function assessGreeting(view: CaseIntelligenceView): ConversationCriterionAssess
 
 function introducedStaffName(text: string): string | null {
   const match = text.match(STAFF_INTRO_RX);
-  return cleanIntroducedStaffName(match?.[1]);
+  // The parser also reads the name-first greeting ("د وليد مع حضرتك اقدر اساعد حضرتك ازاي"),
+  // the same introduction that already attributes the conversation to that doctor.
+  return cleanIntroducedStaffName(match?.[1]) ?? extractIntroducedStaffName({ direction: 'outbound', text });
 }
 
 function assessDoctorName(view: CaseIntelligenceView): ConversationCriterionAssessment {
