@@ -22,6 +22,7 @@ import {
   type ParsedSheet,
   type TagCount,
 } from '@/lib/customerServiceTasks/leadWorkspace';
+import { groupLeadList } from '@/lib/customerServiceTasks/customerPriority';
 import { cleanCustomerName } from '@/lib/customerServiceTasks/tasks';
 import LeadCustomerItem, { LeadCustomerActions } from '@/components/customerService/LeadCustomerItem';
 
@@ -245,6 +246,7 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
   const [loading, setLoading] = useState(false);
   const requestId = useRef(0);
   const [onlyNew, setOnlyNew] = useState(false);
+  const [originalGroups, setOriginalGroups] = useState(false);
   const [file, setFile] = useState<{ c: CustomerCard | ListMember; listId: string | null } | null>(null);
 
   const loadSide = useCallback(async () => {
@@ -295,21 +297,11 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
     void loadView(view);
   };
 
-  // القايمة متقسمة بمجموعاتها، وفوق كل مجموعة خطتها واتكلمتي مع كام فيها.
-  const grouped = useMemo(() => {
-    const out: Array<{ group: string; plan: string | null; members: ListMember[]; contacted: number }> = [];
-    for (const m of list?.members ?? []) {
-      const g = m.group_name ?? 'من غير مجموعة';
-      let row = out.find((x) => x.group === g);
-      if (!row) {
-        row = { group: g, plan: m.group_plan, members: [], contacted: 0 };
-        out.push(row);
-      }
-      if (m.lead_last) row.contacted += 1;
-      if (!onlyNew || !m.lead_last) row.members.push(m);
-    }
-    return out;
-  }, [list, onlyNew]);
+  // Live prioritization uses the already-loaded projected card; imported groups are preserved.
+  const grouped = useMemo(
+    () => groupLeadList(list?.members ?? [], today, onlyNew, originalGroups),
+    [list, today, onlyNew, originalGroups]
+  );
 
   const item = (c: CustomerCard | ListMember, listId: string | null = null) => (
     <LeadCustomerItem key={`${c.branch}|${c.code}`} c={c} today={today} onOpen={(x) => setFile({ c: x, listId })} />
@@ -391,14 +383,16 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
               {list.name} · {short(list.branch)}
             </div>
             <span className="text-xs font-bold">
-              اتكلمتي مع {n(list.members.filter((m) => m.lead_last).length)} من {n(list.members.length)}
+              متابعة مسجلة لـ {n(list.members.filter((m) => m.lead_last).length)} من {n(list.members.length)}
             </span>
             <ExportButton listId={list.id} title={list.name} today={today} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <Chip active={!originalGroups} onClick={() => setOriginalGroups(false)}>الأولوية الحالية</Chip>
+            <Chip active={originalGroups} onClick={() => setOriginalGroups(true)}>تقسيم الشيت الأصلي</Chip>
             <label className="inline-flex items-center gap-1 text-xs font-bold">
               <input type="checkbox" checked={onlyNew} onChange={(e) => setOnlyNew(e.target.checked)} />
-              اللي لسه متكلمتش معاهم بس
+              بدون متابعة مسجلة فقط
             </label>
             <button
               type="button"
@@ -417,13 +411,16 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
               <Archive className="h-3 w-3" /> شيلي القايمة
             </button>
           </div>
+          <p className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
+            {originalGroups ? 'تقسيم الإكسيل وقت الرفع؛ تصنيف العميل داخل البطاقة حالي.' : 'الترتيب حسب حالة الشراء الحالية وموعد آخر متابعة مسجل. تصنيف الشيت الأصلي محفوظ؛ تصدير الإكسيل يستخدم التقسيم الأصلي.'}
+          </p>
           {grouped.map((g) =>
             g.members.length ? (
-              <details key={g.group} className="dawaa-card p-3" open={grouped.length === 1}>
+              <details key={g.group} className="dawaa-card p-3" open={grouped.length === 1 || (!originalGroups && g === grouped.find((x) => x.members.length > 0))}>
                 <summary className="cursor-pointer select-none">
                   <span className="text-sm font-black">{g.group}</span>
                   <span className="mr-2 text-xs font-bold text-[var(--dawaa-theme-muted)]">
-                    اتكلمتي مع {n(g.contacted)} من {n(list.members.filter((m) => (m.group_name ?? 'من غير مجموعة') === g.group).length)}
+                    متابعة مسجلة لـ {n(g.contacted)} من {n(g.total)}
                   </span>
                   {g.plan ? (
                     <div className="mt-1 text-xs font-bold text-[var(--dawaa-status-success-text)]">الخطة: {g.plan}</div>
