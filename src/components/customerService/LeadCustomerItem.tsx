@@ -243,7 +243,7 @@ export function LeadCustomerActions({
   const [tags, setTags] = useState<string[]>(c.tags ?? []);
   const [busy, setBusy] = useState(false);
   const member = 'group_name' in c ? c : null;
-  const branchLists = lists.filter((l) => l.branch === c.branch);
+  const branchLists = lists.filter((l) => (c.branches ?? [c.branch]).includes(l.branch));
   const inLists = new Set((c.lists ?? []).map((l) => l.id));
   const lead = c.lead_last;
 
@@ -306,6 +306,8 @@ export function LeadCustomerActions({
         <button
           type="button"
           className={`${mode === 'tags' ? 'btn-primary' : 'btn-secondary'} inline-flex items-center gap-1 px-3 py-1 text-xs`}
+          disabled={c.identity_review === true}
+          title={c.identity_review ? 'راجعي الهوية قبل تعديل تاج عام للكود' : undefined}
           onClick={() => setMode(mode === 'tags' ? 'none' : 'tags')}
         >
           <Tag className="h-3 w-3" /> تاج
@@ -319,12 +321,14 @@ export function LeadCustomerActions({
             <ListPlus className="h-3 w-3" /> ضيفيه لقايمة
           </button>
         ) : null}
-        <Link
-          className="btn-secondary inline-flex items-center gap-1 px-3 py-1 text-xs"
-          to={`/customer-360?${new URLSearchParams({ code: c.code }).toString()}`}
-        >
-          <ExternalLink className="h-3 w-3" /> ٣٦٠
-        </Link>
+        {!c.identity_review ? (
+          <Link
+            className="btn-secondary inline-flex items-center gap-1 px-3 py-1 text-xs"
+            to={`/customer-360?${new URLSearchParams({ code: c.code }).toString()}`}
+          >
+            <ExternalLink className="h-3 w-3" /> ٣٦٠
+          </Link>
+        ) : null}
       </div>
       {mode === 'followup' ? (
         <FollowupForm
@@ -395,9 +399,12 @@ export default function LeadCustomerItem({
           <div className="flex flex-wrap items-center gap-2">
             <span className="truncate text-sm font-black">{name ? cleanCustomerName(name, c.code) : `عميل ${c.code}`}</span>
             {badge ? <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${badge.cls}`}>{badge.text}</span> : null}
+            {c.identity_review ? <span className="text-[10px] font-bold text-[var(--dawaa-status-warning-text)]">مراجعة هوية · {c.branch.replace('فرع ', '')}</span> : null}
           </div>
           <div className="truncate text-[11px] font-bold text-[var(--dawaa-theme-muted)]">
-            كود {c.code} · آخر شرا {daysAgo(c.last_day, today)} · السنة {n(c.spend_365)} ج
+            كود {c.code} · آخر شرا {daysAgo(c.last_day, today)} · السنة {c.spend_365 == null ? '—' : `${n(c.spend_365)} ج`}
+            {c.med_gap != null ? ` · كل ${c.med_gap.toLocaleString('ar-EG')} يوم تقريبًا` : ''}
+            {c.branches && c.branches.length > 1 ? ' · الفرعين' : ''}
             {lead ? ` · كلمتيه ${daysAgo(lead.at, today)} (${followupLabel(lead)})` : ''}
           </div>
         </div>
