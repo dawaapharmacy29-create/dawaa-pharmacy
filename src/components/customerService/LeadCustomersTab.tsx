@@ -22,7 +22,7 @@ import {
   type ParsedSheet,
   type TagCount,
 } from '@/lib/customerServiceTasks/leadWorkspace';
-import { groupLeadList } from '@/lib/customerServiceTasks/customerPriority';
+import { exactCustomerRows, groupLeadList, listReviewCodes } from '@/lib/customerServiceTasks/customerPriority';
 import { cleanCustomerName } from '@/lib/customerServiceTasks/tasks';
 import LeadCustomerItem, { LeadCustomerActions } from '@/components/customerService/LeadCustomerItem';
 
@@ -41,7 +41,7 @@ type View =
   | { kind: 'due' }
   | { kind: 'list'; id: string }
   | { kind: 'tag'; tag: string }
-  | { kind: 'search'; query: string }
+  | { kind: 'search'; query: string; reviewListId?: string; reviewListBranch?: string }
   | { kind: 'upload' };
 
 function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
@@ -177,11 +177,13 @@ function ExportButton({
   listId = null,
   title,
   today,
+  primaryOnly = false,
 }: {
   tag?: string | null;
   listId?: string | null;
   title: string;
   today: string;
+  primaryOnly?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const run = async () => {
@@ -192,7 +194,7 @@ function ExportButton({
         toast.error('مفيش عملاء');
         return;
       }
-      await downloadCustomersExcel(rows, title, today);
+      await downloadCustomersExcel(rows, primaryOnly ? `${title} - الأكواد الأساسية` : title, today);
       toast.success(`اتنزّل ملف فيه ${n(rows.length)} عميل`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'تعذر التنزيل');
@@ -207,7 +209,7 @@ function ExportButton({
       disabled={busy}
       onClick={() => void run()}
     >
-      {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />} نزّلي إكسيل
+      {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />} {primaryOnly ? 'إكسيل الأكواد الأساسية' : 'نزّلي إكسيل'}
     </button>
   );
 }
@@ -273,7 +275,7 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
         if (id === requestId.current) setList(next);
       } else {
         const next = await searchCustomers(v.kind === 'search' ? v.query : '', v.kind === 'tag' ? v.tag : null);
-        if (id === requestId.current) setResults(next);
+        if (id === requestId.current) setResults(v.kind === 'search' && v.reviewListId ? exactCustomerRows(next, v.query) : next);
       }
     } catch (e) {
       if (id === requestId.current) toast.error(e instanceof Error ? e.message : 'تعذر التحميل');
@@ -288,6 +290,7 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
   const go = (v: View) => {
     ++requestId.current;
     if (v.kind !== 'search') setQuery('');
+    else setQuery(v.query);
     setResults(null);
     if (v.kind !== 'list') setList(null);
     setView(v);
@@ -303,9 +306,32 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
     [list, today, onlyNew, originalGroups]
   );
 
-  const item = (c: CustomerCard | ListMember, listId: string | null = null) => (
-    <LeadCustomerItem key={`${c.branch}|${c.code}`} c={c} today={today} onOpen={(x) => setFile({ c: x, listId })} />
-  );
+  const item = (c: CustomerCard | ListMember, listId: string | null = null) => {
+    if ('codes' in c && listId && listReviewCodes(c).length > 1) {
+      // The list response describes a sheet group, not a verified identity. Every code is opened via
+      // the existing exact canonical search on demand; no combined spend, phone or follow-up action.
+      return (
+        <li key={`${c.branch}|${c.code}`} className="space-y-2 border-t border-[var(--dawaa-theme-border)] py-2 first:border-t-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-black">{c.name ? cleanCustomerName(c.name, c.code) : `سجل ${c.code}`}</span>
+            <span className="rounded-full bg-[var(--dawaa-status-warning-bg)] px-2 py-0.5 text-[10px] font-black text-[var(--dawaa-status-warning-text)]">أكواد متعددة · الهوية غير مؤكدة</span>
+          </div>
+          <div className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
+            الاسم من الشيت الأصلي. افتحي الكود المطلوب لوحده قبل التواصل؛ الأرقام المجمعة مخفية.
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {listReviewCodes(c).map(code => (
+              <button key={code} type="button" className="btn-secondary px-3 py-1 text-xs"
+                onClick={() => go({ kind: 'search', query: code, reviewListId: listId, reviewListBranch: c.branch })}>
+                فتح كود {code}
+              </button>
+            ))}
+          </div>
+        </li>
+      );
+    }
+    return <LeadCustomerItem key={`${c.branch}|${c.code}`} c={c} today={today} onOpen={(x) => setFile({ c: x, listId })} />;
+  };
 
   return (
     <div className="space-y-3" dir="rtl">
@@ -383,16 +409,16 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
               {list.name} · {short(list.branch)}
             </div>
             <span className="text-xs font-bold">
-              متابعة مسجلة لـ {n(list.members.filter((m) => m.lead_last).length)} من {n(list.members.length)}
+              متابعة مسجلة لأي كود في {n(list.members.filter((m) => m.lead_last).length)} من {n(list.members.length)} سجل
             </span>
-            <ExportButton listId={list.id} title={list.name} today={today} />
+            <ExportButton listId={list.id} title={list.name} today={today} primaryOnly={list.members.some(m => listReviewCodes(m).length > 1)} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Chip active={!originalGroups} onClick={() => setOriginalGroups(false)}>الأولوية الحالية</Chip>
             <Chip active={originalGroups} onClick={() => setOriginalGroups(true)}>تقسيم الشيت الأصلي</Chip>
             <label className="inline-flex items-center gap-1 text-xs font-bold">
               <input type="checkbox" checked={onlyNew} onChange={(e) => setOnlyNew(e.target.checked)} />
-              بدون متابعة مسجلة فقط
+              بدون متابعة مسجلة لأي كود
             </label>
             <button
               type="button"
@@ -412,8 +438,11 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
             </button>
           </div>
           <p className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
-            {originalGroups ? 'تقسيم الإكسيل وقت الرفع؛ تصنيف العميل داخل البطاقة حالي.' : 'الترتيب حسب حالة الشراء الحالية وموعد آخر متابعة مسجل. تصنيف الشيت الأصلي محفوظ؛ تصدير الإكسيل يستخدم التقسيم الأصلي.'}
+            {originalGroups ? 'تقسيم الإكسيل وقت الرفع؛ الأكواد المتعددة تظهر منفصلة للمراجعة.' : 'الترتيب حسب حالة الشراء الحالية وموعد آخر متابعة مسجل. تصنيف الشيت الأصلي محفوظ.'}
           </p>
+          {list.members.some(m => listReviewCodes(m).length > 1) ? (
+            <p className="text-xs font-bold text-[var(--dawaa-theme-muted)]">سجلات الأكواد المتعددة ليست عملاء موحدين. إكسيل القائمة الحالي يعرض بيانات الكود الأساسي لكل سجل فقط؛ افتحي الأكواد الأخرى منفردة للتحقق.</p>
+          ) : null}
           {grouped.map((g) =>
             g.members.length ? (
               <details key={g.group} className="dawaa-card p-3" open={grouped.length === 1 || (!originalGroups && g === grouped.find((x) => x.members.length > 0))}>
@@ -435,12 +464,16 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
         <div className="dawaa-card p-3">
           <div className="mb-1 flex flex-wrap items-center gap-2">
             <span className="text-sm font-black">
-              {view.kind === 'tag' ? `عملاء «${view.tag}»` : 'النتايج'}: {n(results.length)}
+              {view.kind === 'tag' ? `عملاء «${view.tag}»` : view.kind === 'search' && view.reviewListId ? `نتائج الكود ${view.query} فقط` : 'النتايج'}: {n(results.length)}
             </span>
+            {view.kind === 'search' && view.reviewListId ? (
+              <button type="button" className="btn-secondary text-xs" onClick={() => { if (view.reviewListId) go({ kind: 'list', id: view.reviewListId }); }}>رجوع للقائمة</button>
+            ) : null}
             {view.kind === 'tag' ? <ExportButton tag={view.tag} title={`عملاء ${view.tag}`} today={today} /> : null}
           </div>
           {results.length ? (
-            <ul>{results.map((c) => item(c))}</ul>
+            <ul>{results.map((c) => item(c, view.kind === 'search' && view.reviewListId && view.reviewListBranch &&
+              (c.branch === view.reviewListBranch || c.branches?.includes(view.reviewListBranch)) ? view.reviewListId : null))}</ul>
           ) : (
             <div className="py-4 text-center text-sm font-bold">مفيش عميل بالبحث ده</div>
           )}

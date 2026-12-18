@@ -1,4 +1,4 @@
-import type { ListMember } from './leadWorkspace';
+import type { CustomerCard, ListMember } from './leadWorkspace';
 
 // Prioritization is presentation of the canonical projected stage, not a second purchase classifier.
 // No invoice reads, cross-code identity matching, or writes to the imported list.
@@ -17,10 +17,10 @@ const PRIORITIES = {
 } as const;
 
 type PriorityKey = keyof typeof PRIORITIES;
-type PriorityInput = Pick<ListMember, 'identity_review' | 'codes' | 'last_day' | 'stage' | 'lead_last'>;
+type PriorityInput = Pick<ListMember, 'identity_review' | 'code' | 'codes' | 'last_day' | 'stage' | 'lead_last'>;
 
 export function listPriority(m: PriorityInput, today: string): PriorityKey {
-  if (m.identity_review || m.codes.length !== 1 || !m.last_day || !m.stage) return 'review';
+  if (m.identity_review || listReviewCodes(m).length !== 1 || !m.last_day || !m.stage) return 'review';
   const next = m.lead_last?.next_on;
   if (next) return next <= today ? 'due_followup' : 'scheduled';
   if (m.lead_last?.at) {
@@ -57,10 +57,23 @@ export function groupLeadList(members: ListMember[], today: string, onlyNew: boo
   const groups = [...out.values()].sort((a,b) => a.rank-b.rank);
   if (!original) for (const g of groups) {
     g.members.sort((a,b) =>
-      // First service the oldest due appointment, then higher annual purchases in the same priority.
-      (a.lead_last?.next_on ?? '9999').localeCompare(b.lead_last?.next_on ?? '9999') ||
+      // Unverified groups have no trustworthy combined spend: keep original sheet order.
+      g.rank === PRIORITIES.review.rank
+        ? (a.position ?? Infinity) - (b.position ?? Infinity) || a.code.localeCompare(b.code)
+        // First service the oldest due appointment, then higher annual purchases in the same priority.
+      : (a.lead_last?.next_on ?? '9999').localeCompare(b.lead_last?.next_on ?? '9999') ||
       (b.spend_365 ?? -Infinity) - (a.spend_365 ?? -Infinity) ||
       a.code.localeCompare(b.code));
   }
   return groups;
+}
+
+/** A sheet can contain several independent business codes. Never present the combined card as one person. */
+export function listReviewCodes(member: Pick<ListMember, 'code' | 'codes'>): string[] {
+  return [...new Set([member.code, ...member.codes].map(code => code.trim()).filter(Boolean))];
+}
+
+/** Keep only the exact requested code while retaining distinct branch identities returned by the canonical search. */
+export function exactCustomerRows<T extends Pick<CustomerCard, 'code'>>(rows: T[], code: string): T[] {
+  return rows.filter(row => row.code.trim() === code.trim());
 }

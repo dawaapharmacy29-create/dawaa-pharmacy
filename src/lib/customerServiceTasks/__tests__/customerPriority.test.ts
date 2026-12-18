@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupLeadList, listPriority } from '../customerPriority';
+import { exactCustomerRows, groupLeadList, listPriority, listReviewCodes } from '../customerPriority';
 import type { ListMember } from '../leadWorkspace';
 
 const today = '2026-12-18';
@@ -41,4 +41,21 @@ describe('current list priority', () => {
     expect(groupLeadList(rows,today,false,true)[0].group).toBe('Original inactive group');
     expect(rows[0].group_name).toBe('Original inactive group');
   });
+});
+
+describe('unverified multi-code sheet entries', () => {
+  it('preserves distinct codes and never assumes aliases are the same customer', () => {
+    expect(listReviewCodes(member({ codes: ['14801', ' 251 ', '251', ''] }))).toEqual(['14801', '251']);
+    expect(listReviewCodes(member({ codes: ['14801'] }))).toEqual(['14801']);
+  });
+  it('drills down only to the chosen exact business code and keeps distinct branch matches', () => {
+    const rows = [member(), member({code:'1480'}), member({code:'14801', branch:'فرع شكري'}), member({code:'9914801'})];
+    expect(exactCustomerRows(rows, '14801').map(c=>c.branch)).toEqual(['فرع الشامي','فرع شكري']);
+    expect(exactCustomerRows(rows, '0099')).toEqual([]);
+  });
+});
+
+it('does not sort unverified groups by combined purchase amounts', () => {
+  const rows = [member({code:'1',codes:['1','2'],position:1,spend_365:10}), member({code:'3',codes:['3','4'],position:2,spend_365:999999})];
+  expect(groupLeadList(rows,today,false,false)[0].members.map(m=>m.code)).toEqual(['1','3']);
 });
