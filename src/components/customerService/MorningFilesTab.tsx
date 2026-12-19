@@ -117,7 +117,7 @@ function FileButton({
   );
 }
 
-export default function MorningFilesTab({ today }: { today: string }) {
+export default function MorningFilesTab({ today, restrictedBranch }: { today: string; restrictedBranch?: string | null }) {
   const { user } = useAuth();
   const [uploads, setUploads] = useState<MorningUploads | null>(null);
   const [error, setError] = useState('');
@@ -140,7 +140,10 @@ export default function MorningFilesTab({ today }: { today: string }) {
     void load();
   }, [load]);
 
-  const fresh: Record<FileKind, boolean> | null = uploads ? freshness(uploads, today) : null;
+  const scope = uploads?.restricted_branch ?? restrictedBranch ?? null;
+  const branches = scope ? [scope] : BRANCHES;
+  const stores = PURCHASE_STORES.filter(({ branch }) => branches.includes(branch));
+  const fresh: Record<FileKind, boolean> | null = uploads ? freshness({ ...uploads, restricted_branch: scope }, today) : null;
   const groupFresh = {
     followups: !!groups && cairoDay(groups.followups.at) === today,
     requests: !!groups && cairoDay(groups.requests.at) === today,
@@ -153,7 +156,7 @@ export default function MorningFilesTab({ today }: { today: string }) {
       ? `آخر رفع ${timeLabel(g.at, today)} · آخر رسالة فيه ${timeLabel(g.last_message, today)}`
       : '…';
   const branchLine = (rows: MorningUploads['sales']) =>
-    BRANCHES.map((b) => {
+    branches.map((b) => {
       const r = rows.find((x) => x.branch === b);
       return `${b.replace('فرع ', '')}: آخر يوم فيه فواتير ${dayOnlyLabel(r?.last_invoice_at, today)}`;
     }).join(' · ');
@@ -163,7 +166,7 @@ export default function MorningFilesTab({ today }: { today: string }) {
       <Panel>
         <SectionTitle
           icon={<FolderUp size={18} />}
-          title="ملفات الصبح"
+          title={scope ? `ملفات الصبح — ${scope}` : "ملفات الصبح"}
           subtitle="أول ما توصلي ارفعي الملفات بالترتيب، وبعدين ارجعي للشيت ودوسي «جهّز مهام النهارده»"
         />
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
@@ -194,6 +197,8 @@ export default function MorningFilesTab({ today }: { today: string }) {
         status={uploads ? branchLine(uploads.sales) : '…'}
       >
         <SalesUpload
+          key={`sales:${branches.join(',')}`}
+          branches={branches}
           userId={user?.id ?? null}
           lastDay={(b) => cairoDay(uploads?.sales.find((x) => x.branch === b)?.last_invoice_at)}
           onDone={load}
@@ -207,7 +212,7 @@ export default function MorningFilesTab({ today }: { today: string }) {
         fresh={fresh?.items ?? null}
         status={uploads ? branchLine(uploads.items) : '…'}
       >
-        <SalesInvoiceItemsImport branches={BRANCHES} />
+        <SalesInvoiceItemsImport key={`items:${branches.join(',')}`} branches={branches} />
         <button className="btn-secondary mt-2 text-xs" onClick={() => void load()}>
           خلصت؟ حدّث الحالة
         </button>
@@ -216,30 +221,30 @@ export default function MorningFilesTab({ today }: { today: string }) {
       <Step
         n={3}
         title="ملف العملاء"
-        hint="العملاء الجداد اللي اتكودوا امبارح: من غيره العميل الجديد في شكري بيبان من غير رقم، والكود اللي كتبتيه للشامي مابيتأكدش."
+        hint={scope ? `ملف العملاء — ${scope}` : "العملاء الجداد اللي اتكودوا امبارح."}
         fresh={fresh?.customers ?? null}
         status={
           uploads ? `آخر تحديث للعملاء ${timeLabel(uploads.customers.uploaded_at, today)}` : '…'
         }
       >
-        <CustomersUpload onDone={load} />
+        {scope ? <p className="text-xs font-bold text-[var(--dawaa-status-warning-text)]">استيراد العملاء مؤقتًا من الإدارة لحين تفعيل الاستيراد المقيد بالفرع.</p> : <CustomersUpload onDone={load} />}
       </Step>
 
       <Step
         n={4}
-        title="ملفات المشتريات (المخازن الأربعة)"
-        hint="تقرير مشتريات إي بلس لكل مخزن. ممكن تختاري الأربع ملفات مرة واحدة."
+        title={scope ? `ملفات مشتريات ${scope}` : "ملفات المشتريات (المخازن الأربعة)"}
+        hint={scope ? "ارفعي تقرير مشتريات الفرع والمخزن التابع له فقط." : "تقرير مشتريات إي بلس لكل مخزن. ممكن تختاري الأربع ملفات مرة واحدة."}
         fresh={fresh?.purchases ?? null}
         status={
           uploads
-            ? PURCHASE_STORES.map(({ store }) => {
+            ? stores.map(({ store }) => {
                 const p = uploads.purchases.find((x) => x.store === store);
                 return `${store}: ${timeLabel(p?.uploaded_at, today)}`;
               }).join(' · ')
             : '…'
         }
       >
-        <PurchasesUpload onDone={load} />
+        <PurchasesUpload branches={branches} onDone={load} />
       </Step>
 
       <Step
@@ -249,7 +254,7 @@ export default function MorningFilesTab({ today }: { today: string }) {
         fresh={groups ? groupFresh.followups : null}
         status={groupLine(groups?.followups)}
       >
-        <GroupUpload kind="followups" onDone={() => void load()} />
+        <GroupUpload key={`followups:${scope ?? "all"}`} restrictedBranch={scope} kind="followups" onDone={() => void load()} />
       </Step>
 
       <Step
@@ -259,22 +264,24 @@ export default function MorningFilesTab({ today }: { today: string }) {
         fresh={groups ? groupFresh.requests : null}
         status={groupLine(groups?.requests)}
       >
-        <GroupUpload kind="requests" onDone={() => void load()} />
+        <GroupUpload key={`requests:${scope ?? "all"}`} restrictedBranch={scope} kind="requests" onDone={() => void load()} />
       </Step>
     </div>
   );
 }
 
 function SalesUpload({
+  branches,
   userId,
   lastDay,
   onDone,
 }: {
+  branches: readonly string[];
   userId: string | null;
   lastDay: (branch: string) => string | null;
   onDone: () => Promise<void>;
 }) {
-  const [branch, setBranch] = useState<string>(BRANCHES[0]);
+  const [branch, setBranch] = useState<string>(branches[0]);
   const [parsed, setParsed] = useState<{ file: string; result: ParseResult } | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -285,6 +292,11 @@ function SalesUpload({
     setSummary('');
     try {
       const result = parseInvoiceFile(await file.arrayBuffer(), file.name, branch);
+      if (result.rows.some((r) => BRANCHES.includes(r.branch) && !branches.includes(r.branch))) {
+        toast.error('الملف يحتوي فواتير لفرع غير مسموح. ارفعي ملف فرعك فقط.');
+        setParsed(null);
+        return;
+      }
       if (!result.rows.length) toast.error('الملف ده مفيهوش فواتير مبيعات');
       setParsed({ file: file.name, result });
     } catch (e) {
@@ -304,6 +316,7 @@ function SalesUpload({
       const open = await loadHeldInvoices().catch(() => null);
       // ملف «الكل» فيه الفرعين: كل فرع بيتحفظ لوحده وفواتيره المعلقة بتتابع على فرعها.
       const groups = rowsByBranch(parsed.result.rows, branch, BRANCHES);
+      if (!branches.includes(branch) || groups.some((g) => !branches.includes(g.branch))) throw new Error('لا يسمح بالرفع لفرع آخر');
       const lines: string[] = [];
       let failed = false;
       for (const [i, g] of groups.entries()) {
@@ -376,13 +389,13 @@ function SalesUpload({
           <select
             className="input-field mr-1 w-auto"
             value={branch}
-            disabled={busy}
+            disabled={busy || branches.length === 1}
             onChange={(e) => {
               setBranch(e.target.value);
               setParsed(null);
             }}
           >
-            {BRANCHES.map((b) => (
+            {branches.map((b) => (
               <option key={b}>{b}</option>
             ))}
           </select>
@@ -551,7 +564,7 @@ type PurchaseUploadMessage = {
   links?: ReturnType<typeof purchaseReviewLinks>;
 };
 
-function PurchasesUpload({ onDone }: { onDone: () => Promise<void> }) {
+function PurchasesUpload({ branches, onDone }: { branches: readonly string[]; onDone: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState<PurchaseUploadMessage[]>([]);
 
@@ -571,6 +584,7 @@ function PurchasesUpload({ onDone }: { onDone: () => Promise<void> }) {
           suppliers,
           (name) => normalizeName(name, false)
         );
+        if (!branches.includes(report.branch)) throw new Error('الملف يخص فرع آخر — ارفعي ملف فرعك فقط');
         const r = await importPurchaseReport(report, file.name);
         out.push({
           ok: true,
