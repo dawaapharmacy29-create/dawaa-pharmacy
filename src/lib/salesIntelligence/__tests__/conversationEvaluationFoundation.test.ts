@@ -185,6 +185,20 @@ describe('conversation evaluation foundation 9B', () => {
     expect(item?.evidenceMessageIds).toEqual(['reply']);
   });
 
+  it.each([
+    ['صيدليات دواء 💚 د وليد مع حضرتك اقدر اساعد حضرتك ازاي', 'start', 'وليد'],
+    ['صيدليات دواء مع حضرتك اقدر اساعد حضرتك ازاي', 'none', null],
+    ['تمام يا فندم د وليد مع حضرتك', 'none', null],
+  ])('reads the doctor name in the name-first greeting: %s', (text, option, name) => {
+    const messages = [
+      { id: 'c1', role: 'customer' as const, sender: 'Customer', at: '2026-09-28T09:00:00.000Z', text: 'محتاج دواء', meaningful: true },
+      { id: 's1', role: 'staff' as const, sender: 'You', at: '2026-09-28T09:00:10.000Z', text, meaningful: true },
+    ];
+    const item = analyzeConversationEvaluationFoundation(viewWith(messages)).items.find((i) => i.key === 'doctor_name');
+    expect(item?.selectedOption).toBe(option);
+    if (name) expect(item?.reason).toContain(name);
+  });
+
   it('never turns the customer greeting into a pharmacy greeting', () => {
     const messages = [
       { id: 'c1', role: 'customer' as const, sender: 'Customer', at: '2026-09-28T09:00:00.000Z', text: 'السلام عليكم', meaningful: true },

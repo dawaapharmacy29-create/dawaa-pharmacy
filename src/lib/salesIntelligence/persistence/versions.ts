@@ -137,7 +137,9 @@
 // v63: a name-first branch greeting («د وليد مع حضرتك اقدر اساعد حضرتك») introduces its doctor
 // like the name-after template, so those conversations reach staff attribution and evaluation.
 // The title must stand alone and the greeting phrase must follow. No proof or payroll rule changes.
-export const PIPELINE_VERSION = 'sales-intelligence-v63-name-first-greeting';
+// v64: the «ذكر اسم الدكتور» criterion reads that same name-first greeting, so a doctor who
+// introduces himself as «د وليد مع حضرتك» is no longer scored as never giving his name.
+export const PIPELINE_VERSION = 'sales-intelligence-v64-doctor-name-criterion-name-first';
 
 export const ENGINE_VERSIONS = {
   caseSegmentation: 'case-segmentation-v15-caption-priced-offer-continuity',
