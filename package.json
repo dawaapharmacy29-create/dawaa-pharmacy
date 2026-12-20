@@ -17,7 +17,7 @@
     "format": "prettier --write .",
     "doctor": "node scripts/doctor.cjs",
     "predeploy": "node scripts/doctor.cjs",
-    "test": "node scripts/build-attendance-inline-api.cjs --check && node scripts/build-sales-intelligence-refresh-api.cjs --check && node scripts/check-timezone-independence.cjs && node scripts/run-tests.cjs && node scripts/run-si-regression-gate.cjs && npm run test:staff-profile",
+    "test": "node scripts/verification/test-inventory-warehouse-first-pglite.mjs && node scripts/build-attendance-inline-api.cjs --check && node scripts/build-sales-intelligence-refresh-api.cjs --check && node scripts/check-timezone-independence.cjs && node scripts/run-tests.cjs && node scripts/run-si-regression-gate.cjs && npm run test:staff-profile",
     "test:si-regression": "node scripts/run-si-regression-gate.cjs",
     "test:whatsapp-gm-candidate": "node scripts/staging/test-whatsapp-gm-candidate-pglite.mjs",
     "test:whatsapp-review-points": "node scripts/verification/test-whatsapp-review-points-pglite.mjs",
