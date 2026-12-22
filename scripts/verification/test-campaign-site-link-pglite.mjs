@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import {PGlite} from '@electric-sql/pglite';import {pgcrypto} from '@electric-sql/pglite/contrib/pgcrypto';import {setup,upload,BR} from './campaign-site-link-setup.mjs';
-const db=new PGlite({extensions:{pgcrypto}});await setup(db,['supabase/migrations/20261222032732_campaign_site_link_v1.sql','supabase/migrations/20261222044500_campaign_doctor_names_v2.sql']);
+const db=new PGlite({extensions:{pgcrypto}});await setup(db,['supabase/migrations/20261222032732_campaign_site_link_v1.sql','supabase/migrations/20261222124238_campaign_doctor_names_v2.sql']);
 const A='00000000-0000-4000-8000-00000000000a',B='00000000-0000-4000-8000-00000000000b',C='00000000-0000-4000-8000-00000000000c';
 await db.query(`insert into staff values ($1,'د أ','pharmacist','فرع الشامي',true,true,'active'),($2,'د ب','صيدلاني','فرع شكري',true,true,'active'),($3,'مندوب','delivery','فرع الشامي',true,true,'active')`,[A,B,C]);
 await db.exec(`insert into campaign_plan_items select (now() at time zone 'Africa/Cairo')::date,b,s,(100+s)::text,'صنف '||s from (values('فرع الشامي'),('فرع شكري')) x(b),generate_series(0,2) s`);

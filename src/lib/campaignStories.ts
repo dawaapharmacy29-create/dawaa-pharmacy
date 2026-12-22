@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 
-// The doctors' publishing site (GitHub Pages) reports here: migrations 20261222032732 and 20261222044500.
+// The doctors' publishing site (GitHub Pages) reports here: migrations 20261222032732 and 20261222124238.
 
 export interface CampaignSlot {
   slot: number;
