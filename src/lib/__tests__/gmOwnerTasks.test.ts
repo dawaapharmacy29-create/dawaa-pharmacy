@@ -18,10 +18,10 @@ describe('the owner daily list', () => {
         item('customer_service_tasks')])
     );
     expect(out.items.map((i) => i.key)).toEqual([
-      'attendance', 'held_invoices', 'owner_samples', 'sales_upload', 'shifts',
+      'attendance', 'held_invoices', 'owner_samples', 'sales_upload', 'shifts', 'stories',
     ]);
     expect(out.items.some((i) => i.info)).toBe(false);
-    expect([out.done, out.total]).toEqual([2, 5]);
+    expect([out.done, out.total]).toEqual([2, 6]);
   });
 
   it('closes any item he ticked, including the ones the app builds', () => {

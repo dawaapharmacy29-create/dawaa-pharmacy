@@ -5,8 +5,8 @@ import { onDutyLabel, type OnDutyDoctor } from '@/lib/shiftHandoverCoverage';
 
 // «مراجعتي اليومية» for the general manager (migration 20261031160000, sources 20261104120000). Every item
 // turns green on its own once its data is clean; «راجعت» is for what the data can't see. Purchases, shifts,
-// customer orders come from DawaaWael; riders from the delivery app. Stories are marked by each branch manager
-// in «قائمة اليوم» (migration 20261104210000). v3 (20261105160000): the sales file must be uploaded today,
+// customer orders come from DawaaWael; riders from the delivery app. Stories come from the doctors'
+// publishing site (migration 20261222032732). v3 (20261105160000): the sales file must be uploaded today,
 // «تحويلات التحصيل» is no longer sent (the key stays for old marks), customers carry per-branch coded counts.
 
 export type GmReviewKey =
@@ -159,7 +159,7 @@ export const GM_REVIEW_LABELS: Record<
   stories: {
     title: 'الاستوريز',
     question: 'الفرعين نزّلوا استوريز النهارده؟',
-    link: '#agenda-compliance',
+    link: '/stories',
   },
 };
 
@@ -298,10 +298,9 @@ export function gmReviewSummary(
     case 'stories':
       return rows(item.detail).map((r) => {
         const by = r.marked_by ? ` · ${r.marked_by}` : '';
+        if (!Number(r.slots_total)) return `${BRANCH[String(r.branch)]}: مفيش جدول النهارده`;
         if (r.state === 'done') return `${BRANCH[String(r.branch)]}: نزلت ✓${by}`;
-        if (r.state === 'issue')
-          return `${BRANCH[String(r.branch)]}: فيه مشكلة — ${r.note ?? ''}${by}`;
-        return `${BRANCH[String(r.branch)]}: لسه ما اتعلّمتش`;
+        return `${BRANCH[String(r.branch)]}: ${r.slots_done}/${r.slots_total} دفعات${by}`;
       });
     case 'customers':
       return [
@@ -339,15 +338,16 @@ const IMPORTANT: GmReviewKey[] = [
   'shifts',
   'delivery',
   'inventory',
+  'stories',
 ];
 /** Plain figures, shown folded and not counted (none since the checklist of 2026-12-12). */
 const INFO_ONLY = new Set<GmReviewKey>([]);
 /**
- * Not on the owner's checklist (2026-12-12): the branch managers' list left the app (stories, managers); the
+ * Not on the owner's checklist (2026-12-12): the branch managers' list left the app (managers); the
  * customer service team works in its Excel sheet, so «مهام خدمة العملاء» read «مفيش مهام مسندة» every day;
  * cleaning and customers were folded figures nobody ticked. Their pages stay.
  */
-const RETIRED = new Set<GmReviewKey>(['stories', 'managers', 'customer_service_tasks', 'cleaning', 'customers']);
+const RETIRED = new Set<GmReviewKey>(['managers', 'customer_service_tasks', 'cleaning', 'customers']);
 
 /** One list without repeats: the stock file joins the morning files, information is folded, important first. */
 export function arrangeReview(review: GmDailyReview): GmDailyReview {

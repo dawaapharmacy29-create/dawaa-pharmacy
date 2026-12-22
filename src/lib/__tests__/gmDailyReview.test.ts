@@ -35,22 +35,22 @@ describe('gm daily review', () => {
     ]);
   });
 
-  it('shows each branch manager stories mark', () => {
+  it('shows how many story batches each branch published', () => {
     expect(
       gmReviewSummary({
         key: 'stories',
         detail: [
-          { branch: 'elshamy', state: null },
-          { branch: 'shokry', state: 'done', marked_by: 'د أحمد' },
+          { branch: 'elshamy', state: null, slots_done: 1, slots_total: 3 },
+          { branch: 'shokry', state: 'done', slots_done: 3, slots_total: 3, marked_by: 'د أحمد' },
         ],
       })
-    ).toEqual(['الشامي: لسه ما اتعلّمتش', 'شكري: نزلت ✓ · د أحمد']);
+    ).toEqual(['الشامي: 1/3 دفعات', 'شكري: نزلت ✓ · د أحمد']);
     expect(
       gmReviewSummary({
         key: 'stories',
-        detail: [{ branch: 'elshamy', state: 'issue', note: 'النت واقع' }],
+        detail: [{ branch: 'elshamy', state: null, slots_done: 0, slots_total: 0 }],
       })
-    ).toEqual(['الشامي: فيه مشكلة — النت واقع']);
+    ).toEqual(['الشامي: مفيش جدول النهارده']);
     expect(GM_REVIEW_LABELS.stories.title).toBe('الاستوريز');
   });
 

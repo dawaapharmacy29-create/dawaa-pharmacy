@@ -315,16 +315,17 @@ export function gmReviewCard(
       const list = rows(item.detail);
       const left = list.filter((r) => r.state !== 'done').length;
       return {
-        headline: left ? `${num(left)} فرع لسه ما نزّلش` : 'الفرعين نزّلوا',
+        headline: !list.some((r) => n(r.slots_total))
+          ? 'مفيش جدول استوريز للنهارده'
+          : left
+            ? left === 2
+              ? 'الفرعين لسه ما خلّصوش'
+              : 'فرع واحد لسه ما خلّصش'
+            : 'الفرعين نزّلوا',
         chips: list.map((r) => ({
           label: branchName(r.branch),
-          value: r.state === 'done' ? 'نزلت ✓' : r.state === 'issue' ? 'مشكلة' : 'لسه',
-          note:
-            r.state === 'issue'
-              ? String(r.note ?? '')
-              : r.marked_by
-                ? String(r.marked_by)
-                : undefined,
+          value: n(r.slots_total) ? `${num(n(r.slots_done))} من ${num(n(r.slots_total))}` : '—',
+          note: r.marked_by ? String(r.marked_by) : undefined,
           bad: r.state !== 'done',
         })),
       };
