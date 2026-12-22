@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Clock, ExternalLink, KeyRound, Loader2 } from 'lucide-react';
+import { Check, Clock, Copy, ExternalLink, Loader2, MessageCircle, RefreshCw } from 'lucide-react';
 import { Panel } from '@/components/dashboard/DashboardPrimitives';
 import {
   CAMPAIGN_SITE_URL,
   CAMPAIGN_SLOT_TIMES,
+  campaignBranchLink,
   campaignErrorMessage,
-  issueCampaignCode,
   loadCampaignAdminState,
+  renewCampaignLink,
   type CampaignAdminState,
   type CampaignBranch,
-  type CampaignDoctor,
 } from '@/lib/campaignStories';
 
 const REFRESH_MS = 60 * 1000;
@@ -26,7 +26,7 @@ const time = (value: string) =>
     minute: '2-digit',
   });
 
-/** «الاستوريز»: who published today's batches, what ran out, and each doctor's code for the publishing site. */
+/** «الاستوريز»: who published today's batches, what ran out, and each branch's link to the publishing site. */
 export default function CampaignStories() {
   const [state, setState] = useState<CampaignAdminState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -190,37 +190,46 @@ function BranchPanel({
         <p className="dawaa-caption mt-1 text-xs font-bold">كل أصناف الجدول متاحة.</p>
       )}
 
-      <h3 className="mt-5 text-sm font-black">أكواد الدكاترة</h3>
-      <ul className="mt-2 divide-y divide-[var(--dawaa-theme-border,rgba(148,163,184,0.25))]">
-        {branch.doctors.map((doctor) => (
-          <DoctorRow key={doctor.id} doctor={doctor} onChanged={onChanged} />
-        ))}
-      </ul>
+      <BranchLink branch={branch} onChanged={onChanged} />
     </Panel>
   );
 }
 
-function DoctorRow({
-  doctor,
+function BranchLink({
+  branch,
   onChanged,
 }: {
-  doctor: CampaignDoctor;
+  branch: CampaignBranch;
   onChanged: () => Promise<void>;
 }) {
-  const [code, setCode] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [showLink, setShowLink] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const link = campaignBranchLink(branch);
 
-  const issue = async () => {
-    // Replacing a working code signs the doctor out, so it takes a second press.
-    if (doctor.has_code && !confirming) return setConfirming(true);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setShowLink(true);
+    }
+  };
+
+  const renew = async () => {
+    // The old link stops at once for the whole branch, so it takes a second press.
+    if (!confirming) return setConfirming(true);
     setBusy(true);
     setError(null);
     try {
-      setCode(await issueCampaignCode(doctor.id));
+      await renewCampaignLink(branch.name);
       setConfirming(false);
       await onChanged();
+      setNote('اتعمل لينك جديد، والقديم وقف. ابعت الجديد للفرع.');
     } catch (err) {
       setError(campaignErrorMessage(err));
     } finally {
@@ -228,43 +237,64 @@ function DoctorRow({
     }
   };
 
+  const button =
+    'dawaa-badge inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 text-sm font-black';
   return (
-    <li className="py-2">
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-black">{doctor.name}</p>
-          <p className="dawaa-caption text-xs font-bold">
-            {doctor.locked
-              ? 'مقفول ربع ساعة: كود غلط 5 مرات'
-              : doctor.has_code
-                ? 'عنده كود'
-                : 'لسه من غير كود'}
-          </p>
-        </div>
+    <section className="mt-5">
+      <h3 className="text-sm font-black">لينك {branch.name}</h3>
+      <p className="dawaa-caption mt-1 text-xs font-bold">
+        ابعته لدكاترة الفرع بس. اللي معاه اللينك يقدر يسجّل بأي اسم في الفرع.
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button type="button" onClick={() => void copy()} className={`${button} dawaa-badge--info`}>
+          {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          {copied ? 'اتنسخ' : 'انسخ اللينك'}
+        </button>
+        <a
+          href={`https://wa.me/?text=${encodeURIComponent(`لينك استوريز ${branch.name}:\n${link}`)}`}
+          target="_blank"
+          rel="noreferrer"
+          className={`${button} dawaa-badge--success`}
+        >
+          <MessageCircle className="h-4 w-4" /> ابعته واتساب
+        </a>
         <button
           type="button"
           disabled={busy}
-          onClick={() => void issue()}
-          className={`dawaa-badge ${confirming ? 'dawaa-badge--warning' : 'dawaa-badge--info'} inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-black`}
+          onClick={() => void renew()}
+          className={`${button} ${confirming ? 'dawaa-badge--warning' : ''}`}
         >
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
-          {confirming ? 'أكّد: القديم هيقف' : doctor.has_code ? 'كود جديد' : 'اعمل كود'}
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+          {confirming ? 'أكّد: القديم هيقف' : 'غيّر اللينك'}
         </button>
       </div>
-      {code ? (
-        <p
-          role="status"
-          className="dawaa-badge dawaa-badge--success mt-2 rounded-xl p-3 text-sm font-black"
-        >
-          كود {doctor.name}: <bdi className="text-lg tracking-widest">{code}</bdi>
-          <span className="block text-xs font-bold">ابعتهوله لوحده دلوقتي. مش هيظهر تاني.</span>
+      {showLink ? (
+        <input
+          readOnly
+          dir="ltr"
+          value={link}
+          aria-label={`لينك ${branch.name}`}
+          onFocus={(event) => event.target.select()}
+          className="dawaa-theme-border mt-2 min-h-[44px] w-full rounded-xl border bg-transparent px-3 text-xs"
+        />
+      ) : null}
+      {note ? (
+        <p role="status" className="mt-2 text-xs font-bold">
+          {note}
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="mt-1 text-xs font-bold text-[var(--dawaa-status-danger-text)]">
+        <p role="alert" className="mt-2 text-xs font-bold text-[var(--dawaa-status-danger-text)]">
           {error}
         </p>
       ) : null}
-    </li>
+
+      <h3 className="mt-5 text-sm font-black">
+        الأسماء اللي بتظهر للفرع ({branch.doctors.length})
+      </h3>
+      <p className="mt-1 text-sm font-bold">
+        {branch.doctors.map((doctor) => doctor.name).join('، ') || 'مفيش دكاترة شغالين في الفرع.'}
+      </p>
+    </section>
   );
 }

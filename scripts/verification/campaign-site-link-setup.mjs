@@ -25,7 +25,7 @@ begin
   return jsonb_build_object('day',v_today,'yesterday',v_today-1,'marks','[]'::jsonb,'history','[]'::jsonb,'done',0,'total',1,
    'items',(select jsonb_agg(i||jsonb_build_object('state',null,'note',null,'done',(i->>'ok')::boolean)) from jsonb_array_elements(v_items) i));
 end$$;`);
- await db.exec(readFileSync(migration,'utf8'));
+ for(const m of [migration].flat())await db.exec(readFileSync(m,'utf8'));
 }
 export const BR={shami:'فرع الشامي',shukri:'فرع شكري'};
 export async function upload(db,rows,day){

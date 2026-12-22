@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 
-// The doctors' publishing site (GitHub Pages) reports here: migration 20261222032732.
+// The doctors' publishing site (GitHub Pages) reports here: migrations 20261222032732 and 20261222124238.
 
 export interface CampaignSlot {
   slot: number;
@@ -11,8 +11,6 @@ export interface CampaignSlot {
 export interface CampaignDoctor {
   id: string;
   name: string;
-  has_code: boolean;
-  locked: boolean;
 }
 /** An item the site hides: `by` is the doctor who pressed «خلص», null when the stock file shows none left. */
 export interface CampaignOutItem {
@@ -24,6 +22,8 @@ export interface CampaignOutItem {
 }
 export interface CampaignBranch {
   name: string;
+  /** Private part of the branch link; whoever has it can record under any name in the branch. */
+  link_key: string;
   slots: CampaignSlot[];
   doctors: CampaignDoctor[];
   out: CampaignOutItem[];
@@ -45,16 +45,19 @@ export async function loadCampaignAdminState() {
   return data as CampaignAdminState;
 }
 
-/** Makes a new code for a doctor and returns it once; the old one stops working. */
-export async function issueCampaignCode(staffId: string) {
-  const { data, error } = await supabase.rpc('campaign_issue_code_v1', { p_staff: staffId });
+export function campaignBranchLink(branch: CampaignBranch) {
+  const key = branch.name === 'فرع الشامي' ? 'shami' : 'shukri';
+  return `${CAMPAIGN_SITE_URL}#k=${key}.${branch.link_key}`;
+}
+
+/** Replaces the branch link; the old one stops working. */
+export async function renewCampaignLink(branchName: string) {
+  const { error } = await supabase.rpc('campaign_new_link_v1', { p_branch: branchName });
   if (error) throw error;
-  return String(data);
 }
 
 export function campaignErrorMessage(error: unknown) {
   const message = String((error as { message?: string })?.message ?? error ?? '');
   if (message.includes('not_authorized')) return 'الصفحة دي للمدير العام بس';
-  if (message.includes('invalid_doctor')) return 'الدكتور ده مش من دكاترة الفرعين الشغالين';
   return 'حصلت مشكلة، جرّب تاني';
 }
