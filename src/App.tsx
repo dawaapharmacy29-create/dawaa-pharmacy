@@ -115,6 +115,7 @@ const HRSettings = lazy(() => import('@/pages/HRSettings'));
 const ReportsCenter = lazy(() => import('@/pages/ReportsCenter'));
 const MonthlyPerformanceReport360 = lazy(() => import('@/pages/MonthlyPerformanceReport360'));
 const Diagnostics = lazy(() => import('@/pages/Diagnostics'));
+const CampaignStories = lazy(() => import('@/pages/CampaignStories'));
 
 function PageLoadingFallback({ pageName }: { pageName: string }) {
   const [isSlow, setIsSlow] = useState(false);
@@ -1051,11 +1052,8 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             {routeSuspense(
-              <RetiredSurfacePage
-                title="الاستوريز"
-                reason="متسجلش فيها ولا استوري من ساعة ما اتعملت."
-              />,
-              'القصص'
+              <CampaignStories />,
+              'الاستوريز'
             )}
           </ProtectedRoute>
         }
