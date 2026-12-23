@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canAccessFullConversationReviewWorkspace, reviewActionAccess } from '../reviewWorkspaceAccess';
+import { canAccessFullConversationReviewWorkspace, isConversationReviewLead, reviewActionAccess } from '../reviewWorkspaceAccess';
 
 function checker(allowed: string[]) {
   return (permission: string) => allowed.includes(permission);
@@ -40,5 +40,16 @@ describe('review action permission contract', () => {
         checker(['view_reviews', 'edit_reviews'])
       )
     ).toBe(false);
+  });
+});
+
+describe('customer service lead review scope (د علياء)', () => {
+  const both = ['add_reviews', 'customer_service_daily_tasks_manage'];
+  it('needs the pharmacist role, the lead key and add_reviews together', () => {
+    expect(isConversationReviewLead({ role: 'pharmacist' }, checker(both))).toBe(true);
+    expect(isConversationReviewLead({ role: 'pharmacist' }, checker(['add_reviews']))).toBe(false);
+    expect(isConversationReviewLead({ role: 'pharmacist' }, checker(['customer_service_daily_tasks_manage']))).toBe(false);
+    expect(isConversationReviewLead({ role: 'assistant' }, checker(both))).toBe(false);
+    expect(isConversationReviewLead(null, checker(both))).toBe(false);
   });
 });
