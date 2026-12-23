@@ -36,6 +36,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth, getCurrentUserProfile } from '@/hooks/useAuth';
 import { normalizeBranchName } from '@/lib/branch';
 import { normalizeRole } from '@/lib/core/permissionSystem';
+import { isConversationReviewLead, REVIEW_LEAD_BRANCHES } from '@/lib/reviewWorkspaceAccess';
 import {
   canViewAllBranches,
   getReviewAllowedBranches,
@@ -242,7 +243,8 @@ function canUserSeeConversationReviewBranch(
       }
     | null
     | undefined,
-  branch?: string | null
+  branch?: string | null,
+  reviewLead = false
 ) {
   if (!user) return false;
   if (canViewAllBranches(user)) return true;
@@ -254,7 +256,7 @@ function canUserSeeConversationReviewBranch(
   // مسؤولو خدمة العملاء بيشوفوا تقييمات محادثات الفرعين، لأن نفس الدكتور
   // ممكن يغطي فرع تاني مؤقتًا. الفحص ده بالدور مش بالاسم، فبيشتغل تلقائيًا
   // لأي مسؤولة جديدة تنضم بعد كده من غير ما نحتاج نعدل الكود.
-  if (isCustomerServiceManager && allowedReviewBranches.has(normalizedBranch)) {
+  if ((isCustomerServiceManager || reviewLead) && allowedReviewBranches.has(normalizedBranch)) {
     return true;
   }
 
@@ -491,6 +493,7 @@ function severeErrorsFromRow(row: ConversationReviewHistoryRow): SevereErrorsSta
 
 export default function Reviews() {
   const { user, checkPermission } = useAuth();
+  const reviewLead = isConversationReviewLead(user, checkPermission);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const newOnlyMode = searchParams.get('mode') === 'new';
@@ -697,7 +700,10 @@ export default function Reviews() {
   }, [user?.branch, user]);
   const [reviewTargetType, setReviewTargetType] = useState<'staff' | 'delivery'>('staff');
   const isDeliveryRole = (role: string) => /توصيل|دليفري|delivery|rider|مندوب/i.test(role || '');
-  const reviewAllowedBranches = useMemo(() => getReviewAllowedBranches(user), [user]);
+  const reviewAllowedBranches = useMemo(
+    () => (reviewLead ? REVIEW_LEAD_BRANCHES : getReviewAllowedBranches(user)),
+    [reviewLead, user]
+  );
   const canPickTargetBranch = reviewAllowedBranches.length > 1;
   const [targetBranch, setTargetBranch] = useState<string>(
     () => normalizeBranchName(user?.branch || '') || reviewAllowedBranches[0] || ''
@@ -770,7 +776,7 @@ export default function Reviews() {
         reviewTargetType === 'delivery' ? isDeliveryRole(row.role) : !isDeliveryRole(row.role)
       );
     if (canViewAllBranches(user)) return byTargetType(withoutSelf(choices));
-    if (isDoctorRole(user)) {
+    if (isDoctorRole(user) && !reviewLead) {
       return byTargetType(
         withoutSelf([
           ...choices.filter(
@@ -801,6 +807,7 @@ export default function Reviews() {
     canPickTargetBranch,
     targetBranch,
     reviewAllowedBranches,
+    reviewLead,
   ]);
   useEffect(() => {
     if (smartTransferApplied || !draftRestored || !newOnlyMode || searchParams.get('fromSmart') !== '1') return;
@@ -1123,7 +1130,7 @@ export default function Reviews() {
           const freshEnough = cached.savedAt && Date.now() - cached.savedAt < 10 * 60 * 1000;
           if (freshEnough && Array.isArray(cached.rows)) {
             cachedRows = cached.rows.filter((row) =>
-              canUserSeeConversationReviewBranch(user, row.branch)
+              canUserSeeConversationReviewBranch(user, row.branch, reviewLead)
             );
             if (cachedRows.length) {
               setReviewHistory(cachedRows);
@@ -1174,7 +1181,7 @@ export default function Reviews() {
       if (requestId !== historyLoadSeq.current) return;
 
       const sourceRows = (response.data || []) as ConversationReviewHistoryRow[];
-      const rows = sourceRows.filter((row) => canUserSeeConversationReviewBranch(user, row.branch));
+      const rows = sourceRows.filter((row) => canUserSeeConversationReviewBranch(user, row.branch, reviewLead));
       setReviewHistory(rows);
       setHistoryCachedAt(null);
 

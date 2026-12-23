@@ -80,7 +80,7 @@ const LEGACY_WHATSAPP_ROUTES = [
 
 describe('customer service lead menu (د علياء)', () => {
   const lead = { role: 'pharmacist', permissions: {} };
-  const extra = new Set(['customer_service_daily_tasks_manage', 'evaluation_camera_reviews']);
+  const extra = new Set(['customer_service_daily_tasks_manage', 'evaluation_camera_reviews', 'add_reviews']);
   const checkPermission = (key: string) => extra.has(key) || hasPermission(lead, key);
   const visible = () =>
     menuGroupsFor('pharmacist', true, true)
@@ -99,6 +99,7 @@ describe('customer service lead menu (د علياء)', () => {
       '/customer-service-tasks?tab=lead',
       '/customer-service-tasks?tab=customers',
       '/customer-service-tasks?tab=reports',
+      '/reviews',
       '/weekly-reviews',
     ]);
   });

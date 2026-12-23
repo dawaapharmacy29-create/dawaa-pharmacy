@@ -202,6 +202,8 @@ export const CS_LEAD_GROUPS: NavGroup[] = [
     { path: '/customer-service-tasks?tab=lead', icon: ClipboardCheck, label: 'النهارده', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=customers', icon: Users, label: 'العملاء', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=reports', icon: BarChart3, label: 'الفريق', permission: CS_LEAD_KEY },
+    // صاحب الصيدلية 2026-12-23: بتقيّم محادثات الدكاترة بنفسها.
+    { path: '/reviews', icon: MessageCircle, label: 'تقييم المحادثات', permission: 'add_reviews' },
     { path: '/weekly-reviews', icon: Star, label: 'الكاميرا', permission: 'evaluation_camera_reviews' },
   ]},
   { title: 'أيام الفرع', icon: UserCheck, items: [

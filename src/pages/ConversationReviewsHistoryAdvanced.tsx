@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
+import { isConversationReviewLead } from '@/lib/reviewWorkspaceAccess';
 import { normalizeBranchName } from '@/lib/branch';
 import { normalizeRole } from '@/lib/core/permissionSystem';
 import { canViewAllBranches, rowMatchesCurrentUserScope } from '@/lib/security/userDataScope';
@@ -57,12 +58,12 @@ const SELECT = [
 const EVAL_KINDS = ['واتساب','مكالمة','داخل الفرع','متابعة عميل','شكوى','عملية بيع','مراجعة فاتورة'];
 const EVAL_REASONS = ['مراجعة عشوائية','شكوى عميل','متابعة جودة','عملية بيع مهمة','عميل VIP','خطأ فاتورة','تقييم تدريب','مراجعة أداء شهرية'];
 
-function canSeeBranch(user: any, branch?: string | null) {
+function canSeeBranch(user: any, branch?: string | null, reviewLead = false) {
   if (!user) return false;
   if (canViewAllBranches(user)) return true;
   const normalizedBranch = normalizeBranchName(branch || '');
   if (
-    normalizeRole(user.role) === 'customer_service_manager' &&
+    (reviewLead || normalizeRole(user.role) === 'customer_service_manager') &&
     new Set(['فرع الشامي', 'فرع شكري']).has(normalizedBranch)
   ) return true;
   return rowMatchesCurrentUserScope(user, { branch } as Record<string, unknown>);
@@ -115,7 +116,8 @@ function matchesScore(score: number, preset: ScorePreset) {
 }
 
 export default function ConversationReviewsHistoryAdvanced() {
-  const { user } = useAuth();
+  const { user, checkPermission } = useAuth();
+  const reviewLead = isConversationReviewLead(user, checkPermission);
   const navigate = useNavigate();
   const [rows, setRows] = useState<ReviewRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -164,7 +166,7 @@ export default function ConversationReviewsHistoryAdvanced() {
         if (queryError) throw queryError;
         const batch = (data || []) as ReviewRow[];
         all.push(...batch);
-        setRows(all.filter((row) => canSeeBranch(user, row.branch)));
+        setRows(all.filter((row) => canSeeBranch(user, row.branch, reviewLead)));
         setUpdatedAt(new Date());
         if (from === 0) setLoading(false);
         if (batch.length < PAGE) break;

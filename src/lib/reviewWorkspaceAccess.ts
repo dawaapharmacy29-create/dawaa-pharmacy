@@ -38,6 +38,22 @@ export function reviewActionAccess(checkPermission?: PermissionChecker): ReviewA
   };
 }
 
+/** The branches a customer service lead reviews conversations for. */
+export const REVIEW_LEAD_BRANCHES = ['فرع الشامي', 'فرع شكري'];
+
+/**
+ * مسئولة خدمة العملاء (د علياء، صاحب الصيدلية 2026-12-23): حسابها صيدلانية، وبتقيّم محادثات دكاترة الفرعين.
+ * Scope helper only (which doctors she can pick, which of the rows RLS returned are listed). Saving is still
+ * decided by add_reviews in the database.
+ */
+export function isConversationReviewLead(user: ReviewAccessUser, checkPermission?: PermissionChecker): boolean {
+  return (
+    normalizeRole(user?.role) === 'pharmacist' &&
+    Boolean(checkPermission?.('customer_service_daily_tasks_manage')) &&
+    reviewActionAccess(checkPermission).canAdd
+  );
+}
+
 /**
  * Workspace shape/scope helper only.
  *
