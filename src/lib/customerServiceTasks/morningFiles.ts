@@ -6,6 +6,7 @@ import { supabase } from '@/supabaseClient';
 
 export type MorningUploads = {
   now: string;
+  restricted_branch?: string | null;
   purchases: Array<{
     store: string;
     branch: string;
@@ -63,8 +64,9 @@ export function previousDay(day: string): string {
  */
 export function freshness(u: MorningUploads, today: string): Record<FileKind, boolean> {
   const yesterday = previousDay(today);
+  const branches = u.restricted_branch ? [u.restricted_branch] : ['فرع شكري', 'فرع الشامي'];
   const reaches = (rows: Array<{ branch: string; last_invoice_at: string | null }>) =>
-    ['فرع شكري', 'فرع الشامي'].every((b) => {
+    branches.every((b) => {
       const day = cairoDay(rows.find((r) => r.branch === b)?.last_invoice_at);
       return !!day && day >= yesterday;
     });
@@ -72,7 +74,7 @@ export function freshness(u: MorningUploads, today: string): Record<FileKind, bo
     sales: reaches(u.sales),
     items: reaches(u.items),
     customers: cairoDay(u.customers.uploaded_at) === today,
-    purchases: PURCHASE_STORES.every(({ store }) => {
+    purchases: PURCHASE_STORES.filter(({ branch }) => branches.includes(branch)).every(({ store }) => {
       const p = u.purchases.find((x) => x.store === store);
       if (!p) return false;
       return cairoDay(p.uploaded_at) === today || (!!p.last_day && p.last_day >= yesterday);
