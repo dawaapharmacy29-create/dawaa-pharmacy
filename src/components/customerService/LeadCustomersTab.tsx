@@ -1,3 +1,4 @@
+import { loadCustomerFile, type CustomerFile } from '@/lib/customerServiceTasks/customerFile';
 import { useAuth } from '@/hooks/useAuth';
 import { searchCustomers as searchDirectory, type CustomerHit } from '@/lib/customerServiceTasks/routing';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -287,9 +288,10 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
   const [list, setList] = useState<LeadListDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const requestId = useRef(0);
+  const preview = useRef<{ code: string; branch: string; started: number; pending: Promise<CustomerFile> } | null>(null);
   const [onlyNew, setOnlyNew] = useState(false);
   const [originalGroups, setOriginalGroups] = useState(false);
-  const [file, setFile] = useState<{ c: CustomerCard | ListMember; listId: string | null } | null>(null);
+  const [file, setFile] = useState<{ c: CustomerCard | ListMember; listId: string | null; pending?: Promise<CustomerFile> } | null>(null);
 
   const loadSide = useCallback(async () => {
     const [d, t, l] = await Promise.allSettled([loadDue(), loadTags(), loadLists()]);
@@ -304,6 +306,7 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
   // اللي متعرض تحت بيتحمّل لما الاختيار يتغير.
   const loadView = useCallback(async (v: View) => {
     const id = ++requestId.current;
+    preview.current = null;
     if (v.kind !== 'search' && v.kind !== 'tag' && v.kind !== 'list') {
       setLoading(false);
       return;
@@ -327,7 +330,27 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
             if (id === requestId.current) toast.error('ظهرت نتائج المتابعات فقط. تعذّر تحميل قاعدة العملاء.');
           }
         }
-        if (id === requestId.current) setResults(v.kind === 'search' && v.reviewListId ? exactCustomerRows(next, q) : next);
+        if (id !== requestId.current) return;
+        const visible = v.kind === 'search' && v.reviewListId ? exactCustomerRows(next, q) : next;
+        setResults(visible);
+        // Enrich only a unique directory code, never an entire name/phone result set.
+        const row = visible[0];
+        if (v.kind === 'search' && visible.length === 1 && row?.code === q && !cards.length &&
+            BRANCHES.some(b => b === row.branch) && !row.identity_review) {
+          const pending = loadCustomerFile(row.branch, row.code);
+          preview.current = { code: row.code, branch: row.branch, started: Date.now(), pending };
+          void pending.then(detail => {
+            if (id !== requestId.current) return;
+            const metrics = detail.purchase_analysis;
+            if (!metrics) return;
+            const gap = 'med_gap' in metrics && typeof metrics.med_gap === 'number' ? metrics.med_gap : null;
+            setResults([{ ...row, spend_365: metrics.spend_365, visits_365: metrics.visits_365,
+              last_day: metrics.branch_breakdown?.find(b => b.branch === row.branch)?.last_day ?? row.last_day,
+              med_gap: gap, identity_review: detail.identity_review ?? row.identity_review }]);
+          }).catch(() => {
+            if (id === requestId.current) preview.current = null;
+          });
+        }
       }
     } catch (e) {
       if (id === requestId.current) toast.error(e instanceof Error ? e.message : 'تعذر التحميل');
@@ -393,7 +416,12 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
         </li>
       );
     }
-    return <LeadCustomerItem key={`${c.branch}|${c.code}`} c={c} today={today} onOpen={(x) => setFile({ c: x, listId })} />;
+    return <LeadCustomerItem key={`${c.branch}|${c.code}`} c={c} today={today} onOpen={(x) => {
+      const cached = preview.current;
+      const pending = cached && cached.branch === x.branch && cached.code === x.code &&
+        Date.now() - cached.started < 30000 ? cached.pending : undefined;
+      setFile({ c: x, listId, pending });
+    }} />;
   };
 
   return (
@@ -557,6 +585,7 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
           <CustomerFileDrawer
             key={`${file.c.branch}|${file.c.code}`}
             directory={file.c}
+            pending={file.pending}
             branch={file.c.branch}
             code={file.c.code}
             onClose={() => setFile(null)}

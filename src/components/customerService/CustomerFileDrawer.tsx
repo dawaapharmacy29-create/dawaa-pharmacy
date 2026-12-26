@@ -222,7 +222,9 @@ export default function CustomerFileDrawer({
   onClose,
   actions,
   directory,
+  pending,
 }: {
+  pending?: Promise<CustomerFile>;
   directory?: { name: string | null; phone: string | null };
   branch: string;
   code: string;
@@ -246,7 +248,13 @@ export default function CustomerFileDrawer({
       .then(setFile)
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
   }, [branch, code]);
-  useEffect(load, [load]);
+  useEffect(() => {
+    if (!pending) return load();
+    let active = true;
+    void pending.then(data => { if (active) setFile(data); })
+      .catch(() => { if (active) load(); });
+    return () => { active = false; };
+  }, [load, pending]);
   // History is heavier than the summary; fetch only when invoices or products are opened.
   useEffect(() => {
     let active = true;
@@ -304,8 +312,10 @@ export default function CustomerFileDrawer({
   };
 
   const analysis = file?.purchase_analysis;
+  const invoiceGap = analysis && 'med_gap' in analysis && typeof analysis.med_gap === 'number'
+    ? analysis.med_gap : null;
   const p = file?.profile ?? (file && directory ? {
-    name: directory.name, phone: directory.phone, stage: null, med_gap: null,
+    name: directory.name, phone: directory.phone, stage: null, med_gap: invoiceGap,
     last_day: analysis?.branch_breakdown?.find(b => b.branch === branch)?.last_day ?? null,
     spend_365: analysis?.spend_365 ?? null,
   } : null);
@@ -377,7 +387,9 @@ export default function CustomerFileDrawer({
               </div>
             ) : (
               <div className="rounded-2xl border border-[var(--dawaa-theme-border)] p-3 text-sm font-bold">
-                {p?.stage ? STAGE_LABEL[p.stage] ?? p.stage : 'لا توجد مؤشرات كافية للتقييم.'}
+                {p?.stage ? STAGE_LABEL[p.stage] ?? p.stage : !file.profile && directory && analysis
+                  ? 'بيانات العميل من قاعدة العملاء، والمشتريات من الفواتير.'
+                  : 'لا توجد مؤشرات كافية للتقييم.'}
               </div>
             )}
 
