@@ -1,3 +1,5 @@
+import { useAuth } from '@/hooks/useAuth';
+import { searchCustomers as searchDirectory, type CustomerHit } from '@/lib/customerServiceTasks/routing';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Download, Loader2, Plus, Search, Upload } from 'lucide-react';
 import { toast } from 'sonner';
@@ -35,6 +37,41 @@ const LeadCustomersCard = lazy(() => import('@/components/customerService/LeadCu
 
 const n = (x: number) => x.toLocaleString('ar-EG');
 const short = (branch: string) => branch.replace('فرع ', '');
+
+function directoryQuery(input: string) {
+  const q = input.trim().replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) % 16));
+  if (!/^[+()\s\d-]+$/.test(q)) return q;
+  return q.replace(/\D/g, '').replace(/^(?:00)?20(?=1\d{9}$)/, '0');
+}
+
+function mergeDirectory(
+  cards: CustomerCard[], hits: CustomerHit[], q: string, preferred: string
+): CustomerCard[] {
+  const rows = [...cards];
+  for (const h of hits) {
+    const code = h.code?.trim();
+    if (!code) continue;
+    const branch = BRANCHES.find(b => b === h.branch) ?? 'غير محدد';
+    const match = rows.findIndex(c => c.code === code && (c.branch === branch || c.branches?.includes(branch)));
+    if (match >= 0) {
+      const c = rows[match];
+      rows[match] = { ...c, phone: c.phone || h.phone, name: c.name || h.name };
+      continue;
+    }
+    if (branch === 'غير محدد' && rows.some(c => c.code === code)) continue;
+    rows.push({
+      branch, code, name: h.name, profile_name: h.name, phone: h.phone,
+      last_day: branch === preferred ? h.last_visit : null,
+      tags: [], lists: [], branches: [branch], lead_last: null, team_last: null,
+      visits_365: null, spend_365: null, spend_30: null, avg_month_prev: null,
+      med_gap: null, expected_next: null, stage: null, tier: null,
+    });
+  }
+  const exact = rows.filter(c => c.code === q);
+  const visible = exact.length ? exact : rows;
+  return visible.map(c => visible.some(other => other.code === c.code && other.branch !== c.branch)
+    ? { ...c, identity_review: true } : c);
+}
 
 type View =
   | { kind: 'important' }
@@ -238,6 +275,9 @@ function DueList({ due, today, onPick }: { due: DueCustomer[]; today: string; on
 }
 
 export default function LeadCustomersTab({ today, startOnDue = false }: { today: string; startOnDue?: boolean }) {
+  const { user } = useAuth();
+  const preferred = BRANCHES.find(b => b === user?.branch) ?? '';
+  const directoryEnabled = Boolean(user && String(user.role).trim().toLowerCase() !== 'team_dawaa_alpha');
   const [view, setView] = useState<View>(startOnDue ? { kind: 'due' } : { kind: 'important' });
   const [query, setQuery] = useState('');
   const [due, setDue] = useState<DueCustomer[]>([]);
@@ -274,15 +314,27 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
         const next = await loadList(v.id);
         if (id === requestId.current) setList(next);
       } else {
-        const next = await searchCustomers(v.kind === 'search' ? v.query : '', v.kind === 'tag' ? v.tag : null);
-        if (id === requestId.current) setResults(v.kind === 'search' && v.reviewListId ? exactCustomerRows(next, v.query) : next);
+        const q = v.kind === 'search' ? directoryQuery(v.query) : '';
+        const cards = await searchCustomers(q, v.kind === 'tag' ? v.tag : null);
+        if (id !== requestId.current) return;
+        let next = cards;
+        if (directoryEnabled && !cards.some(c => c.code === q) && q.length >= 3 && !/[%_\\]/.test(q)) {
+          try {
+            const hits = await searchDirectory(preferred, q);
+            next = mergeDirectory(cards, hits, q, preferred);
+          } catch (err) {
+            if (!cards.length) throw err;
+            if (id === requestId.current) toast.error('ظهرت نتائج المتابعات فقط. تعذّر تحميل قاعدة العملاء.');
+          }
+        }
+        if (id === requestId.current) setResults(v.kind === 'search' && v.reviewListId ? exactCustomerRows(next, q) : next);
       }
     } catch (e) {
       if (id === requestId.current) toast.error(e instanceof Error ? e.message : 'تعذر التحميل');
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, []);
+  }, [preferred, directoryEnabled]);
   useEffect(() => {
     void loadView(view);
   }, [view, loadView]);
@@ -307,6 +359,17 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
   );
 
   const item = (c: CustomerCard | ListMember, listId: string | null = null) => {
+    if (c.branch === 'غير محدد') {
+      return (
+        <li key={`directory|${c.code}`} className="space-y-1 border-t border-[var(--dawaa-theme-border)] py-3">
+          <div className="text-sm font-black">{c.name ? cleanCustomerName(c.name, c.code) : 'عميل'} · كود {c.code}</div>
+          {c.phone && <bdi dir="ltr" className="text-sm">{c.phone}</bdi>}
+          <div className="text-xs font-bold text-[var(--dawaa-status-warning-text)]">
+            الفرع غير محدد في قاعدة العملاء. حدّدي الفرع في سجل العميل قبل تسجيل متابعة.
+          </div>
+        </li>
+      );
+    }
     if ('codes' in c && listId && listReviewCodes(c).length > 1) {
       // The list response describes a sheet group, not a verified identity. Every code is opened via
       // the existing exact canonical search on demand; no combined spend, phone or follow-up action.
@@ -344,7 +407,7 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
       >
         <input
           className="input-field flex-1"
-          placeholder="دوّري على أي عميل: كود أو اسم أو رقم"
+          placeholder="ابحثي في قاعدة العملاء بالكود أو الاسم أو الموبايل"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -471,6 +534,9 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
             ) : null}
             {view.kind === 'tag' ? <ExportButton tag={view.tag} title={`عملاء ${view.tag}`} today={today} /> : null}
           </div>
+          {view.kind === 'search' && results.length >= 60 && (
+            <p className="text-xs font-bold">النتائج محدودة. اكتبي الاسم بالكامل أو كود العميل لتحديد البحث.</p>
+          )}
           {results.length ? (
             <ul>{results.map((c) => item(c, view.kind === 'search' && view.reviewListId && view.reviewListBranch &&
               (c.branch === view.reviewListBranch || c.branches?.includes(view.reviewListBranch)) ? view.reviewListId : null))}</ul>
@@ -490,6 +556,7 @@ export default function LeadCustomersTab({ today, startOnDue = false }: { today:
         <Suspense fallback={null}>
           <CustomerFileDrawer
             key={`${file.c.branch}|${file.c.code}`}
+            directory={file.c}
             branch={file.c.branch}
             code={file.c.code}
             onClose={() => setFile(null)}

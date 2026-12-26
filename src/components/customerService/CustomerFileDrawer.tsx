@@ -221,7 +221,9 @@ export default function CustomerFileDrawer({
   code,
   onClose,
   actions,
+  directory,
 }: {
+  directory?: { name: string | null; phone: string | null };
   branch: string;
   code: string;
   onClose: () => void;
@@ -301,8 +303,12 @@ export default function CustomerFileDrawer({
     }
   };
 
-  const p = file?.profile;
   const analysis = file?.purchase_analysis;
+  const p = file?.profile ?? (file && directory ? {
+    name: directory.name, phone: directory.phone, stage: null, med_gap: null,
+    last_day: analysis?.branch_breakdown?.find(b => b.branch === branch)?.last_day ?? null,
+    spend_365: analysis?.spend_365 ?? null,
+  } : null);
   const comparison = file?.followup_comparison;
   const phone = p?.phone ?? null;
   const wa = phone ? `https://wa.me/2${phone.replace(/\D/g, '').replace(/^2/, '')}` : null;
