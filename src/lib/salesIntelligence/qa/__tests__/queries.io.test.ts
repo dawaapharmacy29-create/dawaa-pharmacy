@@ -11,6 +11,7 @@ function fakeSupabase(tableData: Record<string, any>) {
       eq: vi.fn(() => builder),
       order: vi.fn(() => builder),
       in: vi.fn(() => builder),
+      range: vi.fn(() => Promise.resolve(payload)),
       // Customer Case V22 ownership lookup of the Canonical Analytical Source resolver.
       or: vi.fn(() => Promise.resolve(payload)),
       limit: vi.fn(() => Promise.resolve(payload)),
@@ -24,10 +25,10 @@ function fakeSupabase(tableData: Record<string, any>) {
 describe('fetchQaCaseList (I/O wrapper)', () => {
   it('reads only from the current-row views, never a write-capable table', async () => {
     const client = fakeSupabase({
-      sales_intelligence_current_case_analyses: { data: [], error: null },
+      sales_intelligence_current_case_analyses: { data: [{ analysis_id: 'a1', case_id: 'case-1' }], error: null },
       sales_intelligence_current_attributions: { data: [], error: null },
       sales_intelligence_basket_invoice_matches: { data: [], error: null },
-      sales_intelligence_cases: { data: [], error: null },
+      sales_intelligence_cases: { data: [{ case_id: 'case-1', conversation_id: 'conv-1' }], error: null },
       whatsapp_review_sources: { data: [], error: null },
     });
     await fetchQaCaseList(client);
@@ -46,6 +47,21 @@ describe('fetchQaCaseList (I/O wrapper)', () => {
       sales_intelligence_current_attributions: { data: [], error: null },
     });
     await expect(fetchQaCaseList(client)).rejects.toThrow('boom');
+  });
+
+  it('reads the related rows by the ids of the cases it lists, not an unordered slice of each table', async () => {
+    const client = fakeSupabase({
+      sales_intelligence_current_case_analyses: { data: [{ analysis_id: 'a1', case_id: 'case-1' }], error: null },
+      sales_intelligence_cases: { data: [{ case_id: 'case-1', conversation_id: 'conv-1' }], error: null },
+    });
+    await fetchQaCaseList(client);
+    const builders = client.from.mock.results.map((result: any) => result.value);
+    const filtered = (table: string) =>
+      client.from.mock.calls.map(([name]: [string], index: number) => (name === table ? builders[index].in.mock.calls : [])).flat();
+    expect(filtered('sales_intelligence_current_attributions')).toEqual([['analysis_id', ['a1']]]);
+    expect(filtered('sales_intelligence_basket_invoice_matches')).toEqual([['analysis_id', ['a1']]]);
+    expect(filtered('sales_intelligence_cases')).toEqual([['case_id', ['case-1']]]);
+    expect(filtered('whatsapp_review_sources')[0]).toEqual(['id', ['conv-1']]);
   });
 });
 
