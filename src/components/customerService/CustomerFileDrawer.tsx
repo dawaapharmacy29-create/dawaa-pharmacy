@@ -222,7 +222,9 @@ export default function CustomerFileDrawer({
   onClose,
   actions,
   directory,
+  pending,
 }: {
+  pending?: Promise<CustomerFile>;
   directory?: { name: string | null; phone: string | null };
   branch: string;
   code: string;
@@ -246,7 +248,13 @@ export default function CustomerFileDrawer({
       .then(setFile)
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
   }, [branch, code]);
-  useEffect(load, [load]);
+  useEffect(() => {
+    if (!pending) return load();
+    let active = true;
+    void pending.then(data => { if (active) setFile(data); })
+      .catch(() => { if (active) load(); });
+    return () => { active = false; };
+  }, [load, pending]);
   // History is heavier than the summary; fetch only when invoices or products are opened.
   useEffect(() => {
     let active = true;
