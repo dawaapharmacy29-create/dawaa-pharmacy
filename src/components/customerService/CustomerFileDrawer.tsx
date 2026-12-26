@@ -304,8 +304,10 @@ export default function CustomerFileDrawer({
   };
 
   const analysis = file?.purchase_analysis;
+  const invoiceGap = analysis && 'med_gap' in analysis && typeof analysis.med_gap === 'number'
+    ? analysis.med_gap : null;
   const p = file?.profile ?? (file && directory ? {
-    name: directory.name, phone: directory.phone, stage: null, med_gap: null,
+    name: directory.name, phone: directory.phone, stage: null, med_gap: invoiceGap,
     last_day: analysis?.branch_breakdown?.find(b => b.branch === branch)?.last_day ?? null,
     spend_365: analysis?.spend_365 ?? null,
   } : null);
@@ -377,7 +379,9 @@ export default function CustomerFileDrawer({
               </div>
             ) : (
               <div className="rounded-2xl border border-[var(--dawaa-theme-border)] p-3 text-sm font-bold">
-                {p?.stage ? STAGE_LABEL[p.stage] ?? p.stage : 'لا توجد مؤشرات كافية للتقييم.'}
+                {p?.stage ? STAGE_LABEL[p.stage] ?? p.stage : !file.profile && directory && analysis
+                  ? 'بيانات العميل من قاعدة العملاء، والمشتريات من الفواتير.'
+                  : 'لا توجد مؤشرات كافية للتقييم.'}
               </div>
             )}
 
