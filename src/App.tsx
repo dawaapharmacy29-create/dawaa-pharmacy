@@ -55,6 +55,7 @@ const AssistantOperationalLog = lazy(() => import('@/pages/AssistantOperationalL
 const AssistantOperationalBonus = lazy(() => import('@/pages/AssistantOperationalBonus'));
 const PharmacyZoneTasks = lazy(() => import('@/pages/PharmacyZoneTasks'));
 const PurchaseCycleReport = lazy(() => import('@/pages/PurchaseCycleReport'));
+const ProcurementWorkspace = lazy(() => import('@/pages/ProcurementWorkspace'));
 const PurchaseReview = lazy(() => import('@/pages/PurchaseReview'));
 const PurchaseProblems = lazy(() => import('@/pages/PurchaseProblems'));
 const UncodedInvoicesAnalysis = lazy(() => import('@/pages/UncodedInvoicesAnalysis'));
@@ -196,6 +197,8 @@ function ProtectedRoute({ children, permission }: { children: ReactNode; permiss
   // ما ترجّع المستخدم. التوجيه هنا بيحصل قبل ما الصفحة تتحمل خالص، فمفيش أي بيانات
   // تنفيذية بتتجاب أصلًا لدور مش مسموح له بيها.
   if (location.pathname === '/') {
+    if (normalizeRole(user.role) === 'assistant' && checkPermission('view_procurement_workspace'))
+      return <Navigate to={rememberHomePath('/procurement')} replace />;
     if (isDoctorRole(user) && !checkPermission('view_executive_dashboard')) {
       // مسئولة خدمة العملاء (صيدلانية) بتفتح على التشيك ليست بتاعتها، مش لوحة الدكتور.
       if (checkPermission('customer_service_daily_tasks_manage'))
@@ -724,6 +727,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             {routeSuspense(<UncodedInvoicesAnalysis />, 'الفواتير اللي مش متكودة')}
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/procurement"
+        element={
+          <ProtectedRoute>
+            {routeSuspense(<ProcurementWorkspace />, 'متابعة المشتريات والموردين')}
           </ProtectedRoute>
         }
       />

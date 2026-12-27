@@ -128,6 +128,8 @@ function normalizePermissionInput(extra: unknown): Record<string, boolean> {
 type SupabaseRpcResult<T> = { data: T | null; error: { message?: string } | null };
 
 const EXPLICIT_OVERRIDABLE_PERMISSIONS = new Set([
+  'view_procurement_workspace',
+  'manage_procurement_operations',
   'customer_welcome_messages_view',
   'customer_welcome_messages_create',
   'customer_welcome_messages_update',
