@@ -23,7 +23,7 @@ export function Incentive3000Details({ scheme }: { scheme: Incentive3000 }) {
           </li>
         ))}
         <li className="flex items-center justify-between gap-2 border-t border-[var(--dawaa-theme-border)] pt-1.5">
-          <span>أيام الحضور: {presence.days.toLocaleString('ar-EG')}{presence.projectedDays !== presence.days ? ` (متوقع ${presence.projectedDays.toLocaleString('ar-EG')})` : ''}</span>
+          <span>أيام الحضور: {presence.days.toLocaleString('ar-EG')}{presence.leaveDays ? ` + ${presence.leaveDays.toLocaleString('ar-EG')} إجازة` : ''}{presence.projectedDays !== presence.days + presence.leaveDays ? ` (متوقع ${presence.projectedDays.toLocaleString('ar-EG')})` : ''}</span>
           <span className="shrink-0">× {Math.round(presence.factor * 100).toLocaleString('ar-EG')}٪</span>
         </li>
       </ul>

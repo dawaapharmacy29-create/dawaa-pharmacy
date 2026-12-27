@@ -16,7 +16,7 @@ const TIERS = {
   followups: [{ min: 100, amount: 400 }, { min: 95, amount: 300 }, { min: 90, amount: 200 }, { min: 85, amount: 100 }],
 } as const satisfies Record<string, readonly Tier[]>;
 
-/** Days really attended in the cycle (paid leave is not attendance) → share of the incentive. */
+/** Days attended in the cycle, approved leave included, → share of the incentive. */
 export const PRESENCE_TIERS: ReadonlyArray<{ min: number; factor: number }> = [
   { min: 22, factor: 1 },
   { min: 18, factor: 0.8 },
@@ -66,6 +66,8 @@ export interface Incentive3000Input {
   branchFollowups: number | null;
   completeRequests: number;
   workedDays: number;
+  /** Approved leave days without a punch: they count for attendance, not for the follow-up target. */
+  leaveDays?: number;
 }
 
 export interface Incentive3000Item { key: Incentive3000Key; amount: number; max: number; value: number | null; basis: string; missing?: string }
@@ -73,7 +75,7 @@ export interface Incentive3000 {
   items: Incentive3000Item[];
   /** Sum of the items before the attendance factor. */
   beforePresence: number;
-  presence: { days: number; projectedDays: number; factor: number };
+  presence: { days: number; leaveDays: number; projectedDays: number; factor: number };
   total: number;
 }
 
@@ -124,10 +126,11 @@ export function incentive3000(input: Incentive3000Input, rules: Incentive3000Rul
     basis: `${ar(input.completeRequests)} طلب كامل${share < 1 ? ` · متوقع ${ar(requests)}` : ''} · ${ar(REQUEST_EGP)} ج للطلب لحد ${ar(REQUEST_CAP)} طلب`,
   });
 
-  const projectedDays = Math.round(input.workedDays / share);
+  const leaveDays = input.leaveDays ?? 0;
+  const projectedDays = Math.round((input.workedDays + leaveDays) / share);
   const factor = presenceFactorFor(projectedDays);
   const beforePresence = items.reduce((sum, item) => sum + item.amount, 0);
-  return { items, beforePresence, presence: { days: input.workedDays, projectedDays, factor }, total: Math.round(beforePresence * factor) };
+  return { items, beforePresence, presence: { days: input.workedDays, leaveDays, projectedDays, factor }, total: Math.round(beforePresence * factor) };
 }
 
 /** The scheme in the shape payroll approval saves: branch sales as the bonus, everything else as performance. */

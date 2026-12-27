@@ -736,6 +736,7 @@ function apply3000(evidence: LabEvidence, person: LabPersonScore, branchSalesPct
     branchFollowups: followups && followups.filter((row) => branchKey(row.branch ?? branchOf.get(row.staffId) ?? null) === key).reduce((sum, row) => sum + row.requests, 0),
     completeRequests: completeRequestCounts(evidence.requests, evidence.groupRequests).get(person.staffId) || 0,
     workedDays,
+    leaveDays: evidence.attendance.filter((day) => day.staffId === person.staffId && !day.hasFirstIn && APPROVED_LEAVE.test(String(day.status || ''))).length,
   }, incentive3000RulesFor(evidence.cycle?.start));
   person.axes = axesFrom3000(person.axes, result);
   person.earned = earnedFrom3000(result, branchSalesPct === null ? null : round(branchSalesPct), absenceDays);

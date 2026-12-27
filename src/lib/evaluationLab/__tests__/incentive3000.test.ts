@@ -29,6 +29,13 @@ describe('3000 EGP scheme', () => {
     expect([22, 21, 18, 17, 15, 14, 12, 11].map(presenceFactorFor)).toEqual([1, 0.8, 0.8, 0.6, 0.6, 0.4, 0.4, 0]);
   });
 
+  it('counts approved leave as attendance without raising the follow-up target', () => {
+    const result = incentive3000({ ...base, conversations: 82.96, cameras: null, branchSalesPct: 89, followups: 277, branchFollowups: 919, completeRequests: 14, workedDays: 19, leaveDays: 5 }, DECEMBER_2026_RULES);
+    expect(result.presence).toMatchObject({ days: 19, leaveDays: 5, factor: 1 });
+    expect(result.total).toBe(936);
+    expect(result.items.find((item) => item.key === 'followup_requests')!.basis).toContain('١٣٣');
+  });
+
   it('an item nobody reviewed is worth 0 and says so', () => {
     const camera = incentive3000({ ...base, cameras: null }).items.find((item) => item.key === 'invoice_review')!;
     expect(camera).toMatchObject({ amount: 0, value: null });
