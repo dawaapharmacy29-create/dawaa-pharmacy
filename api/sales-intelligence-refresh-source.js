@@ -10166,7 +10166,7 @@ async function computeMatchingInputHash(input) {
 }
 
 // src/lib/salesIntelligence/persistence/versions.ts
-var PIPELINE_VERSION = "sales-intelligence-v64-doctor-name-criterion-name-first";
+var PIPELINE_VERSION = "sales-intelligence-v65-shami-branch-greeting";
 var ENGINE_VERSIONS = {
   caseSegmentation: "case-segmentation-v15-caption-priced-offer-continuity",
   historicalClosure: "historical-closure-v1",
@@ -13375,10 +13375,10 @@ function buildConversationEvaluationEvidence(view, external = {}) {
 
 // src/lib/salesIntelligence/conversationEvaluationFoundation.ts
 var criterionMap = new Map(REVIEW_CRITERIA.map((criterion5) => [criterion5.key, criterion5]));
-var GREETING_RX = /(?:وعليكم\s*السلام|السلام\s*عليكم|أهل[ًاا]?|اهل[ًاا]?|أهلا|اهلا|صباح\s*(?:الخير|النور)|مساء\s*(?:الخير|النور)|نورت(?:نا)?)/i;
+var GREETING_RX = /(?:وعليكم\s*السلام|السلام\s*عليكم|أهل[ًاا]?|اهل[ًاا]?|أهلا|اهلا|صباح\s*(?:الخير|النور)|مساء\s*(?:الخير|النور)|نورت(?:نا)?|[تن]رحب\s*(?:بكم|بك|بحضرتك|بحضراتكم))/i;
 var BRAND_RX = /صيدليات?\s*دواء/i;
 var STAFF_INTRO_RX = /(?:مع\s*حضرتك|معاك|معاكي|معاكم)\s+(?:د(?:كتور(?:ة)?)?\.?\s*)?([^\n،,!.]{2,40})/i;
-var OFFER_HELP_RX = /(?:تحت\s*(?:أمر|امر)|أقدر\s*أساعد|اقدر\s*اساعد|نقدر\s*نساعد|تؤمر|تؤمري|خدمة\s*التوصيل\s*(?:متاحة|متوفر))/i;
+var OFFER_HELP_RX = /(?:تحت\s*(?:أمر|امر)|أقدر\s*أساعد|اقدر\s*اساعد|نقدر\s*نساعد|[أا]ساعد\s*حضرتك|تؤمر|تؤمري|خدم(?:ة|ه|ات)\s*التوصيل\s*(?:متاح[ةه]|متوفر))/i;
 var RESPECTFUL_ADDRESS_RX = /(?:حضرتك|يا\s*فندم|يا\s*افندم|تحت\s*(?:أمر|امر)(?:\s*حضرتك)?|نورتنا)/i;
 var CUSTOMER_HONORIFICS = /* @__PURE__ */ new Set([
   "\u0627\u0644\u062D\u0627\u062C",
