@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import type { AccountantReport, AccountantTransaction } from '../accountantReport';
 import type { HandoverShift } from '../shiftLedgerComparison';
-import { describeAuditDay, ledgerDestination } from '../purchaseReview/cashAuditPresentation';
+import {
+  describeAuditDay,
+  ledgerDestination,
+  branchBrief,
+  reviewBrief,
+  priorityDays,
+} from '../purchaseReview/cashAuditPresentation';
 import { auditMonths, dailyCashAudit } from '../purchaseReview/dailyCashAudit';
 const branch = 'فرع شكري';
 const shift = (
@@ -258,5 +264,64 @@ describe('plain-language review queue', () => {
       otherOut: 1000,
       net: 19000,
     });
+  });
+
+  it('keeps paid money separate from the handover difference and excludes uncovered dates', () => {
+    const b = make(
+      [
+        cash('in', 200),
+        tx('out', when, 40, 'shokry', { direction: 'out', classification: 'شركات' }),
+      ],
+      0,
+      complete(),
+      when
+    );
+    expect(branchBrief(b, '2026-09')).toMatchObject({
+      invoice: 30000,
+      received: 20000,
+      paid: 4000,
+      handover: 24000,
+      gap: 4000,
+      through: when,
+    });
+    expect(branchBrief(b, '2026-08')).toMatchObject({
+      invoice: null,
+      received: null,
+      paid: null,
+      gap: null,
+    });
+  });
+  it('suppresses the monthly headline when even a full day has no shift', () => {
+    const b = make([cash('in', 240), cash('old', 900, '2026-09-02')]);
+    expect(branchBrief(b, 'all')).toMatchObject({
+      invoicePartial: true,
+      received: 114000,
+      without: 90000,
+      missingDays: 3,
+      gap: null,
+    });
+    expect(reviewBrief(describeAuditDay(b.days[1], b)).amount).toBeNull();
+  });
+  it('ranks only three days by the single displayed net, never by an offsetting channel or uncovered receipt', () => {
+    const rows = [0, 1, 2, 3, 4].map((i) => {
+      const b = make([cash('cash', 140 - i), tx('visa', when, 90)]);
+      return describeAuditDay(b.days[0], b);
+    });
+    expect(priorityDays(rows).map((r) => reviewBrief(r).amount)).toEqual([1400, 1300, 1200]);
+    const b = make([cash('ok', 240)]);
+    expect(
+      priorityDays([describeAuditDay(b.days[0], b), describeAuditDay(b.days[5], b)])
+    ).toHaveLength(0);
+  });
+  it('distinguishes partial closings from a fully recorded day and exposes late card amounts once', () => {
+    const b = make([cash('cash', 230)], 100, complete(100), when);
+    const row = describeAuditDay(b.days[0], b);
+    expect(reviewBrief(row)).toMatchObject({
+      amount: 11000,
+      action: expect.stringContaining('الفيزا'),
+    });
+    expect(branchBrief(b, 'all', [row]).visa?.pending).toBe(10000);
+    const partial = make([cash('cash', 50)], 0, complete().slice(1), when);
+    expect(reviewBrief(describeAuditDay(partial.days[0], partial)).action).toContain('صباحي');
   });
 });

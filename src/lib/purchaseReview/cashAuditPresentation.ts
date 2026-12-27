@@ -217,3 +217,131 @@ export function ledgerDestination(days: CashAuditDay[]) {
     net: counts.sales + counts.otherIn - counts.suppliers - counts.advances - counts.otherOut,
   };
 }
+
+/** All headline amounts use the same treasury-covered days. Keep missing records out of the verdict. */
+export function branchBrief(branch: Branch, month: string, rows: ReviewRow[] = []) {
+  const months = branch.monthly.filter((m) => month === 'all' || m.month === month);
+  const days = branch.days.filter(
+    (d) => d.covered && (month === 'all' || d.date.startsWith(month))
+  );
+  const flow = ledgerDestination(days);
+  const sum = (read: (m: Branch['monthly'][number]) => number | null) =>
+    months.reduce((total, m) => total + (read(m) ?? 0), 0);
+  const invoiceDays = sum((m) => m.invoiceDays);
+  const paired = sum((m) => m.paired);
+  const handover = paired ? sum((m) => m.handover) : null;
+  const hasEstimate = days.some((d) => d.trace.rows.some((r) => r.s.cash_handover == null));
+  const missingDays = days.length - paired;
+  const missingShifts = sum((m) => m.missing);
+  const cards = rows.flatMap((r) =>
+    r.day.branch === branch.branch && r.card && (month === 'all' || r.day.date.startsWith(month))
+      ? [r.card]
+      : []
+  );
+  const visa = !cards.length
+    ? null
+    : cards.reduce(
+        (acc, c) => ({
+          matched: acc.matched + c.matched,
+          pending: acc.pending + c.pending,
+          overdue: acc.overdue + c.overdue,
+          unknown: acc.unknown + c.unknown,
+        }),
+        { matched: 0, pending: 0, overdue: 0, unknown: 0 }
+      );
+  return {
+    branch: branch.branch,
+    through: days.at(-1)?.date,
+    visa,
+    invoice: invoiceDays ? sum((m) => m.invoice) : null,
+    invoicePartial: invoiceDays > 0 && invoiceDays < days.length,
+    received: days.length ? flow.sales : null,
+    paid: days.length ? flow.suppliers + flow.advances + flow.otherOut : null,
+    handover,
+    missingDays,
+    missingShifts,
+    hasEstimate,
+    // With an entirely absent day a monthly receipt-minus-handover headline is misleading.
+    gap: handover === null || missingDays ? null : handover - flow.sales,
+    without: sum((m) => m.unmatchedDayReceipts),
+    flow,
+  };
+}
+
+type ReviewRow = ReturnType<typeof describeAuditDay>;
+/** Use one comparison per headline. A receipt without a handover is never the size of a loss. */
+export function reviewBrief(row: ReviewRow) {
+  const { day: d } = row;
+  if (!d.covered)
+    return {
+      title: 'الخزنة لسه مش مغطية اليوم ده',
+      amount: null,
+      action: 'راجع آخر تحديث للخزنة.',
+    };
+  if (d.gap === null)
+    return {
+      title: 'مفيش تسليم مسجّل',
+      amount: null,
+      action: 'راجع إقفالات اليوم قبل مقارنة التوريد.',
+    };
+  if (d.missing.length || d.trace.rows.some((r) => r.s.cash_handover == null)) {
+    return {
+      title: d.gap
+        ? d.gap > 0
+          ? 'التسليم المسجّل أعلى من التوريد'
+          : 'التوريد أعلى من التسليم المسجّل'
+        : d.missing.length
+          ? 'تسليم الشيفتات ناقص'
+          : 'الكاش المسلّم تقديري',
+      amount: d.gap ? Math.abs(d.gap) : null,
+      action: d.missing.length
+        ? 'تسليم ناقص. راجع إقفال الشيفت ' + d.missing.join(' و') + '.'
+        : 'الكاش تقديري. راجع إيصال التسليم.',
+    };
+  }
+  const gap = d.gap;
+  if (gap !== 0) {
+    const driver = d.trace.channels
+      .map((ch, i) => ({
+        i,
+        gap: asCents(i === 4 ? ch.submitted : ch.gap) ?? 0,
+      }))
+      .filter((ch) => Math.sign(ch.gap) === Math.sign(gap))
+      .sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap))[0];
+    const action = [
+      'طابق حركة فودافون كاش مع المدفوعات والسلف.',
+      'راجع تحويلات إنستا باي وتاريخ وصولها.',
+      gap > 0 && row.card?.pending && !row.card.overdue
+        ? 'راجع تاريخ وصول الفيزا للبنك بعد يومين أو تلاتة من الإقفال.'
+        : 'راجع تسوية الفيزا في كشف البنك.',
+      d.gap > 0
+        ? 'راجع إيصال توريد الكاش وتاريخه.'
+        : 'راجع مصدر الكاش وتاريخ البيع في إيصالات التوريد.',
+      'حدّد وسيلة الدفع المسجلة في «أخرى».',
+    ];
+    return {
+      title: d.gap > 0 ? 'التسليم أعلى من التوريد' : 'التوريد أعلى من التسليم',
+      amount: Math.abs(d.gap),
+      action: driver ? action[driver.i] : 'راجع قيود التوريد.',
+    };
+  }
+  const issue = row.issues[0];
+  return {
+    title: issue?.title ?? 'التسليم والتوريد متساويين',
+    amount: issue?.amount ?? null,
+    action: issue?.action ?? '',
+  };
+}
+
+export function byHeadlineAmount(a: ReviewRow, b: ReviewRow) {
+  return (
+    (reviewBrief(b).amount ?? -1) - (reviewBrief(a).amount ?? -1) ||
+    b.day.date.localeCompare(a.day.date)
+  );
+}
+export function priorityDays(rows: ReviewRow[]) {
+  return rows
+    .filter((r) => r.status !== 'matched' && r.day.covered)
+    .sort(byHeadlineAmount)
+    .slice(0, 3);
+}
