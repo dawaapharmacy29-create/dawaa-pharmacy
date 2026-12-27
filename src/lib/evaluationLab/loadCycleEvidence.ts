@@ -6,7 +6,7 @@ import { canonicalStaffRole } from '@/lib/staff/staffRoleCapabilities';
 import { cairoDateBoundaryIso } from '@/lib/time/cairoDateBoundary';
 import type { BrainRequest, LabEvidence } from './buildCycleScores';
 import { selectInvoiceCycleWindow } from '@/lib/readModels/invoiceRecordReadModel';
-import { invoiceShiftOf, isInternalCustomerCode } from './catalog';
+import { INCENTIVE_3000_FROM, invoiceShiftOf, isInternalCustomerCode } from './catalog';
 import { EARNED_RULES } from './earnedIncentive';
 import { cairoWallMs } from './hourlyTarget';
 import { expectedInventoryWeeks, type InventoryItemEvidence, type InventorySessionEvidence } from './inventoryAccuracy';
@@ -486,6 +486,19 @@ export function closedCycles(count: number, today = new Date()): LabCycle[] {
   return cycles;
 }
 
+/** v8.0: the dated invoices of the cycle before the previous one, for the average invoice's two-cycle base. null when unreadable or not needed. */
+async function loadEarlierInvoices(cycle: LabCycle): Promise<LabEvidence['earlierInvoices']> {
+  if (cycle.start < INCENTIVE_3000_FROM) return null;
+  try {
+    const back = (months: number) => { const d = new Date(`${cycle.start}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() - months); return d.toISOString().slice(0, 10); };
+    return (await cycleInvoices({ start: back(2), endExclusive: back(1) }, 'id,branch,net_amount,total_amount,staff_id,invoice_datetime,customer_code', 30000))
+      .filter((row) => !isInternalCustomerCode(row.customer_code))
+      .map((row) => ({ staffId: text(row.staff_id) || null, branch: text(row.branch) || null, net: num(row.net_amount ?? row.total_amount), at: text(row.invoice_datetime) || null }));
+  } catch {
+    return null;
+  }
+}
+
 export async function loadCycleEvidence(cycle: LabCycle, options: { actorId?: string | null; doctorWeights?: Record<string, number> } = {}): Promise<LabEvidence> {
   // Cairo wall-clock boundaries (summer time aware) for timestamp columns.
   const startAt = cairoDateBoundaryIso(cycle.start);
@@ -495,6 +508,7 @@ export async function loadCycleEvidence(cycle: LabCycle, options: { actorId?: st
   const independent = Promise.all([
     loadBrainRequests(startAt, endAt),
     loadPreviousCycle(cycle),
+    loadEarlierInvoices(cycle),
     loadPurchaseInvoices(cycle),
     loadInventoryCounts(cycle),
     loadViolations(cycle),
@@ -529,7 +543,7 @@ export async function loadCycleEvidence(cycle: LabCycle, options: { actorId?: st
     if (probe.error) throw new Error(`${label}: ${probe.error.message}`);
   }
 
-  const [fulfillment, teamEvaluations, [brainRequests, previous, purchaseInvoices, inventoryCounts, violations, followups, groupRequests, reviewSamples, ownConversations]] = await Promise.all([
+  const [fulfillment, teamEvaluations, [brainRequests, previous, earlierInvoices, purchaseInvoices, inventoryCounts, violations, followups, groupRequests, reviewSamples, ownConversations]] = await Promise.all([
     fulfillmentLoad,
     loadTeamEvaluations(cycle, options.actorId || null, [...new Set(targetRows.map((row) => text(row.branch_name)).filter(Boolean))]),
     independent,
@@ -613,6 +627,7 @@ export async function loadCycleEvidence(cycle: LabCycle, options: { actorId?: st
     previousBranchSales: previous?.branchSales ?? null,
     previousBranchSalesPartial: previous?.branchSalesPartial ?? false,
     previousInvoices: previous?.invoices ?? null,
+    earlierInvoices,
     cycle,
     doctorWeights: options.doctorWeights,
     teamEvaluations,

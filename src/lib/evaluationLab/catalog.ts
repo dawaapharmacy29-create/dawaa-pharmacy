@@ -367,17 +367,17 @@ const V71: Record<LabFamily, LabAxisDefinition[]> = {
   ],
 };
 
-// v8.0 (owner decision 2026-12-27): four items paid in EGP, 3000 at most (incentive3000.ts). The weight of each is
-// its share of the 3000. The average invoice leaves the score; lateness and violations stay payroll deductions.
+// v8.0 (owner decision 2026-12-27): five items paid in EGP, 3000 at most (incentive3000.ts). The weight of each is
+// its share of the 3000. Lateness and violations stay payroll deductions.
 const V80: Record<LabFamily, LabAxisDefinition[]> = {
   ...V71,
   doctor: [
-    { key: 'branch_target', label: 'مبيعات الفرع (لحد ١٬١٠٠ ج)', weight: 36.7 },
-    { key: 'conversation_quality', label: 'المحادثات (لحد ٧٠٠ ج)', weight: 23.3 },
-    { key: 'invoice_review', label: 'مراجعة الكاميرات (لحد ٧٠٠ ج)', weight: 23.3 },
-    { key: 'followup_requests', label: 'طلبات المتابعة (لحد ٥٠٠ ج)', weight: 16.7 },
+    { key: 'branch_target', label: 'مبيعات الفرع (لحد ١٬٠٠٠ ج)', weight: 33.4 },
+    { key: 'conversation_quality', label: 'المحادثات (لحد ٦٠٠ ج)', weight: 20 },
+    { key: 'invoice_review', label: 'مراجعة الكاميرات (لحد ٦٠٠ ج)', weight: 20 },
+    { key: 'followup_requests', label: 'طلبات المتابعة (لحد ٤٠٠ ج)', weight: 13.3 },
+    { key: 'avg_invoice_target', label: 'متوسط الفاتورة (لحد ٤٠٠ ج)', weight: 13.3 },
     { key: 'complete_requests', label: 'طلبات العملاء (للمعلومة)', weight: 0 },
-    { key: 'avg_invoice_target', label: 'متوسط الفاتورة (للمعلومة)', weight: 0 },
     { key: 'punctuality', label: 'المواعيد (للمعلومة — التأخير بيتخصم من المرتب)', weight: 0 },
     { key: 'invoices_per_day', label: 'عدد الفواتير في يوم الشغل (للمعلومة)', weight: 0 },
     { key: 'uniform_compliance', label: 'الزي والأذونات والتعليمات (للمعلومة — ليها جزاءات)', weight: 0 },

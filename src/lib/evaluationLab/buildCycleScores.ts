@@ -8,7 +8,7 @@ import { summarizeFulfillment, type FulfillmentResult } from './requestFulfillme
 import { branchKey, hourlyTargets, cairoHourKey, type HourlyInvoice, type HourlyOutput, type HourlyShift } from './hourlyTarget';
 import { personCompliance, type ComplianceResult, type ViolationCategory } from './complianceFactor';
 import { EARNED_RULES, attendanceCounts, credibleAverage, doctorTargetsFor, earnedDoctorAxes, earnedIncentive, hoursFactorFor, type EarnedIncentive } from './earnedIncentive';
-import { axesFrom3000, earnedFrom3000, incentive3000, incentive3000RulesFor, INCENTIVE_3000_MAX, OUTSIDE_INCENTIVE_3000_IDS } from './incentive3000';
+import { avgInvoiceAgainstHours, axesFrom3000, earnedFrom3000, incentive3000, incentive3000RulesFor, INCENTIVE_3000_MAX, OUTSIDE_INCENTIVE_3000_IDS } from './incentive3000';
 import { completeRequestCounts, type GroupRequest } from './groupRequests';
 import { branchStars, type BranchStar, type StarInput } from './branchStar';
 import {
@@ -36,6 +36,8 @@ export interface LabEvidence {
   cycle?: { start: string; endExclusive: string } | null;
   /** v6.6: the previous cycle's invoices (sales curve and the doctors' share of the branch). null when unreadable. */
   previousInvoices?: HourlyInvoice[] | null;
+  /** v8.0: the invoices of the cycle before the previous one (the average invoice is read against both). null when unreadable. */
+  earlierInvoices?: HourlyInvoice[] | null;
   /** Invoices on internal customer codes moved out of the cycle (shown, never scored). */
   excludedInternal?: { invoices: number; net: number };
   /** v6.6: weight of each doctor on a shared hour (1 when not set). */
@@ -716,7 +718,7 @@ function earnedAxesFor(
   return out;
 }
 
-/** v8.0: the incentive, the four paid axes and the total (share of the 3000 EGP) of one doctor. */
+/** v8.0: the incentive, the five paid axes and the total (share of the 3000 EGP) of one doctor. */
 function apply3000(evidence: LabEvidence, person: LabPersonScore, branchSalesPct: number | null, workedDays: number, absenceDays: number) {
   const branchOf = new Map(evidence.staff.map((row) => [row.id, row.branch]));
   const key = branchKey(person.branch);
@@ -726,6 +728,8 @@ function apply3000(evidence: LabEvidence, person: LabPersonScore, branchSalesPct
     if (axis?.status !== 'measured') return null;
     return axis.value;
   };
+  const own = evidence.invoices.filter((inv) => inv.staffId === person.staffId && inv.net > 0);
+  const enoughInvoices = own.length >= Math.max(10, Math.round(LAB_THRESHOLDS.minInvoicesForCoding * Math.min(1, evidence.cycleShare ?? 1)));
   const result = incentive3000({
     cycleShare: evidence.cycleShare ?? 1,
     branchSalesPct,
@@ -734,6 +738,9 @@ function apply3000(evidence: LabEvidence, person: LabPersonScore, branchSalesPct
     followups: followups && followups.filter((row) => row.staffId === person.staffId).reduce((sum, row) => sum + row.requests, 0),
     // Every follow-up posted in the branch's group counts for the branch, whoever posted it.
     branchFollowups: followups && followups.filter((row) => branchKey(row.branch ?? branchOf.get(row.staffId) ?? null) === key).reduce((sum, row) => sum + row.requests, 0),
+    avgInvoice: enoughInvoices && evidence.previousInvoices && evidence.earlierInvoices
+      ? avgInvoiceAgainstHours(own, [...evidence.previousInvoices, ...evidence.earlierInvoices]) : null,
+    avgInvoiceMissing: enoughInvoices ? undefined : 'لسه فواتيرك في الدورة قليلة',
     workedDays,
     leaveDays: evidence.attendance.filter((day) => day.staffId === person.staffId && !day.hasFirstIn && APPROVED_LEAVE.test(String(day.status || ''))).length,
   }, incentive3000RulesFor(evidence.cycle?.start));
