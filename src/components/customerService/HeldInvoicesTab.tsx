@@ -20,18 +20,19 @@ const n = new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 });
 const egp = (v: number) => `${n.format(v)} ج`;
 const MARKS = { no_note: 'يوم من غير ملحوظة', weak: 'ملحوظة ناقصة', overdue: 'ميعاد الملحوظة فات', late: 'معدّية ٥ أيام' } as const;
 
-export default function HeldInvoicesTab({ today }: { today: string }) {
+export default function HeldInvoicesTab({ today, restrictedBranch }: { today: string; restrictedBranch?: string | null }) {
   const [report, setReport] = useState<HeldReport | null>(null);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     try {
       setError('');
-      setReport(await loadHeldInvoices());
+      const data = await loadHeldInvoices();
+      setReport(restrictedBranch ? { ...data, rows: data.rows.filter((h) => h.branch === restrictedBranch) } : data);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, []);
+  }, [restrictedBranch]);
   useEffect(() => {
     void load();
   }, [load]);

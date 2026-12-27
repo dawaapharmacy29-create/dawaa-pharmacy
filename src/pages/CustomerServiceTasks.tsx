@@ -274,6 +274,7 @@ export default function CustomerServiceTasks() {
       : []),
   ];
   const pageTabs = csOnly && settings.can_manage ? leadTabs : allTabs;
+  const restrictedBranch = !settings.can_manage && isMember && (user?.branch === 'فرع الشامي' || user?.branch === 'فرع شكري') ? user.branch : null;
 
   return (
     <div className="space-y-4 p-4" dir="rtl">
@@ -346,12 +347,12 @@ export default function CustomerServiceTasks() {
         </Suspense>
       ) : tab === 'held' && !csOnly ? (
         <Suspense fallback={tabFallback}>
-          <HeldInvoicesTab today={today} />
+          <HeldInvoicesTab key={restrictedBranch ?? 'all'} today={today} restrictedBranch={restrictedBranch} />
         </Suspense>
       ) : tab === 'competition' ? (
         <CsCompetitionTab />
       ) : tab === 'files' ? (
-        <MorningFilesTab today={today} />
+        <MorningFilesTab key={restrictedBranch ?? 'all'} today={today} restrictedBranch={restrictedBranch} />
       ) : tab === 'purchases' ? (
         <MorningPurchasesTab
           key={`${reviewBranch}:${reviewDay}:${reviewSearch}`}
@@ -369,7 +370,7 @@ export default function CustomerServiceTasks() {
       ) : tab === 'returns' ? (
         <ReturnsFollowTab />
       ) : tab === 'groups' ? (
-        <GroupsTab />
+        <GroupsTab key={restrictedBranch ?? 'all'} restrictedBranch={restrictedBranch} />
       ) : tab === 'conversations' && checkPermission('view_reviews') ? (
         <CustomerConversationsTab />
       ) : tab === 'errors' && isTopManager ? (
@@ -398,6 +399,7 @@ export default function CustomerServiceTasks() {
           settings={settings}
           canReviewConversations={checkPermission('view_reviews')}
           csOnly={csOnly}
+          restrictedBranch={restrictedBranch}
         />
       )}
     </div>
@@ -434,11 +436,13 @@ function SheetTab({
   settings,
   canReviewConversations,
   csOnly,
+  restrictedBranch,
 }: {
   today: string;
   settings: TaskSettings;
   canReviewConversations: boolean;
   csOnly: boolean;
+  restrictedBranch?: string | null;
 }) {
   const members = settings.members.filter((m) => m.staff_account_id);
   // ملف العميل بيتفتح من اسمه في الجدول.
@@ -484,12 +488,13 @@ function SheetTab({
 
   const refresh = useCallback(async () => {
     try {
-      setTasks(await listTasks(today, all ? { all: true } : { staffAccountId: who }));
+      const data = await listTasks(today, all ? { all: true } : { staffAccountId: who });
+      setTasks(restrictedBranch ? data.filter((t) => t.branch === restrictedBranch) : data);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
       setTasks([]);
     }
-  }, [today, who, all]);
+  }, [today, who, all, restrictedBranch]);
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -564,7 +569,7 @@ function SheetTab({
     try {
       // The visible tasks can be older than invoices imported after the page opened.
       const fresh = await listTasks(today, all ? { all: true } : { staffAccountId: who });
-      const verified = await refreshTaskPurchasesForExport(fresh);
+      const verified = await refreshTaskPurchasesForExport(restrictedBranch ? fresh.filter((t) => t.branch === restrictedBranch) : fresh);
       const exportTasks = verified.filter(t => !isOutdatedInactivityTask(t, today));
       setTasks(verified);
       if (exportTasks.length < verified.length) toast.info(`استُبعد ${verified.length - exportTasks.length} من مهام الانقطاع القديمة: العملاء اشتروا بالفعل.`);
@@ -589,7 +594,7 @@ function SheetTab({
         exportTasks,
         today,
         whoName,
-        onboarding,
+        restrictedBranch ? onboarding.filter((t) => t.branch === restrictedBranch) : onboarding,
         context,
         progressLine
       );

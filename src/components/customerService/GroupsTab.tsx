@@ -123,7 +123,7 @@ function FilePick({
   );
 }
 
-export default function GroupsTab({ onTasksAdded }: { onTasksAdded?: () => void }) {
+export default function GroupsTab({ onTasksAdded, restrictedBranch }: { onTasksAdded?: () => void; restrictedBranch?: string | null }) {
   const doctors = useDoctors();
   const [section, setSection] = useState<'followups' | 'requests'>('followups');
   return (
@@ -143,9 +143,9 @@ export default function GroupsTab({ onTasksAdded }: { onTasksAdded?: () => void 
         </button>
       </div>
       {section === 'followups' ? (
-        <FollowupsSection doctors={doctors} onTasksAdded={onTasksAdded} />
+        <FollowupsSection doctors={doctors} restrictedBranch={restrictedBranch} onTasksAdded={onTasksAdded} />
       ) : (
-        <RequestsSection doctors={doctors} onTasksAdded={onTasksAdded} />
+        <RequestsSection doctors={doctors} restrictedBranch={restrictedBranch} onTasksAdded={onTasksAdded} />
       )}
     </div>
   );
@@ -155,15 +155,17 @@ export default function GroupsTab({ onTasksAdded }: { onTasksAdded?: () => void 
 export function GroupUpload({
   kind,
   onDone,
+  restrictedBranch,
 }: {
   kind: 'followups' | 'requests';
+  restrictedBranch?: string | null;
   onDone?: () => void;
 }) {
   const doctors = useDoctors();
   return kind === 'followups' ? (
-    <FollowupsSection doctors={doctors} uploadOnly onUploaded={onDone} />
+    <FollowupsSection doctors={doctors} restrictedBranch={restrictedBranch} uploadOnly onUploaded={onDone} />
   ) : (
-    <RequestsSection doctors={doctors} uploadOnly onUploaded={onDone} />
+    <RequestsSection doctors={doctors} restrictedBranch={restrictedBranch} uploadOnly onUploaded={onDone} />
   );
 }
 
@@ -194,16 +196,19 @@ async function onlyNew<T extends { fingerprint: string }>(
 
 function FollowupsSection({
   doctors,
+  restrictedBranch,
   onTasksAdded,
   uploadOnly,
   onUploaded,
 }: {
   doctors: GroupDoctor[] | null;
+  restrictedBranch?: string | null;
   onTasksAdded?: () => void;
   uploadOnly?: boolean;
   onUploaded?: () => void;
 }) {
   const today = cairoToday();
+  const branches = restrictedBranch ? [restrictedBranch] : BRANCHES;
   const [loaded, setLoaded] = useState<Loaded<FollowupCandidate> | null>(null);
   const [days, setDays] = useState(3);
   const [importCycle, setImportCycle] = useState('recent');
@@ -221,7 +226,7 @@ function FollowupsSection({
   const [reads, setReads] = useState<Record<string, FollowupUnderstanding>>({});
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<GroupFollowup[] | null>(null);
-  const [branchView, setBranchView] = useState('');
+  const [branchView, setBranchView] = useState(restrictedBranch ?? '');
   const [folderVersion, setFolderVersion] = useState(0);
 
   const loadSaved = useCallback(async () => {
@@ -255,6 +260,11 @@ function FollowupsSection({
     setBusy(true);
     try {
       const content = await readChatFile(file);
+      const detected = detectGroupBranch(file.name, content);
+      if (restrictedBranch && detected && detected !== restrictedBranch) {
+        toast.error('الجروب يخص فرع آخر. اختاري تصدير جروب فرعك.');
+        return;
+      }
       const all = followupCandidates(content, doctors);
       if (!all.length) throw new Error('empty');
       const inRange = all.filter((r) => {
@@ -272,7 +282,7 @@ function FollowupsSection({
         toast.success('كل رسائل الفترة المختارة موجودة في سجل المتابعات');
         return;
       }
-      const branch = detectGroupBranch(file.name, content) ?? '';
+      const branch = detected ?? restrictedBranch ?? '';
       const catalog = await loadCatalog().catch(() => null);
       setReads(
         Object.fromEntries(
@@ -332,7 +342,7 @@ function FollowupsSection({
   }
 
   async function save() {
-    if (!loaded?.branch) {
+    if (!loaded?.branch || (restrictedBranch && loaded.branch !== restrictedBranch)) {
       toast.error('اختاري الفرع');
       return;
     }
@@ -408,8 +418,8 @@ function FollowupsSection({
                 value={loaded.branch}
                 onChange={(e) => setLoaded({ ...loaded, branch: e.target.value })}
               >
-                <option value="">الفرع؟</option>
-                {BRANCHES.map((b) => (
+                {!restrictedBranch && <option value="">الفرع؟</option>}
+                {branches.map((b) => (
                   <option key={b}>{b}</option>
                 ))}
               </select>
@@ -567,8 +577,8 @@ function FollowupsSection({
               value={branchView}
               onChange={(e) => setBranchView(e.target.value)}
             >
-              <option value="">الفرعين</option>
-              {BRANCHES.map((b) => (
+              {!restrictedBranch && <option value="">الفرعين</option>}
+              {branches.map((b) => (
                 <option key={b}>{b}</option>
               ))}
             </select>
@@ -852,23 +862,26 @@ function RequestOutcomes({ from, to, branch }: { from: string; to: string; branc
 
 function RequestsSection({
   doctors,
+  restrictedBranch,
   onTasksAdded,
   uploadOnly,
   onUploaded,
 }: {
   doctors: GroupDoctor[] | null;
+  restrictedBranch?: string | null;
   onTasksAdded?: () => void;
   uploadOnly?: boolean;
   onUploaded?: () => void;
 }) {
   const today = cairoToday();
+  const branches = restrictedBranch ? [restrictedBranch] : BRANCHES;
   const [loaded, setLoaded] = useState<Loaded<RequestCandidate> | null>(null);
   const [period, setPeriod] = useState<'cycle' | 'two_cycles' | 'all'>('cycle');
   const [busy, setBusy] = useState(false);
 
   const [from, setFrom] = useState(addDays(today, -30));
   const [to, setTo] = useState(today);
-  const [branch, setBranch] = useState('');
+  const [branch, setBranch] = useState(restrictedBranch ?? '');
   const [status, setStatus] = useState('open');
   const [query, setQuery] = useState('');
   const [rows, setRows] = useState<GroupRequest[] | null>(null);
@@ -990,6 +1003,11 @@ function RequestsSection({
     setBusy(true);
     try {
       const content = await readChatFile(file);
+      const detected = detectGroupBranch(file.name, content);
+      if (restrictedBranch && detected && detected !== restrictedBranch) {
+        toast.error('الجروب يخص فرع آخر. اختاري تصدير جروب فرعك.');
+        return;
+      }
       const all = requestCandidates(content, doctors);
       if (!all.length) throw new Error('empty');
       const { rows, already } = await onlyNew('requests', all);
@@ -1001,7 +1019,7 @@ function RequestsSection({
       }
       setLoaded({
         fileName: file.name,
-        branch: detectGroupBranch(file.name, content) ?? '',
+        branch: detected ?? restrictedBranch ?? '',
         rows,
         already,
         keys,
@@ -1019,7 +1037,7 @@ function RequestsSection({
   );
 
   async function saveImport() {
-    if (!loaded?.branch || !inPeriod) {
+    if (!loaded?.branch || !inPeriod || (restrictedBranch && loaded.branch !== restrictedBranch)) {
       toast.error('اختاري الفرع');
       return;
     }
@@ -1146,8 +1164,8 @@ function RequestsSection({
                 value={loaded.branch}
                 onChange={(e) => setLoaded({ ...loaded, branch: e.target.value })}
               >
-                <option value="">الفرع؟</option>
-                {BRANCHES.map((b) => (
+                {!restrictedBranch && <option value="">الفرع؟</option>}
+                {branches.map((b) => (
                   <option key={b}>{b}</option>
                 ))}
               </select>
@@ -1236,6 +1254,7 @@ function RequestsSection({
           </button>
           {adding ? (
             <NewRequestForm
+              restrictedBranch={restrictedBranch}
               doctors={doctors}
               defaultBranch={branch}
               onSaved={() => {
@@ -1273,8 +1292,8 @@ function RequestsSection({
               value={branch}
               onChange={(e) => setBranch(e.target.value)}
             >
-              <option value="">الفرعين</option>
-              {BRANCHES.map((b) => (
+              {!restrictedBranch && <option value="">الفرعين</option>}
+              {branches.map((b) => (
                 <option key={b}>{b}</option>
               ))}
             </select>
@@ -1442,12 +1461,15 @@ function NewRequestForm({
   doctors,
   defaultBranch,
   onSaved,
+  restrictedBranch,
 }: {
   doctors: GroupDoctor[] | null;
   defaultBranch: string;
+  restrictedBranch?: string | null;
   onSaved: () => void;
 }) {
-  const [branch, setBranch] = useState(defaultBranch);
+  const [branch, setBranch] = useState(restrictedBranch ?? defaultBranch);
+  const branches = restrictedBranch ? [restrictedBranch] : BRANCHES;
   const [code, setCode] = useState('');
   const [phone, setPhone] = useState('');
   const [name, setName] = useState('');
@@ -1458,7 +1480,7 @@ function NewRequestForm({
   const missingQty = items.filter((i) => !i.qty).length;
 
   async function save() {
-    if (!branch) return toast.error('اختاري الفرع');
+    if (!branch || (restrictedBranch && branch !== restrictedBranch)) return toast.error('اختاري الفرع');
     if (!code.trim() && !phone.trim()) return toast.error('اكتبي كود العميل أو رقم موبايله');
     if (!items.length) return toast.error('ضيفي صنف واحد على الأقل');
     setBusy(true);
@@ -1485,8 +1507,8 @@ function NewRequestForm({
     <div className="mt-3 space-y-3 rounded-2xl border border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-soft)] p-3">
       <div className="grid gap-2 sm:grid-cols-4">
         <select className="input-field" value={branch} onChange={(e) => setBranch(e.target.value)}>
-          <option value="">الفرع؟</option>
-          {BRANCHES.map((b) => (
+          {!restrictedBranch && <option value="">الفرع؟</option>}
+          {branches.map((b) => (
             <option key={b}>{b}</option>
           ))}
         </select>
