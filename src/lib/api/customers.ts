@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { dayAwarePurchaseStatus } from '@/lib/customers/purchaseFrequency';
 import { normalizeCustomerSegment, normalizeCustomerStatus } from '@/lib/customerAnalyticsService';
 import { normalizeBranchName } from '@/lib/branch';
 import { getCustomerFullProfile, clearCustomerProfileCache } from '@/lib/customerProfileService';
@@ -766,20 +767,6 @@ export async function saveCustomerProfileNotes(
   return saved;
 }
 
-function customerIdentityClauses(customer: CustomerMetric) {
-  const code = String(customer.customer_code || '').trim();
-  const phone = String(customer.customer_phone || customer.phone || '').replace(/[^0-9٠-٩]/g, '');
-  const name = String(customer.customer_name || customer.name || '').trim();
-  if (code) return `customer_code.eq.${code}`;
-  return [
-    phone ? `customer_phone.eq.${phone}` : '',
-    phone ? `phone.eq.${phone}` : '',
-    name ? `customer_name.eq.${name}` : '',
-  ]
-    .filter(Boolean)
-    .join(',');
-}
-
 function purchaseFrequencyStatus(current: number, previous: number) {
   if (current === 0 && previous >= 2) return 'توقف عن الشراء';
   if (current * 2 <= previous && previous >= 2) return 'انخفض الشراء';
@@ -794,43 +781,6 @@ function purchaseFrequencyRecommendation(status: string) {
   if (status === 'انخفض الشراء') return 'راجع سبب انخفاض الأنشطة وراجع العروض المخصصة للعميل.';
   if (status === 'يحتاج متابعة') return 'اتصل بالعميل لتأكيد احتياجاته والتشجيع على الشراء القادم.';
   return 'استمر في دعم العميل وقدم خدمات واضحة للحفاظ على العلاقة.';
-}
-
-async function getCustomerPurchaseFrequencyPatch(
-  customer: CustomerMetric
-): Promise<PurchaseAnalysis | null> {
-  const clauses = customerIdentityClauses(customer);
-  if (!clauses) return null;
-  try {
-    const { data, error } = await supabase
-      .from('dawaa_customer_purchase_frequency_v2')
-      .select(
-        'purchase_count_current_month,purchase_count_previous_month,average_monthly_purchase_count,purchase_frequency_status'
-      )
-      .or(clauses)
-      .limit(1)
-      .maybeSingle();
-    if (error || !data) return null;
-    const current = toNumber(readFirst(data as Row, ['purchase_count_current_month'], 0));
-    const previous = toNumber(readFirst(data as Row, ['purchase_count_previous_month'], 0));
-    const average = toNumber(readFirst(data as Row, ['average_monthly_purchase_count'], 0));
-    const status = String(
-      readFirst(
-        data as Row,
-        ['purchase_frequency_status'],
-        purchaseFrequencyStatus(current, previous)
-      ) || purchaseFrequencyStatus(current, previous)
-    );
-    return {
-      purchaseCountCurrentMonth: current,
-      purchaseCountPreviousMonth: previous,
-      averageMonthlyPurchaseCount: average,
-      purchaseFrequencyStatus: status,
-      recommendation: purchaseFrequencyRecommendation(status),
-    };
-  } catch {
-    return null;
-  }
 }
 
 async function getCustomerActiveAlerts(customer: CustomerMetric): Promise<CustomerActiveAlert[]> {
@@ -963,7 +913,8 @@ async function getCustomerDetailsFastRpc(
       p_customer_code: customer.customer_code || null,
       p_customer_phone: customer.customer_phone || customer.phone || null,
       p_customer_name: customer.customer_name || customer.name || null,
-      p_invoice_limit: Math.min(Math.max(invoiceLimit || 20, 5), 50),
+      // Always read the function's maximum: the status below needs last month's invoices too.
+      p_invoice_limit: 50,
     });
     if (error || !data) return null;
     const payload = data as any;
@@ -979,14 +930,15 @@ async function getCustomerDetailsFastRpc(
       payload.previousMonthVisits ?? payload.previous_month_visits ?? 0
     );
     const avgMonthlyVisits = Number(payload.avgMonthlyVisits ?? payload.avg_monthly_visits ?? 0);
-    const frequencyStatus =
-      payload.purchaseFrequencyStatus ||
-      purchaseFrequencyStatus(currentMonthVisits, previousMonthVisits);
-    const frequencyRecommendation =
-      payload.purchaseFrequencyRecommendation || purchaseFrequencyRecommendation(frequencyStatus);
+    const frequencyStatus = dayAwarePurchaseStatus({
+      currentMonthCount: currentMonthVisits,
+      previousMonthCount: previousMonthVisits,
+      invoiceDates: invoices.map((invoice: { invoice_date?: string | null }) => invoice.invoice_date),
+    });
+    const frequencyRecommendation = purchaseFrequencyRecommendation(frequencyStatus);
 
     return {
-      invoices,
+      invoices: invoices.slice(0, Math.min(Math.max(invoiceLimit || 20, 5), 50)),
       followups,
       lastFollowup: followups[0] || null,
       topDoctor: payload.topDoctor || payload.top_doctor || null,
@@ -1034,19 +986,7 @@ export async function getCustomerDetails(
   if (!isSupabaseConfigured) throw new Error('إعدادات Supabase غير موجودة.');
 
   const fastDetails = await getCustomerDetailsFastRpc(customer, invoiceLimit);
-  if (fastDetails) {
-    const purchasePatch = await getCustomerPurchaseFrequencyPatch(customer);
-    if (!purchasePatch) return fastDetails;
-    return {
-      ...fastDetails,
-      currentMonthVisits: purchasePatch.purchaseCountCurrentMonth,
-      previousMonthVisits: purchasePatch.purchaseCountPreviousMonth,
-      avgMonthlyVisits: purchasePatch.averageMonthlyPurchaseCount,
-      purchaseFrequencyStatus: purchasePatch.purchaseFrequencyStatus,
-      purchaseFrequencyRecommendation: purchasePatch.recommendation,
-      purchaseAnalysis: purchasePatch,
-    };
-  }
+  if (fastDetails) return fastDetails;
 
   const fullProfile = await getCustomerFullProfile({
     customer_code: customer.customer_code,
@@ -1056,9 +996,8 @@ export async function getCustomerDetails(
     customer_name: customer.customer_name || customer.name,
   });
 
-  const [purchasePatch, activeAlerts, cashback, welcomeStatus, invoiceClassifications] =
+  const [activeAlerts, cashback, welcomeStatus, invoiceClassifications] =
     await Promise.all([
-      getCustomerPurchaseFrequencyPatch(customer),
       getCustomerActiveAlerts(customer),
       getCustomerCashbackSummary(customer),
       getCustomerWelcomeStatus(customer),
@@ -1081,7 +1020,7 @@ export async function getCustomerDetails(
       )
     : 0;
   const derivedStatus = purchaseFrequencyStatus(currentMonthVisits, previousMonthVisits);
-  const derivedAnalysis: PurchaseAnalysis = {
+  const analysis: PurchaseAnalysis = {
     purchaseCountCurrentMonth: currentMonthVisits,
     purchaseCountPreviousMonth: previousMonthVisits,
     averageMonthlyPurchaseCount: avgMonthlyVisits,
@@ -1101,7 +1040,6 @@ export async function getCustomerDetails(
     [...doctorTotals.entries()].sort(
       (a, b) => b[1].total - a[1].total || b[1].count - a[1].count
     )[0]?.[0] || null;
-  const analysis = purchasePatch || derivedAnalysis;
 
   return {
     invoices: limitedInvoices,
