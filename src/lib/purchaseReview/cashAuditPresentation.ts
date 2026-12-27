@@ -268,9 +268,15 @@ export function branchBrief(branch: Branch, month: string, rows: ReviewRow[] = [
   };
 }
 
-type ReviewRow = ReturnType<typeof describeAuditDay>;
+type ReviewRow = ReturnType<typeof describeAuditDay> & {
+  review?: {
+    resolved: boolean;
+    decision?: { title: string; amount: number | null; action: string };
+  };
+};
 /** Use one comparison per headline. A receipt without a handover is never the size of a loss. */
 export function reviewBrief(row: ReviewRow) {
+  if (row.review?.decision) return row.review.decision;
   const { day: d } = row;
   if (!d.covered)
     return {
@@ -339,9 +345,9 @@ export function byHeadlineAmount(a: ReviewRow, b: ReviewRow) {
     b.day.date.localeCompare(a.day.date)
   );
 }
-export function priorityDays(rows: ReviewRow[]) {
+export function priorityDays<T extends ReviewRow>(rows: T[]) {
   return rows
-    .filter((r) => r.status !== 'matched' && r.day.covered)
+    .filter((r) => !r.review?.resolved && r.status !== 'matched' && r.day.covered)
     .sort(byHeadlineAmount)
     .slice(0, 3);
 }
