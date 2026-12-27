@@ -199,6 +199,20 @@ describe('conversation evaluation foundation 9B', () => {
     if (name) expect(item?.reason).toContain(name);
   });
 
+  it.each([
+    ['صيدليات دواء ترحب بكم 💚\nمع حضرتك د تجريبي اقدر اساعد حضرتك ازاي 💊🥼؟', 'official_full', 10],
+    ['صيدليات دواء ترحب بكم 💊🥼\nمع حضرتك د  تجريبيه أساعد حضرتك ازاي ؟\nخدمات التوصيل متاحه على مدار 24 ساعة ✨', 'official_full', 10],
+    ['صيدليات دواء ترحب بكم 💚\nمع حضرتك د تجريبي', 'close_with_name', 8],
+    ['تمام ان شاء الله', 'direct_reply', 2],
+  ])('scores the Shami branch greeting like the Shokry one: %s', (text, option, points) => {
+    const messages = [
+      { id: 'c1', role: 'customer' as const, sender: 'Customer', at: '2026-12-22T08:42:50.000Z', text: 'سعره كام', meaningful: true },
+      { id: 's1', role: 'staff' as const, sender: 'You', at: '2026-12-22T08:43:01.000Z', text, meaningful: true },
+    ];
+    const result = analyzeConversationEvaluationFoundation(viewWith(messages));
+    expect(result.items.find((item) => item.key === 'greeting')).toMatchObject({ selectedOption: option, pointsEarned: points });
+  });
+
   it('never turns the customer greeting into a pharmacy greeting', () => {
     const messages = [
       { id: 'c1', role: 'customer' as const, sender: 'Customer', at: '2026-09-28T09:00:00.000Z', text: 'السلام عليكم', meaningful: true },

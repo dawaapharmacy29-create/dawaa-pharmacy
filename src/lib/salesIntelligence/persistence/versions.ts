@@ -139,7 +139,9 @@
 // The title must stand alone and the greeting phrase must follow. No proof or payroll rule changes.
 // v64: the «ذكر اسم الدكتور» criterion reads that same name-first greeting, so a doctor who
 // introduces himself as «د وليد مع حضرتك» is no longer scored as never giving his name.
-export const PIPELINE_VERSION = 'sales-intelligence-v64-doctor-name-criterion-name-first';
+// v65: the Shami branch greeting («صيدليات دواء ترحب بكم … مع حضرتك د …») is a greeting, so it is
+// no longer scored as a direct reply with no greeting. No proof, credit or payroll rule changes.
+export const PIPELINE_VERSION = 'sales-intelligence-v65-shami-branch-greeting';
 
 export const ENGINE_VERSIONS = {
   caseSegmentation: 'case-segmentation-v15-caption-priced-offer-continuity',
