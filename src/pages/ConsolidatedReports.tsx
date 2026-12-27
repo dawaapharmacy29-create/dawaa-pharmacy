@@ -334,9 +334,11 @@ export default function ConsolidatedReports({
               {scope === 'shokry' ? 'تقارير شكري' : 'التقارير المجمعة'}
             </h1>
             <p className="dawaa-caption mt-2">
-              {scope === 'shokry'
-                ? 'خزنة شكري القوتلي بس، من الملخص إلى تفاصيل كل حركة.'
-                : 'صورة مالية واحدة للخزن الثلاثة، من الملخص إلى تفاصيل كل حركة.'}
+              {tab === 'audit'
+                ? 'رقابة يومية على المبيعات والتسليم والتوريد.'
+                : scope === 'shokry'
+                  ? 'خزنة شكري القوتلي بس، من الملخص إلى تفاصيل كل حركة.'
+                  : 'صورة مالية واحدة للخزن الثلاثة، من الملخص إلى تفاصيل كل حركة.'}
             </p>
           </div>
         </div>
@@ -346,29 +348,31 @@ export default function ConsolidatedReports({
           </span>
           <span className="treasury-badge">تزامن تلقائي الساعة ٢ الضهر و٢ بالليل</span>
         </div>
-        <div className="flex flex-wrap gap-2 mt-4">
-          <button className="treasury-button" disabled={loading} onClick={() => void load(month)}>
-            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-            تحديث العرض
-          </button>
-          <button
-            className="treasury-button"
-            disabled={exporting || loading}
-            onClick={() => void exportRows()}
-          >
-            <Download size={16} />
-            {exporting ? 'جارٍ التصدير' : 'تصدير Excel'}
-          </button>
-          <a
-            className="treasury-button"
-            href="https://dawaabill.lovable.app/accountant"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <ExternalLink size={16} />
-            فتح دواء بيلز
-          </a>
-        </div>
+        {tab !== 'audit' && (
+          <div className="flex flex-wrap gap-2 mt-4">
+            <button className="treasury-button" disabled={loading} onClick={() => void load(month)}>
+              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+              تحديث العرض
+            </button>
+            <button
+              className="treasury-button"
+              disabled={exporting || loading}
+              onClick={() => void exportRows()}
+            >
+              <Download size={16} />
+              {exporting ? 'جارٍ التصدير' : 'تصدير Excel'}
+            </button>
+            <a
+              className="treasury-button"
+              href="https://dawaabill.lovable.app/accountant"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <ExternalLink size={16} />
+              فتح دواء بيلز
+            </a>
+          </div>
+        )}
       </header>
       {error && (
         <div role="alert" className="dawaa-alert dawaa-alert--danger flex justify-between gap-3">
@@ -386,136 +390,144 @@ export default function ConsolidatedReports({
             : 'فاتت مزامنة من المزامنات المجدولة (٢ الضهر و٢ بالليل).'}
         </div>
       )}
-      <section className="grid md:grid-cols-4 gap-3" aria-label="أرصدة الخزن الحالية">
-        <Panel className="p-5 treasury-total">
-          <p className="dawaa-caption font-bold text-sm">إجمالي الأرصدة الحالية</p>
-          <p
-            className={`text-3xl font-black mt-3 ${signedClass(vaults.reduce((s, v) => s + Number(v.balance), 0))}`}
-          >
-            {money(vaults.reduce((s, v) => s + Number(v.balance), 0))}
-          </p>
-          <p className="dawaa-caption text-xs mt-3">لكل الفترات · يشمل الأرصدة السالبة</p>
-        </Panel>
-        {vaults.map((v) => (
-          <button
-            type="button"
-            key={v.code}
-            className={`treasury-vault ${vault === v.code ? 'is-selected' : ''}`}
-            onClick={() => {
-              setVault(vault === v.code ? ALL : v.code);
-              reset();
-            }}
-            aria-pressed={vault === v.code}
-          >
-            <span className="flex items-center gap-2 font-bold">
-              <Wallet size={18} />
-              {v.name}
-            </span>
-            <span className={`block text-2xl font-black mt-3 ${signedClass(Number(v.balance))}`}>
-              {money(v.balance)}
-            </span>
-            <span className="block dawaa-caption text-xs mt-3">
-              رصيد البداية {money(v.opening_balance)} · {v.opening_date || 'بدون تاريخ افتتاح'}
-            </span>
-            <span className="block dawaa-caption text-xs mt-1">آخر حركة {v.last_date || '—'}</span>
-          </button>
-        ))}
-      </section>
-      <Panel className="p-4 space-y-4">
-        <div className="grid md:grid-cols-3 gap-3">
-          <label className="text-sm font-bold space-y-2">
-            <span className="block">الخزنة</span>
-            <select
-              className="dawaa-input w-full"
-              value={vault}
-              onChange={(e) => {
-                setVault(e.target.value);
-                reset();
-              }}
-            >
-              <option value={ALL}>كل الخزن</option>
-              {vaults.map((v) => (
-                <option key={v.code} value={v.code}>
-                  {v.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-sm font-bold space-y-2">
-            <span className="block">شهر التقرير</span>
-            <select
-              className="dawaa-input w-full"
-              disabled={loading}
-              value={report.month}
-              onChange={(e) => {
-                reset();
-                setMonth(e.target.value);
-              }}
-            >
-              {[...new Set([report.month, ...report.months])]
-                .sort()
-                .reverse()
-                .map((m) => (
-                  <option key={m} value={m}>
-                    {monthLabel(m)}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <div className="flex items-end gap-2">
-            <button
-              className="treasury-button"
-              disabled={loading}
-              onClick={() => {
-                reset();
-                setMonth(report.today.slice(0, 7));
-              }}
-            >
-              الشهر الحالي
-            </button>
-            <button
-              className="treasury-button"
-              disabled={loading}
-              onClick={() => {
-                const [y, m] = report.month.split('-').map(Number);
-                reset();
-                setMonth(new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7));
-              }}
-            >
-              الشهر السابق
-            </button>
-          </div>
-        </div>
-        <p className="dawaa-caption text-xs">
-          التقارير حسب الشهر الميلادي كما في دواء بيلز. الأرصدة الحالية أعلاه تشمل كل الحركات منذ
-          رصيد البداية.
-        </p>
-      </Panel>
-      <div className="grid md:grid-cols-3 gap-3">
-        {chosenVaults.map((v) => (
-          <Panel key={v.code} className="p-4 text-sm">
-            <b>
-              {v.name} · {monthLabel(report.month)}
-            </b>
-            <div className="flex justify-between mt-3">
-              <span className="dawaa-caption">رصيد بداية الشهر</span>
-              <strong>{money(v.period_opening)}</strong>
-            </div>
-            <div className="flex justify-between mt-2">
-              <span className="dawaa-caption">وارد / صادر الشهر</span>
-              <strong>
-                {money(v.period_incoming)} / {money(v.period_outgoing)}
-              </strong>
-            </div>
-            {v.source_details?.source_closing_date && (
-              <p className="dawaa-caption text-xs mt-3">
-                آخر رصيد بملف المصدر: {money(v.source_details.source_closing_balance)} ·{' '}
-                {v.source_details.source_closing_date}
+      {tab !== 'audit' && (
+        <>
+          <section className="grid md:grid-cols-4 gap-3" aria-label="أرصدة الخزن الحالية">
+            <Panel className="p-5 treasury-total">
+              <p className="dawaa-caption font-bold text-sm">إجمالي الأرصدة الحالية</p>
+              <p
+                className={`text-3xl font-black mt-3 ${signedClass(vaults.reduce((s, v) => s + Number(v.balance), 0))}`}
+              >
+                {money(vaults.reduce((s, v) => s + Number(v.balance), 0))}
               </p>
-            )}
+              <p className="dawaa-caption text-xs mt-3">لكل الفترات · يشمل الأرصدة السالبة</p>
+            </Panel>
+            {vaults.map((v) => (
+              <button
+                type="button"
+                key={v.code}
+                className={`treasury-vault ${vault === v.code ? 'is-selected' : ''}`}
+                onClick={() => {
+                  setVault(vault === v.code ? ALL : v.code);
+                  reset();
+                }}
+                aria-pressed={vault === v.code}
+              >
+                <span className="flex items-center gap-2 font-bold">
+                  <Wallet size={18} />
+                  {v.name}
+                </span>
+                <span
+                  className={`block text-2xl font-black mt-3 ${signedClass(Number(v.balance))}`}
+                >
+                  {money(v.balance)}
+                </span>
+                <span className="block dawaa-caption text-xs mt-3">
+                  رصيد البداية {money(v.opening_balance)} · {v.opening_date || 'بدون تاريخ افتتاح'}
+                </span>
+                <span className="block dawaa-caption text-xs mt-1">
+                  آخر حركة {v.last_date || '—'}
+                </span>
+              </button>
+            ))}
+          </section>
+          <Panel className="p-4 space-y-4">
+            <div className="grid md:grid-cols-3 gap-3">
+              <label className="text-sm font-bold space-y-2">
+                <span className="block">الخزنة</span>
+                <select
+                  className="dawaa-input w-full"
+                  value={vault}
+                  onChange={(e) => {
+                    setVault(e.target.value);
+                    reset();
+                  }}
+                >
+                  <option value={ALL}>كل الخزن</option>
+                  {vaults.map((v) => (
+                    <option key={v.code} value={v.code}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-sm font-bold space-y-2">
+                <span className="block">شهر التقرير</span>
+                <select
+                  className="dawaa-input w-full"
+                  disabled={loading}
+                  value={report.month}
+                  onChange={(e) => {
+                    reset();
+                    setMonth(e.target.value);
+                  }}
+                >
+                  {[...new Set([report.month, ...report.months])]
+                    .sort()
+                    .reverse()
+                    .map((m) => (
+                      <option key={m} value={m}>
+                        {monthLabel(m)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <div className="flex items-end gap-2">
+                <button
+                  className="treasury-button"
+                  disabled={loading}
+                  onClick={() => {
+                    reset();
+                    setMonth(report.today.slice(0, 7));
+                  }}
+                >
+                  الشهر الحالي
+                </button>
+                <button
+                  className="treasury-button"
+                  disabled={loading}
+                  onClick={() => {
+                    const [y, m] = report.month.split('-').map(Number);
+                    reset();
+                    setMonth(new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7));
+                  }}
+                >
+                  الشهر السابق
+                </button>
+              </div>
+            </div>
+            <p className="dawaa-caption text-xs">
+              التقارير حسب الشهر الميلادي كما في دواء بيلز. الأرصدة الحالية أعلاه تشمل كل الحركات
+              منذ رصيد البداية.
+            </p>
           </Panel>
-        ))}
-      </div>
+          <div className="grid md:grid-cols-3 gap-3">
+            {chosenVaults.map((v) => (
+              <Panel key={v.code} className="p-4 text-sm">
+                <b>
+                  {v.name} · {monthLabel(report.month)}
+                </b>
+                <div className="flex justify-between mt-3">
+                  <span className="dawaa-caption">رصيد بداية الشهر</span>
+                  <strong>{money(v.period_opening)}</strong>
+                </div>
+                <div className="flex justify-between mt-2">
+                  <span className="dawaa-caption">وارد / صادر الشهر</span>
+                  <strong>
+                    {money(v.period_incoming)} / {money(v.period_outgoing)}
+                  </strong>
+                </div>
+                {v.source_details?.source_closing_date && (
+                  <p className="dawaa-caption text-xs mt-3">
+                    آخر رصيد بملف المصدر: {money(v.source_details.source_closing_balance)} ·{' '}
+                    {v.source_details.source_closing_date}
+                  </p>
+                )}
+              </Panel>
+            ))}
+          </div>
+        </>
+      )}
       <nav className="flex gap-2 overflow-x-auto" aria-label="أقسام التقرير">
         {[
           ['overview', 'نظرة عامة والتصنيفات'],
@@ -548,7 +560,7 @@ export default function ConsolidatedReports({
           <DailyCashAudit
             key={String(user?.id) + String(checkPermission('view_analytics'))}
             report={report}
-            vaults={chosenVaults.map((v) => v.code)}
+            vaults={vaults.map((v) => v.code)}
             salesAllowed={checkPermission('view_analytics')}
             inspect={setDetail}
           />
