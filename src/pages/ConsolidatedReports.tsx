@@ -60,6 +60,7 @@ import { canSeeAllBranches } from '@/lib/core/permissionSystem';
 import { lazy, Suspense } from 'react';
 import './ConsolidatedReports.css';
 
+const DailyCashAudit = lazy(() => import('@/components/dashboard/DailyCashAudit'));
 const SupplierReconciliation = lazy(() => import('@/components/dashboard/SupplierReconciliation'));
 
 const ALL = 'all',
@@ -105,11 +106,13 @@ export default function ConsolidatedReports({
   const [tab, setTab] = useState(() =>
       txRef
         ? 'ledger'
-        : canReconcile && params.get('tab') === 'suppliers'
-          ? 'suppliers'
-          : scope !== 'shokry' && params.get('tab') === 'shifts'
-            ? 'shifts'
-            : 'overview'
+        : canReconcile && params.get('tab') === 'audit'
+          ? 'audit'
+          : canReconcile && params.get('tab') === 'suppliers'
+            ? 'suppliers'
+            : scope !== 'shokry' && params.get('tab') === 'shifts'
+              ? 'shifts'
+              : 'overview'
     ),
     [direction, setDirection] = useState(''),
     [category, setCategory] = useState('');
@@ -520,7 +523,12 @@ export default function ConsolidatedReports({
           ['history', 'مقارنة ٦ أشهر'],
           ['collections', 'تسوية التحصيلات'],
           ['shifts', 'مقارنة تسليم الشيفتات'],
-          ...(canReconcile ? [['suppliers', 'التوريدات وسداد الموردين']] : []),
+          ...(canReconcile
+            ? [
+                ['audit', 'المطابقة المالية اليومية'],
+                ['suppliers', 'التوريدات وسداد الموردين'],
+              ]
+            : []),
         ]
           .filter(([id]) => scope !== 'shokry' || (id !== 'collections' && id !== 'shifts'))
           .map(([id, label]) => (
@@ -535,6 +543,17 @@ export default function ConsolidatedReports({
             </button>
           ))}
       </nav>
+      {tab === 'audit' && canReconcile && !loading && !error && (
+        <Suspense fallback={<p role="status">جارٍ التحميل…</p>}>
+          <DailyCashAudit
+            key={String(user?.id) + String(checkPermission('view_analytics'))}
+            report={report}
+            vaults={chosenVaults.map((v) => v.code)}
+            salesAllowed={checkPermission('view_analytics')}
+            inspect={setDetail}
+          />
+        </Suspense>
+      )}
       {tab === 'suppliers' && canReconcile && !loading && !error && (
         <Suspense fallback={<p role="status">جارٍ التحميل…</p>}>
           <SupplierReconciliation
@@ -556,21 +575,25 @@ export default function ConsolidatedReports({
           vaultName={name}
         />
       )}
-      {tab !== 'suppliers' && tab !== 'history' && tab !== 'collections' && tab !== 'shifts' && (
-        <>
-          <div className="grid sm:grid-cols-4 gap-3">
-            <MiniBox label="وارد الفترة المعروضة" value={money(totals.incoming)} tone="green" />
-            <MiniBox label="صادر الفترة المعروضة" value={money(totals.outgoing)} tone="amber" />
-            <MiniBox label="صافي الحركة" value={money(totals.incoming - totals.outgoing)} />
-            <MiniBox label="عدد الحركات" value={String(rows.length)} />
-          </div>
-          {chosenVaults.some((v) => v.period_opening === null) && (
-            <p className="dawaa-caption text-xs">
-              الفترة السابقة لتاريخ افتتاح الخزنة غير مكتملة؛ لا يُفترض لها رصيد بداية.
-            </p>
-          )}
-        </>
-      )}
+      {tab !== 'audit' &&
+        tab !== 'suppliers' &&
+        tab !== 'history' &&
+        tab !== 'collections' &&
+        tab !== 'shifts' && (
+          <>
+            <div className="grid sm:grid-cols-4 gap-3">
+              <MiniBox label="وارد الفترة المعروضة" value={money(totals.incoming)} tone="green" />
+              <MiniBox label="صادر الفترة المعروضة" value={money(totals.outgoing)} tone="amber" />
+              <MiniBox label="صافي الحركة" value={money(totals.incoming - totals.outgoing)} />
+              <MiniBox label="عدد الحركات" value={String(rows.length)} />
+            </div>
+            {chosenVaults.some((v) => v.period_opening === null) && (
+              <p className="dawaa-caption text-xs">
+                الفترة السابقة لتاريخ افتتاح الخزنة غير مكتملة؛ لا يُفترض لها رصيد بداية.
+              </p>
+            )}
+          </>
+        )}
       {tab === 'overview' && (
         <>
           <Panel className="p-5">
