@@ -275,6 +275,56 @@ describe('plain-language review queue', () => {
     });
   });
 
+  it('only ranks actual payouts while preserving the original gross statement', () => {
+    const b = make(
+      [
+        cash('cash', 240),
+        tx('vendor', when, 45, 'shokry', { direction: 'out', classification: 'شركات' }),
+        tx('pair', when, 999, 'shokry', {
+          direction: 'out',
+          classification: 'أخرى',
+          is_offset_pair: true,
+        }),
+        tx('advance', when, 27, 'shokry', {
+          direction: 'out',
+          category_name: 'سلف',
+          classification: 'مصروفات',
+        }),
+        tx('cost', when, 34, 'shokry', {
+          direction: 'out',
+          category_name: 'كهرباء',
+          classification: 'مصروفات',
+        }),
+      ],
+      0,
+      complete(),
+      when
+    );
+    const summary = branchBrief(b, '2026-09');
+    expect(summary.flow.spending).toEqual([
+      { name: 'الموردين', amount: 4500 },
+      { name: 'مصاريف وصادر آخر', amount: 3400 },
+      { name: 'السلف', amount: 2700 },
+    ]);
+    expect(summary.paid).toBe(110500);
+    expect(summary.gap).toBe(0);
+  });
+  it('explains the largest channel in the same direction without adding it to the daily total', () => {
+    const b = make([cash('cash', 235)], 50);
+    expect(reviewBrief(describeAuditDay(b.days[0], b))).toMatchObject({
+      amount: 5500,
+      driver: { name: 'فيزا', amount: 5000 },
+    });
+    const reverse = make([cash('cash', 300)], 50);
+    expect(reviewBrief(describeAuditDay(reverse.days[0], reverse))).toMatchObject({
+      amount: 1000,
+      driver: { name: 'كاش', amount: 6000 },
+    });
+    const incomplete = make([cash('cash', 200)], 50, complete(50).slice(1));
+    expect(reviewBrief(describeAuditDay(incomplete.days[0], incomplete))).not.toHaveProperty(
+      'driver'
+    );
+  });
   it('keeps paid money separate from the handover difference and excludes uncovered dates', () => {
     const b = make(
       [

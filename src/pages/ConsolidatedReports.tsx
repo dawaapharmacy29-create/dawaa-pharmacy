@@ -323,7 +323,7 @@ export default function ConsolidatedReports({
     <div className="treasury-report space-y-5" dir="rtl" aria-busy={loading}>
       {tab === 'audit' ? (
         <header className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="dawaa-title text-xl sm:text-2xl">المطابقة المالية اليومية</h1>
+          <h1 className="dawaa-title text-xl sm:text-2xl">متابعة فلوس الفروع</h1>
           <button type="button" className="treasury-button" onClick={() => setTab('overview')}>
             باقي التقارير
           </button>
