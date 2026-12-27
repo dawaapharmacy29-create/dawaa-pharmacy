@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ExternalLink, GitCompareArrows, Loader2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
@@ -62,18 +62,26 @@ export default function ShiftLedgerComparisonPanel({
   const [day, setDay] = useState('');
   const [open, setOpen] = useState<string | null>(null);
 
+  const request = useRef(0);
   const load = useCallback(async () => {
+    const id = ++request.current;
     setShifts(null);
     setError('');
     try {
-      setShifts(await loadMonthHandovers(month));
+      const next = await loadMonthHandovers(month);
+      if (id === request.current) setShifts(next);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'تعذّر تحميل تسليم الشيفتات');
+      if (id === request.current)
+        setError(e instanceof Error ? e.message : 'تعذّر تحميل تسليم الشيفتات');
     }
   }, [month]);
   useEffect(() => {
     setDay('');
     void load();
+    const requests = request;
+    return () => {
+      ++requests.current;
+    };
   }, [load]);
 
   // A string key keeps the memo stable: the page passes a new vaults array on every render.
@@ -116,9 +124,10 @@ export default function ShiftLedgerComparisonPanel({
           </Link>
         </div>
         <p className="dawaa-caption text-xs">
-          الكاش اللي الشيفتات سلّمته قدام «مبيعات» الخزنة، وفودافون كاش وإنستا والفيزا قدام «تحصيل
-          الكتروني». الكاش بيتورّد للخزنة على دفعات، فاليوم ممكن يبقى فيه فرق؛ «الفرق المتراكم» هو
-          اللي اتسلّم من الشيفتات ولسه ما وصلش الخزنة من أول الشهر (بالسالب: الخزنة استلمت أكتر).
+          بنفس يوم التشغيل في التسليمات، بنقارن الكاش المسلّم أو المتوقع بعد مصروفات الدرج لو مفيش
+          رقم مسجّل وكل التحويلات بما فيها «أخرى». وارد نقدي بوصف «فيزا» ضمن الإلكتروني للمراجعة.
+          الفرق الموجب يعني إن التسليمات أعلى والسالب إن الخزنة أعلى. فرق التوقيت وارد، والمطابقة
+          النهائية محتاجة إيصال. الإجماليات للشهر حتى اليوم.
           {vaults.includes('other') ? ' خزنة باقي الفروع مش داخلة في المقارنة.' : ''}
         </p>
         <div className="flex flex-wrap items-end gap-3">
@@ -153,12 +162,12 @@ export default function ShiftLedgerComparisonPanel({
         <MiniBox label="كاش الشيفتات" value={money(totals.shiftCash)} tone="green" />
         <MiniBox label="مبيعات الخزنة" value={money(totals.ledgerCash)} />
         <MiniBox
-          label="كاش لسه ما وصلش الخزنة"
+          label="فرق الكاش المتراكم"
           value={money(last?.cashRunning ?? 0)}
           tone={Math.abs(last?.cashRunning ?? 0) > 1 ? 'amber' : 'green'}
         />
         <MiniBox
-          label="تحويلات لسه ما وصلتش الخزنة"
+          label="فرق التحويلات المتراكم"
           value={money(last?.electronicRunning ?? 0)}
           tone={Math.abs(last?.electronicRunning ?? 0) > 1 ? 'amber' : 'green'}
         />
@@ -171,7 +180,7 @@ export default function ShiftLedgerComparisonPanel({
               <tr>
                 <th rowSpan={2}>اليوم</th>
                 <th colSpan={4}>الكاش</th>
-                <th colSpan={4}>فودافون كاش · إنستا · فيزا</th>
+                <th colSpan={4}>فودافون كاش · إنستا · فيزا · أخرى</th>
               </tr>
               <tr>
                 <th>الشيفتات</th>
@@ -228,6 +237,9 @@ export default function ShiftLedgerComparisonPanel({
                               <div key={s.id} className="treasury-shift">
                                 <b>
                                   {s.branch.replace('فرع ', '')} · {s.shift_type}
+                                  {s.source_date &&
+                                    s.source_date !== s.shift_date &&
+                                    ` · مسجل ${dayLabel(s.source_date)}`}
                                 </b>
                                 <span className="dawaa-caption text-xs">
                                   {s.submitted_by || 'بدون اسم'}

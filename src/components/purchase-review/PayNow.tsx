@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Panel } from '@/components/dashboard/DashboardPrimitives';
-import { DUE_SOON_DAYS, type CashPlan, type PayItem } from '@/lib/purchaseReview/ledger';
+import {
+  DUE_SOON_DAYS,
+  type CashPlan,
+  type PayItem,
+  type TreasuryItem,
+} from '@/lib/purchaseReview/ledger';
 import { count, dayLabel, money, shortBranch, weekdayLabel } from './shared';
 
 // «المطلوب دفعه»: three numbers and who to pay this week, one row per supplier (both branches together).
@@ -11,7 +16,10 @@ const SMALL = 5000;
 
 export default function PayNow({
   plan,
-  items,
+  items: urgent,
+  flexible,
+  pending,
+  onReview,
   treasury,
   treasuryError,
   today,
@@ -19,14 +27,19 @@ export default function PayNow({
 }: {
   plan: CashPlan;
   items: PayItem[];
+  flexible: PayItem[];
+  pending: TreasuryItem[];
+  onReview: () => void;
   treasury: number | null;
   treasuryError: string | null;
   today: string;
   onOpenSupplier: (code: string) => void;
 }) {
   const [showSmall, setShowSmall] = useState(false);
-  const need = items.reduce((s, i) => s + i.urgent, 0);
-  const canWait = items.reduce((s, i) => s + i.amount - i.urgent, 0);
+  const [later, setLater] = useState(false);
+  const items = later ? flexible : urgent;
+  const need = urgent.reduce((s, i) => s + i.urgent, 0);
+  const canWait = flexible.reduce((s, i) => s + i.amount, 0);
   const small = items.filter((i) => i.amount < SMALL);
   const shown = showSmall ? items : items.filter((i) => i.amount >= SMALL);
   const gap = treasury == null ? null : treasury - need;
@@ -34,14 +47,17 @@ export default function PayNow({
   return (
     <div className="space-y-4">
       <div className="grid gap-2 sm:grid-cols-3">
-        <Big label="في الخزنة دلوقتي" note={treasuryError ?? 'من التقارير المجمعة'}>
+        <Big
+          label="رصيد شكري والشامي الدفتري"
+          note={treasuryError ?? 'من التقارير المجمعة، راجع المتاح فعليًا'}
+        >
           {treasury == null ? '—' : money(treasury)}
         </Big>
         <Big
           label={`مطلوب تدفعه لحد ${count(DUE_SOON_DAYS)} أيام`}
           note={[
             plan.overdue > 0.5 ? `منه ${money(plan.overdue)} متأخر` : 'مفيش متأخر',
-            canWait > 0.5 ? `و${money(canWait)} ميعاده مفتوح وممكن يستنى` : '',
+            `وينتهي موعد ${money(need - plan.overdue)} خلال الأسبوع`,
           ]
             .filter(Boolean)
             .join(' · ')}
@@ -50,16 +66,52 @@ export default function PayNow({
           {money(need)}
         </Big>
         <Big
-          label={gap == null ? 'الفرق' : gap >= 0 ? 'هيفضل معاك' : 'ناقصك'}
+          label={
+            gap == null
+              ? 'الفرق الدفتري'
+              : gap >= 0
+                ? 'فائض دفتري بعد المطلوب'
+                : 'فجوة دفترية بعد المطلوب'
+          }
           tone={gap == null ? undefined : gap >= 0 ? 'success' : 'danger'}
         >
           {gap == null ? '—' : money(Math.abs(gap))}
         </Big>
       </div>
 
+      {pending.length > 0 && (
+        <Panel className="p-4">
+          <p className="font-bold">
+            صادر غير مربوط من بداية المتابعة · {money(pending.reduce((n, t) => n + t.total, 0))}
+          </p>
+          <p>خُصم من الخزنة بالفعل. راجع المستفيد قبل تكرار الدفع. ربط البند بيشمل كل حركاته.</p>
+          <button className="dawaa-tab text-sm" onClick={onReview}>
+            مراجعة البنود المعلقة
+          </button>
+        </Panel>
+      )}
       <Panel className="p-4">
+        <div className="mb-3 flex flex-wrap gap-2">
+          {[false, true].map((x) => (
+            <button
+              type="button"
+              key={String(x)}
+              aria-pressed={later === x}
+              className={`dawaa-tab text-sm ${later === x ? 'is-active' : ''}`}
+              onClick={() => {
+                setLater(x);
+                setShowSmall(false);
+              }}
+            >
+              {x ? 'مهلة أطول، خارج المطلوب' : 'متأخر أو آخر موعده خلال أسبوع'} ·{' '}
+              {money(x ? canWait : need)}
+            </button>
+          ))}
+        </div>
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="dawaa-title text-lg">ادفع لمين الأسبوع ده</h2>
+          <h2 className="dawaa-title text-lg">
+            {later ? 'متاح دفعه وممكن يستنى' : 'المطلوب خلال الأسبوع'}
+          </h2>
           <p className="dawaa-caption text-xs font-bold">اضغط على المورد تشوف فواتيره ودفعاته</p>
         </div>
         {items.length ? (
@@ -84,6 +136,21 @@ export default function PayNow({
                         .join(' · ')}
                       {i.running ? ` · لسه بيتجمع لحد ${dayLabel(i.runningTo ?? today)}` : ''}
                     </span>
+                    {pending
+                      .filter((t) => t.suggestion?.code === i.code)
+                      .map((t) =>
+                        i.branches.map((b) =>
+                          t.branches[b.branch] ? (
+                            <span
+                              key={t.category + b.branch}
+                              className="block text-xs font-black text-[var(--dawaa-status-danger-text)]"
+                            >
+                              راجع قبل الدفع · {shortBranch(b.branch)} · {t.category} ·{' '}
+                              {money(t.branches[b.branch]!)} معلق، تشابه اسم فقط
+                            </span>
+                          ) : null
+                        )
+                      )}
                     {i.credits.length ? (
                       <span className="block text-[11px] font-black text-[var(--dawaa-status-success-text)]">
                         {i.credits
@@ -136,7 +203,9 @@ export default function PayNow({
             ) : null}
           </ul>
         ) : (
-          <p className="dawaa-caption text-sm font-bold">مفيش حاجة مستحقة الأسبوع ده ✓</p>
+          <p className="dawaa-caption text-sm font-bold">
+            {later ? 'لا توجد مبالغ بمهلة أطول' : 'لا توجد مبالغ مستحقة الأسبوع ده'}
+          </p>
         )}
         <p className="dawaa-caption mt-3 text-xs font-bold">
           علينا كله {money(plan.owed)}

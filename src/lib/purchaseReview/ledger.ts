@@ -131,7 +131,9 @@ export function treasuryPayments(data: PurchaseReviewData): SupplierPayment[] {
   const links = new Map((data.links ?? []).map((l) => [l.category, l]));
   const out: SupplierPayment[] = [];
   for (const t of data.treasury ?? []) {
-    const code = links.get(t.category)?.supplier_code;
+    const link = links.get(t.category);
+    if (link?.ignored) continue;
+    const code = link?.supplier_code;
     if (!code) continue;
     out.push({
       id: `treasury:${t.id}`,
@@ -235,6 +237,8 @@ export function billOf(day: string, monthStartDay: number) {
 export type BillState = 'open' | 'waiting' | 'due_soon' | 'overdue' | 'paid';
 
 export interface SupplierBill {
+  /** Inferred from the existing oldest-first rule, never proof of a supplier allocation. */
+  settlements?: { payment: SupplierPayment; amount: number }[];
   supplier_code: string;
   branch: PurchaseBranch;
   from: string;
@@ -288,6 +292,7 @@ export function supplierBalances(data: PurchaseReviewData): SupplierBalance[] {
     bills: Map<string, SupplierBill>;
     paid: number;
     treasury: number;
+    payments: SupplierPayment[];
     /** Pre-tracking payments after this day pay the bills we track (they are advances). */
     advanceFrom?: string;
   };
@@ -296,7 +301,7 @@ export function supplierBalances(data: PurchaseReviewData): SupplierBalance[] {
   const get = (code: string, branch: PurchaseBranch) => {
     const key = keyOf(code, branch);
     let a = acc.get(key);
-    if (!a) acc.set(key, (a = { bills: new Map(), paid: 0, treasury: 0 }));
+    if (!a) acc.set(key, (a = { bills: new Map(), paid: 0, treasury: 0, payments: [] }));
     return a;
   };
 
@@ -350,6 +355,7 @@ export function supplierBalances(data: PurchaseReviewData): SupplierBalance[] {
     if (p.amount > 0 && p.paid_on < since && !(a.advanceFrom && p.paid_on > a.advanceFrom))
       continue;
     a.paid += p.amount;
+    a.payments.push(p);
     if (p.source === 'treasury') a.treasury += p.amount;
   }
 
@@ -359,10 +365,30 @@ export function supplierBalances(data: PurchaseReviewData): SupplierBalance[] {
     const t = terms.get(code) ?? null;
     const bills = [...a.bills.values()].sort((x, y) => x.from.localeCompare(y.from));
     if (!bills.length && Math.abs(a.paid) < 0.5) continue;
+    // Preserve the existing totals. Opening debt consumes payments before the first tracked bill.
+    let opening = -a.payments.reduce((sum, p) => sum + Math.min(0, p.amount), 0);
+    let cursor = 0,
+      available = 0;
     let left = a.paid;
     for (const b of bills) {
       b.paid = Math.max(0, Math.min(b.amount, left));
       left -= b.paid;
+      b.settlements = [];
+      let need = b.paid;
+      while (need > 1e-6) {
+        if (available < 1e-6) {
+          if (cursor === a.payments.length) break;
+          available = Math.max(0, a.payments[cursor++].amount);
+          const applied = Math.min(opening, available);
+          opening -= applied;
+          available -= applied;
+          if (available < 1e-6) continue;
+        }
+        const amount = Math.min(available, need);
+        b.settlements.push({ payment: a.payments[cursor - 1], amount });
+        available -= amount;
+        need -= amount;
+      }
       b.remaining = b.amount - b.paid;
       // A bill falling due within a week counts as due soon even while it is still running.
       b.state =
@@ -424,7 +450,15 @@ export function monthSummary(data: PurchaseReviewData, range: { from: string; to
   const stores = new Map<string, StoreMonth>();
   const bySupplier = new Map<
     string,
-    { code: string; branch: PurchaseBranch; credit: number; cash: number; invoices: number }
+    {
+      code: string;
+      branch: PurchaseBranch;
+      credit: number;
+      cash: number;
+      invoices: number;
+      first: string;
+      last: string;
+    }
   >();
   const byDay = new Map<string, number>();
   for (const line of data.lines) {
@@ -454,8 +488,18 @@ export function monthSummary(data: PurchaseReviewData, range: { from: string; to
     if (!sup)
       bySupplier.set(
         k,
-        (sup = { code: line.supplier_code, branch: line.branch, credit: 0, cash: 0, invoices: 0 })
+        (sup = {
+          code: line.supplier_code,
+          branch: line.branch,
+          credit: 0,
+          cash: 0,
+          invoices: 0,
+          first: line.day,
+          last: line.day,
+        })
       );
+    if (line.day < sup.first) sup.first = line.day;
+    if (line.day > sup.last) sup.last = line.day;
     sup[line.payment] += line.net;
     sup.invoices += line.invoices;
   }
@@ -584,11 +628,17 @@ export interface PayItem {
 }
 
 /** Who to pay this week: one row per supplier, overdue first (biggest first), then by due date. */
-export function payList(balances: SupplierBalance[], today: string): PayItem[] {
+export function payList(
+  balances: SupplierBalance[],
+  today: string,
+  window: 'all' | 'urgent' | 'flexible' = 'all'
+): PayItem[] {
   const out = new Map<string, PayItem>();
   for (const s of balances) {
     for (const b of s.bills) {
       if (b.remaining <= 0.5 || (b.state !== 'overdue' && b.state !== 'due_soon')) continue;
+      const urgent = b.state === 'overdue' || daysBetween(today, b.last) <= DUE_SOON_DAYS;
+      if (window !== 'all' && urgent !== (window === 'urgent')) continue;
       let i = out.get(s.code);
       if (!i)
         out.set(
@@ -610,8 +660,7 @@ export function payList(balances: SupplierBalance[], today: string): PayItem[] {
           })
         );
       i.amount += b.remaining;
-      if (b.state === 'overdue' || daysBetween(today, b.last) <= DUE_SOON_DAYS)
-        i.urgent += b.remaining;
+      if (urgent) i.urgent += b.remaining;
       i.overdue ||= b.state === 'overdue';
       if (b.due < i.due) i.due = b.due;
       if (b.last < i.last) i.last = b.last;

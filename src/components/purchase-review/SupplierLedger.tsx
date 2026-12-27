@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useAuth } from '@/hooks/useAuth';
+import { canAccessAccountRoute, canSeeAllBranches } from '@/lib/core/permissionSystem';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Loader2, Trash2 } from 'lucide-react';
 import { Panel } from '@/components/dashboard/DashboardPrimitives';
 import {
@@ -70,6 +73,10 @@ export default function SupplierLedger({
   onOpen: (code: string | null) => void;
   onChanged: () => Promise<void>;
 }) {
+  const selected = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (openCode) selected.current?.scrollIntoView({ block: 'start' });
+  }, [openCode]);
   const [filter, setFilter] = useState<Filter>('owed');
   const rows = supplierRows(balances);
   const q = query.trim();
@@ -112,12 +119,17 @@ export default function SupplierLedger({
         ) : null}
       </div>
 
+      {openCode && !key && !rows.some((x) => x.code === openCode) && (
+        <p role="status">
+          مافيش دورة آجل أو رصيد متابَع للمورد ده. راجع فواتيره النقدية في مشتريات الشهر.
+        </p>
+      )}
       <ul className="space-y-1.5">
         {shown.map((r) => {
           const isOpen = openCode === r.code;
           const st = status(r);
           return (
-            <li key={r.code}>
+            <li key={r.code} ref={isOpen ? selected : undefined} className="scroll-mt-24">
               <button
                 type="button"
                 onClick={() => onOpen(isOpen ? null : r.code)}
@@ -196,6 +208,21 @@ export default function SupplierLedger({
   );
 }
 
+function TreasuryLink({ payment: p }: { payment: SupplierPayment }) {
+  return (
+    <Link
+      className="underline"
+      to={
+        '/consolidated-reports?month=' +
+        p.paid_on.slice(0, 7) +
+        '&movement=' +
+        encodeURIComponent(p.id.slice('treasury:'.length))
+      }
+    >
+      افتح قيد الخزنة
+    </Link>
+  );
+}
 function SupplierDetails({
   balance,
   payments,
@@ -209,12 +236,24 @@ function SupplierDetails({
   trackFrom: string | null;
   onChanged: () => Promise<void>;
 }) {
+  const request = useRef(0);
+  const { user, checkPermission } = useAuth();
+  const canReport =
+    checkPermission('view_dashboard') &&
+    canAccessAccountRoute('/consolidated-reports', user?.id) &&
+    canSeeAllBranches(user?.role);
+  const [params] = useSearchParams();
+  const focus =
+    canReport && params.get('supplier') === balance.code && params.get('movement')
+      ? 'treasury:' + params.get('movement')
+      : null;
   const [bill, setBill] = useState<string | null>(null);
   const [invoices, setInvoices] = useState<ReviewInvoice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const openBill = async (from: string, to: string) => {
     if (bill === from) {
+      ++request.current;
       setBill(null);
       return;
     }
@@ -223,20 +262,18 @@ function SupplierDetails({
     await loadBill(from, to);
   };
   const loadBill = async (from: string, to: string) => {
+    const id = ++request.current;
     try {
-      setInvoices(
-        (
-          await listReviewInvoices({
-            from,
-            to,
-            supplier_code: balance.code,
-            branch: balance.branch,
-          })
-        ).filter((i) => i.payment === 'credit')
-      );
       setError(null);
+      const next = await listReviewInvoices({
+        from,
+        to,
+        supplier_code: balance.code,
+        branch: balance.branch,
+      });
+      if (id === request.current) setInvoices(next.filter((i) => i.payment === 'credit'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذّر التحميل');
+      if (id === request.current) setError(err instanceof Error ? err.message : 'تعذّر التحميل');
     }
   };
   const afterInvoiceChange = async () => {
@@ -261,6 +298,9 @@ function SupplierDetails({
                 >
                   <span>
                     {dayLabel(b.from)} ← {dayLabel(b.to)} · {count(b.invoices)} فاتورة
+                    {focus && b.settlements?.some((x) => x.payment.id === focus) && (
+                      <span className="dawaa-badge dawaa-badge--info">من القيد المختار</span>
+                    )}
                     {b.partial ? (
                       <span className="dawaa-caption"> · أول الشهر قبل أول ملف اترفع</span>
                     ) : null}
@@ -283,6 +323,24 @@ function SupplierDetails({
               </div>
               {bill === b.from ? (
                 <div className="px-2 py-1.5 text-[11px] font-bold">
+                  {!!b.settlements?.length && (
+                    <div className="space-y-1 pb-2">
+                      <p>توزيع تقديري بالأقدم في نفس الفرع. كشف المورد يؤكد الفواتير المسددة.</p>
+                      {b.settlements.map(({ payment: p, amount }) => (
+                        <p key={p.id}>
+                          {p.paid_on} · {money(amount)} من أصل {money(p.amount)} ·{' '}
+                          {p.paid_on <= b.last ? 'في الموعد' : 'بعد المهلة'} ·{' '}
+                          {p.source === 'treasury' && canReport ? (
+                            <TreasuryLink payment={p} />
+                          ) : p.source === 'treasury' ? (
+                            'من الخزنة'
+                          ) : (
+                            'خارج الخزنة'
+                          )}
+                        </p>
+                      ))}
+                    </div>
+                  )}
                   {error ? (
                     <p className="text-[var(--dawaa-status-danger-text)]">{error}</p>
                   ) : !invoices ? (
@@ -306,6 +364,8 @@ function SupplierDetails({
       </div>
       <div className="space-y-3">
         <Payments
+          canReport={canReport}
+          focus={focus}
           balance={balance}
           payments={payments}
           today={today}
@@ -319,12 +379,16 @@ function SupplierDetails({
 }
 
 function Payments({
+  canReport,
+  focus,
   balance,
   payments,
   today,
   trackFrom,
   onChanged,
 }: {
+  canReport: boolean;
+  focus: string | null;
   balance: SupplierBalance;
   payments: SupplierPayment[];
   today: string;
@@ -390,7 +454,7 @@ function Payments({
       {shownPayments.length ? (
         <ul className="mb-2 max-h-48 space-y-1 overflow-y-auto text-[11px] font-bold">
           {shownPayments.map((p) => (
-            <li key={p.id} className="flex items-center justify-between gap-2">
+            <li key={p.id} className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 truncate">
                 {dayLabel(p.paid_on)} ·{' '}
                 {p.amount < 0
@@ -403,6 +467,10 @@ function Payments({
               </span>
               <span className="flex shrink-0 items-center gap-1 tabular-nums">
                 {money(Math.abs(p.amount))}
+                {p.source === 'treasury' && canReport && <TreasuryLink payment={p} />}
+                {focus === p.id && (
+                  <span className="dawaa-badge dawaa-badge--info">القيد المختار</span>
+                )}
                 {p.source !== 'treasury' ? (
                   <button
                     type="button"

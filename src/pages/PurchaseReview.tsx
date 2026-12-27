@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useAuth } from '@/hooks/useAuth';
+import { canAccessAccountRoute, canSeeAllBranches } from '@/lib/core/permissionSystem';
+import { VAULT_BRANCH } from '@/lib/shiftLedgerComparison';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Loader2, RefreshCw, Search, Upload } from 'lucide-react';
 import { EmptyState, Panel } from '@/components/dashboard/DashboardPrimitives';
 import MonthPurchases from '@/components/purchase-review/MonthPurchases';
@@ -8,7 +11,7 @@ import PayNow from '@/components/purchase-review/PayNow';
 import PurchaseSearch from '@/components/purchase-review/PurchaseSearch';
 import SupplierLedger from '@/components/purchase-review/SupplierLedger';
 import { count, dayLabel, money, shortBranch } from '@/components/purchase-review/shared';
-import { loadAccountantReport } from '@/lib/accountantReport';
+import { accountantSyncStale, loadAccountantReport } from '@/lib/accountantReport';
 import { importPurchaseReport, loadPurchaseReview, readEPlusFile } from '@/lib/purchaseReview/api';
 import { fillSupplierCodes } from '@/lib/purchaseReview/ePlusReport';
 import {
@@ -31,13 +34,21 @@ type Tab = 'pay' | 'suppliers' | 'month' | 'review';
 type UploadLine = { file: string; ok: boolean; text: string };
 
 export default function PurchaseReview() {
+  const [params] = useSearchParams();
+  const { user, checkPermission } = useAuth();
+  const canReport =
+    checkPermission('view_dashboard') &&
+    canAccessAccountRoute('/consolidated-reports', user?.id) &&
+    canSeeAllBranches(user?.role);
   const [data, setData] = useState<PurchaseReviewData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadFrom, setLoadFrom] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('pay');
+  const [tab, setTab] = useState<Tab>(
+    params.get('supplier') ? 'suppliers' : params.get('tab') === 'review' ? 'review' : 'pay'
+  );
   const [query, setQuery] = useState('');
-  const [openCode, setOpenCode] = useState<string | null>(null);
+  const [openCode, setOpenCode] = useState<string | null>(params.get('supplier'));
   const [dismissed, setDismissed] = useState<Set<string>>(readDismissed);
   const [treasury, setTreasury] = useState<number | null>(null);
   const [treasuryError, setTreasuryError] = useState<string | null>(null);
@@ -45,34 +56,55 @@ export default function PurchaseReview() {
   const [uploadLog, setUploadLog] = useState<UploadLine[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
 
+  const request = useRef(0);
   const load = useCallback(async () => {
+    const id = ++request.current;
+    setTreasury(null);
+    setTreasuryError(null);
+    if (canReport)
+      void loadAccountantReport(null)
+        .then((report) => {
+          if (id !== request.current) return;
+          const vaults = report.vaults.filter((v) => VAULT_BRANCH[v.code]);
+          if (
+            new Set(vaults.map((v) => v.code)).size !== 2 ||
+            vaults.some((v) => v.balance == null || !Number.isFinite(Number(v.balance))) ||
+            report.last_error ||
+            accountantSyncStale(report.synced_at)
+          )
+            throw new Error('راجع مزامنة الخزنتين');
+          setTreasury(vaults.reduce((n, v) => n + Number(v.balance), 0));
+        })
+        .catch((err) => {
+          if (id === request.current)
+            setTreasuryError(err instanceof Error ? err.message : 'الخزنة مش متاحة');
+        });
     setLoading(true);
     try {
-      setData(await loadPurchaseReview(loadFrom));
+      const next = await loadPurchaseReview(loadFrom);
+      if (id !== request.current) return;
+      setData(next);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذّر التحميل');
+      if (id === request.current) setError(err instanceof Error ? err.message : 'تعذّر التحميل');
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
-  }, [loadFrom]);
+  }, [loadFrom, canReport]);
 
   useEffect(() => {
     void load();
+    const requests = request;
+    return () => {
+      ++requests.current;
+    };
   }, [load]);
-
-  useEffect(() => {
-    loadAccountantReport(null)
-      .then((report) =>
-        setTreasury(report.vaults.reduce((s, v) => s + (Number(v.balance) || 0), 0))
-      )
-      .catch((err) => setTreasuryError(err instanceof Error ? err.message : 'الخزنة مش متاحة'));
-  }, []);
 
   const today = data?.today || new Date().toISOString().slice(0, 10);
   const balances = useMemo(() => (data ? supplierBalances(data) : []), [data]);
   const plan = useMemo(() => cashPlan(balances, today), [balances, today]);
-  const pay = useMemo(() => payList(balances, today), [balances, today]);
+  const pay = useMemo(() => payList(balances, today, 'urgent'), [balances, today]);
+  const flexible = useMemo(() => payList(balances, today, 'flexible'), [balances, today]);
   const issues = useMemo(() => reviewIssues(balances, today), [balances, today]);
   const payments = useMemo(() => (data ? allPayments(data) : []), [data]);
   const links = useMemo(() => (data ? treasuryItems(data) : []), [data]);
@@ -152,6 +184,11 @@ export default function PurchaseReview() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {canReport && (
+              <Link className="dawaa-tab text-xs" to="/consolidated-reports?tab=suppliers">
+                التوريدات وسداد الموردين
+              </Link>
+            )}
             <Link
               to="/purchase-problems"
               className="dawaa-badge dawaa-badge--warning gap-1 rounded-xl px-3 py-2 text-sm font-black"
@@ -244,8 +281,11 @@ export default function PurchaseReview() {
         <PayNow
           plan={plan}
           items={pay}
-          treasury={treasury}
-          treasuryError={treasuryError}
+          flexible={flexible}
+          pending={links.filter((x) => !x.link)}
+          onReview={() => setTab('review')}
+          treasury={canReport ? treasury : null}
+          treasuryError={canReport ? treasuryError : 'قراءة الخزنة غير متاحة'}
           today={today}
           onOpenSupplier={openSupplier}
         />
@@ -273,7 +313,12 @@ export default function PurchaseReview() {
           <PurchaseSearch query={query} onChanged={load} />
         </div>
       ) : tab === 'month' ? (
-        <MonthPurchases data={data} today={today} onNeedFrom={needFrom} />
+        <MonthPurchases
+          data={data}
+          today={today}
+          onNeedFrom={needFrom}
+          onOpenSupplier={openSupplier}
+        />
       ) : (
         <NeedsReview
           issues={issues}

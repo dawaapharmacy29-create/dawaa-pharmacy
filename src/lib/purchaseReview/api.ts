@@ -60,6 +60,22 @@ export async function loadPurchaseReview(from: string | null = null): Promise<Pu
   const { data, error } = await supabase.rpc('get_purchase_review_v1', { p_from: from });
   if (error) fail(error, 'تعذّر تحميل المشتريات');
   const d = (data ?? {}) as Partial<PurchaseReviewData>;
+  if (
+    !d.today ||
+    !d.from ||
+    !Array.isArray(d.lines) ||
+    !Array.isArray(d.suppliers) ||
+    !Array.isArray(d.payments) ||
+    !Array.isArray(d.treasury) ||
+    !Array.isArray(d.links) ||
+    !Array.isArray(d.uploads)
+  )
+    throw new Error('بيانات المشتريات والربط غير مكتملة. حدّث القراءة قبل الاعتماد.');
+  if (
+    d.treasury.some((t) => !t.id || t.amount == null || !Number.isFinite(Number(t.amount))) ||
+    new Set(d.treasury.map((t) => t.id)).size !== d.treasury.length
+  )
+    throw new Error('قيود الخزنة ناقصة أو مكررة. راجع المصدر.');
   return {
     today: String(d.today ?? ''),
     from: String(d.from ?? ''),
@@ -111,8 +127,8 @@ export async function readEPlusFile(file: File): Promise<ParsedReport> {
     raw: true,
     defval: '',
   });
-  const grouped = rows.some((row) =>
-    String(row[0]).trim() === 'المستخدم' && String(row[9]).trim() === 'مسلسل'
+  const grouped = rows.some(
+    (row) => String(row[0]).trim() === 'المستخدم' && String(row[9]).trim() === 'مسلسل'
   );
   rows.forEach((row, index) => {
     // Keep formatting for IDs and amounts. Only dates need Excel's underlying number.
@@ -278,7 +294,7 @@ export async function listReviewInvoices(params: {
     p_supplier_code: params.supplier_code ?? null,
     p_branch: params.branch ?? null,
   });
-  if (error) fail(error, 'تعذّر تحميل الفواتير');
+  if (error || !Array.isArray(data)) fail(error, 'تعذّر تحميل الفواتير');
   return invoiceRows(data);
 }
 
