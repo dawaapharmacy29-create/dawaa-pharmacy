@@ -1,4 +1,7 @@
 import { supabase } from '@/lib/supabase';
+import { readHandovers } from './shiftHandoverCoverage';
+import { shiftMoney, addDays, type HandoverMoneySource } from './shiftHandoverLedger';
+import type { PurchaseBranch } from './purchaseReview/ePlusReport';
 import type { AccountantTransaction } from '@/lib/accountantReport';
 
 // «مقارنة تسليم الشيفتات» in «التقارير المجمعة»: what the shifts handed over (shift_handovers, DawaaWael)
@@ -6,7 +9,7 @@ import type { AccountantTransaction } from '@/lib/accountantReport';
 // can differ while the running difference (handed over but not yet in the vault) still closes to zero.
 
 /** Ledger vault → shift handover branch. «خزنة باقي الفروع» has no handovers in this app. */
-export const VAULT_BRANCH: Record<string, string> = {
+export const VAULT_BRANCH: Record<string, PurchaseBranch> = {
   shamy: 'فرع الشامي',
   shokry: 'فرع شكري',
 };
@@ -14,7 +17,10 @@ export const ELECTRONIC_CATEGORIES = ['فودافون كاش', 'انستا', 'ف
 /** Differences up to a pound are rounding, not a mismatch. */
 export const MISMATCH_TOLERANCE = 1;
 
-export interface HandoverShift {
+export interface HandoverShift extends Partial<HandoverMoneySource> {
+  recorded_at?: string | null;
+  source_date?: string;
+  source_type?: string;
   id: string;
   branch: string;
   shift_type: string;
@@ -48,12 +54,32 @@ const num = (value: unknown) => {
   return Number.isFinite(x) ? x : 0;
 };
 /** The cash the accountant receives from a shift (as the shift handover page counts it). */
-export const handedCash = (s: HandoverShift) => num(s.cash_handover ?? s.cash_sales);
-export const handedElectronic = (s: HandoverShift) =>
-  num(s.vodafone_sales) + num(s.insta_sales) + num(s.visa_sales);
-const isElectronic = (t: AccountantTransaction) =>
-  t.classification === 'تحصيل الكتروني' &&
-  (ELECTRONIC_CATEGORIES as readonly string[]).includes(t.category_name ?? '');
+export const handoverAmounts = (s: HandoverShift) =>
+  shiftMoney({ ...s, total_sales: s.total_sales ?? null });
+export const handedCash = (s: HandoverShift) =>
+  s.cash_handover == null ? handoverAmounts(s).toAccountant : num(s.cash_handover);
+export const handedElectronic = (s: HandoverShift) => handoverAmounts(s).transfers;
+
+/** Explicitly distinguish a Visa description from a confirmed settlement. */
+export function receiptKind(t: AccountantTransaction) {
+  if (t.direction !== 'in') return null;
+  const label = t.category_name?.trim() ?? '';
+  if (
+    t.classification === 'تحصيل الكتروني' &&
+    (ELECTRONIC_CATEGORIES as readonly string[]).includes(label)
+  )
+    return 'electronic';
+  if (t.classification !== 'مبيعات') return null;
+  if (label === 'وارد نقدي' && t.description?.trim() === 'فيزا') return 'visaNote';
+  return label === 'مبيعات' || label === 'وارد نقدي' ? 'cash' : null;
+}
+
+/** Resolve both month boundaries with the same closing-time rules as the handover page. */
+export function operatingMonth(rows: HandoverShift[], month: string) {
+  return readHandovers(
+    rows.filter((r) => !r.is_archived).map((r) => ({ ...r, recorded_at: r.recorded_at ?? null }))
+  ).filter((r) => r.shift_date.startsWith(month + '-'));
+}
 
 /** One row per day of the month (up to `lastDay`) for the vaults chosen; each vault maps to its branch. */
 export function compareShiftsWithLedger(
@@ -63,7 +89,7 @@ export function compareShiftsWithLedger(
   month: string,
   lastDay: string
 ): ComparisonDay[] {
-  const branches = new Set(vaults.map((v) => VAULT_BRANCH[v]).filter(Boolean));
+  const branches = new Set<string>(vaults.map((v) => VAULT_BRANCH[v]).filter(Boolean));
   const chosen = new Set(vaults.filter((v) => VAULT_BRANCH[v]));
   const days = new Map<string, ComparisonDay>();
   const dayOf = (date: string) => {
@@ -92,7 +118,13 @@ export function compareShiftsWithLedger(
     dayOf(day);
   }
   for (const s of shifts) {
-    if (s.is_archived || !branches.has(s.branch) || !s.shift_date.startsWith(month)) continue;
+    if (
+      s.shift_date > end ||
+      s.is_archived ||
+      !branches.has(s.branch) ||
+      !s.shift_date.startsWith(month)
+    )
+      continue;
     const d = dayOf(s.shift_date);
     d.shifts.push(s);
     d.shiftCash += handedCash(s);
@@ -100,8 +132,10 @@ export function compareShiftsWithLedger(
   }
   for (const t of transactions) {
     if (t.direction !== 'in' || !chosen.has(t.vault_code) || !t.date.startsWith(month)) continue;
-    if (t.classification === 'مبيعات') dayOf(t.date).ledgerCash += num(t.amount);
-    else if (isElectronic(t)) dayOf(t.date).ledgerElectronic += num(t.amount);
+    if (t.date > end) continue;
+    const kind = receiptKind(t);
+    if (kind === 'cash') dayOf(t.date).ledgerCash += num(t.amount);
+    else if (kind) dayOf(t.date).ledgerElectronic += num(t.amount);
   }
   let cash = 0,
     electronic = 0;
@@ -159,18 +193,18 @@ export async function loadMonthHandovers(month: string): Promise<HandoverShift[]
     const { data, error } = await supabase
       .from('shift_handovers')
       .select(
-        'id, branch, shift_type, shift_date, submitted_by, cash_sales, cash_handover, visa_sales, insta_sales, vodafone_sales, is_archived'
+        'id, branch, shift_type, shift_date, recorded_at, submitted_by, total_sales, total_expenses, expenses, other_sales, cash_sales, cash_handover, visa_sales, insta_sales, vodafone_sales, is_archived'
       )
-      .gte('shift_date', `${month}-01`)
-      .lte('shift_date', last)
+      .gte('shift_date', addDays(`${month}-01`, -1))
+      .lte('shift_date', addDays(last, 1))
       .in('branch', Object.values(VAULT_BRANCH))
       .order('shift_date')
       .order('id')
       .range(offset, offset + PAGE - 1);
-    if (error) throw new Error('تعذّر تحميل تسليم الشيفتات');
+    if (error || !Array.isArray(data)) throw new Error('تعذّر تحميل تسليم الشيفتات');
     const page = (data || []) as HandoverShift[];
     all.push(...page);
     if (page.length < PAGE) break;
   }
-  return all;
+  return operatingMonth(all, month);
 }

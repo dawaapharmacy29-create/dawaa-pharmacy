@@ -55,7 +55,12 @@ import {
 import CollectionSettlementPanel from '@/components/dashboard/CollectionSettlementPanel';
 import ShiftLedgerComparisonPanel from '@/components/dashboard/ShiftLedgerComparisonPanel';
 import { useSearchParams } from 'react-router-dom';
+import { useAuth } from '@/hooks/useAuth';
+import { canSeeAllBranches } from '@/lib/core/permissionSystem';
+import { lazy, Suspense } from 'react';
 import './ConsolidatedReports.css';
+
+const SupplierReconciliation = lazy(() => import('@/components/dashboard/SupplierReconciliation'));
 
 const ALL = 'all',
   PAGE_SIZE = 50;
@@ -86,22 +91,41 @@ const groupIcons: Record<string, LucideIcon> = {
 export default function ConsolidatedReports({
   scope = 'all',
 }: { scope?: AccountantReportScope } = {}) {
+  const { user, checkPermission } = useAuth();
+  const canReconcile =
+    scope === 'all' && checkPermission('view_purchases') && canSeeAllBranches(user?.role);
+  const [params] = useSearchParams();
+  const linkedMonth = params.get('month') ?? '';
+  const txRef =
+    scope === 'all' && /^\d{4}-(0[1-9]|1[0-2])$/.test(linkedMonth) ? params.get('movement') : null;
   const [report, setReport] = useState<AccountantReport | null>(null);
-  const [month, setMonth] = useState<string | null>(null),
+  const [month, setMonth] = useState<string | null>(txRef ? linkedMonth : null),
     [vault, setVault] = useState(ALL);
   // ?tab=shifts opens the shift handover comparison (linked from «تسليم الشيفتات»).
-  const [params] = useSearchParams();
   const [tab, setTab] = useState(() =>
-      scope !== 'shokry' && params.get('tab') === 'shifts' ? 'shifts' : 'overview'
+      txRef
+        ? 'ledger'
+        : canReconcile && params.get('tab') === 'suppliers'
+          ? 'suppliers'
+          : scope !== 'shokry' && params.get('tab') === 'shifts'
+            ? 'shifts'
+            : 'overview'
     ),
     [direction, setDirection] = useState(''),
     [category, setCategory] = useState('');
   const [itemName, setItemName] = useState('');
-  const [query, setQuery] = useState(''),
+  const [query, setQuery] = useState(txRef ?? ''),
     [from, setFrom] = useState(''),
     [to, setTo] = useState('');
   const [page, setPage] = useState(1),
     [detail, setDetail] = useState<AccountantTransaction | null>(null);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (txRef && !opened.current && report?.month === linkedMonth) {
+      opened.current = true;
+      setDetail(report.transactions.find((t) => t.id === txRef) ?? null);
+    }
+  }, [txRef, linkedMonth, report]);
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(''),
     [exporting, setExporting] = useState(false);
@@ -125,8 +149,9 @@ export default function ConsolidatedReports({
   );
   useEffect(() => {
     void load(month);
+    const requests = request;
     return () => {
-      ++request.current;
+      ++requests.current;
     };
   }, [load, month]);
   useEffect(() => {
@@ -495,6 +520,7 @@ export default function ConsolidatedReports({
           ['history', 'مقارنة ٦ أشهر'],
           ['collections', 'تسوية التحصيلات'],
           ['shifts', 'مقارنة تسليم الشيفتات'],
+          ...(canReconcile ? [['suppliers', 'التوريدات وسداد الموردين']] : []),
         ]
           .filter(([id]) => scope !== 'shokry' || (id !== 'collections' && id !== 'shifts'))
           .map(([id, label]) => (
@@ -509,6 +535,17 @@ export default function ConsolidatedReports({
             </button>
           ))}
       </nav>
+      {tab === 'suppliers' && canReconcile && !loading && !error && (
+        <Suspense fallback={<p role="status">جارٍ التحميل…</p>}>
+          <SupplierReconciliation
+            key={report.month + String(user?.id) + String(checkPermission('view_analytics'))}
+            report={report}
+            vaults={chosenVaults.map((v) => v.code)}
+            inspect={setDetail}
+            salesAllowed={checkPermission('view_analytics')}
+          />
+        </Suspense>
+      )}
       {tab === 'collections' && scope !== 'shokry' && <CollectionSettlementPanel />}
       {tab === 'shifts' && scope !== 'shokry' && (
         <ShiftLedgerComparisonPanel
@@ -519,7 +556,7 @@ export default function ConsolidatedReports({
           vaultName={name}
         />
       )}
-      {tab !== 'history' && tab !== 'collections' && tab !== 'shifts' && (
+      {tab !== 'suppliers' && tab !== 'history' && tab !== 'collections' && tab !== 'shifts' && (
         <>
           <div className="grid sm:grid-cols-4 gap-3">
             <MiniBox label="وارد الفترة المعروضة" value={money(totals.incoming)} tone="green" />

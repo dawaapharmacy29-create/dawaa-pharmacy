@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Panel } from '@/components/dashboard/DashboardPrimitives';
-import { monthRange, monthSummary, type PurchaseReviewData } from '@/lib/purchaseReview/ledger';
+import { listReviewInvoices, type ReviewInvoice } from '@/lib/purchaseReview/api';
+import type { PurchaseBranch } from '@/lib/purchaseReview/ePlusReport';
+import {
+  allPayments,
+  monthRange,
+  monthSummary,
+  type PurchaseReviewData,
+} from '@/lib/purchaseReview/ledger';
 import { count, dayLabel, money, monthLabel } from './shared';
 
 // «مشتريات الشهر»: what each branch bought in a month (or any period), credit and cash apart.
@@ -10,10 +17,12 @@ export default function MonthPurchases({
   data,
   today,
   onNeedFrom,
+  onOpenSupplier,
 }: {
   data: PurchaseReviewData;
   today: string;
   onNeedFrom: (from: string) => void;
+  onOpenSupplier: (code: string) => void;
 }) {
   const [monthOffset, setMonthOffset] = useState(0);
   const [custom, setCustom] = useState<{ from: string; to: string } | null>(null);
@@ -25,8 +34,32 @@ export default function MonthPurchases({
   useEffect(() => {
     if (range.from < data.from) onNeedFrom(range.from);
   }, [range.from, data.from, onNeedFrom]);
-  const month = useMemo(() => monthSummary(data, range), [data, range]);
-  const names = useMemo(() => new Map(data.suppliers.map((s) => [s.code, s.name])), [data]);
+  const through = range.to > today ? today : range.to;
+  const month = useMemo(
+    () => monthSummary(data, { from: range.from, to: through }),
+    [data, range.from, through]
+  );
+  const [q, setQ] = useState('');
+  const [branch, setBranch] = useState('');
+  const [selected, setSelected] = useState('');
+  const payments = useMemo(() => {
+    const sums = new Map<string, { cash: number; manual: number; count: number }>();
+    for (const p of allPayments(data)) {
+      if (p.amount <= 0 || p.paid_on < range.from || p.paid_on > through) continue;
+      const key = p.supplier_code + '|' + p.branch;
+      const group = sums.get(key) ?? { cash: 0, manual: 0, count: 0 };
+      group[p.source === 'treasury' ? 'cash' : 'manual'] += p.amount;
+      group.count++;
+      sums.set(key, group);
+    }
+    return sums;
+  }, [data, range.from, through]);
+  const shown = month.suppliers.filter(
+    (s) =>
+      (!branch || branch === s.branch) &&
+      [s.code, s.name].some((v) => v.toLowerCase().includes(q.trim().toLowerCase()))
+  );
+  if (range.from < data.from) return <Panel className="p-4">جارٍ تحميل الفترة…</Panel>;
   const date =
     'dawaa-theme-surface dawaa-theme-border rounded-lg border px-2 py-1 text-xs font-bold';
 
@@ -91,8 +124,9 @@ export default function MonthPurchases({
           />
           <input
             type="date"
-            value={range.to}
+            value={through}
             min={range.from}
+            max={today}
             onChange={(e) => e.target.value && setCustom({ from: range.from, to: e.target.value })}
             className={date}
             aria-label="لحد"
@@ -140,7 +174,6 @@ export default function MonthPurchases({
 
       <div className="mt-4 grid gap-3 md:grid-cols-2">
         {month.branches.map((b) => {
-          const top = month.suppliers.filter((s) => s.branch === b.branch).slice(0, 5);
           return (
             <div
               key={b.branch}
@@ -173,35 +206,142 @@ export default function MonthPurchases({
                   ))}
                 </tbody>
               </table>
-              {top.length ? (
-                <div className="mt-3">
-                  <p className="dawaa-caption mb-1 text-[11px] font-black">أكبر الموردين</p>
-                  {top.map((s) => (
-                    <div key={s.code} className="mb-1">
-                      <div className="flex justify-between text-[11px] font-bold">
-                        <span>{names.get(s.code) ?? s.name}</span>
-                        <span className="tabular-nums">{money(s.net)}</span>
-                      </div>
-                      <div
-                        className="h-1.5 overflow-hidden rounded-full"
-                        style={{ background: 'var(--dawaa-theme-surface)' }}
-                      >
-                        <div
-                          className="h-full rounded-full"
-                          style={{
-                            width: `${b.net ? Math.max(2, (s.net / b.net) * 100) : 0}%`,
-                            background: 'var(--dawaa-status-info-text)',
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
             </div>
           );
         })}
       </div>
+      <div className="mt-5 space-y-2">
+        <h3 className="text-lg font-black">كل الموردين اللي اشترينا منهم في الفترة</h3>
+        <p className="dawaa-caption text-xs">
+          الدفعات بتاريخ الصرف وقد تخص دورة أقدم. النقدي اتدفع من الدرج. اضغط على أي صف لمراجعة
+          الفواتير.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <input
+            className={date}
+            placeholder="اسم المورد أو كوده"
+            aria-label="ابحث عن مورد"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+          <select
+            value={branch}
+            aria-label="الفرع"
+            className={date}
+            onChange={(e) => setBranch(e.target.value)}
+          >
+            <option value="">كل الفروع</option>
+            {month.branches.map((b) => (
+              <option key={b.branch}>{b.branch}</option>
+            ))}
+          </select>
+        </div>
+        <p className="text-xs font-black">
+          {count(shown.reduce((n, s) => n + s.invoices, 0))} فاتورة ·{' '}
+          {money(shown.reduce((n, s) => n + s.net, 0))} جنيه
+        </p>
+        {shown.map((s) => {
+          const key = s.code + '|' + s.branch;
+          const paid = payments.get(key);
+          return (
+            <div key={key} className="dawaa-theme-border rounded-xl border p-3 text-sm">
+              <button
+                type="button"
+                className="w-full text-start"
+                aria-expanded={selected === key}
+                onClick={() => setSelected(selected === key ? '' : key)}
+              >
+                <span className="flex flex-wrap justify-between gap-2 font-black">
+                  <span>
+                    {s.name} · {s.branch}
+                  </span>
+                  <span>
+                    {count(s.invoices)} فاتورة · {money(s.net)} ج
+                  </span>
+                </span>
+                <span className="dawaa-caption block text-xs">
+                  أول فاتورة {s.first} · آخر فاتورة {s.last} · آجل {money(s.credit)} · نقدي{' '}
+                  {money(s.cash)}
+                </span>
+                <span className="block text-xs">
+                  {count(paid?.count ?? 0)} دفعات · من الخزنة {money(paid?.cash ?? 0)} · خارجها{' '}
+                  {money(paid?.manual ?? 0)}
+                </span>
+              </button>
+              {selected === key && (
+                <>
+                  <button className="dawaa-tab text-xs" onClick={() => onOpenSupplier(s.code)}>
+                    حساب المورد ودورات السداد
+                  </button>
+                  <PeriodInvoices
+                    key={range.from + through}
+                    code={s.code}
+                    branch={s.branch}
+                    from={range.from}
+                    to={through}
+                    expected={s.invoices}
+                  />
+                </>
+              )}
+            </div>
+          );
+        })}
+        {!shown.length && <p>لا توجد مشتريات مطابقة للفترة والفلتر.</p>}
+      </div>
     </Panel>
+  );
+}
+
+function PeriodInvoices({
+  code,
+  branch,
+  from,
+  to,
+  expected,
+}: {
+  code: string;
+  branch: PurchaseBranch;
+  from: string;
+  to: string;
+  expected: number;
+}) {
+  const [rows, setRows] = useState<ReviewInvoice[] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    setRows(null);
+    setError('');
+    if ((Date.parse(to) - Date.parse(from)) / 864e5 > 400) {
+      setError('اختار فترة أقصر لفتح التفاصيل، بحد أقصى ٤٠٠ يوم فرق.');
+      return;
+    }
+    listReviewInvoices({ supplier_code: code, branch, from, to })
+      .then((x) => {
+        if (live) setRows(x.filter((i) => !i.excluded));
+      })
+      .catch(() => {
+        if (live) setError('تعذّر تحميل الفواتير. اقفل الصف وافتحه للمحاولة.');
+      });
+    return () => {
+      live = false;
+    };
+  }, [from, to, branch, code, expected]);
+  if (error) return <p role="alert">{error}</p>;
+  if (!rows) return <p role="status">جارٍ تحميل الفواتير…</p>;
+  return (
+    <div className="max-h-64 overflow-auto text-xs">
+      {rows.length !== expected && (
+        <p role="alert">
+          عدد الفواتير الظاهرة مختلف عن الملخص. حدّث أو اختار فترة أقصر. حد المصدر ١٠٠٠ فاتورة.
+        </p>
+      )}
+      {rows.map((i) => (
+        <p key={i.store + '|' + i.serial} className="dawaa-theme-border border-b py-2">
+          {i.invoice_at.slice(0, 10)} · {i.store} · مسلسل {i.serial} · رقم المورد{' '}
+          {i.supplier_invoice_no || '—'} · {i.payment === 'credit' ? 'آجل' : 'نقدي'} ·{' '}
+          {money(i.net)} ج
+        </p>
+      ))}
+    </div>
   );
 }
