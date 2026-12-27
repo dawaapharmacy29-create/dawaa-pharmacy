@@ -4,9 +4,16 @@ import { accountantSyncStale } from '@/lib/accountantReport';
 import { VAULT_BRANCH } from '@/lib/shiftLedgerComparison';
 import { auditMonths, dailyCashAudit, type AuditMonth } from '@/lib/purchaseReview/dailyCashAudit';
 import { loadCashAuditMonth } from '@/lib/purchaseReview/dailyCashAuditService';
+import {
+  asCents as c,
+  describeAuditDay,
+  ledgerDestination,
+  type AuditStatus,
+} from '@/lib/purchaseReview/cashAuditPresentation';
 import { methods } from '@/lib/purchaseReview/reconciliation';
 import { shortBranch } from '../purchase-review/shared';
 import { Panel } from './DashboardPrimitives';
+
 const money = (value: number | null) =>
   value === null
     ? 'غير متاح'
@@ -17,61 +24,206 @@ const delta = (value: number | null) =>
     : value === 0
       ? 'متساوي'
       : (value > 0 ? 'التسليم أعلى بـ ' : 'الوارد أعلى بـ ') + money(Math.abs(value));
-const c = (n: number | null) => (n === null ? null : Math.round(n * 100));
-type Audit = ReturnType<typeof dailyCashAudit>;
-type Day = Audit[number]['days'][number];
+const states = {
+  review: { title: 'فرق يحتاج مراجعة', tone: 'danger' },
+  timing: { title: 'فرق توقيت محتمل', tone: 'info' },
+  missing: { title: 'بيانات ناقصة', tone: 'warning' },
+  matched: { title: 'مطابق حسابيًا', tone: 'success' },
+} as const;
+type Row = ReturnType<typeof describeAuditDay>;
+type Inspector = (t: AccountantTransaction) => void;
 
-function DayDetails({ d, inspect }: { d: Day; inspect: (t: AccountantTransaction) => void }) {
+function Amount({ label, value, note }: { label: string; value: number | null; note?: string }) {
   return (
-    <details className="border-b py-3 dawaa-theme-border">
-      <summary className="cursor-pointer font-bold">
-        {d.date} · {shortBranch(d.branch)} · {delta(d.gap)}
+    <div className="dawaa-card rounded-xl p-3">
+      <p className="dawaa-caption">{label}</p>
+      <p className="dawaa-title text-lg font-black">{money(value)}</p>
+      {note && <p className="dawaa-caption text-xs">{note}</p>}
+    </div>
+  );
+}
+function Tag({ status }: { status: AuditStatus }) {
+  return (
+    <span className={'dawaa-badge dawaa-badge--' + states[status].tone}>
+      {states[status].title}
+    </span>
+  );
+}
+function Flow({ days }: { days: Row['day'][] }) {
+  const f = ledgerDestination(days);
+  const val = (n: number) => (f.covered ? n : null);
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <Amount label="وارد المبيعات للخزنة" value={val(f.sales)} />
+        <Amount label="وارد آخر" value={val(f.otherIn)} />
+        <Amount label="مدفوعات الموردين" value={val(f.suppliers)} />
+        <Amount label="سلف مسجلة" value={val(f.advances)} />
+        <Amount label="مصروفات وصادر آخر" value={val(f.otherOut)} />
+        <Amount
+          label="صافي حركة الخزنة"
+          value={val(f.net)}
+          note="الوارد ناقص الصادر، وليس الرصيد الكلي"
+        />
+      </div>
+      <p className="dawaa-caption text-xs">
+        هذه حركات الخزنة المسجلة، وليست توزيعًا مؤكدًا لأموال الشيفتات. لا نخصم مدفوعات الموردين أو
+        السلف من فرق التحصيل دون إثبات وسيلة الدفع.
+      </p>
+    </div>
+  );
+}
+
+function DayDetails({ r, inspect }: { r: Row; inspect: Inspector }) {
+  const d = r.day;
+  return (
+    <details className="dawaa-card rounded-xl p-3">
+      <summary className="cursor-pointer">
+        <span className="inline-flex flex-wrap items-center gap-2 font-bold">
+          <Tag status={r.status} />
+          {shortBranch(d.branch)} · {d.date}
+        </span>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <span className="font-black">
+            {r.main}
+            {r.issues[0]?.amount != null ? ' · ' + money(r.issues[0].amount) : ''}
+          </span>
+          <span className="dawaa-title font-bold">{delta(d.gap)}</span>
+        </div>
+        <p className="dawaa-caption mt-1 text-xs">
+          {r.issues[0]?.action ?? 'افتح التفاصيل إذا احتجت مراجعة المستندات.'}
+        </p>
       </summary>
-      <div className="space-y-2 py-2">
-        <p>
-          صافي الفواتير {money(d.invoiceTotal)} · مبيعات الشيفتات {money(d.shiftSales)} · مصروف
-          الدرج {money(d.drawer)}
-        </p>
-        <p>
-          التسليم {money(d.handover)} · الوارد {money(d.covered ? d.incoming : null)}
-        </p>
-        <p>تراكمي السجلات المحمّلة حتى اليوم {delta(d.running)} · يشمل وارد الأيام بلا إقفال.</p>
-        <p className="dawaa-caption">
-          {d.reasons.join(' · ') || 'لا يظهر فرق في القيد؛ تحقق من مستند التحصيل عند الحاجة.'}
-        </p>
-        {d.trace.channels.map((x, i) => (
-          <div key={x.name}>
-            {x.name} · تسليم {money(c(x.submitted))} · وارد{' '}
-            {i === 4 ? 'بلا بند مستقل' : money(d.covered ? c(x.recorded) : null)} ·{' '}
-            {i === 4 ? '' : delta(d.covered ? c(x.gap) : null)}
+      <div className="mt-3 space-y-4 border-t pt-3 dawaa-theme-border">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <Amount label="مبيعات الفواتير" value={d.invoiceTotal} />
+          <Amount label="مبيعات الشيفتات" value={d.shiftSales} />
+          <Amount label="التسليم" value={d.handover} />
+          <Amount label="وارد المبيعات" value={d.covered ? d.incoming : null} />
+        </div>
+        {d.drawer !== 0 && (
+          <p>
+            مصروف الدرج المسجل: <strong>{money(d.drawer)}</strong>
+          </p>
+        )}
+        <div className="space-y-2">
+          <h4 className="font-black">السبب الظاهر — المطلوب مراجعته</h4>
+          {r.issues.length === 0 && <p>الأرقام اليومية متطابقة حسابيًا، وليست إثباتًا بنكيًا.</p>}
+          {r.issues.map((x, i) => (
+            <div key={i} className="dawaa-card rounded-lg p-3">
+              <div className="flex flex-wrap justify-between gap-2 font-bold">
+                <span>{x.title}</span>
+                {x.amount !== null && <span>{money(x.amount)}</span>}
+              </div>
+              <p className="dawaa-caption">{x.detail}</p>
+              <p className="mt-1">المطلوب: {x.action}</p>
+              {x.sources?.length ? (
+                <div className="mt-2">
+                  <p className="dawaa-caption text-xs">
+                    أكبر قيود الوارد لهذه الوسيلة في نفس اليوم:
+                  </p>
+                  {x.sources.map((t) => (
+                    <button key={t.id} className="treasury-button m-1" onClick={() => inspect(t)}>
+                      {t.category_name ?? t.classification} · {money(c(t.amount))} ·{' '}
+                      {t.source_details?.source_row != null
+                        ? 'سطر ' + t.source_details.source_row
+                        : 'فتح القيد'}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ))}
+          {r.issues.length > 1 && (
+            <p className="dawaa-caption text-xs">
+              الأسباب قد تتداخل؛ لا تجمع مبالغها كأنها عجز مستقل.
+            </p>
+          )}
+        </div>
+        {r.card &&
+          (r.card.matched !== 0 ||
+            r.card.pending !== 0 ||
+            r.card.overdue !== 0 ||
+            r.card.unknown !== 0) && (
+            <div className="dawaa-card rounded-xl p-3 space-y-2">
+              <h4 className="font-black">تتبّع الفيزا من تاريخ إقفال هذا اليوم</h4>
+              <p>
+                وارد محتمل مرتبط بالإقفال: <strong>{money(r.card.matched)}</strong> · داخل مهلة
+                التسوية: {money(r.card.pending)} · قديم بلا مقابل: {money(r.card.overdue)} · تاريخ
+                غير مؤكد: {money(r.card.unknown)}
+              </p>
+              <p className="dawaa-caption text-xs">
+                توزيع تقديري بعد يومين أو أكثر، لا يثبت التحويل البنكي. القيد لا يستخدم مرتين.
+              </p>
+              {r.card.allocations.map((a, i) => (
+                <button className="treasury-button m-1" key={i} onClick={() => inspect(a.receipt)}>
+                  وارد {a.receipt.date} · {money(a.amount)} · فتح القيد
+                </button>
+              ))}
+            </div>
+          )}
+        <h4 className="font-black">أين تحركت الفلوس في دفتر الخزنة؟</h4>
+        <Flow days={[d]} />
+        <details>
+          <summary className="cursor-pointer font-bold">وسائل الدفع والإقفالات الأصلية</summary>
+          <div className="overflow-x-auto mt-2">
+            <table className="w-full text-start whitespace-nowrap">
+              <thead>
+                <tr>
+                  {['الوسيلة', 'التسليم', 'الوارد', 'الفرق'].map((x) => (
+                    <th className="p-2 text-start" key={x}>
+                      {x}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {d.trace.channels.map((x, i) => (
+                  <tr className="border-t dawaa-theme-border" key={x.name}>
+                    <td className="p-2">{x.name}</td>
+                    <td className="p-2">{money(c(x.submitted))}</td>
+                    <td className="p-2">
+                      {i === 4 ? 'بلا بند مستقل' : money(d.covered ? c(x.recorded) : null)}
+                    </td>
+                    <td className="p-2">{i === 4 ? '—' : delta(d.covered ? c(x.gap) : null)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        ))}
-        {d.trace.rows.map((x) => (
-          <p key={x.s.id} className="dawaa-caption">
-            {x.s.shift_type} · إقفال {x.closed ?? 'غير متاح'} ·{' '}
-            {methods.map((m, i) => m + ' ' + money(c(x.parts[i]))).join(' · ')}
+          {d.trace.rows.map((x) => (
+            <p className="dawaa-caption py-1" key={x.s.id}>
+              {x.s.shift_type} · إقفال {x.closed ?? 'غير متاح'} ·{' '}
+              {methods.map((m, i) => m + ' ' + money(c(x.parts[i]))).join(' · ')}
+            </p>
+          ))}
+          <p className="dawaa-caption">
+            التراكمي حتى اليوم: {delta(d.running)} (يشمل الوارد في أيام بلا إقفال).
           </p>
-        ))}
-        <p>
-          صادر الموردين {money(d.suppliers.reduce((a, t) => a + Math.round(t.amount * 100), 0))} ·
-          لا يُخصم من فرق التسليم بدون إثبات وسيلة الدفع.
-        </p>
-        {d.trace.pairs.map((p) => (
-          <p key={p.incoming.id}>
-            طرفان بنفس السطر والقيمة · {money(c(p.incoming.amount))} · أثرهما الصافي صفر.
-          </p>
-        ))}
-        {d.ledger.map((t) => (
-          <button
-            key={t.id}
-            className="treasury-button m-1 whitespace-normal"
-            onClick={() => inspect(t)}
-          >
-            {t.direction === 'in' ? 'وارد' : 'صادر'} · {t.category_name ?? t.classification} ·{' '}
-            {money(c(t.amount))} ·{' '}
-            {t.source_details?.source_row != null ? 'سطر ' + t.source_details.source_row : 'تفاصيل'}
-          </button>
-        ))}
+        </details>
+        <details>
+          <summary className="cursor-pointer font-bold">
+            القيود الأصلية في الخزنة ({d.ledger.length})
+          </summary>
+          {d.trace.pairs.map((p) => (
+            <p key={p.incoming.id}>
+              طرفان بنفس السطر والقيمة · {money(c(p.incoming.amount))} · أثرهما الصافي صفر.
+            </p>
+          ))}
+          {d.ledger.map((t) => (
+            <button
+              key={t.id}
+              className="treasury-button m-1 whitespace-normal"
+              onClick={() => inspect(t)}
+            >
+              {t.direction === 'in' ? 'وارد' : 'صادر'} · {t.category_name ?? t.classification} ·{' '}
+              {money(c(t.amount))} ·{' '}
+              {t.source_details?.source_row != null
+                ? 'سطر ' + t.source_details.source_row
+                : 'تفاصيل'}
+            </button>
+          ))}
+        </details>
       </div>
     </details>
   );
@@ -86,7 +238,7 @@ export default function DailyCashAudit({
   report: AccountantReport;
   vaults: string[];
   salesAllowed: boolean;
-  inspect: (t: AccountantTransaction) => void;
+  inspect: Inspector;
 }) {
   const current = report.today.slice(0, 7);
   const start = current >= '2026-08' && current <= '2027-07' ? '2026-08' : current;
@@ -97,11 +249,11 @@ export default function DailyCashAudit({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState(''),
     [busy, setBusy] = useState(true);
-  const [dayMonth, setDayMonth] = useState('all'),
-    [only, setOnly] = useState('review');
+  const [dayMonth, setDayMonth] = useState(current);
+  const [only, setOnly] = useState<AuditStatus | 'attention' | 'all'>('attention');
   const [selected, setSelected] = useState('all');
-  const [sort, setSort] = useState('gap');
-  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState('gap'),
+    [page, setPage] = useState(1);
   const scope = vaults.filter((v) => !!VAULT_BRANCH[v]).join(',');
   useEffect(() => {
     let active = true;
@@ -149,23 +301,26 @@ export default function DailyCashAudit({
   const branches = result.branches.filter(
     (x) => selected === 'all' || !scope.split(',').includes(selected) || x.vaultCode === selected
   );
-  const days = branches
-    .flatMap((x) => x.days)
-    .filter(
-      (d) =>
-        (dayMonth === 'all' || d.date.startsWith(dayMonth)) &&
-        (only === 'all' ||
-          (only === 'review'
-            ? d.gap !== 0 || d.missing.length > 0 || d.repeated.length > 0 || d.equalCash.length > 0
-            : only === 'missing'
-              ? d.missing.length > 0
-              : !d.covered))
-    );
-  days.sort((a, b) =>
-    sort === 'date'
-      ? b.date.localeCompare(a.date)
-      : Math.abs(b.gap ?? 0) - Math.abs(a.gap ?? 0) || b.date.localeCompare(a.date)
+  const presented = useMemo(
+    () => result.branches.flatMap((b) => b.days.map((d) => describeAuditDay(d, b))),
+    [result]
   );
+  const visible = presented.filter(
+    (r) =>
+      branches.some((b) => b.branch === r.day.branch) &&
+      (dayMonth === 'all' || r.day.date.startsWith(dayMonth))
+  );
+  const counts = { review: 0, timing: 0, missing: 0, matched: 0 };
+  for (const r of visible) counts[r.status]++;
+  const rows = visible
+    .filter(
+      (r) => only === 'all' || (only === 'attention' ? r.status !== 'matched' : r.status === only)
+    )
+    .sort((a, b) =>
+      sort === 'date'
+        ? b.day.date.localeCompare(a.day.date)
+        : b.priority - a.priority || b.day.date.localeCompare(a.day.date)
+    );
   useEffect(() => setPage(1), [selected, dayMonth, only, sort, request]);
   let invalid = false;
   try {
@@ -176,42 +331,34 @@ export default function DailyCashAudit({
   }
   if (!scope) return <p>اختار خزنة شكري أو الشامي. باقي الفروع لا يوجد لها إقفالات مقابلة.</p>;
   return (
-    <div className="space-y-3 text-sm">
+    <div className="space-y-4 text-sm" dir="rtl">
       <Panel className="space-y-3 p-4">
-        <h2 className="dawaa-title text-lg">المطابقة المالية اليومية</h2>
-        <p className="dawaa-caption">
-          حساب مباشر من دفتر الخزنة وإقفالات الشيفتات. لا يستخدم ذكاء اصطناعي ولا يعدّل القيود.
-          تاريخ الإقفال يستخدم للفيزا، ويوم التشغيل للمبيعات.
-        </p>
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="dawaa-title text-xl">المطابقة المالية اليومية</h2>
+            <p className="dawaa-caption">اعرف الفرق، سببه الظاهر، وأول حاجة تراجعها.</p>
+          </div>
+          <span className="dawaa-badge dawaa-badge--info">حساب تلقائي بدون كريديت AI</span>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
           <label>
-            من شهر{' '}
-            <input
+            الشهر المعروض{' '}
+            <select
               className="dawaa-input"
-              type="month"
-              max={to}
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-            />
+              value={dayMonth}
+              onChange={(e) => setDayMonth(e.target.value)}
+            >
+              <option value="all">كل الفترة</option>
+              {auditMonths(request.from, request.to)
+                .slice()
+                .reverse()
+                .map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+            </select>
           </label>
-          <label>
-            إلى شهر{' '}
-            <input
-              className="dawaa-input"
-              type="month"
-              min={from}
-              max={current}
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-            />
-          </label>
-          <button
-            className="treasury-button font-bold"
-            disabled={invalid || busy}
-            onClick={() => setRequest({ from, to, rev: request.rev + 1 })}
-          >
-            احسب الفترة / تحديث
-          </button>
           <label>
             الفرع{' '}
             <select
@@ -219,7 +366,7 @@ export default function DailyCashAudit({
               value={selected}
               onChange={(e) => setSelected(e.target.value)}
             >
-              <option value="all">الخزن المختارة</option>
+              <option value="all">كل الفروع المتاحة</option>
               {scope.split(',').map((v) => (
                 <option key={v} value={v}>
                   {shortBranch(VAULT_BRANCH[v])}
@@ -227,12 +374,60 @@ export default function DailyCashAudit({
               ))}
             </select>
           </label>
+          <button
+            className="treasury-button"
+            disabled={busy}
+            onClick={() => setRequest((r) => ({ ...r, rev: r.rev + 1 }))}
+          >
+            تحديث
+          </button>
         </div>
-        <p>
-          الفترة المعروضة {request.from} — {request.to} · {loaded.length} شهر محمّل.
+        <details>
+          <summary className="cursor-pointer font-bold">
+            تغيير فترة التحليل ({request.from} — {request.to})
+          </summary>
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            <label>
+              من شهر{' '}
+              <input
+                className="dawaa-input"
+                type="month"
+                max={to}
+                value={from}
+                onChange={(e) => setFrom(e.target.value)}
+              />
+            </label>
+            <label>
+              إلى شهر{' '}
+              <input
+                className="dawaa-input"
+                type="month"
+                min={from}
+                max={current}
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+              />
+            </label>
+            <button
+              className="treasury-button"
+              disabled={invalid || busy}
+              onClick={() => {
+                setDayMonth(to);
+                setRequest({ from, to, rev: request.rev + 1 });
+              }}
+            >
+              احسب الفترة
+            </button>
+            {invalid && <p role="alert">اختار لحد ١٢ شهر وحتى الشهر الحالي.</p>}
+          </div>
+        </details>
+        <p className="dawaa-caption">
+          {loaded.length} شهر محمّل ·{' '}
+          {busy
+            ? 'النتائج مؤقتة حتى اكتمال القراءة.'
+            : 'بيانات الخزنة حتى ' + branches.map((b) => b.cutoff ?? 'غير معروف').join(' / ')}
         </p>
-        {invalid && <p role="alert">اختار لحد ١٢ شهر وحتى الشهر الحالي.</p>}
-        {busy && <p role="status">{status || 'جارٍ التحميل…'} النتائج مؤقتة حتى اكتمال القراءة.</p>}
+        {busy && <p role="status">{status || 'جارٍ التحميل…'}</p>}
         {Object.entries(errors).map(([m, e]) => (
           <p key={m} role="alert" className="treasury-warning-text">
             {m} · {e} · الشهر غير محسوب.
@@ -241,225 +436,223 @@ export default function DailyCashAudit({
         {result.error && <p role="alert">{result.error}</p>}
         {loaded.some((m) => m.report.last_error || accountantSyncStale(m.report.synced_at)) && (
           <p role="alert" className="treasury-warning-text">
-            دفتر الخزنة قد يكون غير محدّث؛ تحقق من آخر تاريخ.
-          </p>
-        )}
-        {loaded.some((m) => m.sales === null) && (
-          <p className="dawaa-caption">
-            قراءة الفواتير المستقلة غير متاحة في بعض الشهور؛ لا نستبدلها بصفر.
+            دفتر الخزنة قد يكون غير محدّث؛ النتائج حسب آخر حركة متاحة.
           </p>
         )}
       </Panel>
-      {!loaded.length && !busy && <p>لم تُقرأ أي بيانات؛ جرّب تحديث الفترة.</p>}
-      {branches.map((b) => (
-        <Panel key={b.vaultCode} className="space-y-2 p-4">
-          <h3 className="font-black">
-            {shortBranch(b.branch)} · {busy || failed ? 'نتيجة جزئية' : delta(b.gap)}
-          </h3>
-          <p className="dawaa-caption">
-            حتى {b.cutoff ?? 'تغطية غير معروفة'} · {b.comparable} يوم فيه إقفال وخزنة · وارد أيام
-            بلا إقفال ظاهر {money(b.incomingWithoutShifts)}. فرق الفترة قد يشمل إقفالات ناقصة
-            وتوريدات أيام أخرى.
-          </p>
-          <div className="overflow-x-auto">
-            <table className="w-full whitespace-nowrap text-start">
-              <thead>
-                <tr>
-                  {[
-                    'شهر',
-                    'فواتير البيع',
-                    'مبيعات الشيفتات',
-                    'التسليم',
-                    'وارد البيع',
-                    'فرق الشهر',
-                    'إقفالات غير ظاهرة',
-                    'صادر الموردين',
-                  ].map((x) => (
-                    <th className="p-2 text-start" key={x}>
-                      {x}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {b.monthly.map((m) => (
-                  <tr key={m.month} className="dawaa-theme-border border-t">
-                    <td className="p-2">
-                      <button
-                        className="underline"
-                        onClick={() => {
-                          setSelected(b.vaultCode);
-                          setDayMonth(m.month);
-                          setOnly('all');
-                        }}
-                      >
-                        {m.month}
-                      </button>
-                      <small className="block">
-                        {m.paired}/{m.days} يوم مقارن
-                      </small>
-                    </td>
-                    <td className="p-2">
-                      {money(m.invoice)}
-                      <small className="block">
-                        {m.invoiceDays}/{m.days} يوم ظاهر
-                      </small>
-                    </td>
-                    <td className="p-2">{money(m.sales)}</td>
-                    <td className="p-2">{money(m.handover)}</td>
-                    <td className="p-2">{money(m.incoming)}</td>
-                    <td className="p-2">{delta(m.gap)}</td>
-                    <td className="p-2">{m.missing}</td>
-                    <td className="p-2">{money(m.issued)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <details>
-            <summary className="cursor-pointer font-bold">
-              تفصيل وسائل الدفع للفترة المحمّلة
-            </summary>
-            {b.trace.channels.map((x, i) => (
-              <p key={x.name}>
-                {x.name} · {money(c(x.submitted))} تسليم ·{' '}
-                {i === 4 ? 'بلا بند مستقل' : money(c(x.recorded)) + ' وارد · ' + delta(c(x.gap))}
-              </p>
-            ))}
-          </details>
-          <details>
-            <summary className="cursor-pointer font-bold">
-              الفلوس دخلت وخرجت فين حسب دفتر الخزنة
-            </summary>
-            <p>
-              كل الوارد {money(c(b.trace.incoming))} · كل الصادر {money(c(b.trace.outgoing))} · صافي
-              الخزنة {money(c(b.trace.incoming - b.trace.outgoing))}
-            </p>
-            <p>
-              سلف موصوفة بالخزنة {money(c(b.trace.advancesTotal))} · {b.trace.pairs.length} زوج وارد
-              وصادر بنفس السطر والقيمة، أثرهم الصافي صفر.
-            </p>
-            <p className="dawaa-caption">
-              السلف جزء من الصادر. الصادر للموردين والمصروفات لا يثبت خصمه من وسيلة تحصيل بعينها.
-            </p>
-            {b.trace.groups.map((g) => (
-              <details key={g.name} className="py-1">
-                <summary>
-                  {g.name} · {money(c(g.amount))}
-                </summary>
-                {g.entries.map((t) => (
-                  <button key={t.id} className="treasury-button m-1" onClick={() => inspect(t)}>
-                    {t.date} · {t.category_name ?? t.classification} · {money(c(t.amount))}
-                  </button>
-                ))}
-              </details>
-            ))}
-          </details>
-          {!busy && !failed && b.card && (
-            <details>
-              <summary className="cursor-pointer font-bold">
-                الفيزا · {money(b.card.older)} قديمة بلا مقابل حتى في سيناريو التوزيع
-              </summary>
-              <p>
-                توزيع احتمالي بالترتيب من الأقدم في نفس الفرع، بعد يومين تقويميين على الأقل. لا
-                يُنسب نفس القيد مرتين. لا يثبت استلام البنك أو العمولات، وقد يخص الوارد أول المدة
-                بيعًا سابقًا.
-              </p>
-              <p>
-                داخل مهلة ٣ أيام {money(b.card.pending)} · إقفال مجهول أو بعد قطع الخزنة{' '}
-                {money(b.card.unknown)} · وارد لم نجد له تسليمًا مؤهلًا{' '}
-                {money(b.card.unassigned.reduce((n, x) => n + x.amount, 0))}
-              </p>
-              <details>
-                <summary>الإقفالات القديمة المتبقية ({b.card.overdue.length})</summary>
-                {b.card.overdue.map((x) => (
-                  <p key={x.s.id}>
-                    {x.s.shift_date} · {x.s.shift_type} · إقفال {x.closed} · {money(x.remaining)}
-                  </p>
-                ))}
-              </details>
-              <details>
-                <summary>توزيع محتمل ({b.card.allocations.length})</summary>
-                {b.card.allocations.map((x, i) => (
-                  <p key={i}>
-                    {x.shift.shift_date} · {x.shift.shift_type} ← {x.receipt.date} ·{' '}
-                    {money(x.amount)}{' '}
-                    <button className="underline" onClick={() => inspect(x.receipt)}>
-                      القيد
-                    </button>
-                  </p>
-                ))}
-              </details>
-            </details>
-          )}
-          {!busy && !failed && !b.card && (
-            <p>لا يوجد تقدير فيزا موثوق من الفترة (تغطية غير متاحة أو مرتجعات تحتاج مستندًا).</p>
-          )}
+      {visible.length === 0 ? (
+        <Panel className="p-4">
+          {busy ? 'جارٍ قراءة الفترة المختارة…' : 'لا توجد بيانات محمّلة للفترة المختارة.'}
         </Panel>
-      ))}
-      {!!branches.length && !!loaded.length && (
-        <Panel className="space-y-2 p-4">
-          <h3 className="font-black">راجع الأيام · {days.length} نتيجة</h3>
-          <p className="dawaa-caption">
-            السبب الظاهر دليل من التسجيل. زيادة الكاش لا تثبت حرقًا أو خطأ، والصرف لا يثبت أنه من
-            محفظة بدون مرجع. لا يوجد حكم بعجز نقدي تلقائي.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <select
-              className="dawaa-input"
-              aria-label="شهر التفاصيل"
-              value={dayMonth}
-              onChange={(e) => setDayMonth(e.target.value)}
-            >
-              <option value="all">كل الشهور</option>
-              {loaded.map((m) => (
-                <option key={m.report.month}>{m.report.month}</option>
+      ) : (
+        <>
+          <Panel className="p-4 space-y-3">
+            <h3 className="dawaa-title text-lg">
+              إيه اللي محتاج تدخلك؟ {busy || failed ? '(نتائج جزئية)' : ''}
+            </h3>
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+              {(['review', 'missing', 'timing', 'matched'] as const).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  aria-pressed={only === s}
+                  onClick={() => setOnly(only === s ? 'attention' : s)}
+                  className={
+                    'dawaa-card rounded-xl p-3 text-start ' +
+                    (only === s ? 'ring-2 ring-[var(--dawaa-theme-focus)]' : '')
+                  }
+                >
+                  <Tag status={s} />
+                  <p className="dawaa-title text-3xl font-black mt-2">
+                    {counts[s].toLocaleString('ar-EG')}
+                  </p>
+                  <p className="dawaa-caption">يوم / فرع</p>
+                </button>
               ))}
-            </select>
-            <select
-              className="dawaa-input"
-              aria-label="حالة اليوم"
-              value={only}
-              onChange={(e) => setOnly(e.target.value)}
-            >
-              <option value="review">محتاج مراجعة</option>
-              <option value="all">كل الأيام</option>
-              <option value="missing">إقفال ناقص</option>
-              <option value="outside">خارج تغطية الخزنة</option>
-            </select>
-            <select
-              className="dawaa-input"
-              aria-label="ترتيب الأيام"
-              value={sort}
-              onChange={(e) => setSort(e.target.value)}
-            >
-              <option value="gap">أكبر فرق</option>
-              <option value="date">الأحدث</option>
-            </select>
-          </div>
-          {days.slice((page - 1) * 25, page * 25).map((d) => (
-            <DayDetails key={d.branch + d.date} d={d} inspect={inspect} />
-          ))}
-          <div className="flex items-center gap-2">
-            <button
-              className="treasury-button"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-            >
-              السابق
-            </button>
-            <span>
-              {page} / {Math.max(1, Math.ceil(days.length / 25))}
-            </span>
-            <button
-              className="treasury-button"
-              disabled={page * 25 >= days.length}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              التالي
-            </button>
-          </div>
-        </Panel>
+            </div>
+            <p className="dawaa-caption">
+              اضغط على الحالة لعرض أيامها. الأحمر فرق يحتاج مستندًا، البرتقالي بيانات ناقصة؛ ولا
+              واحد منهم معناه فلوس مفقودة مؤكدة.
+            </p>
+          </Panel>
+          <Panel className="p-4 space-y-3">
+            <h3 className="dawaa-title text-lg">فلوس الفترة دخلت وخرجت فين؟</h3>
+            <Flow days={visible.map((r) => r.day)} />
+            <div className="space-y-2">
+              {branches.map((b) => {
+                const m = b.monthly.filter((m) => dayMonth === 'all' || m.month === dayMonth);
+                const days = m.reduce((n, x) => n + x.days, 0),
+                  paired = m.reduce((n, x) => n + x.paired, 0);
+                const known = m.some((x) => x.gap !== null);
+                const hand = m.reduce((n, x) => n + (x.handover ?? 0), 0),
+                  incoming = m.reduce((n, x) => n + (x.incoming ?? 0), 0);
+                const without = m.reduce((n, x) => n + x.unmatchedDayReceipts, 0);
+                const cardRows = visible.filter((r) => r.day.branch === b.branch && r.card);
+                const card = cardRows.length
+                  ? cardRows.reduce(
+                      (a, r) => ({
+                        pending: a.pending + r.card!.pending,
+                        older: a.older + r.card!.overdue,
+                        linked: a.linked + r.card!.matched,
+                        unknown: a.unknown + r.card!.unknown,
+                      }),
+                      { pending: 0, older: 0, linked: 0, unknown: 0 }
+                    )
+                  : null;
+                return (
+                  <details className="dawaa-card rounded-xl p-3" key={b.vaultCode}>
+                    <summary className="cursor-pointer font-bold">
+                      {shortBranch(b.branch)} · {delta(known ? hand - incoming : null)} · {paired}/
+                      {days} يوم مقارن
+                    </summary>
+                    <div className="mt-2 space-y-2">
+                      <p>
+                        التسليم المسجل {money(known ? hand : null)} · وارد المبيعات{' '}
+                        {money(days ? incoming : null)}
+                      </p>
+                      <p>
+                        وارد أيام بدون تسليم ظاهر: {money(days ? without : null)}. الفرق الكلي يشمل
+                        هذا الوارد ولا يمثل عجزًا.
+                      </p>
+                      {card && !busy && !failed && (
+                        <p>
+                          الفيزا: توزيع محتمل {money(card.linked)} · داخل المهلة{' '}
+                          {money(card.pending)} · قديم بلا مقابل {money(card.older)} · إقفال غير
+                          مؤكد {money(card.unknown)}. ليس كشفًا بنكيًا.
+                        </p>
+                      )}
+                      <p className="dawaa-caption">
+                        حرق الأصناف المختلط بالكاش ودفعات المحافظ بدون مرجع لا يمكن فصلها يقينًا.
+                      </p>
+                    </div>
+                  </details>
+                );
+              })}
+            </div>
+          </Panel>
+          <Panel className="p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="dawaa-title text-lg">قائمة المراجعة · {rows.length}</h3>
+              <div className="flex flex-wrap gap-2">
+                <select
+                  className="dawaa-input"
+                  aria-label="حالة اليوم"
+                  value={only}
+                  onChange={(e) => setOnly(e.target.value as typeof only)}
+                >
+                  <option value="attention">كل ما يحتاج متابعة</option>
+                  <option value="all">كل الأيام</option>
+                  {Object.entries(states).map(([k, x]) => (
+                    <option key={k} value={k}>
+                      {x.title}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="dawaa-input"
+                  aria-label="ترتيب الأيام"
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value)}
+                >
+                  <option value="gap">أكبر مبلغ أولًا</option>
+                  <option value="date">الأحدث أولًا</option>
+                </select>
+              </div>
+            </div>
+            {rows.length === 0 && <p>لا توجد أيام في هذه الحالة ضمن البيانات المحمّلة.</p>}
+            {rows.slice((page - 1) * 15, page * 15).map((r) => (
+              <DayDetails key={r.day.branch + r.day.date} r={r} inspect={inspect} />
+            ))}
+            {rows.length > 15 && (
+              <div className="flex items-center gap-2">
+                <button
+                  className="treasury-button"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => p - 1)}
+                >
+                  السابق
+                </button>
+                <span>
+                  {page} / {Math.ceil(rows.length / 15)}
+                </span>
+                <button
+                  className="treasury-button"
+                  disabled={page * 15 >= rows.length}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  التالي
+                </button>
+              </div>
+            )}
+          </Panel>
+          <Panel className="p-4">
+            <details>
+              <summary className="cursor-pointer dawaa-title font-bold text-lg">
+                التفاصيل الشهرية لكل الفترات
+              </summary>
+              {branches.map((b) => (
+                <div className="mt-4" key={b.vaultCode}>
+                  <h4 className="font-black">{shortBranch(b.branch)}</h4>
+                  <div className="overflow-x-auto">
+                    <table className="w-full whitespace-nowrap text-start">
+                      <thead>
+                        <tr>
+                          {[
+                            'شهر',
+                            'فواتير البيع',
+                            'مبيعات الشيفتات',
+                            'التسليم',
+                            'وارد البيع',
+                            'فرق الشهر',
+                            'إقفالات ناقصة',
+                            'صادر الموردين',
+                          ].map((x) => (
+                            <th className="p-2 text-start" key={x}>
+                              {x}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {b.monthly.map((m) => (
+                          <tr className="border-t dawaa-theme-border" key={m.month}>
+                            <td className="p-2">
+                              <button
+                                className="underline"
+                                onClick={() => {
+                                  setSelected(b.vaultCode);
+                                  setDayMonth(m.month);
+                                  setOnly('attention');
+                                }}
+                              >
+                                {m.month}
+                              </button>
+                              <small className="block">
+                                {m.paired}/{m.days} يوم مقارن
+                              </small>
+                            </td>
+                            <td className="p-2">
+                              {money(m.invoice)}
+                              <small className="block">
+                                {m.invoiceDays}/{m.days} يوم ظاهر
+                              </small>
+                            </td>
+                            <td className="p-2">{money(m.sales)}</td>
+                            <td className="p-2">{money(m.handover)}</td>
+                            <td className="p-2">{money(m.incoming)}</td>
+                            <td className="p-2">{delta(m.gap)}</td>
+                            <td className="p-2">{m.missing}</td>
+                            <td className="p-2">{money(m.issued)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ))}
+            </details>
+          </Panel>
+        </>
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { AccountantReport, AccountantTransaction } from '../accountantReport';
 import type { HandoverShift } from '../shiftLedgerComparison';
+import { describeAuditDay, ledgerDestination } from '../purchaseReview/cashAuditPresentation';
 import { auditMonths, dailyCashAudit } from '../purchaseReview/dailyCashAudit';
 const branch = 'فرع شكري';
 const shift = (
@@ -176,5 +177,86 @@ describe('multi-month cash audit', () => {
       sales: null,
     };
     expect(() => dailyCashAudit([fixture], ['shokry'])).toThrow();
+  });
+});
+
+describe('plain-language review queue', () => {
+  const when = '2026-09-01';
+  const complete = (card = 0) =>
+    ['صباحي', 'مسائي', 'ليلي'].map((shift_type, i) => ({
+      ...shift('s' + i, when, i === 0 ? card : 0),
+      shift_type,
+    }));
+  const cash = (id: string, amount: number, date = when) =>
+    tx(id, date, amount, 'shokry', { category_name: 'مبيعات', description: null });
+  const make = (
+    transactions: AccountantTransaction[],
+    card = 0,
+    shifts = complete(card),
+    cutoff = '2026-09-04'
+  ) =>
+    dailyCashAudit(
+      [
+        {
+          report: report('2026-09', transactions, cutoff),
+          shifts,
+          sales: [{ branch, saleDate: when, netTotal: 300 + card, invoicesCount: 3 }],
+        },
+      ],
+      ['shokry']
+    )[0];
+  it('does not call equal net money matched when payment channels offset each other', () => {
+    const b = make([cash('cash', 140), tx('visa', when, 100)]);
+    const row = describeAuditDay(b.days[0], b);
+    expect(row.day.gap).toBe(0);
+    expect(row.status).toBe('review');
+    expect(row.issues.some((x) => x.title.includes('كاش'))).toBe(true);
+  });
+  it('labels a complete Visa-only gap as possible timing if a subsequent eligible receipt covers it', () => {
+    const b = make([cash('cash', 240), tx('settled', '2026-09-03', 100)], 100);
+    const row = describeAuditDay(b.days[0], b);
+    expect(row.status).toBe('timing');
+    expect(row.card?.matched).toBe(10000);
+    expect(row.card?.allocations[0].receipt.id).toBe('settled');
+  });
+  it('flags older unpaid cards as review rather than timing', () => {
+    const b = make([cash('cash', 240)], 100);
+    const row = describeAuditDay(b.days[0], b);
+    expect(row.status).toBe('review');
+    expect(row.card?.overdue).toBe(10000);
+  });
+  it('keeps a missing shift distinct from money lost and exposes source amounts', () => {
+    const b = make([cash('cash', 250)], 0, []);
+    const row = describeAuditDay(b.days[0], b);
+    expect(row.status).toBe('missing');
+    expect(row.day.gap).toBeNull();
+    expect(row.priority).toBe(25000);
+    expect(describeAuditDay(b.days[4], b).status).toBe('missing');
+  });
+  it('only calls complete equal days matched and reconciles disjoint ledger flow categories', () => {
+    const b = make([
+      cash('cash', 240),
+      tx('supplier', when, 30, 'shokry', { direction: 'out', classification: 'شركات' }),
+      tx('advance', when, 20, 'shokry', {
+        direction: 'out',
+        classification: 'مصروفات',
+        category_name: 'سلف',
+      }),
+      tx('expense', when, 10, 'shokry', {
+        direction: 'out',
+        classification: 'مصروفات',
+        category_name: 'إيجار',
+      }),
+      tx('other', when, 10, 'shokry', { classification: 'أخرى', category_name: 'أخرى' }),
+    ]);
+    expect(describeAuditDay(b.days[0], b).status).toBe('matched');
+    expect(ledgerDestination([b.days[0]])).toMatchObject({
+      sales: 24000,
+      otherIn: 1000,
+      suppliers: 3000,
+      advances: 2000,
+      otherOut: 1000,
+      net: 19000,
+    });
   });
 });
