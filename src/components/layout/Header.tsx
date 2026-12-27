@@ -22,6 +22,7 @@ import {
 interface HeaderProps {
   onMobileMenuOpen: () => void;
   title: string;
+  singlePage?: boolean;
 }
 
 const SOUND_KEY = 'dawaa_notif_sound';
@@ -116,7 +117,8 @@ function isNotificationUnread(item: AppNotification) {
   );
 }
 
-export default function Header({ onMobileMenuOpen, title }: HeaderProps) {
+export default function Header({ onMobileMenuOpen, title, singlePage = false }: HeaderProps) {
+  const showNotifications = NOTIFICATIONS_ENABLED && !singlePage;
   const navigate = useNavigate();
   const location = useLocation();
   // react-router بيحط رقم الصفحة في history.state.idx؛ صفر يعني الصفحة دي أول حاجة اتفتحت.
@@ -191,11 +193,11 @@ export default function Header({ onMobileMenuOpen, title }: HeaderProps) {
 
   return (
     <header className="dawaa-header sticky top-0 z-[220] flex h-14 items-center gap-3 border-b px-4 backdrop-blur" dir="rtl">
-      {NOTIFICATIONS_ENABLED && <DesktopNotificationRuntime notifications={notifications} onOpen={openNotification} /> }
+      {showNotifications && <DesktopNotificationRuntime notifications={notifications} onOpen={openNotification} /> }
       <button type="button" onClick={onMobileMenuOpen} className="dawaa-header-icon-button rounded-lg p-2 transition lg:hidden">
         <Menu size={20} />
       </button>
-      {back !== null ? (
+      {!singlePage && back !== null ? (
         <button
           type="button"
           onClick={() => (back === -1 ? navigate(-1) : navigate(back))}
@@ -209,10 +211,12 @@ export default function Header({ onMobileMenuOpen, title }: HeaderProps) {
       ) : null}
       <h1 className="dawaa-header-title flex-1 truncate text-base font-black">{title}</h1>
 
-      <button type="button" onClick={() => navigate('/attendance-report')} className="dawaa-button dawaa-button--primary px-3 py-2 text-xs font-black" title="تسجيل حضور / انصراف">
-        <Fingerprint size={16} />
-        <span className="hidden sm:inline">تسجيل حضور</span>
-      </button>
+      {!singlePage && (
+        <button type="button" onClick={() => navigate('/attendance-report')} className="dawaa-button dawaa-button--primary px-3 py-2 text-xs font-black" title="تسجيل حضور / انصراف">
+          <Fingerprint size={16} />
+          <span className="hidden sm:inline">تسجيل حضور</span>
+        </button>
+      )}
 
       {!isSupabaseConfigured && (
         <div className="dawaa-status-warning hidden items-center gap-2 rounded-xl border px-3 py-1.5 sm:flex">
@@ -221,11 +225,13 @@ export default function Header({ onMobileMenuOpen, title }: HeaderProps) {
         </div>
       )}
 
-      <div className="dawaa-header-cycle hidden items-center gap-2 rounded-xl px-3 py-1.5 md:flex">
-        <span className="h-2 w-2 rounded-full bg-current" />
-        <span className="text-xs font-black">{cycle.shortLabel}</span>
-        <span className="dawaa-header-muted text-xs">({remaining} يوم)</span>
-      </div>
+      {!singlePage && (
+        <div className="dawaa-header-cycle hidden items-center gap-2 rounded-xl px-3 py-1.5 md:flex">
+          <span className="h-2 w-2 rounded-full bg-current" />
+          <span className="text-xs font-black">{cycle.shortLabel}</span>
+          <span className="dawaa-header-muted text-xs">({remaining} يوم)</span>
+        </div>
+      )}
 
       <div className="theme-switcher flex items-center gap-1 rounded-xl border p-1">
         <button type="button" onClick={() => setTheme('light')} className={cn('theme-option', theme === 'light' && 'theme-option-active')} title="الوضع الفاتح" aria-pressed={theme === 'light'}>
@@ -236,7 +242,7 @@ export default function Header({ onMobileMenuOpen, title }: HeaderProps) {
         </button>
       </div>
 
-      {NOTIFICATIONS_ENABLED && <div className="relative">
+      {showNotifications && <div className="relative">
         <button type="button" onClick={() => setShowNotifs((value) => !value)} className="dawaa-header-icon-button relative rounded-lg p-2 transition" aria-label="الإشعارات المهمة">
           <Bell size={18} />
           {visibleUnreadCount > 0 && (
@@ -309,7 +315,7 @@ export default function Header({ onMobileMenuOpen, title }: HeaderProps) {
         )}
       </div>}
 
-      {NOTIFICATIONS_ENABLED && showNotifs && <div className="fixed inset-0 z-40" onClick={() => setShowNotifs(false)} aria-hidden />}
+      {showNotifications && showNotifs && <div className="fixed inset-0 z-40" onClick={() => setShowNotifs(false)} aria-hidden />}
     </header>
   );
 }

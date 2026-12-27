@@ -4,7 +4,7 @@ import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from '
 import { isIOSWebKit } from '@/lib/mobileSafariCompat';
 import { Toaster } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
-import { canAccessAccountRoute, canAccessHRRoute, getRoleLandingPath, getRoutePermissions, normalizeRole } from '@/lib/core/permissionSystem';
+import { canAccessAccountRoute, canAccessHRRoute, getRoleLandingPath, getRoutePermissions, normalizeRole, singleAccountRoute } from '@/lib/core/permissionSystem';
 import Layout from '@/components/layout/Layout';
 import PWABanner from '@/components/features/PWABanner';
 import { isDoctorRole, isManagerRole } from '@/lib/security/userDataScope';
@@ -190,6 +190,9 @@ function ProtectedRoute({ children, permission }: { children: ReactNode; permiss
   const effectivePermissions = permission || getRoutePermissions(location.pathname);
   if (loading) return <PageLoadingFallback pageName="بيانات الدخول" />;
   if (!user) return <Navigate to="/login" replace />;
+  const onlyPath = singleAccountRoute(user.id);
+  if (onlyPath && location.pathname !== onlyPath)
+    return <Navigate to={rememberHomePath(onlyPath)} replace />;
   // كل الأدوار بترجع لـ "/" تلقائيًا بعد تسجيل الدخول، ولوحة القيادة التنفيذية اللي
   // بتتحمل هناك (ExecutiveDashboard2027) كانت بترفض الأدوار غير التنفيذية وترجّعهم
   // لصفحتهم الصح، لكن ده كان بيحصل جوه الصفحة نفسها بعد ما تتحمّل (useEffect)، يعني
