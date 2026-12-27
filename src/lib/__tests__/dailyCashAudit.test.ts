@@ -1,3 +1,12 @@
+import {
+  eligible,
+  indexReviews,
+  parseCents,
+  possiblePeer,
+  receipt,
+  totals,
+  type Review,
+} from '../purchaseReview/cashReviews';
 import { describe, it, expect } from 'vitest';
 import type { AccountantReport, AccountantTransaction } from '../accountantReport';
 import type { HandoverShift } from '../shiftLedgerComparison';
@@ -323,5 +332,109 @@ describe('plain-language review queue', () => {
     expect(branchBrief(b, 'all', [row]).visa?.pending).toBe(10000);
     const partial = make([cash('cash', 50)], 0, complete().slice(1), when);
     expect(reviewBrief(describeAuditDay(partial.days[0], partial)).action).toContain('صباحي');
+  });
+});
+
+describe('management decisions on actual cash-audit rows', () => {
+  const first = '2026-08-31',
+    second = '2026-09-02';
+  const card = tx('bank', second, 50.25);
+  const shifts = (date: string, visa: number) =>
+    ['صباحي', 'مسائي', 'ليلي'].map((shift_type, i) => ({
+      ...shift(date + i, date, i ? 0 : visa),
+      shift_type,
+    }));
+  const cash = (day: string) => tx('cash' + day, day, 240, 'shokry', { description: null });
+  function fixture() {
+    const b = dailyCashAudit(
+      [
+        {
+          report: report('2026-08', [cash(first)]),
+          shifts: shifts(first, 50.25),
+          sales: [{ saleDate: first, netTotal: 350.25, branch, invoicesCount: 1 }],
+        },
+        {
+          report: report('2026-09', [cash(second), { ...card }]),
+          shifts: shifts(second, 0),
+          sales: [{ saleDate: second, netTotal: 300, branch, invoicesCount: 1 }],
+        },
+      ],
+      ['shokry']
+    )[0];
+    const input = b.days
+      .filter((d) => d.date === first || d.date === second)
+      .map((d) => ({ vault: b.vaultCode, row: describeAuditDay(d, b) }));
+    const initial = indexReviews(input, []);
+    const item = initial.rows[0].review.items[0];
+    const peer = possiblePeer(initial, item, card);
+    const review: Review = {
+      id: 'example',
+      vault: b.vaultCode,
+      subject: item.subject,
+      entry: receipt(card),
+      peer: peer?.subject ?? null,
+      cents: 5025,
+      note: 'bank reference',
+      actor: 'reviewer',
+      created: first,
+      voided: null,
+      voidedBy: null,
+      valid: true,
+    };
+    return { input, initial, item, review };
+  }
+  it('uses exact piastres and rejects rounding or negative input', () => {
+    expect(parseCents('٠٫٠١')).toBe(1);
+    expect(parseCents('12.3')).toBe(1230);
+    for (const text of ['0', '-3', '1.239', '1e3', 'abc', '']) expect(parseCents(text)).toBeNull();
+  });
+  it('keeps the two sides distinct and a partial review open even across months', () => {
+    const { input, review, initial } = fixture();
+    expect(review.peer?.gap).toBe(-5025);
+    expect(initial.rows[0].review.items).toHaveLength(1);
+    const model = indexReviews(input, [{ ...review, cents: 2500 }]);
+    expect(model.available(card)).toBe(2525);
+    expect(priorityDays(model.rows)).toHaveLength(2);
+    expect(reviewBrief(model.rows[0]).amount).toBe(2525);
+    expect(totals(model.rows.map((r) => r.review))).toEqual({
+      short: { done: 2500, left: 2525 },
+      extra: { done: 2500, left: 2525 },
+      other: { done: 0, left: 0 },
+    });
+  });
+  it('removes settled cases from the queue only, preserving the original amounts', () => {
+    const { input, review } = fixture();
+    const model = indexReviews(input, [review]);
+    expect(priorityDays(model.rows)).toHaveLength(0);
+    expect(model.rows[0].day.gap).toBe(5025);
+    expect(model.rows[1].review.records[0]).toBe(review);
+    expect(model.available(card)).toBe(0);
+    for (const r of [
+      { ...review, voided: first },
+      { ...review, valid: false },
+      { ...review, entry: null, peer: null, cents: 0 },
+    ]) {
+      const open = indexReviews(input, [r]);
+      expect(priorityDays(open.rows)).toHaveLength(2);
+      expect(open.rows[0].review.items[0].done).toBe(0);
+    }
+  });
+  it('reopens both linked days when the shift, receipt or payment channel changes', () => {
+    const { input, review } = fixture();
+    input[0].row.day.trace.rows[0].s.id = 'replacement';
+    expect(indexReviews(input, [review]).invalid.has(review.id)).toBe(true);
+    const fresh = fixture();
+    fresh.input[1].row.day.ledger.find((t) => t.id === 'bank')!.description = 'changed';
+    expect(indexReviews(fresh.input, [fresh.review]).invalid.has(review.id)).toBe(true);
+    const { input: incomplete, review: r } = fixture();
+    incomplete[0].row.status = 'missing';
+    expect(priorityDays(indexReviews(incomplete, [r]).rows)).toHaveLength(1);
+  });
+  it('excludes own-channel receipts already counted, offset pairs and other vaults', () => {
+    const { item } = fixture();
+    expect(eligible(item, 'shokry', card)).toBe(true);
+    expect(eligible(item, 'shokry', { ...card, date: first })).toBe(false);
+    expect(eligible(item, 'shokry', { ...card, is_offset_pair: true })).toBe(false);
+    expect(eligible(item, 'shamy', card)).toBe(false);
   });
 });

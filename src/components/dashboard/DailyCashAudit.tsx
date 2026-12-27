@@ -1,3 +1,6 @@
+import { indexReviews, type ReviewModel } from '@/lib/purchaseReview/cashReviews';
+import { CashReviewPanel, ReviewProgress, type ReviewActions } from './CashReviewPanel';
+import { useCashReviews } from './useCashReviews';
 import { ChevronDown, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { AccountantReport, AccountantTransaction } from '@/lib/accountantReport';
@@ -35,7 +38,7 @@ const states = {
   missing: { title: 'بيانات ناقصة', tone: 'warning' },
   matched: { title: 'مطابق حسابيًا', tone: 'success' },
 } as const;
-type Row = ReturnType<typeof describeAuditDay>;
+type Row = ReviewModel['rows'][number];
 type Inspector = (t: AccountantTransaction) => void;
 
 function Amount({ label, value, note }: { label: string; value: number | null; note?: string }) {
@@ -237,10 +240,12 @@ function BranchOverview({
 
 function DayDetails({
   r,
+  actions,
   inspect,
   settlementReady,
 }: {
   r: Row;
+  actions: ReviewActions | null;
   inspect: Inspector;
   settlementReady: boolean;
 }) {
@@ -266,8 +271,11 @@ function DayDetails({
             <strong className="dawaa-title">
               {shortBranch(d.branch)} · {dateLabel(d.date)}
             </strong>
+            {r.review.resolved && <span className="dawaa-badge dawaa-badge--success">اتحلّ</span>}
             {r.status === 'missing' && <Tag status="missing" />}
-            {r.status === 'timing' && settlementReady && <Tag status="timing" />}
+            {!r.review.resolved && r.status === 'timing' && settlementReady && (
+              <Tag status="timing" />
+            )}
             {r.status === 'matched' && settlementReady && <Tag status="matched" />}
           </span>
           <span className="mt-1 block font-bold">
@@ -297,9 +305,16 @@ function DayDetails({
                 : 'مفيش بيانات خزنة للمقارنة.'}
             </p>
           )}
+          {actions && (r.status !== 'matched' || r.review.records.length > 0) && (
+            <CashReviewPanel {...actions} day={r.review} inspect={inspect} />
+          )}
           {d.gap !== null && channelDiffs.length > 0 && (
             <div>
-              <h4 className="font-bold mb-1">الفرق جاي منين؟</h4>
+              <h4 className="font-bold mb-1">
+                {r.review.items.some((i) => i.done)
+                  ? 'الفروق الأصلية قبل المراجعة'
+                  : 'الفرق جاي منين؟'}
+              </h4>
               {channelDiffs.map((x) => (
                 <div className="flex justify-between flex-wrap gap-2 py-1" key={x.name}>
                   <span>{x.name}</span>
@@ -476,11 +491,13 @@ export default function DailyCashAudit({
   report,
   vaults,
   salesAllowed,
+  canReview = false,
   inspect,
 }: {
   report: AccountantReport;
   vaults: string[];
   salesAllowed: boolean;
+  canReview?: boolean;
   inspect: Inspector;
 }) {
   const current = report.today.slice(0, 7);
@@ -493,7 +510,9 @@ export default function DailyCashAudit({
   const [status, setStatus] = useState(''),
     [busy, setBusy] = useState(true);
   const [dayMonth, setDayMonth] = useState(current);
-  const [only, setOnly] = useState<AuditStatus | 'attention' | 'all'>('attention');
+  const [only, setOnly] = useState<AuditStatus | 'attention' | 'all' | 'history' | 'resolved'>(
+    'attention'
+  );
   const [selected, setSelected] = useState('all');
   const [sort, setSort] = useState('gap'),
     [page, setPage] = useState(1);
@@ -545,28 +564,49 @@ export default function DailyCashAudit({
     (x) => selected === 'all' || !scope.split(',').includes(selected) || x.vaultCode === selected
   );
   const settlementReady = !busy && !failed;
-  const presented = useMemo(
+  const journal = useCashReviews(request, canReview);
+  const sourceRows = useMemo(
     () =>
       result.branches.flatMap((b) =>
-        b.days.map((d) => describeAuditDay(d, settlementReady ? b : { ...b, card: null }))
+        b.days.map((d) => ({
+          vault: b.vaultCode,
+          row: describeAuditDay(d, settlementReady ? b : { ...b, card: null }),
+        }))
       ),
     [result, settlementReady]
   );
-  const visible = presented.filter(
+  const ready = settlementReady && !!journal.data;
+  const model = useMemo(
+    () => indexReviews(sourceRows, ready ? journal.data! : []),
+    [sourceRows, ready, journal.data]
+  );
+  const actions: ReviewActions | null = ready
+    ? { model, save: journal.save, canEdit: canReview, saving: journal.saving }
+    : null;
+  const visible = model.rows.filter(
     (r) =>
       branches.some((b) => b.branch === r.day.branch) &&
       (dayMonth === 'all' || r.day.date.startsWith(dayMonth))
   );
   const counts = { review: 0, timing: 0, missing: 0, matched: 0 };
-  for (const r of visible) counts[r.status]++;
+  for (const r of visible) if (!r.review.resolved) counts[r.status]++;
+  const resolved = visible.filter((r) => r.review.resolved).length;
+  const mode = !ready && (only === 'resolved' || only === 'history') ? 'attention' : only;
   const rows = visible
     .filter(
-      (r) => only === 'all' || (only === 'attention' ? r.status !== 'matched' : r.status === only)
+      (r) =>
+        mode === 'all' ||
+        (mode === 'history'
+          ? r.review.records.length > 0
+          : mode === 'resolved'
+            ? r.review.resolved
+            : !r.review.resolved &&
+              (mode === 'attention' ? r.status !== 'matched' : r.status === mode))
     )
     .sort((a, b) =>
       sort === 'date' ? b.day.date.localeCompare(a.day.date) : byHeadlineAmount(a, b)
     );
-  useEffect(() => setPage(1), [selected, dayMonth, only, sort, request]);
+  useEffect(() => setPage(1), [selected, dayMonth, only, sort, request, journal.data]);
   let invalid = false;
   try {
     auditMonths(from, to);
@@ -618,7 +658,7 @@ export default function DailyCashAudit({
           aria-label="تحديث"
           title="تحديث"
           className="treasury-button"
-          disabled={busy}
+          disabled={busy || journal.saving}
           onClick={() => setRequest((r) => ({ ...r, rev: r.rev + 1 }))}
         >
           <RefreshCw size={16} className={busy ? 'animate-spin' : ''} />
@@ -652,6 +692,33 @@ export default function DailyCashAudit({
             {partial && <p role="alert">ملخص الفترة جزئي. فيه شهور ما اتحمّلتش.</p>}
             <BranchOverview items={summaries} partial={partial} />
             <Panel className="p-4 sm:p-5">
+              {journal.error && (
+                <p role="alert" className="treasury-warning-text mb-2">
+                  {journal.error}
+                </p>
+              )}
+              {journal.notice && (
+                <p role="status" className="font-bold mb-3">
+                  {journal.notice}
+                </p>
+              )}
+              {!ready && !journal.error && !busy && (
+                <p className="dawaa-caption">
+                  {failed
+                    ? 'المراجعات متوقفة لحين اكتمال تحميل الفترة.'
+                    : 'جارٍ تحميل سجل المراجعات…'}
+                </p>
+              )}
+              {ready && (
+                <ReviewProgress
+                  days={visible.map((r) => r.review)}
+                  history={() => {
+                    setOnly('history');
+                    setExpanded(true);
+                    setPage(1);
+                  }}
+                />
+              )}
               <div className="mb-3 flex items-center justify-between flex-wrap gap-2">
                 <h2 className="dawaa-title text-lg">
                   {expanded ? 'مراجعة الأيام' : 'أهم الفروق للمراجعة'}
@@ -661,7 +728,7 @@ export default function DailyCashAudit({
                   type="button"
                   aria-expanded={expanded}
                   onClick={() => {
-                    setOnly('all');
+                    setOnly('attention');
                     setPage(1);
                     setExpanded(!expanded);
                   }}
@@ -674,7 +741,7 @@ export default function DailyCashAudit({
                   {!highlights.length && (
                     <p>
                       {visible.some((r) => r.day.covered)
-                        ? 'مفيش فروق ظاهرة في الأيام المغطاة.'
+                        ? 'مفيش فروق مفتوحة في الأيام المغطاة.'
                         : 'مفيش أيام متاحة للمقارنة.'}
                     </p>
                   )}
@@ -684,6 +751,7 @@ export default function DailyCashAudit({
                       r={row}
                       inspect={inspect}
                       settlementReady={settlementReady}
+                      actions={actions}
                     />
                   ))}
                 </>
@@ -693,11 +761,13 @@ export default function DailyCashAudit({
                     <select
                       className="dawaa-input"
                       aria-label="حالة اليوم"
-                      value={only}
+                      value={mode}
                       onChange={(e) => setOnly(e.target.value as typeof only)}
                     >
                       <option value="attention">كل ما يحتاج متابعة</option>
                       <option value="all">كل الأيام</option>
+                      {ready && <option value="history">سجل المراجعات</option>}
+                      {ready && <option value="resolved">اتحلّ ({resolved})</option>}
                       {Object.entries(states).map(([k, x]) => (
                         <option key={k} value={k}>
                           {x.title} ({counts[k as AuditStatus]})
@@ -721,6 +791,7 @@ export default function DailyCashAudit({
                       r={r}
                       inspect={inspect}
                       settlementReady={settlementReady}
+                      actions={actions}
                     />
                   ))}
                   {rows.length > 15 && (
@@ -782,7 +853,7 @@ export default function DailyCashAudit({
               </label>
               <button
                 className="treasury-button"
-                disabled={invalid || busy}
+                disabled={invalid || busy || journal.saving}
                 onClick={() => {
                   setDayMonth(to);
                   setRequest({ from, to, rev: request.rev + 1 });

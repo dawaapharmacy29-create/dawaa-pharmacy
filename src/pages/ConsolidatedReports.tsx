@@ -561,6 +561,7 @@ export default function ConsolidatedReports({
       {tab === 'audit' && canReconcile && !loading && !error && (
         <Suspense fallback={<p role="status">جارٍ التحميل…</p>}>
           <DailyCashAudit
+            canReview={checkPermission('manage_purchases')}
             key={String(user?.id) + String(checkPermission('view_analytics'))}
             report={report}
             vaults={vaults.map((v) => v.code)}
