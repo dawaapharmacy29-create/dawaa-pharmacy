@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { monthRange, monthSummary } from '../src/lib/purchaseReview/ledger.ts';
-import { progress, searchText } from '../src/lib/purchaseReview/workspace.ts';
+import { progress, searchText, supplierRows } from '../src/lib/purchaseReview/workspace.ts';
 import { effectivePurchaseGroup } from '../src/lib/inventory/purchasePlan.ts';
 import { getRoutePermissions, hasPermission } from '../src/lib/core/permissionSystem.ts';
 
@@ -52,4 +52,31 @@ test('purchasing has its own landing, daily service and ordinary assistants reta
   assert.equal(assistantHomePath(k=>k==='view_procurement_workspace'),'/procurement');
   assert.equal(assistantHomePath(()=>true),'/customer-service-tasks');
   assert.equal(assistantHomePath(()=>false),'/assistant-operational-log');
+});
+
+test('one supplier row per code, keeping the actual branch invoices and unrounded totals', () => {
+  const line = { day:'2026-12-10', branch:'فرع شكري', store:'A', payment:'credit',
+    supplier_code:'77', invoices:2, net:10.125 };
+  const data = {
+    suppliers:[{code:'77',name:'مورد مشترك'}, {code:'78',name:'مورد مشترك'}, {code:'99',excluded:true}],
+    lines:[
+      line, {...line, payment:'cash',net:1.875,invoices:1},
+      {...line,branch:'فرع الشامي',store:'B',net:20},
+      {...line,supplier_code:'78',net:31},
+      {...line,supplier_code:'99'}, {...line,excluded:true}, {...line,day:'2026-11-30'},
+    ],
+  };
+  const { suppliers, total } = monthSummary(data, monthRange('2026-12-27'));
+  const rows = supplierRows(suppliers);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map(r => [r.code,r.net,r.invoices]), [['77',32,5],['78',31,2]]);
+  assert.equal(rows.reduce((sum,r) => sum + r.net,0), total.net);
+  assert.equal(rows.reduce((sum,r) => sum + r.invoices,0), total.invoices);
+  assert.equal(rows[0].branches.length, 2);
+  assert.equal(supplierRows(suppliers,'فرع شكري',' ٧٧ ')[0].net, 12);
+  assert.equal(supplierRows(suppliers,'فرع الشامي','مشترك')[0].invoices, 2);
+  assert.equal(supplierRows(suppliers,'فرع الشامي','٧٨').length, 0);
+  assert.equal(supplierRows(suppliers,'','99').length, 0);
+  assert.equal(supplierRows(suppliers,'','77')[0].branches.find(b=>b.branch==='فرع شكري').cash,1.875);
+  assert.deepEqual(supplierRows([]), []);
 });

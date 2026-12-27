@@ -1,13 +1,13 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { PackageSearch, RefreshCw } from 'lucide-react';
+import { Boxes, ChevronDown, RefreshCw, ShoppingBag, Truck, Users } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
-import MonthPurchases from '@/components/purchase-review/MonthPurchases';
-import { billingLabel, monthLabel } from '@/components/purchase-review/shared';
+import { Panel } from '@/components/dashboard/DashboardPrimitives';
+import ProcurementMonth from '@/components/purchase-review/ProcurementMonth';
+import { billingLabel } from '@/components/purchase-review/shared';
 import { loadPurchaseReview } from '@/lib/purchaseReview/api';
-import { allPayments, monthRange, monthSummary, PURCHASE_BRANCHES, supplierBalances, uploadFreshness, type PurchaseReviewData } from '@/lib/purchaseReview/ledger';
-import { progress, searchText } from '@/lib/purchaseReview/workspace';
+import { allPayments, PURCHASE_BRANCHES, supplierBalances, type PurchaseReviewData } from '@/lib/purchaseReview/ledger';
+import { displayNumber as n, egp, searchText } from '@/lib/purchaseReview/workspace';
 import { accessoryStock, idleStock, purchaseItems, purchaseRequests } from '@/lib/purchaseReview/workspaceApi';
 import { loadInventoryWorkspaceHeader } from '@/lib/inventory/stock';
 import InventoryExpiryControl, { useExpiryControl } from '@/components/inventory/InventoryExpiryControl';
@@ -17,60 +17,59 @@ const Orders = lazy(() => import('@/components/inventory/InventorySupplierOrders
 const Fulfillment = lazy(() => import('@/components/inventory/InventoryRequestFulfillment'));
 
 const tabs = {
-  month: 'مشتريات الشهر', items: 'تفاصيل الفواتير', suppliers: 'الموردون وكشف الحساب',
-  orders: 'الطلبيات والاستلام', requests: 'طلبات العملاء', follow: 'متابعة التوفير',
+  month: 'ملخص الشهر', items: 'بنود الفواتير', suppliers: 'كشف الحساب',
+  orders: 'الطلبيات والاستلام', requests: 'قائمة الطلبات', follow: 'متابعة التوفير',
   expiry: 'الإكسبير', returns: 'مرتجعات الموردين', transfers: 'التحويلات',
   dead: 'الرواكد', accessories: 'الإكسسوارات والعناية',
 };
 type Tab = keyof typeof tabs;
-const n = (v: number | null | undefined) => v == null ? '—' : v.toLocaleString('ar-EG', { maximumFractionDigits: 2 });
-const egp = (v: number | null) => v == null ? 'غير متاح' : n(v) + ' ج';
+const groups: { title: string; icon: typeof Boxes; tabs: Tab[] }[] = [
+  { title: 'المشتريات', icon: ShoppingBag, tabs: ['month','items'] },
+  { title: 'الموردون', icon: Truck, tabs: ['suppliers','orders','returns'] },
+  { title: 'طلبات العملاء', icon: Users, tabs: ['requests','follow'] },
+  { title: 'المخزون', icon: Boxes, tabs: ['expiry','transfers','dead','accessories'] },
+];
 const options = { retry: false, gcTime: 0, staleTime: 60_000, refetchOnWindowFocus: false } as const;
 type Cell = string | number | null | undefined;
+
+const cell = (v: Cell) => typeof v === 'number' ? n(v) : v ?? '—';
+const grid = 'grid items-center gap-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_1rem]';
 
 function Table({ headers, rows, total, page, change }: {
   headers: string[]; rows: Cell[][]; total: number; page: number; change: (i: number) => void;
 }) {
-  return <div className="space-y-3">
-    <div className="flex items-center justify-between gap-2 text-xs">
-      <b>{total ? n(page*50+1)+' – '+n(page*50+rows.length)+' من '+n(total) : 'لا توجد نتائج مطابقة'}</b>
+  if (!rows.length) return <div className="space-y-2">
+    <p>لا توجد نتائج مطابقة</p>
+    {page > 0 && <button className="btn-secondary" onClick={() => change(0)}>الصفحة الأولى</button>}
+  </div>;
+  return <div className="space-y-2">
+    {total > 50 && <div className="flex items-center justify-between gap-2 text-xs">
+      <b>{n(page*50+1)} – {n(page*50+rows.length)} من {n(total)}</b>
       <div className="flex gap-2">
         <button className="btn-secondary" disabled={!page} onClick={() => change(page-1)}>السابق</button>
         <button className="btn-secondary" disabled={(page+1)*50>=total} onClick={() => change(page+1)}>التالي</button>
       </div>
+    </div>}
+    <div className={grid + ' dawaa-caption hidden text-xs md:grid'}>
+      {headers.slice(0,4).map(h => <span key={h}>{h}</span>)}
     </div>
-    <div className="overflow-auto rounded-xl border dawaa-theme-border">
-      <table className="w-full text-right text-xs">
-        <thead className="dawaa-theme-surface"><tr>{headers.map(h => <th className="whitespace-nowrap p-3" key={h}>{h}</th>)}</tr></thead>
-        <tbody>{rows.map((row,i) => <tr key={i} className="border-t dawaa-theme-border">{row.map((c,j) =>
-          <td key={j} className="min-w-20 p-3">{typeof c==='number' ? n(c) : c ?? '—'}</td>)}</tr>)}</tbody>
-      </table>
-    </div>
+    {rows.map((row,i) => <details key={JSON.stringify([page,i,row])} className="group border-t dawaa-theme-border">
+      <summary className={grid + ' cursor-pointer list-none grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_1rem] py-2'}>
+        {row.slice(0,4).map((c,j) => <span key={j} className={'min-w-0 break-words ' + [
+          'font-bold', 'col-start-1 row-start-2 text-xs md:col-auto md:row-auto',
+          'col-start-2 row-start-1 text-xs md:col-auto md:row-auto', 'text-xs md:text-sm'
+        ][j]}>
+          {j >= 2 && <span className="dawaa-caption md:hidden">{headers[j]} </span>}{cell(c)}
+        </span>)}
+        <ChevronDown size={16} className="col-start-3 row-start-1 group-open:rotate-180 md:col-auto md:row-auto"/>
+      </summary>
+      <dl className="dawaa-theme-surface grid grid-cols-2 gap-3 rounded-xl p-3 text-xs sm:grid-cols-3 lg:grid-cols-4">
+        {row.slice(4).map((c,j) => <div className="min-w-0 break-words" key={j}>
+          <dt className="dawaa-caption">{headers[j+4]}</dt><dd className="mt-1 font-bold">{cell(c)}</dd>
+        </div>)}
+      </dl>
+    </details>)}
   </div>;
-}
-
-function Goal({ data }: { data: PurchaseReviewData }) {
-  const period = monthRange(data.today);
-  const { total, branches } = monthSummary(data,{ from: period.from, to: data.today });
-  const target = progress(total.net);
-  const files = uploadFreshness(data.uploads, data.today);
-  return <Panel className="space-y-3 p-4">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h2 className="text-lg font-black">هدف {monthLabel(data.today)} للفرعين والمخزنين</h2>
-        <p className="dawaa-caption text-xs">من {period.from} إلى {period.to} · البيانات حتى {data.today}</p></div>
-      <b className="text-2xl text-[var(--dawaa-theme-primary)]">{n(target.percent)}٪</b>
-    </div>
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      {([['المشتريات المحتسبة',egp(total.net)],['المستهدف',egp(target.target)],
-        [target.above ? 'فوق الهدف' : 'المتبقي',egp(target.above || target.remaining)],['عدد الفواتير',n(total.invoices)]] as const)
-        .map(([label,value]) => <div key={label} className="rounded-xl border p-3 dawaa-theme-border"><span className="dawaa-caption text-xs">{label}</span><b className="block text-lg">{value}</b></div>)}
-    </div>
-    <progress className="h-2 w-full accent-[var(--dawaa-theme-primary)]" aria-label="تحقيق هدف المشتريات" max={100} value={Math.max(0,Math.min(100,target.percent))}/>
-    <div className="flex flex-wrap gap-4 text-sm">{branches.map(b => <b key={b.branch}>{b.branch} · {egp(b.net)}</b>)}</div>
-    <p className="text-xs">صافي النقدي والآجل بعد استبعاد التحويلات الداخلية والفواتير والموردين المستبعدين. إجمالي المستبعد {egp(total.excluded)}. يظل هدف الشهر الحالي ظاهرًا عند تغيير فترة التقرير.</p>
-    <div className="flex flex-wrap gap-2 text-xs">{files.map(s => <span key={s.store} className={'rounded-lg p-2 dawaa-theme-surface '+(s.daysBehind===null || s.daysBehind>1 ? 'text-[var(--dawaa-status-warning-text)]' : '')}>{s.store} · {s.upload ? 'آخر فاتورة '+s.upload.last_day : 'لا يوجد ملف'}</span>)}</div>
-    {files.some(s => !s.upload || s.daysBehind !== null && s.daysBehind > 1) && <p className="text-xs font-bold">بعض الملفات متأخرة أو غير متاحة. النتيجة مؤقتة حتى اكتمال الرفع.</p>}
-  </Panel>;
 }
 
 function Statements({ data, branch, q, selected }: {data: PurchaseReviewData; branch: string; q: string; selected: string}) {
@@ -83,26 +82,28 @@ function Statements({ data, branch, q, selected }: {data: PurchaseReviewData; br
   }, [accounts,data]);
   const choices = suppliers.filter(([code,name]) => searchText(code+' '+name).includes(searchText(q)));
   const [code,setCode] = useState(selected);
-  const current = choices.find(([id]) => id===code) ?? choices[0];
+  const current = choices.find(([id]) => id===code) ?? (q || !code ? choices[0] : undefined);
   const terms = data.suppliers.find(t => t.code===current?.[0]);
   const matches = accounts.filter(a => a.code===current?.[0] && (!branch || a.branch===branch));
   const transactions = payments.filter(p => p.supplier_code===current?.[0] && (!branch || p.branch===branch)).sort((a,b) => b.paid_on.localeCompare(a.paid_on));
   return <div className="space-y-3 text-sm">
     <label>المورد <select className="input-field" value={current?.[0] ?? ''} onChange={e=>setCode(e.target.value)}>
+      {!current && <option value="">اختر موردًا</option>}
       {choices.map(([k,name])=><option key={k} value={k}>{name} · {k}</option>)}
     </select></label>
     {!current ? <p>لا يوجد مورد مطابق.</p> : <>
-      <h3 className="text-lg font-black">{current[1]} · {current[0]}</h3>
       <p>بداية المتابعة {data.track_from || data.from} · تاريخ الكشف {data.today}. الحساب للآجل، والنقدي مدفوع وقت الشراء.</p>
-      {terms && <p>الدورة {billingLabel(terms.month_start_day)} · مهلة السداد {n(terms.pay_after_days)} إلى {n(terms.pay_until_days ?? terms.pay_after_days)} يوم بعد الإقفال. {terms.note}</p>}
+      {terms && <details><summary className="cursor-pointer font-bold">شروط السداد</summary><p>الدورة {billingLabel(terms.month_start_day)} · مهلة السداد {n(terms.pay_after_days)} إلى {n(terms.pay_until_days ?? terms.pay_after_days)} يوم بعد الإقفال. {terms.note}</p></details>}
       {!matches.length && <p>لا توجد دورة آجل محتسبة لهذا الاختيار.</p>}
-      {matches.map(a => <div key={a.branch} className="space-y-2 rounded-xl border p-3 dawaa-theme-border">
-        <h4 className="font-black">{a.branch} · {a.balance<0?'لنا':'علينا'} {egp(Math.abs(a.balance))}</h4>
+      {matches.map(a => <details key={current[0]+a.branch} className="dawaa-theme-surface space-y-2 rounded-xl p-3">
+        <summary className="cursor-pointer font-black">{a.branch} · {a.balance<0?'لنا':'علينا'} {egp(Math.abs(a.balance))}
+          {a.overdue > 0 && <span className="text-[var(--dawaa-status-warning-text)]"> · متأخر {egp(a.overdue)}</span>}
+        </summary>
         <p>الآجل {egp(a.credit)} · صافي المدفوع {egp(a.paid)} · المتأخر {egp(a.overdue)} · خلال أسبوع {egp(a.dueSoon)}</p>
         {a.bills.map(b=><p key={b.from} className="border-t pt-2 text-xs dawaa-theme-border">
           {b.from} إلى {b.to} · {n(b.invoices)} فاتورة · {egp(b.amount)} · مسدد تقديريًا {egp(b.paid)} · متبقٍ {egp(b.remaining)} · الاستحقاق {b.due} إلى {b.last} {b.partial && '· دورة غير مكتملة'}
         </p>)}
-      </div>)}
+      </details>)}
       <p className="dawaa-caption text-xs">توزيع المدفوع على الدورات تقديري بالأقدم أولًا. سجل الدفعات أدناه يعرض الحركات المسجلة، بما فيها الأرصدة السابقة.</p>
       <details><summary className="cursor-pointer font-bold">حركات المورد ({n(transactions.length)})</summary>
         {transactions.map(p=><p key={(p.source || '')+p.id} className="border-t py-2 dawaa-theme-border">{p.paid_on} · {p.branch} · {p.amount<0?'رصيد سابق':p.source==='treasury'?'الخزنة':'دفعة مسجلة'} · {egp(p.amount)} · {p.note}</p>)}
@@ -130,8 +131,10 @@ function ItemLines({ branch,q,tab,day,account,rev }: Scope) {
     {result.error ? <p role="alert">{result.error.message}</p> : !data ? <p>جارٍ التحميل…</p> : <>
       <b>{n(data.invoices)} فاتورة · {n(data.count)} بند {returns && data.estimate!=null && '· القيمة التقديرية بسعر الشراء '+egp(data.estimate)}</b>
       {returns && <p>الكميات المرتجعة في الفواتير لا تثبت استرداد المبلغ أو سبب الإرجاع. لا تخصم القيمة مرة ثانية من الصافي.</p>}
-      <Table headers={['التاريخ والمكان','المورد','مسلسل الفاتورة','رقم المورد','الصنف','الكود','الكمية','بونص','المرتجع','سعر الشراء','قيمة البند','الصلاحية','صافي الفاتورة']}
-        rows={data.rows.map(r => [r.day+' · '+r.store,r.supplier_name+' · '+r.supplier_code,r.serial,r.supplier_invoice_no,r.name,r.code,r.qty,r.bonus,r.return_qty,r.buy_price,r.buy_total,r.expiry,egp(r.net)+' · '+(r.payment==='cash'?'نقدي':'آجل')])}
+      <Table headers={['الصنف','المورد',returns?'المرتجع':'الكمية',returns?'سعر الشراء':'قيمة البند','الكود','التاريخ والمكان','مسلسل الفاتورة','رقم المورد','كود المورد','بونص',returns?'الكمية':'المرتجع',returns?'قيمة البند':'سعر الشراء','الصلاحية','صافي الفاتورة']}
+        rows={data.rows.map(r => [r.name,r.supplier_name,returns?r.return_qty:r.qty,egp(returns?r.buy_price:r.buy_total),
+          r.code,r.day+' · '+r.store,r.serial,r.supplier_invoice_no,r.supplier_code,r.bonus,returns?r.qty:r.return_qty,
+          egp(returns?r.buy_total:r.buy_price),r.expiry,egp(r.net)+' · '+(r.payment==='cash'?'نقدي':'آجل')])}
         page={page} total={data.count} change={setPage}/>
     </>}
   </div>;
@@ -140,22 +143,22 @@ function ItemLines({ branch,q,tab,day,account,rev }: Scope) {
 async function listRows(tab: Tab, day: string, branch: string): Promise<{ headers: string[]; note: string; rows: Cell[][] }> {
   if (tab==='accessories') {
     const list = await accessoryStock(day,branch);
-    return { headers: ['الكود','الصنف','الفرع','الرصيد شامل المخزن','منه بالمخزن','أقرب صلاحية'],
+    return { headers: ['الصنف','الفرع','الرصيد شامل المخزن','منه بالمخزن','الكود','أقرب صلاحية'],
       note: 'الأرصدة الموجبة بتصنيف الطلبية، مع أولوية التصنيف المحفوظ ثم اقتراح الاسم. لا تشمل مخازن الإكسبير.',
-      rows: list.map(r => [r.code,r.name,r.branch,r.qty,r.warehouse,r.expiry]) };
+      rows: list.map(r => [r.name,r.branch,r.qty,r.warehouse,r.code,r.expiry]) };
   }
   if (tab==='requests') {
     const list = await purchaseRequests(day,branch);
-    return { headers: ['التاريخ','الفرع','الصنف المطلوب','الكود','الكمية','المورد','الرصيد الصالح حسب المكان'],
+    return { headers: ['الصنف المطلوب','الفرع','الكمية','التاريخ','الكود','المورد','الرصيد الصالح حسب المكان'],
       note: 'تابع البنود المربوطة من «متابعة التوفير». عدد الطلبات التي تحتاج استخراج الأصناف '+n(list.unparsed.length),
-      rows: [...list.rows.map(r => [r.request_day,r.branch,r.product_name || r.source_item?.name,r.code,r.qty ?? r.source_item?.qty,r.supplier,
+      rows: [...list.rows.map(r => [r.product_name || r.source_item?.name,r.branch,r.qty ?? r.source_item?.qty,r.request_day,r.code,r.supplier,
         r.stock?.map(s=>s.store+' · '+n(s.dated_usable)).join('، ') || 'لا يوجد رصيد موثّق']),
-        ...list.unparsed.map(r=>[r.request_day,r.branch,'يحتاج مراجعة المصدر',null,null,null,null])] };
+        ...list.unparsed.map(r=>['يحتاج مراجعة المصدر',r.branch,null,r.request_day,null,null,null])] };
   }
   const list = await idleStock(branch);
-  return { headers: ['الكود','الصنف','الفرع','الرصيد','القيمة','آخر بيع','آخر شراء','الفرع الآخر','أقرب صلاحية','المورد'],
+  return { headers: ['الصنف','الفرع','الرصيد','القيمة','الكود','آخر بيع','آخر شراء','الفرع الآخر','أقرب صلاحية','المورد'],
     note: 'الرواكد حسب تقرير المخزون لفترة ٩٠ يومًا.',
-    rows: list.map(r => [r.code,r.name,r.branch,r.qty,r.value,r.last_sale,r.last_buy,r.other_qty,r.nearest_expiry,r.supplier]) };
+    rows: list.map(r => [r.name,r.branch,r.qty,r.value,r.code,r.last_sale,r.last_buy,r.other_qty,r.nearest_expiry,r.supplier]) };
 }
 
 function InventoryList({branch,tab,q,day,account,rev}: Scope) {
@@ -204,40 +207,51 @@ export default function ProcurementWorkspace() {
     refetchInterval: 5*60_000, refetchOnWindowFocus:true,
     placeholderData:(old,query)=>query?.queryKey[1]===account?old:undefined });
   const data=report.data;
-  const changeTab=(next:Tab,code='')=>{
-    setTab(next); setInput(''); setQ(''); setBranch(''); setSelected(code); setChanged(false);
+  const group=groups.find(g => g.tabs.includes(tab)) ?? groups[0];
+  const visible=group.tabs.filter(t => canRecord || (t!=='orders' && t!=='follow'));
+  const changeTab=(next:Tab,code='',scopeBranch='')=>{
+    if (tab===next && !code) return;
+    setTab(next); setInput(''); setQ(''); setBranch(scopeBranch); setSelected(code); setChanged(false);
   };
   const scope={ tab,branch,account,q,rev,day:data?.today ?? '' };
   const lines=tab==='items'||tab==='returns';
   const search=()=>setQ(searchText(input));
   const updated=()=>setChanged(true);
   const reload=()=>{setRev(v=>v+1);setChanged(false);};
-  return <div dir="rtl" className="mx-auto max-w-[1500px] space-y-4 p-3 sm:p-5">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <SectionTitle icon={<PackageSearch size={20}/>} title="متابعة المشتريات والموردين" subtitle="الشامي وشكري · المشتريات والمخزون وحركة التوريد"/>
-      <button className="btn-secondary inline-flex items-center gap-2" onClick={reload} disabled={report.isFetching}>
-        <RefreshCw size={15} className={report.isFetching?'animate-spin':''}/>تحديث البيانات
+  return <div dir="rtl" className="mx-auto min-w-0 max-w-[1200px] space-y-3 p-2 sm:p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <nav className="grid flex-1 grid-cols-2 gap-1 sm:flex sm:flex-wrap" aria-label="أقسام المشتريات">
+        {groups.map(({title, icon: Icon, tabs: sections}) => {
+          const active=sections.includes(tab);
+          return <button key={title} className={'dawaa-tab inline-flex items-center justify-center gap-2 text-sm '+(active?'is-active':'')}
+            aria-pressed={active} onClick={()=>changeTab(sections[0])}><Icon size={16}/>{title}</button>;
+        })}
+      </nav>
+      <button className="btn-secondary inline-flex items-center gap-2" aria-label="تحديث البيانات" title="تحديث البيانات"
+        onClick={reload} disabled={report.isFetching}>
+        <RefreshCw size={15} className={report.isFetching?'animate-spin':''}/><span className="hidden lg:inline">تحديث</span>
       </button>
     </div>
+    {visible.length>1 && <nav className="flex flex-wrap gap-x-4 gap-y-1 border-b dawaa-theme-border" aria-label={group.title}>
+      {visible.map(t=><button key={t} className={'border-b-2 py-2 text-sm '+(tab===t?
+        'border-[var(--dawaa-theme-primary)] font-bold text-[var(--dawaa-theme-primary)]':'dawaa-caption border-transparent')}
+        aria-pressed={tab===t} onClick={()=>changeTab(t)}>{tabs[t]}</button>)}
+    </nav>}
     {report.error ? <Panel className="p-4"><p role="alert">{report.error.message}</p><button className="btn-secondary" onClick={()=>void report.refetch()}>إعادة المحاولة</button></Panel> :
-      data ? <Goal data={data}/> : <p>جارٍ تحميل فواتير الشهر…</p>}
-    <nav className="flex flex-wrap gap-2" aria-label="أقسام المشتريات">
-      {(Object.keys(tabs) as Tab[]).filter(t=>canRecord || (t!=='orders' && t!=='follow')).map(t=>
-        <button className={'dawaa-tab text-sm '+(tab===t?'is-active':'')} aria-pressed={tab===t} key={t} onClick={()=>changeTab(t)}>{tabs[t]}</button>)}
-    </nav>
-    {tab==='month' ? data && !report.error && <MonthPurchases data={data} today={data.today} onNeedFrom={setFrom} onOpenSupplier={code=>changeTab('suppliers',code)}/> :
+      !data && <p>جارٍ تحميل فواتير الشهر…</p>}
+    {tab==='month' ? data && !report.error && <ProcurementMonth key={account} data={data} onNeedFrom={setFrom}
+      onOpenSupplier={(code,filter)=>changeTab('suppliers',code,filter)}/> :
       <Panel className="min-w-0 space-y-4 p-4">
-        <h2 className="dawaa-title text-lg">{tabs[tab]}</h2>
         <form className="flex flex-wrap items-center gap-2" onSubmit={e=>{e.preventDefault();search();}}>
           <select aria-label="اختيار الفرع" className="input-field !w-auto" value={branch} onChange={e=>setBranch(e.target.value)}>
             <option value="">الفرعان</option>{PURCHASE_BRANCHES.map(b=><option key={b}>{b}</option>)}
           </select>
-          <input type="search" maxLength={100} className="input-field min-w-44 flex-1" aria-label="بحث" placeholder={lines?'الصنف أو الكود أو المورد أو رقم الفاتورة':'بحث في القسم'} value={input} onChange={e=>{
+          <input type="search" maxLength={100} className="input-field min-w-44 flex-1" aria-label="بحث" placeholder={lines?'الصنف أو الكود أو المورد أو رقم الفاتورة':tab==='suppliers'?'اسم المورد أو الكود':'بحث في القسم'} value={input} onChange={e=>{
             setInput(e.target.value); if(!lines || !e.target.value) setQ(searchText(e.target.value));
           }}/>
           {lines && <button type="submit" className="btn-secondary">بحث</button>}
         </form>
-        {changed && <p role="status" className="text-xs font-bold">تم تحديث السجل. اضغط تحديث البيانات لتجديد بقية المؤشرات.</p>}
+        {changed && <p role="status" className="text-xs font-bold">تم تحديث السجل. اضغط زر التحديث لتجديد بقية المؤشرات.</p>}
         <Suspense fallback={<p>جارٍ تحميل القسم…</p>}>
           <div key={[account,rev,tab,branch].join(':')}>
             {tab==='suppliers' ? data && !report.error && <Statements data={data} branch={branch} q={q} selected={selected}/> :

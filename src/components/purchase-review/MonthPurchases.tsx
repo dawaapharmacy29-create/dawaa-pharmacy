@@ -1,14 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Panel } from '@/components/dashboard/DashboardPrimitives';
 import { listReviewInvoices, type ReviewInvoice } from '@/lib/purchaseReview/api';
 import type { PurchaseBranch } from '@/lib/purchaseReview/ePlusReport';
-import {
-  allPayments,
-  monthRange,
-  monthSummary,
-  type PurchaseReviewData,
-} from '@/lib/purchaseReview/ledger';
+import type { PurchaseReviewData } from '@/lib/purchaseReview/ledger';
+import { usePurchasePeriod } from './usePurchasePeriod';
 import { count, dayLabel, money, monthLabel } from './shared';
 
 // «مشتريات الشهر»: what each branch bought in a month (or any period), credit and cash apart.
@@ -24,36 +20,11 @@ export default function MonthPurchases({
   onNeedFrom: (from: string) => void;
   onOpenSupplier: (code: string) => void;
 }) {
-  const [monthOffset, setMonthOffset] = useState(0);
-  const [custom, setCustom] = useState<{ from: string; to: string } | null>(null);
-  const range = useMemo(
-    () => custom ?? monthRange(today, monthOffset),
-    [custom, today, monthOffset]
-  );
-  // A period starting before the loaded data asks the server for more.
-  useEffect(() => {
-    if (range.from < data.from) onNeedFrom(range.from);
-  }, [range.from, data.from, onNeedFrom]);
-  const through = range.to > today ? today : range.to;
-  const month = useMemo(
-    () => monthSummary(data, { from: range.from, to: through }),
-    [data, range.from, through]
-  );
+  const { monthOffset, setMonthOffset, custom, setCustom, range, through, month, payments } =
+    usePurchasePeriod(data, today, onNeedFrom);
   const [q, setQ] = useState('');
   const [branch, setBranch] = useState('');
   const [selected, setSelected] = useState('');
-  const payments = useMemo(() => {
-    const sums = new Map<string, { cash: number; manual: number; count: number }>();
-    for (const p of allPayments(data)) {
-      if (p.amount <= 0 || p.paid_on < range.from || p.paid_on > through) continue;
-      const key = p.supplier_code + '|' + p.branch;
-      const group = sums.get(key) ?? { cash: 0, manual: 0, count: 0 };
-      group[p.source === 'treasury' ? 'cash' : 'manual'] += p.amount;
-      group.count++;
-      sums.set(key, group);
-    }
-    return sums;
-  }, [data, range.from, through]);
   const shown = month.suppliers.filter(
     (s) =>
       (!branch || branch === s.branch) &&
@@ -292,18 +263,20 @@ export default function MonthPurchases({
   );
 }
 
-function PeriodInvoices({
+export function PeriodInvoices({
   code,
   branch,
   from,
   to,
   expected,
+  format = money,
 }: {
   code: string;
   branch: PurchaseBranch;
   from: string;
   to: string;
   expected: number;
+  format?: (value: number) => string;
 }) {
   const [rows, setRows] = useState<ReviewInvoice[] | null>(null);
   const [error, setError] = useState('');
@@ -339,7 +312,7 @@ function PeriodInvoices({
         <p key={i.store + '|' + i.serial} className="dawaa-theme-border border-b py-2">
           {i.invoice_at.slice(0, 10)} · {i.store} · مسلسل {i.serial} · رقم المورد{' '}
           {i.supplier_invoice_no || '—'} · {i.payment === 'credit' ? 'آجل' : 'نقدي'} ·{' '}
-          {money(i.net)} ج
+          {format(i.net)} ج
         </p>
       ))}
     </div>
