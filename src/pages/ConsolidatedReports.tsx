@@ -321,34 +321,39 @@ export default function ConsolidatedReports({
   ).getDate();
   return (
     <div className="treasury-report space-y-5" dir="rtl" aria-busy={loading}>
-      <header className="treasury-hero">
-        <div className="flex items-start gap-3">
-          <span className="treasury-hero-icon">
-            <Landmark size={28} />
-          </span>
-          <div>
-            <p className="treasury-eyebrow">
-              {scope === 'shokry' ? 'بصمات د وائل / دفتر خزنة شكري' : 'دواء بيلز / دفتر الخزن'}
-            </p>
-            <h1 className="text-2xl md:text-3xl font-black mt-1">
-              {scope === 'shokry' ? 'تقارير شكري' : 'التقارير المجمعة'}
-            </h1>
-            <p className="dawaa-caption mt-2">
-              {tab === 'audit'
-                ? 'رقابة يومية على المبيعات والتسليم والتوريد.'
-                : scope === 'shokry'
+      {tab === 'audit' ? (
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="dawaa-title text-xl sm:text-2xl">المطابقة المالية اليومية</h1>
+          <button type="button" className="treasury-button" onClick={() => setTab('overview')}>
+            باقي التقارير
+          </button>
+        </header>
+      ) : (
+        <header className="treasury-hero">
+          <div className="flex items-start gap-3">
+            <span className="treasury-hero-icon">
+              <Landmark size={28} />
+            </span>
+            <div>
+              <p className="treasury-eyebrow">
+                {scope === 'shokry' ? 'بصمات د وائل / دفتر خزنة شكري' : 'دواء بيلز / دفتر الخزن'}
+              </p>
+              <h1 className="text-2xl md:text-3xl font-black mt-1">
+                {scope === 'shokry' ? 'تقارير شكري' : 'التقارير المجمعة'}
+              </h1>
+              <p className="dawaa-caption mt-2">
+                {scope === 'shokry'
                   ? 'خزنة شكري القوتلي بس، من الملخص إلى تفاصيل كل حركة.'
                   : 'صورة مالية واحدة للخزن الثلاثة، من الملخص إلى تفاصيل كل حركة.'}
-            </p>
+              </p>
+            </div>
           </div>
-        </div>
-        <div className="flex flex-wrap gap-2 mt-5">
-          <span className={`treasury-badge ${stale ? 'treasury-warning' : ''}`}>
-            {stale ? 'المزامنة تحتاج مراجعة' : 'متصل بدواء بيلز'} · {timeLabel(report.synced_at)}
-          </span>
-          <span className="treasury-badge">تزامن تلقائي الساعة ٢ الضهر و٢ بالليل</span>
-        </div>
-        {tab !== 'audit' && (
+          <div className="flex flex-wrap gap-2 mt-5">
+            <span className={`treasury-badge ${stale ? 'treasury-warning' : ''}`}>
+              {stale ? 'المزامنة تحتاج مراجعة' : 'متصل بدواء بيلز'} · {timeLabel(report.synced_at)}
+            </span>
+            <span className="treasury-badge">تزامن تلقائي الساعة ٢ الضهر و٢ بالليل</span>
+          </div>
           <div className="flex flex-wrap gap-2 mt-4">
             <button className="treasury-button" disabled={loading} onClick={() => void load(month)}>
               <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
@@ -372,8 +377,8 @@ export default function ConsolidatedReports({
               فتح دواء بيلز
             </a>
           </div>
-        )}
-      </header>
+        </header>
+      )}
       {error && (
         <div role="alert" className="dawaa-alert dawaa-alert--danger flex justify-between gap-3">
           {error}
@@ -382,7 +387,7 @@ export default function ConsolidatedReports({
           </button>
         </div>
       )}
-      {stale && (
+      {stale && tab !== 'audit' && (
         <div role="status" className="dawaa-alert dawaa-alert--danger">
           البيانات المعروضة من آخر مزامنة ناجحة.{' '}
           {report.last_error
@@ -528,33 +533,31 @@ export default function ConsolidatedReports({
           </div>
         </>
       )}
-      <nav className="flex gap-2 overflow-x-auto" aria-label="أقسام التقرير">
-        {[
-          ['overview', 'نظرة عامة والتصنيفات'],
-          ['ledger', 'كشف الحركات'],
-          ['history', 'مقارنة ٦ أشهر'],
-          ['collections', 'تسوية التحصيلات'],
-          ['shifts', 'مقارنة تسليم الشيفتات'],
-          ...(canReconcile
-            ? [
-                ['audit', 'المطابقة المالية اليومية'],
-                ['suppliers', 'التوريدات وسداد الموردين'],
-              ]
-            : []),
-        ]
-          .filter(([id]) => scope !== 'shokry' || (id !== 'collections' && id !== 'shifts'))
-          .map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              aria-pressed={tab === id}
-              className={`dawaa-tab whitespace-nowrap ${tab === id ? 'is-active' : ''}`}
-            >
-              {label}
-            </button>
-          ))}
-      </nav>
+      {tab !== 'audit' && (
+        <nav className="flex gap-2 overflow-x-auto" aria-label="أقسام التقرير">
+          {[
+            ['overview', 'نظرة عامة والتصنيفات'],
+            ...(canReconcile ? [['audit', 'المطابقة المالية اليومية']] : []),
+            ['ledger', 'كشف الحركات'],
+            ['history', 'مقارنة ٦ أشهر'],
+            ['collections', 'تسوية التحصيلات'],
+            ['shifts', 'مقارنة تسليم الشيفتات'],
+            ...(canReconcile ? [['suppliers', 'التوريدات وسداد الموردين']] : []),
+          ]
+            .filter(([id]) => scope !== 'shokry' || (id !== 'collections' && id !== 'shifts'))
+            .map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                aria-pressed={tab === id}
+                className={`dawaa-tab whitespace-nowrap ${tab === id ? 'is-active' : ''}`}
+              >
+                {label}
+              </button>
+            ))}
+        </nav>
+      )}
       {tab === 'audit' && canReconcile && !loading && !error && (
         <Suspense fallback={<p role="status">جارٍ التحميل…</p>}>
           <DailyCashAudit
@@ -1068,13 +1071,15 @@ export default function ConsolidatedReports({
           )}
         </DialogContent>
       </Dialog>
-      <footer
-        className="dawaa-caption text-xs border-t pt-4"
-        style={{ borderColor: 'var(--dawaa-theme-border)' }}
-      >
-        المصدر: دفتر المحاسب في دواء بيلز. الحركات الملغاة والتجريبية مستبعدة. مراجعة البنود
-        والتعديلات المالية تتم في المصدر وتظهر بعد المزامنة.
-      </footer>
+      {tab !== 'audit' && (
+        <footer
+          className="dawaa-caption text-xs border-t pt-4"
+          style={{ borderColor: 'var(--dawaa-theme-border)' }}
+        >
+          المصدر: دفتر المحاسب في دواء بيلز. الحركات الملغاة والتجريبية مستبعدة. مراجعة البنود
+          والتعديلات المالية تتم في المصدر وتظهر بعد المزامنة.
+        </footer>
+      )}
     </div>
   );
 }
