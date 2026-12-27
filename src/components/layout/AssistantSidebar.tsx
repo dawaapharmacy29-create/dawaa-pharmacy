@@ -17,6 +17,7 @@ import {
   ChevronLeft,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { canAccessAccountRoute } from '@/lib/core/permissionSystem';
 import { LOGO_URL } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 
@@ -112,12 +113,17 @@ export function pathIsActive(itemPath: string, pathname: string, search: string,
   return true;
 }
 
-export function assistantGroupsFor(checkPermission: (permission: string) => boolean, staffId: string) {
+export function assistantGroupsFor(
+  checkPermission: (permission: string) => boolean,
+  staffId: string,
+  accountId?: string,
+) {
   return ASSISTANT_GROUPS
     .map((group) => ({
       ...group,
       items: group.items.filter(
         (item) =>
+          canAccessAccountRoute(item.path.split('?')[0], accountId) &&
           (!item.permission || checkPermission(item.permission)) &&
           (!item.hiddenWithPermission || !checkPermission(item.hiddenWithPermission)) &&
           (!item.excludeStaffIds || !item.excludeStaffIds.includes(staffId)) &&
@@ -133,7 +139,7 @@ export default function AssistantSidebar({ collapsed, onToggle, mobileOpen, onMo
   const currentStaffId = user?.staffId || user?.id || '';
 
   const location = useLocation();
-  const groups = assistantGroupsFor(checkPermission, currentStaffId);
+  const groups = assistantGroupsFor(checkPermission, currentStaffId, user?.id);
   const allPaths = groups.flatMap((group) => group.items.map((item) => item.path));
 
   const content = (

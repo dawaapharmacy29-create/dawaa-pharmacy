@@ -1175,6 +1175,7 @@ const ACCOUNT_ROUTE_EXCLUDED: Record<string, string[]> = {
 // Accounts that open only the listed routes, whatever their role grants. Dr. Wael works three pages: the
 // dashboard locked to فرع شكري, «بصمات د وائل» and «تقارير شكري».
 const ACCOUNT_ROUTE_ONLY: Record<string, string[]> = {
+  '3ce8b0bd-6bc2-4d33-948d-9bb55933e650': ['/procurement'],
   [DR_WAEL_ACCOUNT]: ['/', DR_WAEL_FINGERPRINTS_PATH, DR_WAEL_SHOKRY_REPORTS_PATH],
 };
 // The dashboard branch an account is locked to, ignoring its staff account's own branch.
@@ -1186,9 +1187,20 @@ export function accountDashboardBranch(accountId: unknown): string | null {
   return ACCOUNT_DASHBOARD_BRANCH[String(accountId || '').trim().toLowerCase()] ?? null;
 }
 
+function accountRoutes(accountId: unknown) {
+  return ACCOUNT_ROUTE_ONLY[String(accountId || '').trim().toLowerCase()];
+}
+
+// A sole destination is also the landing page for root visits and old bookmarks.
+// It never grants the permission required by the destination.
+export function singleAccountRoute(accountId: unknown): string | null {
+  const routes = accountRoutes(accountId);
+  return routes?.length === 1 ? routes[0] : null;
+}
+
 export function canAccessAccountRoute(pathname: string, accountId: unknown): boolean {
   const account = String(accountId || '').trim().toLowerCase();
-  const only = ACCOUNT_ROUTE_ONLY[account];
+  const only = accountRoutes(account);
   if (only && !only.includes(pathname)) return false;
   if (ACCOUNT_ROUTE_EXCLUDED[pathname]?.includes(account)) return false;
   const allowed = ACCOUNT_ROUTE_ACCOUNTS[pathname];
