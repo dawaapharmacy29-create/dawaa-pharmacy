@@ -15,7 +15,7 @@ create function dawaa_current_actor_can(p text[]) returns boolean language sql a
 select p[1]='view_purchases' or current_setting('test.write',true)='yes' $$;`);
 for (const file of [
   '20261101160000_base44_accountant_reports_v1.sql',
-  '20261227150907_cash_audit_reviews_v1.sql',
+  '20261227151744_cash_audit_reviews_v1.sql',
 ])
   await db.exec('begin;' + readFileSync('supabase/migrations/' + file, 'utf8') + 'commit;');
 await db.exec(`insert into accountant_vaults(code,base44_id,name,opening_date) values ('shamy','a','v','2025-01-01');

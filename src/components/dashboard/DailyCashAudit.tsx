@@ -705,7 +705,7 @@ export default function DailyCashAudit({
               {!ready && !journal.error && !busy && (
                 <p className="dawaa-caption">
                   {failed
-                    ? 'المراجعات متوقفة لحين اكتمال تحميل الفترة.'
+                    ? 'المراجعات متوقفة لحين اكتمال تحميل الفترة. الفروق الظاهرة قبل خصم أي ربط.'
                     : 'جارٍ تحميل سجل المراجعات…'}
                 </p>
               )}
@@ -721,7 +721,11 @@ export default function DailyCashAudit({
               )}
               <div className="mb-3 flex items-center justify-between flex-wrap gap-2">
                 <h2 className="dawaa-title text-lg">
-                  {expanded ? 'مراجعة الأيام' : 'أهم الفروق للمراجعة'}
+                  {mode === 'history' && expanded
+                    ? 'سجل المراجعات'
+                    : expanded
+                      ? 'مراجعة الأيام'
+                      : 'أهم الفروق للمراجعة'}
                 </h2>
                 <button
                   className="treasury-button"
@@ -733,10 +737,10 @@ export default function DailyCashAudit({
                     setExpanded(!expanded);
                   }}
                 >
-                  {expanded ? 'رجوع للملخص' : 'كل الأيام'}
+                  {expanded ? 'رجوع للملخص' : 'كل الفروق المفتوحة'}
                 </button>
               </div>
-              {!expanded ? (
+              {!ready && !journal.error && !failed ? null : !expanded ? (
                 <>
                   {!highlights.length && (
                     <p>
