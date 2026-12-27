@@ -5,9 +5,9 @@ import { EmptyState, Panel, SectionTitle } from '@/components/dashboard/Dashboar
 import { BRANCHES } from '@/lib/constants';
 import { cairoDay } from '@/lib/customerServiceTasks/morningFiles';
 import {
-  HELD_AMOUNT,
   decideHeldInvoice,
   heldAge,
+  heldDeduction,
   heldMessage,
   heldProblem,
   loadHeldInvoices,
@@ -181,7 +181,7 @@ function DecisionCard({ h, staff, today, onDone }: { h: HeldInvoice; staff: Held
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const person = staff.find((s) => s.id === staffId);
-  const amount = HELD_AMOUNT * h.pending;
+  const amount = heldDeduction(h);
   const days = h.marks
     .slice(-h.pending)
     .map((m) => `${day(m.day)} ${MARKS[m.kind]}`);
@@ -220,8 +220,8 @@ function DecisionCard({ h, staff, today, onDone }: { h: HeldInvoice; staff: Held
           ))}
         </select>
         <input aria-label="ملاحظة" className="input-field !w-44" placeholder="ملاحظة (اختياري)" value={note} onChange={(e) => setNote(e.target.value)} />
-        <button type="button" className="btn-primary disabled:opacity-40" disabled={saving || !person} onClick={() => void go('deduct')}>
-          اخصم {egp(amount)}
+        <button type="button" className="btn-primary disabled:opacity-40" disabled={saving || !person || !amount} onClick={() => void go('deduct')}>
+          {amount ? `اخصم ${egp(amount)}` : 'وصلت لأقصى خصم'}
         </button>
         <button type="button" className="btn-secondary" disabled={saving} onClick={() => void go('dismiss')}>
           من غير خصم
