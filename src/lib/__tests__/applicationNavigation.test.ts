@@ -12,7 +12,7 @@ import {
   type NavGroup,
 } from '@/components/layout/SidebarBase';
 import { ASSISTANT_GROUPS, assistantGroupsFor, pathIsActive } from '@/components/layout/AssistantSidebar';
-import { ROLES, hasPermission } from '@/lib/core/permissionSystem';
+import { ROLES, canAccessAccountRoute, hasPermission, singleAccountRoute } from '@/lib/core/permissionSystem';
 import { normalizeArabic, searchNavItems } from '@/lib/navigation/navSearch';
 
 const root = resolve(__dirname, '../../..');
@@ -329,6 +329,25 @@ describe('short menu per role', () => {
     const allowedBlock = layout.slice(layout.indexOf('TEAM_DAWAA_ASSISTANT_ALLOWED_PATHS = new Set(['));
     const allowed = [...new Set([...allowedBlock.slice(0, allowedBlock.indexOf(']);')).matchAll(/'([^']+)'/g)].map((m) => m[1]))];
     for (const path of assistantPaths(everyPermission, ALPHA)) expect(allowed).toContain(basePath(path));
+  });
+
+  it('limits only the assigned purchasing account to its one authorized workspace', () => {
+    const account = '3ce8b0bd-6bc2-4d33-948d-9bb55933e650';
+    const menu = (id: string, enabled = true) =>
+      assistantGroupsFor((key) => enabled || key !== 'view_procurement_workspace', 'same-staff', id)
+        .flatMap((group) => group.items.map((item) => item.path));
+    expect(menu(account)).toEqual(['/procurement']);
+    expect(menu(account, false)).toEqual([]);
+    expect(singleAccountRoute(account)).toBe('/procurement');
+    expect(canAccessAccountRoute('/procurement', account)).toBe(true);
+    for (const path of ['/', '/points', '/schedule', '/my-daily-checklist', '/assistant-operational-log',
+      '/pharmacy-zone-tasks', '/attendance-report', '/purchase-review', '/customer-requests']) {
+      expect(canAccessAccountRoute(path, account)).toBe(false);
+    }
+    expect(singleAccountRoute('another-account')).toBe(null);
+    expect(menu('another-account')).toContain('/schedule');
+    expect(menu('another-account')).toContain('/points');
+    expect(menu('another-account')).toContain('/procurement');
   });
 
   it('gives every assistant their own schedule and points', () => {

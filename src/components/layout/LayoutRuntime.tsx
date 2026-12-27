@@ -6,7 +6,7 @@ import { PageSectionsPreview } from '@/components/security/PermissionGate';
 import { NavigationGuardProvider } from '@/contexts/NavigationGuardContext';
 import BranchTargetEditor from '@/components/dashboard/BranchTargetEditor';
 import { useAuth } from '@/hooks/useAuth';
-import { normalizeRole } from '@/lib/core/permissionSystem';
+import { normalizeRole, singleAccountRoute } from '@/lib/core/permissionSystem';
 import { assistantHomePath } from '@/lib/navigation/assistantHome';
 import { rememberHomePath } from '@/lib/navigation/homePath';
 
@@ -54,6 +54,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/assistant-operational-log': 'تسجيل المشتريات وخدمة العملاء',
   '/my-daily-checklist': 'التشيك ليست اليومي',
   '/pharmacy-zone-tasks': 'الرص والجرد اليومي',
+  '/procurement': 'متابعة المشتريات والموردين',
   '/purchases': 'المشتريات',
   '/purchase-invoice-entry': 'تسجيل فاتورة مشتريات',
 };
@@ -111,6 +112,7 @@ export default function LayoutRuntime({ children }: { children: React.ReactNode 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
+  const singlePage = singleAccountRoute(user?.id) !== null;
   const title = PAGE_TITLES[location.pathname] || 'صيدليات دواء';
   const mainRef = useRef<HTMLElement>(null);
   const hasChildren = Children.count(children) > 0;
@@ -180,11 +182,11 @@ export default function LayoutRuntime({ children }: { children: React.ReactNode 
         />
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <div className="relative z-[220] shrink-0">
-            <Header onMobileMenuOpen={() => setMobileOpen(true)} title={title} />
+            <Header onMobileMenuOpen={() => setMobileOpen(true)} title={title} singlePage={singlePage} />
           </div>
           <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
             <div className="animate-fade-in mx-auto min-h-[calc(100vh-120px)] max-w-[1720px] space-y-4">
-              <PageSectionsPreview path={location.pathname} />
+              {!singlePage && <PageSectionsPreview path={location.pathname} />}
               {showTargetEditor ? <FoldedTargetEditor /> : null}
               {showReviewsHub ? (
                 <Suspense fallback={<div className="dawaa-card p-4 text-sm text-[var(--dawaa-theme-muted)]">جاري تحميل تحليلات التقييمات…</div>}>
