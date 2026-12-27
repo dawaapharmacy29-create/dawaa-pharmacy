@@ -6,6 +6,12 @@ import { readHeldNote } from './heldNote';
 // الفواتير المعلقة (صاحب الصيدلية 2026-12-11): جاية من ملف المبيعات نفسه. الرفع بيسيبها بره المبيعات، وهنا بنتابعها.
 
 export const HELD_AMOUNT = 50;
+/** أقصى خصم على الفاتورة الواحدة مهما طوّلت (صاحب الصيدلية 2026-12-27)؛ نفس الحد في dawaa_held_invoice_decide_v1. */
+export const HELD_MAX = 100;
+
+/** What a deduction would take now: 50 a day, never past the cap once earlier deductions on the invoice are counted. */
+export const heldDeduction = (h: Pick<HeldInvoice, 'pending' | 'deducted'>) =>
+  Math.max(0, Math.min(HELD_AMOUNT * h.pending, HELD_MAX - h.deducted));
 
 export type HeldInvoice = {
   id: string;
@@ -42,6 +48,7 @@ export type HeldReport = {
 
 const ERRORS: Record<string, string> = {
   already_decided: 'الفاتورة دي اتغيرت أو اتقرر فيها، حدّث الصفحة',
+  cap_reached: 'الفاتورة دي وصلت لأقصى خصم (١٠٠ جنيه)',
   payroll_closed: 'مرتب الشهر ده اتقفل للموظف، فالخصم مش هينزل',
   unknown_staff: 'اختار اسم الدكتور',
   not_authorized: 'الخصم للمدير بس',
@@ -199,6 +206,6 @@ export function heldMessage(rows: HeldInvoice[], branch: string, today: string):
       (h) =>
         `• ${h.number} · ${h.customer ?? 'من غير اسم'} · ${Math.round(h.net)} ج · ${h.staff_name ?? h.seller ?? '—'} · بقالها ${heldAge(h.hours)} · ${heldProblem(h, today)}`
     ),
-    'اقفل الفاتورة، أو اكتب عليها ملحوظة واضحة: هيحصل إيه، وإمتى (مثال: «هيحول بكرة»). من غير متابعة فيها خصم ٥٠ جنيه.',
+    'اقفل الفاتورة، أو اكتب عليها ملحوظة واضحة: هيحصل إيه، وإمتى (مثال: «هيحول بكرة»). من غير متابعة فيها خصم ٥٠ جنيه في اليوم، بحد أقصى ١٠٠ جنيه للفاتورة.',
   ].join('\n');
 }

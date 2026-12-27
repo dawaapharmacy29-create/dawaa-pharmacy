@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
 import { parseInvoiceFile } from '@/lib/invoiceImporter';
 import {
+  heldDeduction,
   heldMessage,
   heldProblem,
   rowsByBranch,
@@ -70,6 +71,14 @@ const held = (x: Partial<HeldInvoice>): HeldInvoice => ({
 });
 
 describe('held invoices', () => {
+  it('takes 50 a day and never more than 100 on one invoice', () => {
+    expect(heldDeduction({ pending: 1, deducted: 0 })).toBe(50);
+    expect(heldDeduction({ pending: 4, deducted: 0 })).toBe(100);
+    expect(heldDeduction({ pending: 2, deducted: 50 })).toBe(50);
+    expect(heldDeduction({ pending: 1, deducted: 100 })).toBe(0);
+    expect(heldDeduction({ pending: 1, deducted: 200 })).toBe(0);
+  });
+
   it('reads the held ones out of the sales file', () => {
     const p = syncPayload(parsed(), '2026-12-11');
     expect([p.p_from, p.p_to]).toEqual(['2026-12-03', '2026-12-11']);
