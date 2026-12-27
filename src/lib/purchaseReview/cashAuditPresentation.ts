@@ -198,6 +198,9 @@ export function describeAuditDay(day: CashAuditDay, branch: Branch) {
 /** Disjoint treasury movement categories; these are actual ledger recordings, not shift allocations. */
 export function ledgerDestination(days: CashAuditDay[]) {
   const counts = { sales: 0, otherIn: 0, suppliers: 0, advances: 0, otherOut: 0 };
+  // Keep the gross ledger projection intact. Only actual unpaired outflows
+  // belong in the manager's spending breakdown.
+  const spending = { suppliers: 0, advances: 0, otherOut: 0 };
   const covered = days.filter((d) => d.covered);
   for (const d of covered) {
     const supplierIds = new Set(d.suppliers.map((t) => t.id));
@@ -205,14 +208,24 @@ export function ledgerDestination(days: CashAuditDay[]) {
     for (const t of d.ledger) {
       const value = asCents(t.amount) ?? 0;
       if (t.direction === 'in') counts[methodOf(t) >= 0 ? 'sales' : 'otherIn'] += value;
-      else
-        counts[
-          supplierIds.has(t.id) ? 'suppliers' : advanceIds.has(t.id) ? 'advances' : 'otherOut'
-        ] += value;
+      else {
+        const group = supplierIds.has(t.id)
+          ? 'suppliers'
+          : advanceIds.has(t.id)
+            ? 'advances'
+            : 'otherOut';
+        counts[group] += value;
+        if (!t.is_offset_pair) spending[group] += value;
+      }
     }
   }
   return {
     ...counts,
+    spending: [
+      { name: 'الموردين', amount: spending.suppliers },
+      { name: 'السلف', amount: spending.advances },
+      { name: 'مصاريف وصادر آخر', amount: spending.otherOut },
+    ].sort((a, b) => b.amount - a.amount),
     covered: covered.length,
     net: counts.sales + counts.otherIn - counts.suppliers - counts.advances - counts.otherOut,
   };
@@ -251,6 +264,7 @@ export function branchBrief(branch: Branch, month: string, rows: ReviewRow[] = [
       );
   return {
     branch: branch.branch,
+    vaultCode: branch.vaultCode,
     through: days.at(-1)?.date,
     visa,
     invoice: invoiceDays ? sum((m) => m.invoice) : null,
@@ -315,19 +329,20 @@ export function reviewBrief(row: ReviewRow) {
       .filter((ch) => Math.sign(ch.gap) === Math.sign(gap))
       .sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap))[0];
     const action = [
-      'طابق حركة فودافون كاش مع المدفوعات والسلف.',
+      'طابق كشف المحفظة مع دفعات الموردين والسلف.',
       'راجع تحويلات إنستا باي وتاريخ وصولها.',
       gap > 0 && row.card?.pending && !row.card.overdue
-        ? 'راجع تاريخ وصول الفيزا للبنك بعد يومين أو تلاتة من الإقفال.'
+        ? 'راجع وصول الفيزا للبنك بعد يومين أو تلاتة.'
         : 'راجع تسوية الفيزا في كشف البنك.',
-      d.gap > 0
-        ? 'راجع إيصال توريد الكاش وتاريخه.'
-        : 'راجع مصدر الكاش وتاريخ البيع في إيصالات التوريد.',
+      d.gap > 0 ? 'راجع إيصال توريد الكاش وتاريخه.' : 'راجع مصدر الكاش وتاريخ الإيصال.',
       'حدّد وسيلة الدفع المسجلة في «أخرى».',
     ];
     return {
       title: d.gap > 0 ? 'التسليم أعلى من التوريد' : 'التوريد أعلى من التسليم',
       amount: Math.abs(d.gap),
+      driver: driver
+        ? { name: d.trace.channels[driver.i].name, amount: Math.abs(driver.gap) }
+        : null,
       action: driver ? action[driver.i] : 'راجع قيود التوريد.',
     };
   }

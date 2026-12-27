@@ -1,7 +1,7 @@
 import { indexReviews, type ReviewModel } from '@/lib/purchaseReview/cashReviews';
 import { CashReviewPanel, ReviewProgress, type ReviewActions } from './CashReviewPanel';
 import { useCashReviews } from './useCashReviews';
-import { ChevronDown, RefreshCw } from 'lucide-react';
+import { ChevronDown, RefreshCw, Wallet, ListChecks, History, Calculator } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { AccountantReport, AccountantTransaction } from '@/lib/accountantReport';
 import { accountantSyncStale } from '@/lib/accountantReport';
@@ -91,6 +91,76 @@ const dateLabel = (date: string) =>
 const monthLabel = (m: string) =>
   new Date(m + '-15T12:00:00').toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' });
 
+function BranchSnapshot({ b, partial }: { b: ReturnType<typeof branchBrief>; partial: boolean }) {
+  const gap = partial ? null : b.gap;
+  const largest = b.flow.spending[0];
+  return (
+    <Panel className="p-4 sm:p-5 min-w-0">
+      <div className="flex gap-2 items-center justify-between flex-wrap">
+        <h2 className="dawaa-title font-bold">{shortBranch(b.branch)} · فرق التسليم والتوريد</h2>
+        {b.through && <span className="dawaa-caption text-xs">حتى {dateLabel(b.through)}</span>}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 my-2">
+        {gap === null ? (
+          <strong className="treasury-warning-text">
+            {partial
+              ? 'الفترة غير مكتملة'
+              : b.missingDays
+                ? 'أيام بلا تسليم، الفرق غير محسوم'
+                : 'التغطية غير متاحة'}
+          </strong>
+        ) : (
+          <>
+            <strong className="dawaa-title text-3xl tabular-nums font-black">
+              {money(Math.abs(gap))}
+            </strong>
+            <span className="font-bold">
+              {gap > 0 ? 'التسليم أعلى' : gap < 0 ? 'التوريد أعلى' : 'التسليم والتوريد متساويين'}
+            </span>
+            {(b.missingShifts > 0 || b.hasEstimate) && (
+              <span className="dawaa-badge dawaa-badge--warning">
+                {b.missingShifts ? 'تسليمات ناقصة' : 'تسليم تقديري'} · محتاج مراجعة
+              </span>
+            )}
+          </>
+        )}
+      </div>
+      {b.through && !partial && (
+        <details className="border-t pt-3 mt-3 dawaa-theme-border group">
+          <summary className="flex cursor-pointer list-none items-center gap-2">
+            <Wallet size={17} aria-hidden className="shrink-0" />
+            <span className="font-bold">الفلوس راحت فين؟</span>
+            <span className="flex-1 text-end">
+              {largest.amount > 0 ? (
+                <>
+                  أكبر بند صرف{' '}
+                  <b>
+                    {largest.name} · {money(largest.amount)}
+                  </b>
+                </>
+              ) : (
+                'عرض الصادر'
+              )}
+            </span>
+            <ChevronDown size={16} aria-hidden className="shrink-0 group-open:rotate-180" />
+          </summary>
+          <dl className="mt-3 space-y-2">
+            {b.flow.spending.map((x) => (
+              <div className="flex justify-between gap-2" key={x.name}>
+                <dt>{x.name}</dt>
+                <dd className="font-bold tabular-nums">{money(x.amount)}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="dawaa-caption text-xs mt-3">
+            صادر الخزنة بدون القيود المتقابلة. الصرف لوحده ما يفسّرش فرق التسليم من غير ربط بقيد.
+          </p>
+        </details>
+      )}
+    </Panel>
+  );
+}
+
 function BranchOverview({
   items,
   partial,
@@ -119,7 +189,7 @@ function BranchOverview({
             [
               ['invoice', 'بيع الفواتير'],
               ['received', 'توريد المبيعات'],
-              ['paid', 'المدفوع من الخزنة'],
+              ['paid', 'إجمالي الصادر'],
             ] as const
           ).map(([key, label]) => (
             <tr className="border-t dawaa-theme-border" key={key}>
@@ -172,7 +242,7 @@ function BranchOverview({
         </tbody>
       </table>
       <details className="mt-3">
-        <summary className="font-bold cursor-pointer">صرفنا فين؟ والفرق اتحسب إزاي؟</summary>
+        <summary className="font-bold cursor-pointer">الفرق اتحسب إزاي؟</summary>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
           {items.map((b) => (
             <section key={b.branch} className="min-w-0">
@@ -230,8 +300,8 @@ function BranchOverview({
           ))}
         </div>
         <p className="dawaa-caption mt-3">
-          بنقارن التسليم المسجّل بتوريد المبيعات. المدفوع من الخزنة حركة منفصلة. حرق الأصناف المختلط
-          بالكاش محتاج تسجيل مستقل. محتاجين مرجع يثبت لو مورد أو سلفة اتدفعوا من المحفظة.
+          إجمالي الصادر هنا شامل القيود المتقابلة. حرق الأصناف المختلط بالكاش محتاج تسجيل مستقل.
+          محتاجين مرجع يثبت لو مورد أو سلفة اتدفعوا من المحفظة.
         </p>
       </details>
     </Panel>
@@ -259,37 +329,43 @@ function DayDetails({
     })
     .sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
   return (
-    <div className="border-t dawaa-theme-border py-1">
+    <div className="border rounded-2xl dawaa-theme-border px-3 sm:px-4 my-2">
       <button
         type="button"
         aria-expanded={open}
-        className="w-full text-start py-3 flex gap-2 items-center"
+        className="w-full text-start py-3 flex items-center gap-3"
         onClick={() => setOpen(!open)}
       >
         <span className="flex-1 min-w-0">
-          <span className="flex items-center gap-2 flex-wrap">
-            <strong className="dawaa-title">
-              {shortBranch(d.branch)} · {dateLabel(d.date)}
-            </strong>
-            {r.review.resolved && <span className="dawaa-badge dawaa-badge--success">اتحلّ</span>}
-            {r.status === 'missing' && <Tag status="missing" />}
-            {!r.review.resolved && r.status === 'timing' && settlementReady && (
-              <Tag status="timing" />
-            )}
-            {r.status === 'matched' && settlementReady && <Tag status="matched" />}
-          </span>
-          <span className="mt-1 block font-bold">
-            {brief.title}
+          <span className="flex items-center justify-between gap-x-3 gap-y-1 flex-wrap">
+            <span className="flex items-center gap-2 flex-wrap">
+              <strong className="dawaa-title">
+                {shortBranch(d.branch)} · {dateLabel(d.date)}
+              </strong>
+              {r.review.resolved && <span className="dawaa-badge dawaa-badge--success">اتحلّ</span>}
+              {r.status === 'missing' && <Tag status="missing" />}
+              {!r.review.resolved && r.status === 'timing' && settlementReady && (
+                <Tag status="timing" />
+              )}
+              {r.status === 'matched' && settlementReady && <Tag status="matched" />}
+            </span>
             {brief.amount !== null && (
+              <strong className="text-base font-black tabular-nums">{money(brief.amount)}</strong>
+            )}
+          </span>
+          <span className="mt-1 block">
+            {brief.title}
+            {'driver' in brief && brief.driver && (
               <>
                 {' '}
-                بـ <strong className="text-base">{money(brief.amount)}</strong>
+                · {brief.driver.name}
+                {brief.driver.amount !== brief.amount && <> {money(brief.driver.amount)}</>}
               </>
             )}
           </span>
           {brief.action && <span className="dawaa-caption block mt-1">{brief.action}</span>}
         </span>
-        <ChevronDown size={18} aria-hidden className={open ? 'rotate-180' : ''} />
+        <ChevronDown size={17} aria-hidden className={open ? 'rotate-180' : ''} />
       </button>
       {open && (
         <div className="mb-3 space-y-3 rounded-xl bg-[var(--dawaa-theme-surface-2)] p-3">
@@ -513,10 +589,13 @@ export default function DailyCashAudit({
   const [only, setOnly] = useState<AuditStatus | 'attention' | 'all' | 'history' | 'resolved'>(
     'attention'
   );
-  const [selected, setSelected] = useState('all');
+  const codes = vaults.filter((v) => !!VAULT_BRANCH[v]);
+  const initialBranch = codes.includes('shokry') ? 'shokry' : codes[0];
+  const [selected, setSelected] = useState(initialBranch);
+  const activeBranch = selected === 'all' || codes.includes(selected) ? selected : initialBranch;
   const [sort, setSort] = useState('gap'),
     [page, setPage] = useState(1);
-  const scope = vaults.filter((v) => !!VAULT_BRANCH[v]).join(',');
+  const scope = codes.join(',');
   useEffect(() => {
     let active = true;
     setLoaded([]);
@@ -561,7 +640,7 @@ export default function DailyCashAudit({
   }, [loaded, scope]);
   const failed = Object.keys(errors).length > 0;
   const branches = result.branches.filter(
-    (x) => selected === 'all' || !scope.split(',').includes(selected) || x.vaultCode === selected
+    (x) => activeBranch === 'all' || x.vaultCode === activeBranch
   );
   const settlementReady = !busy && !failed;
   const journal = useCashReviews(request, canReview);
@@ -616,6 +695,18 @@ export default function DailyCashAudit({
   }
   const [expanded, setExpanded] = useState(false);
   const highlights = priorityDays(visible);
+  const openCount = visible.filter((r) => !r.review.resolved && r.status !== 'matched').length;
+  const showList = (filter: 'attention' | 'history') => {
+    setOnly(filter);
+    setPage(1);
+    setExpanded(true);
+  };
+  const resetView = () => {
+    setOnly('attention');
+    setPage(1);
+    setExpanded(false);
+  };
+  const selectionKey = activeBranch + '-' + dayMonth + '-' + request.rev;
   const summaries = branches.map((b) => branchBrief(b, dayMonth, busy || failed ? [] : visible));
   const pendingSelection =
     busy && (dayMonth === 'all' || !loaded.some((m) => m.report.month === dayMonth));
@@ -629,7 +720,10 @@ export default function DailyCashAudit({
           aria-label="الشهر المعروض"
           className="dawaa-input !w-auto max-w-full"
           value={dayMonth}
-          onChange={(e) => setDayMonth(e.target.value)}
+          onChange={(e) => {
+            setDayMonth(e.target.value);
+            resetView();
+          }}
         >
           {auditMonths(request.from, request.to)
             .reverse()
@@ -640,19 +734,26 @@ export default function DailyCashAudit({
             ))}
           <option value="all">كل الفترة</option>
         </select>
-        <select
-          aria-label="الفرع"
-          className="dawaa-input !w-auto max-w-full"
-          value={selected}
-          onChange={(e) => setSelected(e.target.value)}
-        >
-          <option value="all">كل الفروع المتاحة</option>
-          {scope.split(',').map((v) => (
-            <option key={v} value={v}>
-              {shortBranch(VAULT_BRANCH[v])}
-            </option>
+        <div role="group" aria-label="الفرع" className="dawaa-tabs max-w-full flex-wrap">
+          {[
+            initialBranch,
+            ...codes.filter((v) => v !== initialBranch),
+            ...(codes.length > 1 ? ['all'] : []),
+          ].map((v) => (
+            <button
+              type="button"
+              key={v}
+              aria-pressed={activeBranch === v}
+              className={'dawaa-tab ' + (activeBranch === v ? 'is-active' : '')}
+              onClick={() => {
+                setSelected(v);
+                resetView();
+              }}
+            >
+              {v === 'all' ? 'الكل' : shortBranch(VAULT_BRANCH[v])}
+            </button>
           ))}
-        </select>
+        </div>
         <button
           type="button"
           aria-label="تحديث"
@@ -690,7 +791,16 @@ export default function DailyCashAudit({
               </p>
             )}
             {partial && <p role="alert">ملخص الفترة جزئي. فيه شهور ما اتحمّلتش.</p>}
-            <BranchOverview items={summaries} partial={partial} />
+            {!expanded && (
+              <div
+                key={selectionKey}
+                className={summaries.length > 1 ? 'grid gap-3 md:grid-cols-2' : ''}
+              >
+                {summaries.map((b) => (
+                  <BranchSnapshot key={b.vaultCode} b={b} partial={partial} />
+                ))}
+              </div>
+            )}
             <Panel className="p-4 sm:p-5">
               {journal.error && (
                 <p role="alert" className="treasury-warning-text mb-2">
@@ -709,37 +819,33 @@ export default function DailyCashAudit({
                     : 'جارٍ تحميل سجل المراجعات…'}
                 </p>
               )}
-              {ready && (
-                <ReviewProgress
-                  days={visible.map((r) => r.review)}
-                  history={() => {
-                    setOnly('history');
-                    setExpanded(true);
-                    setPage(1);
-                  }}
-                />
-              )}
               <div className="mb-3 flex items-center justify-between flex-wrap gap-2">
-                <h2 className="dawaa-title text-lg">
-                  {mode === 'history' && expanded
-                    ? 'سجل المراجعات'
-                    : expanded
-                      ? 'مراجعة الأيام'
-                      : 'أهم الفروق للمراجعة'}
+                <h2 className="dawaa-title font-bold text-lg">
+                  {expanded
+                    ? mode === 'history'
+                      ? 'سجل المراجعات'
+                      : 'مراجعة الأيام'
+                    : 'أبدأ بمراجعة إيه؟'}
                 </h2>
-                <button
-                  className="treasury-button"
-                  type="button"
-                  aria-expanded={expanded}
-                  onClick={() => {
-                    setOnly('attention');
-                    setPage(1);
-                    setExpanded(!expanded);
-                  }}
-                >
-                  {expanded ? 'رجوع للملخص' : 'كل الفروق المفتوحة'}
-                </button>
+                {expanded ? (
+                  <button type="button" className="treasury-button" onClick={resetView}>
+                    رجوع للملخص
+                  </button>
+                ) : ready && openCount > 0 ? (
+                  <span className="dawaa-caption text-xs">
+                    {openCount.toLocaleString('ar-EG')} {activeBranch === 'all' ? 'حالة' : 'يوم'}{' '}
+                    للمتابعة
+                  </span>
+                ) : null}
               </div>
+              {expanded && ready && (
+                <details className="mb-3">
+                  <summary className="cursor-pointer font-bold">اتفسّر كام وفاضل كام؟</summary>
+                  <div className="pt-3">
+                    <ReviewProgress days={visible.map((r) => r.review)} />
+                  </div>
+                </details>
+              )}
               {!ready && !journal.error && !failed ? null : !expanded ? (
                 <>
                   {!highlights.length && (
@@ -751,13 +857,33 @@ export default function DailyCashAudit({
                   )}
                   {highlights.map((row) => (
                     <DayDetails
-                      key={row.day.branch + row.day.date}
+                      key={selectionKey + row.day.branch + row.day.date}
                       r={row}
                       inspect={inspect}
                       settlementReady={settlementReady}
                       actions={actions}
                     />
                   ))}
+                  <div className="flex flex-wrap items-center gap-2 mt-3">
+                    <button
+                      className="treasury-button"
+                      type="button"
+                      onClick={() => showList('attention')}
+                    >
+                      <ListChecks size={16} aria-hidden />
+                      كل الفروق المفتوحة
+                    </button>
+                    {ready && (
+                      <button
+                        className="treasury-button"
+                        type="button"
+                        onClick={() => showList('history')}
+                      >
+                        <History size={16} aria-hidden />
+                        سجل المراجعات
+                      </button>
+                    )}
+                  </div>
                 </>
               ) : (
                 <>
@@ -788,10 +914,16 @@ export default function DailyCashAudit({
                       <option value="date">الأحدث أولًا</option>
                     </select>
                   </div>
-                  {rows.length === 0 && <p>لا توجد أيام في هذه الحالة ضمن البيانات المحمّلة.</p>}
+                  {rows.length === 0 && (
+                    <p>
+                      {mode === 'history'
+                        ? 'لسه مفيش مراجعات مسجّلة للفترة دي.'
+                        : 'لا توجد أيام في هذه الحالة ضمن البيانات المحمّلة.'}
+                    </p>
+                  )}
                   {rows.slice((page - 1) * 15, page * 15).map((r) => (
                     <DayDetails
-                      key={r.day.branch + r.day.date}
+                      key={selectionKey + r.day.branch + r.day.date}
                       r={r}
                       inspect={inspect}
                       settlementReady={settlementReady}
@@ -822,9 +954,26 @@ export default function DailyCashAudit({
                 </>
               )}
             </Panel>
+            {!expanded && (
+              <details className="text-sm" key={'accounting' + selectionKey}>
+                <summary className="font-bold cursor-pointer">
+                  <Calculator aria-hidden size={16} className="inline mx-1" />
+                  التفاصيل المحاسبية
+                </summary>
+                <div className="space-y-3 mt-3">
+                  {ready && (
+                    <Panel className="p-4">
+                      <h3 className="dawaa-title mb-2">اتفسّر كام وفاضل كام؟</h3>
+                      <ReviewProgress days={visible.map((r) => r.review)} />
+                    </Panel>
+                  )}
+                  <BranchOverview items={summaries} partial={partial} />
+                </div>
+              </details>
+            )}
           </>
         ))}
-      <details className="text-sm">
+      <details key={'period' + selectionKey} className="text-sm">
         <summary className="cursor-pointer font-bold dawaa-caption">
           الشهور السابقة وإعدادات الفترة
         </summary>
@@ -860,6 +1009,7 @@ export default function DailyCashAudit({
                 disabled={invalid || busy || journal.saving}
                 onClick={() => {
                   setDayMonth(to);
+                  resetView();
                   setRequest({ from, to, rev: request.rev + 1 });
                 }}
               >

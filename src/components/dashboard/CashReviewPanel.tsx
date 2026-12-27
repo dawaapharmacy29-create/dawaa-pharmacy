@@ -30,9 +30,9 @@ export type ReviewActions = {
 };
 type Props = ReviewActions & { day: ReviewedDay; inspect: (t: AccountantTransaction) => void };
 
-export function ReviewProgress({ days, history }: { days: ReviewedDay[]; history: () => void }) {
+export function ReviewProgress({ days }: { days: ReviewedDay[] }) {
   const values = totals(days);
-  const count = days.filter((d) => d.records.length).length;
+
   return (
     <div className="border-b pb-3 mb-3 space-y-2 dawaa-theme-border">
       {(
@@ -58,11 +58,6 @@ export function ReviewProgress({ days, history }: { days: ReviewedDay[]; history
           حسب اليوم ووسيلة الدفع للأيام القابلة للمقارنة. ما تجمعش السطور، نفس الفلوس ممكن تظهر في
           يومين.
         </p>
-        {!!count && (
-          <button type="button" className="treasury-button" onClick={history}>
-            سجل المراجعات ({count.toLocaleString('ar-EG')} يوم)
-          </button>
-        )}
       </div>
     </div>
   );
