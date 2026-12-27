@@ -59,6 +59,12 @@ const TEAM_DAWAA_ALPHA_STAFF_IDS = [
 // الصفحات نفسها لسه شغالة ومفتوحة لهم من الروابط.
 export const ASSISTANT_GROUPS: AssistantNavGroup[] = [
   {
+    title: 'المشتريات والمخزون',
+    items: [
+      { path: '/procurement', label: 'متابعة المشتريات والموردين', icon: PackageSearch, permission: 'view_procurement_workspace', excludeStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
+    ],
+  },
+  {
     title: 'خدمة العملاء',
     items: [
       { path: '/customer-service-tasks', label: 'شيت مهام اليوم', icon: FileSpreadsheet, permission: 'customer_service_daily_tasks' },

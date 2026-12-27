@@ -68,7 +68,7 @@ const candidateCols:Col<Candidate>[]=[
   {header:'التاريخ',width:16,value:r=>r.invoice_day},{header:'الكود',width:16,value:r=>r.code},{header:'الصنف',width:42,value:r=>r.name},{header:'الصلاحية المسجلة',width:20,value:r=>r.expiry},{header:'كمية مرتجعة بالفاتورة',width:23,value:r=>r.return_qty},
   {header:'سعر الشراء المسجل',width:22,value:r=>r.buy_price},{header:'قيمة تقديرية للكمية المرتجعة',width:26,value:r=>r.line_value},{header:'سبب المرتجع بعد المراجعة',width:25,value:()=>null},
 ];
-export default function InventoryExpiryControl({state,q}:{state:ExpiryState;q:string}){
+export default function InventoryExpiryControl({state,q,access='owner'}:{state:ExpiryState;q:string;access?:'owner'|'delegated'|'read'}){
   const [view,setView]=useState<View>('move');
   const [location,setLocation]=useState('');
   const [period,setPeriod]=useState<'all'|'overdue'|'month'>('all');
@@ -110,7 +110,7 @@ export default function InventoryExpiryControl({state,q}:{state:ExpiryState;q:st
       <button type="button" className="btn-secondary inline-flex items-center gap-1 text-xs" disabled={exporting} onClick={()=>void exportFile(false)}><Download size={15}/> إكسيل القائمة</button><button type="button" className="btn-secondary text-xs" disabled={exporting} onClick={()=>void exportFile(true)}>إكسيل كل القوائم</button>
     </div>
     {view==='returns'?<div className="space-y-3">
-      <InventoryExpiryRecovery branch={data.summary.length===1?data.summary[0].branch:''} initialMonth={data.month} q={q}/>
+      {access!=='read'&&<InventoryExpiryRecovery delegated={access==='delegated'} branch={data.summary.length===1?data.summary[0].branch:''} initialMonth={data.month} q={q}/>}
       <div className="rounded-xl border p-3 text-xs"><b>المرتجعات المسجلة بسبب الإكسبير</b> · {num(returns.length)} مستند. قيمة المرتجع لا تعني استردادًا ماليًا. هذه قائمة المصدر؛ المستندات الرسمية التي تم إرجاعها تظهر أيضًا للمراجعة في سجل الاسترداد الموحد أعلاه، ولا تدخل القيمة مرتين تلقائيًا.</div>
       {returns.length===0&&<p className="text-xs">لا توجد مستندات إكسبير مسجلة في نطاق المتابعة الحالي.</p>}
       {returns.map(r=><details key={r.id} className="rounded-xl border p-3"><summary className="cursor-pointer text-sm font-bold">{r.branch} · {r.return_number} · {r.supplier_name||'مورد غير مسجل'} · {RETURN_STATUS[r.status]??r.status} · {money(r.total_returned_value)}</summary><div className="mt-2 text-xs">فاتورة {r.invoice_number||'—'} · {r.return_reason||'—'} · تاريخ الإرجاع {r.returned_at||'—'}</div><pre className="mt-2 whitespace-pre-wrap break-all text-xs">{JSON.stringify(r.items??[],null,2)}</pre></details>)}

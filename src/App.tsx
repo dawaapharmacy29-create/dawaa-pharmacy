@@ -55,6 +55,7 @@ const AssistantOperationalLog = lazy(() => import('@/pages/AssistantOperationalL
 const AssistantOperationalBonus = lazy(() => import('@/pages/AssistantOperationalBonus'));
 const PharmacyZoneTasks = lazy(() => import('@/pages/PharmacyZoneTasks'));
 const PurchaseCycleReport = lazy(() => import('@/pages/PurchaseCycleReport'));
+const ProcurementWorkspace = lazy(() => import('@/pages/ProcurementWorkspace'));
 const PurchaseReview = lazy(() => import('@/pages/PurchaseReview'));
 const PurchaseProblems = lazy(() => import('@/pages/PurchaseProblems'));
 const UncodedInvoicesAnalysis = lazy(() => import('@/pages/UncodedInvoicesAnalysis'));
@@ -724,6 +725,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             {routeSuspense(<UncodedInvoicesAnalysis />, 'الفواتير اللي مش متكودة')}
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/procurement"
+        element={
+          <ProtectedRoute>
+            {routeSuspense(<ProcurementWorkspace />, 'متابعة المشتريات والموردين')}
           </ProtectedRoute>
         }
       />

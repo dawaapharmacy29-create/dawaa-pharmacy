@@ -1,0 +1,55 @@
+// node --experimental-strip-types --test tests/procurement-workspace.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { monthRange, monthSummary } from '../src/lib/purchaseReview/ledger.ts';
+import { progress, searchText } from '../src/lib/purchaseReview/workspace.ts';
+import { effectivePurchaseGroup } from '../src/lib/inventory/purchasePlan.ts';
+import { getRoutePermissions, hasPermission } from '../src/lib/core/permissionSystem.ts';
+
+test('calendar boundaries include the 26th and the 31st, then reset',()=>{
+  assert.deepEqual(monthRange('2026-12-26'),{from:'2026-12-01',to:'2026-12-31',key:'2026-12'});
+  assert.equal(monthRange('2026-12-31',1).from,'2027-01-01');
+  assert.equal(monthRange('2028-02-05').to,'2028-02-29');
+});
+test('cash and credit across both branches, no other month, excluded invoice or transfer',()=>{
+  const line={branch:'فرع الشامي',payment:'cash',store:'A',day:'2026-12-01',invoices:1,net:1_000_000,supplier_code:'1'};
+  const data={suppliers:[{code:'X',excluded:true}],lines:[line,{...line,branch:'فرع شكري',payment:'credit',store:'B',day:'2026-12-31',net:550_000},
+    {...line,supplier_code:'X'},{...line,excluded:true},{...line,day:'2027-01-01'},{...line,day:'2026-11-30'}]};
+  const total=monthSummary(data,monthRange('2026-12-27')).total;
+  assert.equal(total.invoices,2);
+  assert.equal(total.excluded,2_000_000);
+  assert.equal(progress(total.net).above,50_000);
+  assert.equal(progress(1_500_000).percent,100);
+  assert.equal(progress(0).remaining,1_500_000);
+  assert.equal(progress(1_399_999.75).remaining,100_000.25);
+  assert.throws(()=>progress(NaN));
+});
+test('inventory classifier respects an override and search accepts Arabic digits',()=>{
+  assert.equal(effectivePurchaseGroup({name:'Shampoo',code:'1'}),'الإكسسوارات والعناية');
+  assert.equal(effectivePurchaseGroup({name:'Shampoo',code:'1'},{1:'الأدوية'}),'الأدوية');
+  assert.equal(searchText(' ١٢٧٧٣ '),'12773');
+});
+test('an ordinary assistant cannot enter and delegated access does not grant purchases admin',()=>{
+  const [key]=getRoutePermissions('/procurement');
+  assert.equal(key,'view_procurement_workspace');
+  assert.equal(hasPermission('assistant', key),false);
+  const u={role:'assistant',permissions:{[key]:true,manage_procurement_operations:true}};
+  assert.equal(hasPermission(u,key),true);
+  assert.equal(hasPermission(u,'manage_purchases'),false);
+  assert.equal(hasPermission(u,'manage_payroll'),false);
+});
+test('delegation never replaces the owner check on financial or destructive operations',()=>{
+  const sql=['20261227131000_procurement_workspace_v1.sql','20261227131800_procurement_operations_v1.sql'].map(n=>readFileSync(new URL('../supabase/migrations/'+n,import.meta.url),'utf8')).join('\n');
+  assert.match(sql,/dawaa_current_staff_account_id_strict/);
+  assert.match(sql,/public\.confirm_inventory_supplier_receipt_v1/);
+  assert.match(sql,/public\.record_inventory_request_fulfillment_v1/);
+  assert.doesNotMatch(sql,/public\.(?:void_|cancel_|delete_|add_purchase_review_payment|record_inventory_expiry_recovery|import_purchase)/);
+});
+
+import { assistantHomePath } from '../src/lib/navigation/assistantHome.ts';
+test('purchasing has its own landing, daily service and ordinary assistants retain theirs',()=>{
+  assert.equal(assistantHomePath(k=>k==='view_procurement_workspace'),'/procurement');
+  assert.equal(assistantHomePath(()=>true),'/customer-service-tasks');
+  assert.equal(assistantHomePath(()=>false),'/assistant-operational-log');
+});
