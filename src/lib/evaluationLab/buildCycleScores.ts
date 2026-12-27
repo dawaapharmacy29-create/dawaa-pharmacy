@@ -1,6 +1,6 @@
 import { inventoryAccuracy, type InventoryItemEvidence, type InventorySessionEvidence } from './inventoryAccuracy';
 import {
-  ABSENCE_WITH_DEDUCTION, INVALID_REQUEST_STATUS, LAB_CURRENT_VERSION, LAB_VERSION_ORDER, LAB_THRESHOLDS, MISSING_PUNCH, NON_PUNCTUALITY_ATTENDANCE,
+  ABSENCE_WITH_DEDUCTION, INVALID_REQUEST_STATUS, LAB_CURRENT_VERSION, labVersionForCycle, LAB_VERSION_ORDER, LAB_THRESHOLDS, MISSING_PUNCH, NON_PUNCTUALITY_ATTENDANCE,
   PENDING_DECISION, PUNCTUALITY_BANDS, UNRESOLVED_ATTENDANCE, EVALUATED_AS_DOCTOR_IDS, labFamilyOf, type LabFamily, type LabVersion,
 } from './catalog';
 import { canonicalStaffRole } from '@/lib/staff/staffRoleCapabilities';
@@ -8,6 +8,7 @@ import { summarizeFulfillment, type FulfillmentResult } from './requestFulfillme
 import { branchKey, hourlyTargets, cairoHourKey, type HourlyInvoice, type HourlyOutput, type HourlyShift } from './hourlyTarget';
 import { personCompliance, type ComplianceResult, type ViolationCategory } from './complianceFactor';
 import { EARNED_RULES, attendanceCounts, credibleAverage, doctorTargetsFor, earnedDoctorAxes, earnedIncentive, hoursFactorFor, type EarnedIncentive } from './earnedIncentive';
+import { avgInvoiceAgainstHours, axesFrom3000, earnedFrom3000, incentive3000, incentive3000RulesFor, INCENTIVE_3000_MAX, OUTSIDE_INCENTIVE_3000_IDS } from './incentive3000';
 import { completeRequestCounts, type GroupRequest } from './groupRequests';
 import { branchStars, type BranchStar, type StarInput } from './branchStar';
 import {
@@ -35,6 +36,8 @@ export interface LabEvidence {
   cycle?: { start: string; endExclusive: string } | null;
   /** v6.6: the previous cycle's invoices (sales curve and the doctors' share of the branch). null when unreadable. */
   previousInvoices?: HourlyInvoice[] | null;
+  /** v8.0: the invoices of the cycle before the previous one (the average invoice is read against both). null when unreadable. */
+  earlierInvoices?: HourlyInvoice[] | null;
   /** Invoices on internal customer codes moved out of the cycle (shown, never scored). */
   excludedInternal?: { invoices: number; net: number };
   /** v6.6: weight of each doctor on a shared hour (1 when not set). */
@@ -85,7 +88,7 @@ export interface LabEvidence {
   purchases: Array<{ enteredByStaffId: string | null }> | null;
   targets: Array<{ branch: string; targetAmount: number }>;
   /** v6.9: follow-up requests each doctor posted in the WhatsApp groups (null when unreadable). */
-  followupRequests?: Array<{ staffId: string; requests: number }> | null;
+  followupRequests?: Array<{ staffId: string; requests: number; branch?: string | null }> | null;
   /** v6.9: each branch's monthly follow-up target (a branch without one uses the default). */
   followupTargets?: Array<{ branch: string; target: number }> | null;
   /** Customer requests posted in the branches' WhatsApp groups (null when unreadable). */
@@ -715,12 +718,49 @@ function earnedAxesFor(
   return out;
 }
 
+/** v8.0: the incentive, the five paid axes and the total (share of the 3000 EGP) of one doctor. */
+function apply3000(evidence: LabEvidence, person: LabPersonScore, branchSalesPct: number | null, workedDays: number, absenceDays: number) {
+  const branchOf = new Map(evidence.staff.map((row) => [row.id, row.branch]));
+  const key = branchKey(person.branch);
+  const followups = evidence.followupRequests ?? null;
+  const averageOf = (axisKey: 'conversation_quality' | 'invoice_review') => {
+    const axis = person.axes.find((row) => row.key === axisKey);
+    if (axis?.status !== 'measured') return null;
+    return axis.value;
+  };
+  const own = evidence.invoices.filter((inv) => inv.staffId === person.staffId && inv.net > 0);
+  const enoughInvoices = own.length >= Math.max(10, Math.round(LAB_THRESHOLDS.minInvoicesForCoding * Math.min(1, evidence.cycleShare ?? 1)));
+  const result = incentive3000({
+    cycleShare: evidence.cycleShare ?? 1,
+    branchSalesPct,
+    conversations: averageOf('conversation_quality'),
+    cameras: averageOf('invoice_review'),
+    followups: followups && followups.filter((row) => row.staffId === person.staffId).reduce((sum, row) => sum + row.requests, 0),
+    // Every follow-up posted in the branch's group counts for the branch, whoever posted it.
+    branchFollowups: followups && followups.filter((row) => branchKey(row.branch ?? branchOf.get(row.staffId) ?? null) === key).reduce((sum, row) => sum + row.requests, 0),
+    avgInvoice: enoughInvoices && evidence.previousInvoices && evidence.earlierInvoices
+      ? avgInvoiceAgainstHours(own, [...evidence.previousInvoices, ...evidence.earlierInvoices]) : null,
+    avgInvoiceMissing: enoughInvoices ? undefined : 'لسه فواتيرك في الدورة قليلة',
+    workedDays,
+    leaveDays: evidence.attendance.filter((day) => day.staffId === person.staffId && !day.hasFirstIn && APPROVED_LEAVE.test(String(day.status || ''))).length,
+  }, incentive3000RulesFor(evidence.cycle?.start));
+  person.axes = axesFrom3000(person.axes, result);
+  person.earned = earnedFrom3000(result, branchSalesPct === null ? null : round(branchSalesPct), absenceDays);
+  const measuredWeight = person.axes.filter((axis) => axis.status === 'measured').reduce((sum, axis) => sum + axis.weight, 0);
+  person.coverage = measuredWeight / person.axes.reduce((sum, axis) => sum + axis.weight, 0);
+  person.readiness = person.coverage >= LAB_THRESHOLDS.readyCoverage ? 'ready' : person.coverage >= LAB_THRESHOLDS.partialCoverage ? 'partial' : 'insufficient';
+  person.baseTotal = round((result.beforePresence / INCENTIVE_3000_MAX) * 100);
+  person.total = workedDays ? person.earned.score : null;
+  const cut = round((person.earned.score ?? 0) - person.baseTotal);
+  person.adjustments = cut ? [{ label: 'أيام الحضور', points: cut, reason: `${result.presence.projectedDays} يوم حضور = ${Math.round(result.presence.factor * 100)}٪ من الحافز` }] : [];
+}
+
 /** The person's family in the lab; the owner's exceptions are scored as doctors whatever their account role. */
 function familyOfPerson(person: { id: string; role: string | null }): LabFamily | null {
   return EVALUATED_AS_DOCTOR_IDS.has(person.id) ? 'doctor' : labFamilyOf(canonicalStaffRole(person.role));
 }
 
-export function buildCycleScores(evidence: LabEvidence, version: LabVersion = LAB_CURRENT_VERSION): LabPersonScore[] {
+export function buildCycleScores(evidence: LabEvidence, version: LabVersion = labVersionForCycle(evidence.cycle?.start)): LabPersonScore[] {
   const facts = factsFor(evidence, version);
   const shape = shapeOf(version);
   const minResolved = minResolvedDaysFor(evidence.cycleShare ?? 1);
@@ -1130,6 +1170,11 @@ export function buildCycleScores(evidence: LabEvidence, version: LabVersion = LA
       const achievement = splitHours > 0 ? round(split.reduce((s, x) => s + x.pct * x.hours, 0) / splitHours)
         : target > 0 ? round((net / target) * 100) : null;
       const absent = attendanceCounts(evidence.attendance.filter((day) => day.staffId === result.staffId)).absent;
+      if (atLeast(version, 'v8.0')) {
+        result.shifts = hourly?.people.get(result.staffId)?.shifts;
+        if (!OUTSIDE_INCENTIVE_3000_IDS.has(result.staffId)) apply3000(evidence, result, target > 0 ? (net / target) * 100 : null, facts.get(result.staffId)?.workedDays || 0, absent);
+        continue;
+      }
       const score = result.readiness === 'insufficient' ? null : result.total;
       // v7.1: paid for the hours really worked (punches, or own invoices when a punch is missing) plus approved leave.
       const worked = atLeast(version, 'v7.1') ? hourly?.people.get(result.staffId)?.hours : undefined;
@@ -1139,7 +1184,8 @@ export function buildCycleScores(evidence: LabEvidence, version: LabVersion = LA
       if (atLeast(version, 'v7.1')) result.shifts = hourly?.people.get(result.staffId)?.shifts;
     }
   }
-  if (atLeast(version, 'v7.0')) {
+  // The branch star is not part of the 3000 EGP scheme until the owner decides on it.
+  if (atLeast(version, 'v7.0') && !atLeast(version, 'v8.0')) {
     const inputs: StarInput[] = [];
     for (const result of results) {
       const base = result.family === 'doctor' || result.family === 'branch_manager' ? starInputs.get(result.staffId) : undefined;

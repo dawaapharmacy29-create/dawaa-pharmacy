@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { normalizeBranchName } from '@/lib/branch';
 import type { LabPersonScore } from './buildCycleScores';
-import { LAB_CURRENT_VERSION, type LabAxisKey } from './catalog';
+import { labVersionForCycle, type LabAxisKey } from './catalog';
 import { STAR_PRIZE } from './branchStar';
 
 // Owner decision 2026-11-24: the doctors' monthly evaluation is approved once per cycle and payroll pays its
@@ -62,6 +62,9 @@ const TIPS: Partial<Record<LabAxisKey, string>> = {
   uniform_compliance: 'الالتزام: الزي والأذونات والتعليمات، أي مخالفة بتتخصم من المحفظة.',
 };
 
+/** December 2026 was paid by hand on the 3000 EGP scheme; approving it here would pay the doctors twice. */
+export const CYCLES_PAID_BY_HAND: ReadonlySet<string> = new Set(['2026-12']);
+
 const ar = (value: number) => Math.round(value).toLocaleString('ar-EG');
 
 export function recommendationsFor(person: LabPersonScore): EvaluationRecommendation[] {
@@ -79,6 +82,13 @@ export function recommendationsFor(person: LabPersonScore): EvaluationRecommenda
   if (earned?.next) out.push({ kind: 'note', text: `ناقصك ${earned.next.points.toLocaleString('ar-EG')} نقطة توصل لشريحة ${ar(earned.next.percent)}٪ من الحافز.` });
   if (earned && earned.absenceCut > 0) out.push({ kind: 'note', text: `الغياب من غير إذن (${ar(earned.absenceDays)} يوم) خصم ${ar(earned.absenceCut * 100)}٪ من الحافز.` });
   if (earned?.hours && earned.hours.factor < 1) out.push({ kind: 'note', text: `ساعاتك ${ar(earned.hours.worked)} من ${ar(earned.hours.needed)} المطلوبة، فالحافز اتحسب ${ar(earned.hours.factor * 100)}٪.` });
+  if (earned?.scheme3000) {
+    const { presence, items } = earned.scheme3000;
+    if (presence.factor < 1) out.push({ kind: 'note', text: `حضورك ${ar(presence.projectedDays)} يوم، فالحافز اتحسب ${ar(presence.factor * 100)}٪ (الكامل من ٢٢ يوم).` });
+    const missing = items.filter((item) => item.missing).map((item) => person.axes.find((axis) => axis.key === item.key)?.label || item.key);
+    if (missing.length) out.push({ kind: 'note', text: `بنود ما اتقاستش واتحسبت صفر: ${missing.join('، ')}.` });
+    return out;
+  }
   const notMeasured = person.axes.filter((axis) => axis.weight > 0 && axis.status !== 'measured');
   if (notMeasured.length) out.push({ kind: 'note', text: `بنود ماتقاسش الشهر ده ووزنها راح للباقي: ${notMeasured.map((axis) => axis.label).join('، ')}.` });
   return out;
@@ -88,8 +98,10 @@ const rankable = (p: LabPersonScore) => p.total !== null && p.readiness !== 'ins
 const byTotal = (a: LabPersonScore, b: LabPersonScore) => (b.total ?? -1) - (a.total ?? -1);
 
 /** The rows approve_evaluation_cycle_v1 saves: every doctor of the cycle, ranked in his branch and overall. */
-export function buildApprovalRows(scores: LabPersonScore[]): EvaluationApprovalRow[] {
-  const doctors = scores.filter((person) => person.family === 'doctor');
+export function buildApprovalRows(scores: LabPersonScore[], cycleStart: string): EvaluationApprovalRow[] {
+  const version = labVersionForCycle(cycleStart);
+  // On the 3000 EGP scheme only its doctors are approved; the others keep their own pay.
+  const doctors = scores.filter((person) => person.family === 'doctor' && (version !== 'v8.0' || person.earned?.scheme3000));
   const ranked = doctors.filter(rankable).sort(byTotal);
   const branchOf = (p: LabPersonScore) => normalizeBranchName(p.branch || '') || p.branch || '';
   return doctors.map((person) => {
@@ -98,7 +110,7 @@ export function buildApprovalRows(scores: LabPersonScore[]): EvaluationApprovalR
     const starWinner = Boolean(person.star?.eligible && person.star.rank === 1);
     return {
       staff_id: person.staffId,
-      model_version: LAB_CURRENT_VERSION,
+      model_version: version,
       family: person.family,
       branch: person.branch,
       score: person.total,
@@ -119,12 +131,13 @@ export function buildApprovalRows(scores: LabPersonScore[]): EvaluationApprovalR
       rank_overall_of: ranked.length,
       axes: person.axes.map((axis) => ({ key: axis.key, label: axis.label, weight: axis.weight, score: axis.score, value: axis.value, basis: axis.basis, reason: axis.reason })),
       recommendations: recommendationsFor(person),
-      details: { readiness: person.readiness, coverage: person.coverage, adjustments: person.adjustments, hours: earned?.hours ?? null, attendance: person.attendance ?? null },
+      details: { readiness: person.readiness, coverage: person.coverage, adjustments: person.adjustments, hours: earned?.hours ?? null, scheme3000: earned?.scheme3000 ?? null, attendance: person.attendance ?? null },
     };
   });
 }
 
 export async function approveEvaluationCycle(monthCycle: string, rows: EvaluationApprovalRow[]) {
+  if (CYCLES_PAID_BY_HAND.has(monthCycle)) throw new Error('حافز الدورة دي اتسجل يدوي في المرتبات، واعتمادها هنا هيغيّر المبالغ');
   const { data, error } = await supabase.rpc('approve_evaluation_cycle_v1' as never, { p_month_cycle: monthCycle, p_rows: rows } as never);
   if (error) throw new Error(error.message);
   return data as unknown as { saved: number; skipped_finalized: number; list_rows: number; approved_by_name: string | null };

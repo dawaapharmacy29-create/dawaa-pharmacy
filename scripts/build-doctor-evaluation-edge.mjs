@@ -11,7 +11,7 @@ const src = path.join(root, 'src');
 await build({
   stdin: {
     contents: [
-      "export { computeCycleScores, serverCycle, LAB_CURRENT_VERSION } from '@/lib/evaluationLab/server/cycleScores';",
+      "export { computeCycleScores, serverCycle, labVersionForCycle } from '@/lib/evaluationLab/server/cycleScores';",
       "export { setEvidenceClient } from '@/lib/evaluationLab/server/supabaseShim';",
     ].join('\n'),
     resolveDir: root,

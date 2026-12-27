@@ -1,5 +1,6 @@
 import { normalizeBranchName } from '@/lib/branch';
 import { INVALID_REQUEST_STATUS, NON_PUNCTUALITY_ATTENDANCE } from './catalog';
+import type { Incentive3000 } from './incentive3000';
 import { clamp100, measured, notMeasurable, type AxisResult } from './scoring';
 
 // v6.9 (owner decision 2026-11-13): the doctor's incentive is EARNED, not handed out. Seven items make a
@@ -125,6 +126,8 @@ export interface EarnedIncentive {
   next: { min: number; percent: number; points: number } | null;
   /** v7.1: real hours (punches + approved leave) against a full month; null before v7.1 or without punches. */
   hours: { worked: number; leaveDays: number; needed: number; factor: number } | null;
+  /** v8.0: the 3000 EGP scheme's items and attendance factor (absent before it). */
+  scheme3000?: Incentive3000;
 }
 
 /** v7.1 hours factor: worked hours (+ approved leave) ÷ 90% of a full month (scaled to the evidence), at most 1. */
