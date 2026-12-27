@@ -46,3 +46,10 @@ test('delegation never replaces the owner check on financial or destructive oper
   assert.match(sql,/public\.record_inventory_request_fulfillment_v1/);
   assert.doesNotMatch(sql,/public\.(?:void_|cancel_|delete_|add_purchase_review_payment|record_inventory_expiry_recovery|import_purchase)/);
 });
+
+import { assistantHomePath } from '../src/lib/navigation/assistantHome.ts';
+test('purchasing has its own landing, daily service and ordinary assistants retain theirs',()=>{
+  assert.equal(assistantHomePath(k=>k==='view_procurement_workspace'),'/procurement');
+  assert.equal(assistantHomePath(()=>true),'/customer-service-tasks');
+  assert.equal(assistantHomePath(()=>false),'/assistant-operational-log');
+});

@@ -61,7 +61,7 @@ export const ASSISTANT_GROUPS: AssistantNavGroup[] = [
   {
     title: 'المشتريات والمخزون',
     items: [
-      { path: '/procurement', label: 'متابعة المشتريات والموردين', icon: PackageSearch, permission: 'view_procurement_workspace' },
+      { path: '/procurement', label: 'متابعة المشتريات والموردين', icon: PackageSearch, permission: 'view_procurement_workspace', excludeStaffIds: TEAM_DAWAA_ALPHA_STAFF_IDS },
     ],
   },
   {
