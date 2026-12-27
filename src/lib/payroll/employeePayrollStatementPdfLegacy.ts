@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { withPayrollRetry } from './payrollRetry';
 import { ruleCounts, rulesForGroup, workRuleGroupOf, WORK_RULE_GROUP_LABEL, WORK_RULES_APPLICATION, type WorkRule } from './workRulesService';
 import { STAFF_DEBT_CATEGORIES, STAFF_DEBT_LABELS, remainingInstallments, staffDebtSum, staffDebtTotals } from './staffDebts';
+import { statementIncentives } from './statementIncentives';
 
 // Employee payroll statement PDF (owner decisions 2026-11-24 and 2026-12-02):
 //   1) the salary (the net in whole pounds) and the month day by day — every day is approved, so no lateness, early
@@ -240,8 +241,12 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   const hours = paidHours(data);
   const baseShown = recalc ? recalc.total : num(e.base_salary);
   const overtimeShown = recalc ? 0 : num(e.approved_overtime);
-  const settlement = Math.round((num(a.manual_adjustment) - (recalc ? recalc.amount : 0)) * 100) / 100;
-  const earnings = baseShown + num(e.automated_incentives_total) + num(e.list_incentive) + overtimeShown + num(e.manual_other_incentives);
+  // The incentive management recorded by hand is shown with the incentives, not as an addition or a settlement.
+  const incentive = statementIncentives(ledgerRows(data));
+  const incentiveShown = Math.round((num(e.automated_incentives_total) + incentive.total) * 100) / 100;
+  const additionsShown = Math.round((num(e.manual_other_incentives) - incentive.fromAdditions) * 100) / 100;
+  const settlement = Math.round((num(a.manual_adjustment) - incentive.fromSettlements - (recalc ? recalc.amount : 0)) * 100) / 100;
+  const earnings = baseShown + incentiveShown + num(e.list_incentive) + overtimeShown + additionsShown;
   const exactNet = num(f.display_net_salary);
   const net = wholeNet(exactNet);
   const fraction = Math.round((exactNet - net) * 100) / 100;
@@ -259,13 +264,13 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     '<div style="text-align:center;min-width:0"><div style="font-size:8.5px;color:' + C.muted + ';white-space:nowrap">' + esc(name) + '</div><div style="font-size:12.5px;font-weight:800;color:' + color + ';white-space:nowrap">' + esc(sign + money(value)) + '</div></div>';
   const op = (s: string) => '<div style="font-size:15px;color:' + C.faint + ';font-weight:700;padding:0 2px">' + s + '</div>';
   const terms: string[] = [term('الأساسي', baseShown, '')];
-  if (num(e.automated_incentives_total)) terms.push(op('+'), term(data.delivery_mode ? 'أوردرات ومشاوير وحوافز' : 'الحوافز', num(e.automated_incentives_total), '', C.teal));
+  if (incentiveShown) terms.push(op('+'), term(data.delivery_mode ? 'أوردرات ومشاوير وحوافز' : 'الحوافز', incentiveShown, '', C.teal));
   if (num(e.list_incentive)) terms.push(op('+'), term('حافز اللستة', num(e.list_incentive), '', C.teal));
   if (overtimeShown) terms.push(op('+'), term('أوفر تايم', overtimeShown, '', C.teal));
-  if (num(e.manual_other_incentives)) terms.push(op('+'), term('إضافات', num(e.manual_other_incentives), '', C.teal));
+  if (additionsShown) terms.push(op('+'), term('إضافات', additionsShown, '', C.teal));
   if (num(a.deductions_total)) terms.push(op('−'), term('الخصومات', num(a.deductions_total), '', C.red));
   if (settlement) terms.push(op(settlement > 0 ? '+' : '−'), term('تسوية', Math.abs(settlement), '', C.ink));
-  if (fraction) terms.push(op('−'), term('كسور', Math.abs(fraction), '', C.muted));
+  if (fraction) terms.push(op(fraction > 0 ? '−' : '+'), term('كسور', Math.abs(fraction), '', C.muted));
 
   const hero =
     '<div style="display:flex;gap:10px;margin-bottom:9px">' +
@@ -291,8 +296,8 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     ['خصومات أخرى', num(a.other_deduction) - staffDebtSum(debts)],
   ].filter(([, v]) => Math.abs(num(v)) >= 0.005);
   // Deductions are already itemised above; the ledger lines shown are the additions and the settlements.
-  const additions = entries.filter((l) => l.entry_kind === 'earning').map((l) => String(l.reason || '')).filter(Boolean);
-  const ledger = entries.filter((l) => l.entry_kind === 'adjustment' && l !== recalc?.entry);
+  const additions = entries.filter((l) => l.entry_kind === 'earning' && !incentive.lines.has(l)).map((l) => String(l.reason || '')).filter(Boolean);
+  const ledger = entries.filter((l) => l.entry_kind === 'adjustment' && l !== recalc?.entry && !incentive.lines.has(l));
   const baseHint = hours.paid && hours.rate
     ? hm(hours.paid) + ' × ' + money(hours.rate) + ' للساعة'
       + (Math.abs(monthlyHourRate(data) / 26 - hours.rate) < 0.01 ? ' (سعر الساعة الشهرية ' + money(monthlyHourRate(data)) + ' ÷ ٢٦)' : '')
@@ -302,10 +307,10 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     '<div style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:10px;margin-bottom:9px">' +
       box(h2('المستحقات', esc(money(earnings))) +
         row('الأساسي', money(baseShown), { hint: baseHint }) +
-        row(data.delivery_mode ? 'الأوردرات والمشاوير والحوافز' : 'حافز الأداء والتقييم', money(e.automated_incentives_total), { hint: 'تفصيله في الصفحة التانية' }) +
+        row(data.delivery_mode ? 'الأوردرات والمشاوير والحوافز' : 'حافز الأداء والتقييم', money(incentiveShown), { hint: 'تفصيله في الصفحة التانية' }) +
         (num(e.list_incentive) || !data.delivery_mode ? row('حافز اللستة', money(e.list_incentive)) : '') +
         (overtimeShown ? row('أوفر تايم معتمد', money(overtimeShown), { hint: num(overtime.approved_hours) ? hm(overtime.approved_hours) : '' }) : '') +
-        (num(e.manual_other_incentives) ? row('إضافات بقرار الإدارة', money(e.manual_other_incentives), { hint: additions.join(' · ') }) : '')) +
+        (additionsShown ? row('إضافات بقرار الإدارة', money(additionsShown), { hint: additions.join(' · ') }) : '')) +
       box(h2('الخصومات والتسويات', esc(money(a.deductions_total))) +
         (deductionRows.length ? deductionRows.map(([n, v]) => row(String(n), money(v), { color: C.red })).join('') : '<div style="font-size:10px;color:' + C.muted + ';padding:6px 0">مفيش خصومات على الشهر ده.</div>') +
         (stillOwed ? row('باقي الأقساط', money(stillOwed), { hint: 'للعلم: بيتخصم على الشهور الجاية', color: C.muted }) : '') +
@@ -426,14 +431,20 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
 
   // The incentives exactly as they are paid (the payroll's own numbers, never a formula re-run here).
   const followups = num(e.followup_bonus_included_in_automated_total) + num(e.customer_request_bonus_included_in_automated_total);
-  const incentiveTotal = num(e.automated_incentives_total) + num(e.list_incentive);
+  const incentive = statementIncentives(ledgerRows(data));
+  const monthIncentive = Math.round((num(e.automated_incentives_total) + incentive.total) * 100) / 100;
+  const incentiveTotal = monthIncentive + num(e.list_incentive);
+  const targetBonus = num(e.target_bonus_included_in_automated_total) + incentive.targetCancelled;
   const tierHint = approval && approval.tier_percent !== null && approval.tier_percent !== undefined ? 'شريحة ' + ar(approval.tier_percent) + '٪' + (approval.tier_label ? ' · ' + approval.tier_label : '') : 'بقرار الإدارة';
   // One strip, so the list below it always has room: each incentive as it is paid, then the total.
+  // A month whose incentive management set as one total is shown as that total, never split into its recording steps.
   const calcCells: Array<[string, unknown, string, string?]> = [
-    ['حافز التقييم الشهري', e.performance_incentive_included_in_automated_total, tierHint],
-    ...(num(e.target_bonus_included_in_automated_total) ? [['حافز التارجت', e.target_bonus_included_in_automated_total, ''] as [string, unknown, string]] : []),
-    ...(followups ? [['المتابعات وطلبات العملاء', followups, ''] as [string, unknown, string]] : []),
-    ...(num(e.branch_star_bonus_included_in_automated_total) ? [['نجم الفرع', e.branch_star_bonus_included_in_automated_total, '', C.amber] as [string, unknown, string, string]] : []),
+    ...(incentive.monthly ? [['حافز الشهر', monthIncentive, 'حسب نظام الحافز الجديد'] as [string, unknown, string]] : [
+      ['حافز التقييم الشهري', e.performance_incentive_included_in_automated_total, tierHint],
+      ...(targetBonus ? [['حافز التارجت', targetBonus, ''] as [string, unknown, string]] : []),
+      ...(followups ? [['المتابعات وطلبات العملاء', followups, ''] as [string, unknown, string]] : []),
+      ...(num(e.branch_star_bonus_included_in_automated_total) ? [['نجم الفرع', e.branch_star_bonus_included_in_automated_total, '', C.amber] as [string, unknown, string, string]] : []),
+    ] as Array<[string, unknown, string, string?]>),
     ['حافز اللستة', e.list_incentive, listItems.length ? ar(listItems.length) + ' صنف' : ''],
   ];
   const strip =
