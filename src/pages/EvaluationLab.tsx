@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronUp, Database, FlaskConical, MinusCircle, Users } from 'lucide-react';
-import { DOCTOR_LEVELS, LAB_CURRENT_VERSION, LAB_FAMILY_LABELS, LAB_PILLAR_LABELS, LAB_PREVIOUS_VERSION, LAB_PUBLISHED_VERSION, type LabFamily, type LabPillar } from '@/lib/evaluationLab/catalog';
+import { DOCTOR_LEVELS, LAB_CURRENT_VERSION, LAB_FAMILY_LABELS, LAB_PILLAR_LABELS, LAB_PREVIOUS_VERSION, labVersionForCycle, type LabVersion, type LabFamily, type LabPillar } from '@/lib/evaluationLab/catalog';
+import { Incentive3000Details } from '@/components/evaluation/Incentive3000Details';
 import { EARNED_POOL, type EarnedIncentive } from '@/lib/evaluationLab/earnedIncentive';
 import { serverCycle } from '@/lib/evaluationLab/server/cycleScores';
 import { useAuth } from '@/hooks/useAuth';
@@ -14,7 +15,6 @@ import { loadDoctorLevels, saveDoctorLevel } from '@/lib/doctorEvaluation';
 import { EvaluationApprovalPanel } from '@/components/evaluation/EvaluationApprovalPanel';
 import { hasPermission } from '@/lib/core/permissionSystem';
 
-const BASELINE_VERSION = LAB_PREVIOUS_VERSION[LAB_CURRENT_VERSION] ?? LAB_CURRENT_VERSION;
 import { buildCycleScores, type LabEvidence, type LabPersonScore } from '@/lib/evaluationLab/buildCycleScores';
 import { VIOLATION_LABELS, type ComplianceResult, type ViolationCategory } from '@/lib/evaluationLab/complianceFactor';
 import { closedCycles, loadCycleEvidence, type LabCycle } from '@/lib/evaluationLab/loadCycleEvidence';
@@ -122,17 +122,17 @@ function AxisRow({ axis }: { axis: AxisResult }) {
 }
 
 /** Change against the previous lab version, so every proposal is reviewed by its effect. */
-function BaselineDelta({ total, baseline }: { total: number | null; baseline: number | null | undefined }) {
+function BaselineDelta({ total, baseline, baselineVersion }: { total: number | null; baseline: number | null | undefined; baselineVersion: LabVersion }) {
   if (baseline === undefined) return null;
   if (total === null || baseline === null) {
-    return <span className="dawaa-theme-muted text-[11px] font-bold">{BASELINE_VERSION}: {baseline === null ? 'غير محسوب' : Math.round(baseline)}</span>;
+    return <span className="dawaa-theme-muted text-[11px] font-bold">{baselineVersion}: {baseline === null ? 'غير محسوب' : Math.round(baseline)}</span>;
   }
   const delta = Math.round(total - baseline);
-  if (delta === 0) return <span className="dawaa-theme-muted text-[11px] font-bold">بدون تغيير عن {BASELINE_VERSION}</span>;
+  if (delta === 0) return <span className="dawaa-theme-muted text-[11px] font-bold">بدون تغيير عن {baselineVersion}</span>;
   const Icon = delta > 0 ? ArrowUp : ArrowDown;
   return (
-    <span className={`flex items-center gap-0.5 text-[11px] font-black ${delta > 0 ? 'dawaa-status-success-text' : 'dawaa-status-danger-text'}`} title={`${BASELINE_VERSION}: ${Math.round(baseline)}`}>
-      <Icon size={11} /> {Math.abs(delta)} عن {BASELINE_VERSION}
+    <span className={`flex items-center gap-0.5 text-[11px] font-black ${delta > 0 ? 'dawaa-status-success-text' : 'dawaa-status-danger-text'}`} title={`${baselineVersion}: ${Math.round(baseline)}`}>
+      <Icon size={11} /> {Math.abs(delta)} عن {baselineVersion}
     </span>
   );
 }
@@ -149,6 +149,7 @@ function EarnedBadge({ earned }: { earned: EarnedIncentive }) {
 }
 
 function EarnedDetails({ earned }: { earned: EarnedIncentive }) {
+  if (earned.scheme3000) return <Incentive3000Details scheme={earned.scheme3000} />;
   const lines = [
     earned.score === null ? 'الدرجة ما اتحسبتش (بنود مقاسة قليلة)' : `الدرجة ${Math.round(earned.score)} → ${earned.tierLabel} = ${earned.tierPercent}٪ من ${egp(EARNED_POOL)} ج`,
     earned.branchAchievement === null ? 'مفيش تارجت للفرع → معامل الفرع صفر' : `الفرع حقق ${earned.branchAchievement}٪ من التارجت → معامل ×${earned.branchFactor}`,
@@ -188,7 +189,7 @@ function ComplianceDetails({ compliance }: { compliance: ComplianceResult }) {
   );
 }
 
-function PersonCard({ person, rank, baseline, control }: { person: LabPersonScore; rank: number | null; baseline?: number | null; control?: ReactNode }) {
+function PersonCard({ person, rank, baseline, baselineVersion, control }: { person: LabPersonScore; rank: number | null; baseline?: number | null; baselineVersion: LabVersion; control?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const readiness = READINESS[person.readiness];
   return (
@@ -202,7 +203,7 @@ function PersonCard({ person, rank, baseline, control }: { person: LabPersonScor
             <span className="dawaa-theme-muted text-xs font-bold">{person.branch || '—'}</span>
             <span className={`rounded-full border px-2 py-0.5 text-[11px] font-black ${readiness.className}`}>{readiness.label}</span>
             <CoverageBar coverage={person.coverage} />
-            <BaselineDelta total={person.total} baseline={baseline} />
+            <BaselineDelta total={person.total} baseline={baseline} baselineVersion={baselineVersion} />
             {person.earned ? <EarnedBadge earned={person.earned} /> : person.compliance ? <ComplianceBadge compliance={person.compliance} /> : null}
             {person.star ? <StarBadge star={person.star} /> : null}
           </div>
@@ -391,6 +392,8 @@ export default function EvaluationLab() {
     return () => { cancelled = true; };
   }, []);
 
+  const version = labVersionForCycle(cycle.start);
+  const baselineVersion = LAB_PREVIOUS_VERSION[version] ?? version;
   const query = useQuery({
     queryKey: ['evaluation-lab-v6', cycle.start, cycle.endExclusive],
     queryFn: async () => {
@@ -398,7 +401,7 @@ export default function EvaluationLab() {
       // A running cycle is measured against its own part of the monthly target.
       const evidence = cycle.share === undefined ? loaded
         : { ...loaded, cycleShare: cycle.share, targets: loaded.targets.map((t) => ({ ...t, targetAmount: t.targetAmount * (cycle.share as number) })) };
-      const baseline = new Map(buildCycleScores(evidence, BASELINE_VERSION).map((person) => [person.staffId, person.total]));
+      const baseline = new Map(buildCycleScores(evidence, baselineVersion).map((person) => [person.staffId, person.total]));
       return { evidence, baseline };
     },
     staleTime: 5 * 60_000,
@@ -412,7 +415,7 @@ export default function EvaluationLab() {
     return buildCycleScores({ ...query.data.evidence, doctorWeights });
   }, [query.data, levels]);
   // Only people with enough data are ranked; "insufficient" scores are listed last, unranked.
-  const rankable = (p: LabPersonScore) => p.total !== null && p.readiness !== 'insufficient';
+  const rankable = (p: LabPersonScore) => p.total !== null && p.readiness !== 'insufficient' && (version !== 'v8.0' || p.family !== 'doctor' || !!p.earned);
   const visible = scores
     .filter((person) => person.family === family)
     .sort((a, b) => Number(rankable(b)) - Number(rankable(a)) || (b.total ?? -1) - (a.total ?? -1));
@@ -427,9 +430,11 @@ export default function EvaluationLab() {
           <div className="flex items-start gap-3">
             <div className="grid h-11 w-11 place-items-center rounded-2xl bg-[var(--dawaa-theme-accent-soft)] text-[var(--dawaa-theme-primary)]"><FlaskConical size={22} /></div>
             <div>
-              <h1 className="text-xl font-black text-[var(--dawaa-theme-heading)]">مختبر التقييم الشهري {LAB_CURRENT_VERSION}</h1>
+              <h1 className="text-xl font-black text-[var(--dawaa-theme-heading)]">مختبر التقييم الشهري {version}</h1>
               <p className="dawaa-theme-muted mt-1 text-sm leading-6">
-                تقييم محسوب من البيانات الفعلية للدورة. المحور الذي ليس له بيانات لا يُحسب صفرًا، ويُعاد توزيع وزنه.
+                {version === 'v8.0'
+                  ? 'نظام الـ3000: مبيعات الفرع ١٬٠٠٠ + محادثات ٦٥٠ + كاميرات ٦٥٠ + متابعات ٤٠٠ + طلبات ٣٠٠، والكل × نسبة أيام الحضور. البند اللي ما اتراجعش قيمته صفر لحد ما يتراجع.'
+                  : 'تقييم محسوب من البيانات الفعلية للدورة. المحور الذي ليس له بيانات لا يُحسب صفرًا، ويُعاد توزيع وزنه.'}
               </p>
             </div>
           </div>
@@ -443,9 +448,7 @@ export default function EvaluationLab() {
           </select>
         </div>
         <div className="dawaa-status-info-text mt-4 rounded-xl border border-[var(--dawaa-theme-accent-border)] bg-[var(--dawaa-theme-accent-soft)] px-3 py-2 text-xs font-bold">
-          {LAB_CURRENT_VERSION === LAB_PUBLISHED_VERSION
-            ? 'نفس الحسبة دي بتظهر لكل دكتور في لوحته (تقييمه هو بس).'
-            : `النسخة ${LAB_CURRENT_VERSION} تجريبية في المختبر بس؛ لوحة الدكتور لسه على ${LAB_PUBLISHED_VERSION} لحد ما تعتمدها.`}
+          نفس الحسبة دي بتظهر لكل دكتور في لوحته (تقييمه هو بس).
           {' '}المختبر مش بيغيّر المرتبات غير لما مدير المرتبات يضغط «اعتماد تقييم الدكاترة»؛ ساعتها الحافز المعتمد بيدخل كشف المرتب.
         </div>
         {query.data && <div className="mt-4"><SourceStrip evidence={query.data.evidence} /></div>}
@@ -501,7 +504,7 @@ export default function EvaluationLab() {
             {visible.length === 0
               ? <div className="dawaa-card dawaa-surface rounded-2xl p-6 text-center text-sm font-bold">لا يوجد موظفون نشطون في هذه الفئة.</div>
               : visible.map((person, index) => (
-                <PersonCard key={person.staffId} person={person} rank={rankable(person) ? index + 1 : null} baseline={query.data.baseline.get(person.staffId)}
+                <PersonCard key={person.staffId} person={person} rank={rankable(person) ? index + 1 : null} baseline={query.data.baseline.get(person.staffId)} baselineVersion={baselineVersion}
                   control={person.family === 'doctor' ? <LevelPicker value={levels[person.staffId] || 'primary'} onChange={(level) => setLevel(person.staffId, level)} /> : undefined} />
               ))}
           </div>

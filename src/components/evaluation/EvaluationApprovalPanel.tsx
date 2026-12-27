@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import type { LabPersonScore } from '@/lib/evaluationLab/buildCycleScores';
-import { approveEvaluationCycle, buildApprovalRows, listEvaluationApprovals, monthCycleOf } from '@/lib/evaluationLab/cycleApproval';
+import { approveEvaluationCycle, buildApprovalRows, CYCLES_PAID_BY_HAND, listEvaluationApprovals, monthCycleOf } from '@/lib/evaluationLab/cycleApproval';
 
 const egp = (value: number) => `${Math.round(value).toLocaleString('ar-EG')} ج`;
 
@@ -13,14 +13,19 @@ export function EvaluationApprovalPanel({ cycleStart, running, scores }: { cycle
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const saved = useQuery({ queryKey: ['evaluation-approvals', monthCycle], queryFn: () => listEvaluationApprovals(monthCycle), staleTime: 60_000 });
-  const rows = buildApprovalRows(scores);
+  const rows = buildApprovalRows(scores, cycleStart);
   const total = rows.reduce((sum, row) => sum + row.performance_egp + row.bonus_egp + row.star_egp, 0);
   const savedTotal = (saved.data || []).reduce((sum, row) => sum + Number(row.performance_egp) + Number(row.bonus_egp) + Number(row.star_egp), 0);
   const last = (saved.data || []).map((row) => row.approved_at).sort().at(-1);
 
+  // Items nobody reviewed are worth 0: say so before the money is approved.
+  const unreviewed = scores.filter((person) => person.earned?.scheme3000?.items.some((item) => item.missing)).length;
+  const unreviewedNote = unreviewed ? `${unreviewed.toLocaleString('ar-EG')} دكتور عندهم بند ما اتراجعش (محسوب صفر)` : '';
+
   const approve = async () => {
     if (!rows.length) return;
     const ok = window.confirm(`اعتماد تقييم ${rows.length.toLocaleString('ar-EG')} دكتور لدورة ${monthCycle}؟\nإجمالي الحوافز ${egp(total)} هيدخل كشف المرتب بدل حافز النقاط.`
+      + (unreviewedNote ? `\nتنبيه: ${unreviewedNote}.` : '')
       + (running ? '\nالدورة لسه شغالة: اعتمد تاني بعد ما تقفل عشان الأرقام تبقى نهائية.' : ''));
     if (!ok) return;
     setBusy(true);
@@ -35,6 +40,15 @@ export function EvaluationApprovalPanel({ cycleStart, running, scores }: { cycle
     }
   };
 
+  if (CYCLES_PAID_BY_HAND.has(monthCycle)) {
+    return (
+      <section className="dawaa-card dawaa-surface rounded-2xl border border-[var(--dawaa-theme-border)] p-4">
+        <div className="flex items-center gap-2 text-base font-black text-[var(--dawaa-theme-heading)]"><BadgeCheck size={18} /> حافز مرتب {monthCycle} اتسجل خلاص</div>
+        <p className="dawaa-theme-muted mt-1 text-xs font-bold leading-6">الحافز اتحسب بنظام الـ3000 واتسجل يدوي في المرتبات، فالاعتماد من هنا مقفول عشان المبالغ ماتتغيرش. الدرجات اللي تحت بالنظام القديم.</p>
+      </section>
+    );
+  }
+
   return (
     <section className="dawaa-card dawaa-surface rounded-2xl border border-[var(--dawaa-theme-border)] p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -45,6 +59,7 @@ export function EvaluationApprovalPanel({ cycleStart, running, scores }: { cycle
               ? `معتمد لـ ${saved.data.length.toLocaleString('ar-EG')} دكتور (${egp(savedTotal)}) · آخر اعتماد ${new Date(last as string).toLocaleString('ar-EG')} بواسطة ${saved.data[0]?.approved_by_name || '—'}`
               : 'لسه مااتعتمدش: كشف المرتب شغال على حافز النقاط القديم.'}
             {' '}الحالي في المختبر: {rows.length.toLocaleString('ar-EG')} دكتور · {egp(total)}.
+            {unreviewedNote ? ` ${unreviewedNote}.` : ''}
             {running ? ' الدورة لسه شغالة، الأرقام متوقعة لآخرها.' : ''}
           </div>
         </div>

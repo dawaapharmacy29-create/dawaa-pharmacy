@@ -1,7 +1,7 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 // Bundled from src/lib/evaluationLab (scripts/build-doctor-evaluation-edge.mjs): the same engine as /evaluation-lab.
-import { computeCycleScores, serverCycle, setEvidenceClient, LAB_CURRENT_VERSION } from './engine.js';
+import { computeCycleScores, serverCycle, setEvidenceClient, labVersionForCycle } from './engine.js';
 
 // Monthly evaluation (lab engine) for the signed-in staff member. The engine needs every branch's
 // attendance and invoices, which only top management may read, so it runs here with the service
@@ -21,7 +21,7 @@ const CLOSED_TTL_MS = 24 * 60 * 60 * 1000;
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
-type Score = { staffId: string; name: string; branch: string | null; family: string; total: number | null; readiness: string };
+type Score = { staffId: string; name: string; branch: string | null; family: string; total: number | null; readiness: string; earned?: { scheme3000?: unknown } };
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
@@ -48,6 +48,7 @@ Deno.serve(async (req) => {
   const kind = body?.cycle === 'closed' ? 'closed' : 'running';
   const cycle = serverCycle(kind);
   if (!cycle) return json({ cycle: null, reason: 'cycle_first_day' });
+  const version = labVersionForCycle(cycle.start);
 
   // Levels are set by the general manager in the lab; a newer level makes the cache stale.
   const { data: levelRows } = await service.from('evaluation_v6_doctor_levels').select('staff_id,level,updated_at');
@@ -56,7 +57,7 @@ Deno.serve(async (req) => {
 
   const { data: cached } = await service.from('evaluation_v6_score_cache')
     .select('computed_at,scores')
-    .eq('cycle_start', cycle.start).eq('cycle_end_exclusive', cycle.endExclusive).eq('version', LAB_CURRENT_VERSION)
+    .eq('cycle_start', cycle.start).eq('cycle_end_exclusive', cycle.endExclusive).eq('version', version)
     .maybeSingle();
   const cachedAt = cached ? Date.parse(String(cached.computed_at)) : 0;
   const ttl = kind === 'running' ? RUNNING_TTL_MS : CLOSED_TTL_MS;
@@ -70,7 +71,7 @@ Deno.serve(async (req) => {
     scores = await computeCycleScores(cycle, levels) as Score[];
     computedAt = new Date().toISOString();
     await service.from('evaluation_v6_score_cache').upsert({
-      cycle_start: cycle.start, cycle_end_exclusive: cycle.endExclusive, version: LAB_CURRENT_VERSION, computed_at: computedAt, scores,
+      cycle_start: cycle.start, cycle_end_exclusive: cycle.endExclusive, version, computed_at: computedAt, scores,
     });
     // Earlier days of the running cycle are superseded.
     await service.from('evaluation_v6_score_cache').delete().eq('cycle_start', cycle.start).lt('cycle_end_exclusive', cycle.endExclusive);
@@ -78,12 +79,12 @@ Deno.serve(async (req) => {
 
   const me = scores.find((row) => row.staffId === staffId) || null;
   // Rank among the same role family, counting only cards with enough measured data.
-  const ranked = me ? scores.filter((row) => row.family === me.family && row.total !== null && row.readiness !== 'insufficient')
+  const ranked = me ? scores.filter((row) => row.family === me.family && Boolean(row.earned?.scheme3000) === Boolean(me.earned?.scheme3000) && row.total !== null && row.readiness !== 'insufficient')
     .sort((a, b) => (b.total ?? 0) - (a.total ?? 0)) : [];
   const rankIndex = me ? ranked.findIndex((row) => row.staffId === me.staffId) : -1;
   const familyTotals = ranked.map((row) => row.total ?? 0);
   return json({
-    version: LAB_CURRENT_VERSION,
+    version,
     cycle,
     computedAt,
     me,
@@ -109,16 +110,22 @@ function evidenceClient(service: any) {
             return target.from('doctor_followup_request_targets_v1').select('branch,target');
           }
           if (name === 'get_doctor_followup_request_counts_v1') {
-            const counts = new Map<string, number>();
+            // Per doctor and group branch, like the RPC (the branch total counts whoever posted).
+            const counts = new Map<string, { staff_id: string; branch: string | null; requests: number }>();
             for (let from = 0; ; from += 1000) {
               const { data, error } = await target.from('doctor_followup_request_log_v1')
-                .select('staff_id').gte('request_day', args.p_start).lte('request_day', args.p_end)
+                .select('staff_id,branch').gte('request_day', args.p_start).lte('request_day', args.p_end)
                 .order('fingerprint').range(from, from + 999);
               if (error) return { data: null, error };
-              for (const row of (data || []) as Array<{ staff_id: string }>) counts.set(row.staff_id, (counts.get(row.staff_id) || 0) + 1);
+              for (const row of (data || []) as Array<{ staff_id: string; branch: string | null }>) {
+                const key = `${row.staff_id}|${row.branch || ''}`;
+                const entry = counts.get(key) || { staff_id: row.staff_id, branch: row.branch, requests: 0 };
+                entry.requests += 1;
+                counts.set(key, entry);
+              }
               if (!data || data.length < 1000) break;
             }
-            return { error: null, data: [...counts].map(([staff_id, requests]) => ({ staff_id, requests })) };
+            return { error: null, data: [...counts.values()] };
           }
           if (name === 'get_customer_request_group_rows_v1') {
             const rows: unknown[] = [];

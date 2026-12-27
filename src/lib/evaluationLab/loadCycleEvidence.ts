@@ -314,7 +314,7 @@ async function loadFollowupRequests(cycle: LabCycle): Promise<{ counts: LabEvide
   last.setUTCDate(last.getUTCDate() - 1);
   const [counts, targets] = await Promise.all([
     supabase.rpc('get_doctor_followup_request_counts_v1', { p_start: cycle.start, p_end: last.toISOString().slice(0, 10) })
-      .then(({ data, error }) => (error ? null : ((data || []) as Row[]).map((row) => ({ staffId: text(row.staff_id), requests: num(row.requests) }))), () => null),
+      .then(({ data, error }) => (error ? null : ((data || []) as Row[]).map((row) => ({ staffId: text(row.staff_id), requests: num(row.requests), branch: row.branch == null ? null : text(row.branch) }))), () => null),
     supabase.rpc('get_doctor_followup_request_targets_v1')
       .then(({ data, error }) => (error ? null : ((data || []) as Row[]).map((row) => ({ branch: text(row.branch), target: num(row.target) }))), () => null),
   ]);

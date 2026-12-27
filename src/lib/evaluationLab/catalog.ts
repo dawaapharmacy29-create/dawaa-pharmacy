@@ -6,13 +6,17 @@ export type LabFamily = 'doctor' | 'assistant' | 'delivery' | 'branch_manager' |
 
 /** v6.0 is kept so the lab can show what each change moved; v6.1 is the proposal under review. */
 /** Each version keeps every rule of the one before it; the lab shows the change against the previous one. */
-export type LabVersion = 'v6.0' | 'v6.1' | 'v6.2' | 'v6.3' | 'v6.4' | 'v6.5' | 'v6.6' | 'v6.7' | 'v6.8' | 'v6.9' | 'v7.0' | 'v7.1';
-export const LAB_CURRENT_VERSION: LabVersion = 'v7.1';
+export type LabVersion = 'v6.0' | 'v6.1' | 'v6.2' | 'v6.3' | 'v6.4' | 'v6.5' | 'v6.6' | 'v6.7' | 'v6.8' | 'v6.9' | 'v7.0' | 'v7.1' | 'v8.0';
+export const LAB_CURRENT_VERSION: LabVersion = 'v8.0';
 /** The version the doctor dashboard (doctor-evaluation-v6 edge function) is built from; moves only when the owner publishes a lab version. */
 // Owner 2026-12-10: the dashboard always follows the newest lab version.
-export const LAB_PUBLISHED_VERSION: LabVersion = 'v7.1';
-export const LAB_PREVIOUS_VERSION: Record<LabVersion, LabVersion | null> = { 'v6.0': null, 'v6.1': 'v6.0', 'v6.2': 'v6.1', 'v6.3': 'v6.2', 'v6.4': 'v6.3', 'v6.5': 'v6.4', 'v6.6': 'v6.5', 'v6.7': 'v6.6', 'v6.8': 'v6.7', 'v6.9': 'v6.8', 'v7.0': 'v6.9', 'v7.1': 'v7.0' };
-export const LAB_VERSION_ORDER: LabVersion[] = ['v6.0', 'v6.1', 'v6.2', 'v6.3', 'v6.4', 'v6.5', 'v6.6', 'v6.7', 'v6.8', 'v6.9', 'v7.0', 'v7.1'];
+export const LAB_PUBLISHED_VERSION: LabVersion = 'v8.0';
+/** The first cycle paid on the 3000 EGP scheme; earlier cycles keep the version they were paid on. */
+export const INCENTIVE_3000_FROM = '2026-12-26';
+export const labVersionForCycle = (cycleStart: string | null | undefined): LabVersion =>
+  (cycleStart && cycleStart >= INCENTIVE_3000_FROM ? LAB_CURRENT_VERSION : 'v7.1');
+export const LAB_PREVIOUS_VERSION: Record<LabVersion, LabVersion | null> = { 'v6.0': null, 'v6.1': 'v6.0', 'v6.2': 'v6.1', 'v6.3': 'v6.2', 'v6.4': 'v6.3', 'v6.5': 'v6.4', 'v6.6': 'v6.5', 'v6.7': 'v6.6', 'v6.8': 'v6.7', 'v6.9': 'v6.8', 'v7.0': 'v6.9', 'v7.1': 'v7.0', 'v8.0': 'v7.1' };
+export const LAB_VERSION_ORDER: LabVersion[] = ['v6.0', 'v6.1', 'v6.2', 'v6.3', 'v6.4', 'v6.5', 'v6.6', 'v6.7', 'v6.8', 'v6.9', 'v7.0', 'v7.1', 'v8.0'];
 
 export type LabAxisKey =
   | 'sales_per_day'
@@ -363,7 +367,26 @@ const V71: Record<LabFamily, LabAxisDefinition[]> = {
   ],
 };
 
-export const LAB_AXES_BY_VERSION: Record<LabVersion, Record<LabFamily, LabAxisDefinition[]>> = { 'v6.0': V60, 'v6.1': V61, 'v6.2': V62, 'v6.3': V63, 'v6.4': V64, 'v6.5': V65, 'v6.6': V66, 'v6.7': V67, 'v6.8': V68, 'v6.9': V69, 'v7.0': V70, 'v7.1': V71 };
+// v8.0 (owner decision 2026-12-27): five items paid in EGP, 3000 at most (incentive3000.ts). The weight of each is
+// its share of the 3000. The average invoice leaves the score; lateness and violations stay payroll deductions.
+const V80: Record<LabFamily, LabAxisDefinition[]> = {
+  ...V71,
+  doctor: [
+    { key: 'branch_target', label: 'مبيعات الفرع (لحد ١٬٠٠٠ ج)', weight: 33.3 },
+    { key: 'conversation_quality', label: 'المحادثات (لحد ٦٥٠ ج)', weight: 21.7 },
+    { key: 'invoice_review', label: 'مراجعة الكاميرات (لحد ٦٥٠ ج)', weight: 21.7 },
+    { key: 'followup_requests', label: 'طلبات المتابعة (لحد ٤٠٠ ج)', weight: 13.3 },
+    { key: 'complete_requests', label: 'طلبات العملاء (لحد ٣٠٠ ج)', weight: 10 },
+    { key: 'avg_invoice_target', label: 'متوسط الفاتورة (للمعلومة)', weight: 0 },
+    { key: 'punctuality', label: 'المواعيد (للمعلومة — التأخير بيتخصم من المرتب)', weight: 0 },
+    { key: 'invoices_per_day', label: 'عدد الفواتير في يوم الشغل (للمعلومة)', weight: 0 },
+    { key: 'uniform_compliance', label: 'الزي والأذونات والتعليمات (للمعلومة — ليها جزاءات)', weight: 0 },
+    { key: 'shift_target', label: 'مبيعات ساعاته (للمعلومة)', weight: 0 },
+    { key: 'coding_quality', label: 'تكويد العملاء (للمعلومة)', weight: 0 },
+  ],
+};
+
+export const LAB_AXES_BY_VERSION: Record<LabVersion, Record<LabFamily, LabAxisDefinition[]>> = { 'v6.0': V60, 'v6.1': V61, 'v6.2': V62, 'v6.3': V63, 'v6.4': V64, 'v6.5': V65, 'v6.6': V66, 'v6.7': V67, 'v6.8': V68, 'v6.9': V69, 'v7.0': V70, 'v7.1': V71, 'v8.0': V80 };
 export const LAB_AXES = LAB_AXES_BY_VERSION[LAB_CURRENT_VERSION];
 
 /**

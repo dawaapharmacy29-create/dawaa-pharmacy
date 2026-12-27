@@ -5,6 +5,7 @@ import { loadMyEvaluation, type MyEvaluation } from '@/lib/doctorEvaluation';
 import type { LabAttendanceSummary } from '@/lib/evaluationLab/buildCycleScores';
 import type { AxisResult, Readiness } from '@/lib/evaluationLab/scoring';
 import { StarRace } from '@/components/evaluation/BranchStarView';
+import { Incentive3000Details } from '@/components/evaluation/Incentive3000Details';
 import { ShiftTargetBreakdown } from '@/components/evaluation/ShiftTargetBreakdown';
 import { axisImpacts, axisTip, evaluationSignals, familyLabel, type AxisImpact, type CycleDays, type EvaluationSignal } from '@/lib/evaluationInsights';
 
@@ -55,7 +56,7 @@ function SignalsPanel({ signals }: { signals: EvaluationSignal[] }) {
   );
 }
 
-function AxisRow({ axis, impact, tip }: { axis: AxisResult; impact?: AxisImpact; tip?: string | null }) {
+function AxisRow({ axis, impact, tip, zeroWhenMissing = false }: { axis: AxisResult; impact?: AxisImpact; tip?: string | null; zeroWhenMissing?: boolean }) {
   const measured = axis.status === 'measured' && axis.score !== null;
   return (
     <div className="dawaa-surface-soft rounded-xl p-3">
@@ -71,7 +72,7 @@ function AxisRow({ axis, impact, tip }: { axis: AxisResult; impact?: AxisImpact;
         </div>
       ) : null}
       <p className="dawaa-caption mt-1.5 text-[11px] font-bold leading-5">
-        {measured ? axis.basis : `مش بيتقاس دلوقتي: ${axis.reason || 'مفيش بيانات كفاية'}${axis.weight ? ' — وزنه بيتوزع على باقي البنود، مش بيتحسب صفر' : ''}`}
+        {measured ? axis.basis : `مش بيتقاس دلوقتي: ${axis.reason || 'مفيش بيانات كفاية'}${!axis.weight ? '' : zeroWhenMissing ? ' — قيمته صفر لحد ما يتراجع' : ' — وزنه بيتوزع على باقي البنود، مش بيتحسب صفر'}`}
       </p>
       {impact ? (
         <p className="dawaa-caption mt-1 text-[11px] font-bold leading-5">
@@ -137,7 +138,9 @@ export default function DoctorMonthlyEvaluationCard({ compact = false, onOpen }:
   });
   const data = query.data;
   const me = data?.me ?? null;
-  const previous = kind === 'running' ? previousQuery.data?.me ?? null : null;
+  // Scores of the 3000 EGP scheme and of the earlier one are not comparable.
+  const lastCycle = kind === 'running' ? previousQuery.data?.me ?? null : null;
+  const previous = Boolean(lastCycle?.earned?.scheme3000) === Boolean(me?.earned?.scheme3000) ? lastCycle : null;
 
   const header = (
     <div className="flex items-center justify-between gap-3">
@@ -194,6 +197,7 @@ export default function DoctorMonthlyEvaluationCard({ compact = false, onOpen }:
     const costly = weighted.filter((axis) => (impacts[axis.key]?.lost ?? 0) >= 1)
       .sort((a, b) => (impacts[b.key]?.lost ?? 0) - (impacts[a.key]?.lost ?? 0)).slice(0, 3);
     const payout = me.compliance?.payout ?? null;
+    const scheme = me.earned?.scheme3000 ?? null;
     content = (
       <>
         <div className="mt-3 flex flex-wrap items-end gap-x-3 gap-y-1">
@@ -204,7 +208,7 @@ export default function DoctorMonthlyEvaluationCard({ compact = false, onOpen }:
         <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs font-bold">
           <div className="dawaa-surface-soft rounded-xl p-2"><div className="dawaa-caption">ترتيبك</div><div className="dawaa-title mt-0.5 text-sm">{data.rank ? `${data.rank} من ${data.rankOf}` : '—'}</div></div>
           <div className="dawaa-surface-soft rounded-xl p-2"><div className="dawaa-caption">وسيط {familyLabel(me.family)}</div><div className="dawaa-title mt-0.5 text-sm">{data.familyMedian === null ? '—' : Math.round(data.familyMedian)}</div></div>
-          <div className="dawaa-surface-soft rounded-xl p-2"><div className="dawaa-caption">شريحة الحافز</div><div className="dawaa-title mt-0.5 text-sm">{payout === null ? '—' : `${payout}٪`}</div></div>
+          <div className="dawaa-surface-soft rounded-xl p-2"><div className="dawaa-caption">{scheme ? (data.cycle.kind === 'running' ? 'الحافز المتوقع' : 'الحافز') : 'شريحة الحافز'}</div><div className="dawaa-title mt-0.5 text-sm">{scheme ? `${scheme.total.toLocaleString('ar-EG')} ج` : payout === null ? '—' : `${payout}٪`}</div></div>
         </div>
         {me.star ? <StarRace star={me.star} own compact={compact} /> : null}
         {compact ? (
@@ -214,13 +218,13 @@ export default function DoctorMonthlyEvaluationCard({ compact = false, onOpen }:
           ) : null
         ) : (
           <>
-            {me.compliance ? (
+            {scheme ? <Incentive3000Details scheme={scheme} /> : me.compliance ? (
               <p className="dawaa-caption mt-3 text-[11px] font-bold leading-5">
                 الالتزام: {me.compliance.points} نقطة مخالفات → معامل {Math.round(me.compliance.factor * 100)}٪
                 {me.compliance.tierPayout !== null ? ` · شريحة الأداء ${me.compliance.tierPayout}٪ × المعامل = ${me.compliance.payout}٪` : ''}
               </p>
             ) : null}
-            {costly.length ? (
+            {!scheme && costly.length ? (
               <div className="mt-4">
                 <h3 className="dawaa-title text-sm">الدرجات راحت فين؟</h3>
                 <p className="dawaa-caption mt-1 text-[11px] font-bold leading-5">
@@ -233,7 +237,7 @@ export default function DoctorMonthlyEvaluationCard({ compact = false, onOpen }:
             {me.attendance ? <AttendancePanel a={me.attendance} elapsedDays={data.cycle.elapsedDays} /> : null}
             {me.shifts ? <ShiftTargetBreakdown shifts={me.shifts} /> : null}
             <h3 className="dawaa-title mt-4 text-sm">البنود اللي بتتحسب</h3>
-            <div className="mt-2 space-y-2">{weighted.map((axis) => <AxisRow key={axis.key} axis={axis} impact={impacts[axis.key]} tip={axisTip(axis, cycleDays)} />)}</div>
+            <div className="mt-2 space-y-2">{weighted.map((axis) => <AxisRow key={axis.key} axis={axis} impact={scheme ? undefined : impacts[axis.key]} tip={scheme && axis.key === 'branch_target' ? null : axisTip(axis, cycleDays)} zeroWhenMissing={!!scheme} />)}</div>
             {info.length ? (
               <>
                 <button type="button" onClick={() => setShowInfo((v) => !v)} className="dawaa-caption mt-3 flex items-center gap-1 text-xs font-black">
@@ -243,7 +247,7 @@ export default function DoctorMonthlyEvaluationCard({ compact = false, onOpen }:
               </>
             ) : null}
             <p className="dawaa-caption mt-4 text-[11px] font-bold leading-5">
-              البند اللي مالوش بيانات مش بيتحسب صفر، ووزنه بيتوزع على الباقي. الدورة الجارية بتتحسب لحد امبارح، وتارجت ساعاتك على قد الأيام اللي عدّت.
+              {scheme ? 'الدرجة = الحافز من ٣٬٠٠٠ ج. ' : 'البند اللي مالوش بيانات مش بيتحسب صفر، ووزنه بيتوزع على الباقي. '}الدورة الجارية بتتحسب لحد امبارح، وتارجت ساعاتك على قد الأيام اللي عدّت.
               {data.computedAt ? ` آخر حساب ${new Date(data.computedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' })}.` : ''}
             </p>
           </>
