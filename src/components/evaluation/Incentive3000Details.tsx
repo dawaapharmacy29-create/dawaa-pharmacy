@@ -5,7 +5,6 @@ const LABELS: Record<Incentive3000Key, string> = {
   conversation_quality: 'المحادثات',
   invoice_review: 'مراجعة الكاميرات',
   followup_requests: 'طلبات المتابعة',
-  complete_requests: 'طلبات العملاء',
 };
 const egp = (value: number) => `${Math.round(value).toLocaleString('ar-EG')} ج`;
 

@@ -5,7 +5,7 @@ import { approveEvaluationCycle, buildApprovalRows } from '../cycleApproval';
 import { DECEMBER_2026_RULES, incentive3000, presenceFactorFor, type Incentive3000Input } from '../incentive3000';
 
 const base: Incentive3000Input = {
-  cycleShare: 1, branchSalesPct: 100, conversations: 90, cameras: 90, followups: 220, branchFollowups: 1500, completeRequests: 25, workedDays: 22,
+  cycleShare: 1, branchSalesPct: 100, conversations: 90, cameras: 90, followups: 220, branchFollowups: 1500, workedDays: 22,
 };
 const amount = (input: Partial<Incentive3000Input>, key: string) => incentive3000({ ...base, ...input }).items.find((item) => item.key === key)!.amount;
 
@@ -13,16 +13,15 @@ describe('3000 EGP scheme', () => {
   it('pays 3000 when every item is full', () => expect(incentive3000(base).total).toBe(3000));
 
   it('reads each item from its own tiers', () => {
-    expect([100, 99.9, 95, 90, 89.9].map((v) => amount({ branchSalesPct: v }, 'branch_target'))).toEqual([1000, 600, 600, 400, 0]);
-    expect([90, 85, 84.97, 84.9, 80, 79.9].map((v) => amount({ conversations: v }, 'conversation_quality'))).toEqual([650, 400, 400, 200, 200, 0]);
-    expect([220, 209, 198, 187, 186].map((v) => amount({ followups: v }, 'followup_requests'))).toEqual([400, 300, 200, 100, 0]);
-    expect([30, 10].map((v) => amount({ completeRequests: v }, 'complete_requests'))).toEqual([300, 120]);
+    expect([100, 99.9, 95, 90, 89.9].map((v) => amount({ branchSalesPct: v }, 'branch_target'))).toEqual([1100, 650, 650, 450, 0]);
+    expect([90, 85, 84.97, 84.9, 80, 79.9].map((v) => amount({ conversations: v }, 'conversation_quality'))).toEqual([700, 450, 450, 225, 225, 0]);
+    expect([220, 209, 198, 187, 186].map((v) => amount({ followups: v }, 'followup_requests'))).toEqual([500, 375, 250, 125, 0]);
   });
 
   it('scales follow-ups with the branch and pays none under 75%', () => {
-    expect(amount({ branchFollowups: 1200 }, 'followup_requests')).toBeCloseTo(320);
+    expect(amount({ branchFollowups: 1200 }, 'followup_requests')).toBeCloseTo(400);
     expect(amount({ branchFollowups: 1110 }, 'followup_requests')).toBe(0);
-    expect(amount({ branchFollowups: 3000 }, 'followup_requests')).toBe(400);
+    expect(amount({ branchFollowups: 3000 }, 'followup_requests')).toBe(500);
   });
 
   it('multiplies by attended days', () => {
@@ -30,9 +29,9 @@ describe('3000 EGP scheme', () => {
   });
 
   it('counts approved leave as attendance without raising the follow-up target', () => {
-    const result = incentive3000({ ...base, conversations: 82.96, cameras: null, branchSalesPct: 89, followups: 277, branchFollowups: 919, completeRequests: 14, workedDays: 19, leaveDays: 5 }, DECEMBER_2026_RULES);
+    const result = incentive3000({ ...base, conversations: 82.96, cameras: null, branchSalesPct: 89, followups: 277, branchFollowups: 919, workedDays: 19, leaveDays: 5 }, DECEMBER_2026_RULES);
     expect(result.presence).toMatchObject({ days: 19, leaveDays: 5, factor: 1 });
-    expect(result.total).toBe(936);
+    expect(result.total).toBe(910);
     expect(result.items.find((item) => item.key === 'followup_requests')!.basis).toContain('١٣٣');
   });
 
@@ -43,18 +42,17 @@ describe('3000 EGP scheme', () => {
   });
 
   it('projects a running cycle', () => {
-    expect(incentive3000({ ...base, cycleShare: 0.5, followups: 110, branchFollowups: 750, completeRequests: 13, workedDays: 11 }).total).toBe(3000);
+    expect(incentive3000({ ...base, cycleShare: 0.5, followups: 110, branchFollowups: 750, workedDays: 11 }).total).toBe(3000);
   });
 
-  // The amounts the owner approved for December 2026: [conversations, own follow-ups, requests, days, approved].
-  const december: Array<[number, number, number, number, number, number, number]> = [
-    [103.5, 875, 86.94, 355, 37, 23, 2450], [103.5, 875, 86.49, 187, 24, 25, 2438], [103.5, 875, 84.97, 140, 9, 23, 1996],
-    [103.5, 875, 81.57, 178, 0, 23, 1750], [103.5, 875, 83.42, 0, 17, 14, 642], [89, 919, 84.4, 242, 30, 24, 1068],
-    [89, 919, 85.3, 69, 3, 25, 836], [89, 919, 84.28, 154, 0, 22, 768], [89, 919, 82.96, 277, 14, 19, 748], [89, 919, 83.96, 90, 9, 27, 508],
-    [89, 919, 87.78, 39, 3, 7, 0],
+  // December 2026's real numbers on these items: [sales %, branch follow-ups, conversations, own follow-ups, days with leave, total].
+  const december: Array<[number, number, number, number, number, number]> = [
+    [103.5, 875, 86.94, 355, 23, 2438], [103.5, 875, 86.49, 187, 25, 2438], [103.5, 875, 84.97, 140, 23, 2109],
+    [103.5, 875, 81.57, 178, 23, 1988], [103.5, 875, 83.42, 0, 14, 620], [89, 919, 84.4, 242, 24, 910],
+    [89, 919, 85.3, 69, 25, 900], [89, 919, 84.28, 154, 22, 910], [89, 919, 83.96, 90, 27, 450],
   ];
-  it.each(december)('December 2026 as approved (%d%% sales, %d branch follow-ups, %d chats)', (sales, branchFollowups, conversations, followups, completeRequests, workedDays, approved) => {
-    expect(incentive3000({ cycleShare: 1, branchSalesPct: sales, conversations, cameras: null, followups, branchFollowups, completeRequests, workedDays }, DECEMBER_2026_RULES).total).toBe(approved);
+  it.each(december)('December 2026 numbers (%d%% sales, %d branch follow-ups, %d chats)', (sales, branchFollowups, conversations, followups, workedDays, total) => {
+    expect(incentive3000({ cycleShare: 1, branchSalesPct: sales, conversations, cameras: null, followups, branchFollowups, workedDays }, DECEMBER_2026_RULES).total).toBe(total);
   });
 });
 
@@ -84,15 +82,15 @@ describe('v8.0 in the monthly evaluation', () => {
   it('scores the doctor by his incentive, and leaves the customer-service lead out', () => {
     const scores = buildCycleScores(evidence);
     const d1 = scores.find((row) => row.staffId === 'd1')!;
-    // 1000 sales + 400 chats + 650 cameras + 400 follow-ups + 0 requests.
-    expect(d1.earned).toMatchObject({ total: 2450, bonus: 1000, performance: 1450 });
-    expect(d1.total).toBe(81.7);
+    // 1100 sales + 450 chats + 700 cameras + 500 follow-ups.
+    expect(d1.earned).toMatchObject({ total: 2750, bonus: 1100, performance: 1650 });
+    expect(d1.total).toBe(91.7);
     expect(d1.readiness).toBe('ready');
     expect(d1.star).toBeUndefined();
     expect(scores.find((row) => row.staffId !== 'd1')!.earned).toBeUndefined();
     const rows = buildApprovalRows(scores, '2026-12-26');
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ model_version: 'v8.0', performance_egp: 1450, bonus_egp: 1000, star_egp: 0 });
+    expect(rows[0]).toMatchObject({ model_version: 'v8.0', performance_egp: 1650, bonus_egp: 1100, star_egp: 0 });
   });
 
   it('refuses to approve December 2026, which was paid by hand', async () => {

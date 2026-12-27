@@ -716,7 +716,7 @@ function earnedAxesFor(
   return out;
 }
 
-/** v8.0: the incentive, the five paid axes and the total (share of the 3000 EGP) of one doctor. */
+/** v8.0: the incentive, the four paid axes and the total (share of the 3000 EGP) of one doctor. */
 function apply3000(evidence: LabEvidence, person: LabPersonScore, branchSalesPct: number | null, workedDays: number, absenceDays: number) {
   const branchOf = new Map(evidence.staff.map((row) => [row.id, row.branch]));
   const key = branchKey(person.branch);
@@ -734,7 +734,6 @@ function apply3000(evidence: LabEvidence, person: LabPersonScore, branchSalesPct
     followups: followups && followups.filter((row) => row.staffId === person.staffId).reduce((sum, row) => sum + row.requests, 0),
     // Every follow-up posted in the branch's group counts for the branch, whoever posted it.
     branchFollowups: followups && followups.filter((row) => branchKey(row.branch ?? branchOf.get(row.staffId) ?? null) === key).reduce((sum, row) => sum + row.requests, 0),
-    completeRequests: completeRequestCounts(evidence.requests, evidence.groupRequests).get(person.staffId) || 0,
     workedDays,
     leaveDays: evidence.attendance.filter((day) => day.staffId === person.staffId && !day.hasFirstIn && APPROVED_LEAVE.test(String(day.status || ''))).length,
   }, incentive3000RulesFor(evidence.cycle?.start));
