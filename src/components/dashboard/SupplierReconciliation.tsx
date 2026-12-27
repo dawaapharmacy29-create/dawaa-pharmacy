@@ -1,3 +1,5 @@
+import ReconciliationMode from './ReconciliationMode';
+import { supplierIssue } from '@/lib/purchaseReview/reviewQueue';
 import { accountantSyncStale } from '@/lib/accountantReport';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -336,6 +338,80 @@ function Payment({ row: r, inspect }: { row: Disbursement; inspect: Inspect }) {
     </li>
   );
 }
+const unposted = (d: Summary['days'][number]) =>
+  d.shifts.length > 0 && !d.receipts.length && d.netShifts > 0;
+
+function SupplierIssues({ r, inspect, incomplete, openDays }: {
+  r: Summary; inspect: Inspect; incomplete: boolean; openDays: (filter: string) => void;
+}) {
+  const issues = r.rows.filter(row => supplierIssue(row) !== null);
+  const overdue = r.plan.rows.filter(row => row.open > 0);
+  const absent = r.days.filter(d => d.absent.length);
+  const repeated = r.days.filter(d => d.repeated.length);
+  const missingReceipt = r.days.filter(unposted);
+  return (
+    <Panel className="space-y-3 p-4">
+      <h3 className="font-black">دفعات الموردين المحتاجة مراجعة ({issues.length + r.missing.length})</h3>
+      {!!r.pending && <p className="treasury-warning-text">دفعات في انتظار ربط البند · {money(r.pending)}</p>}
+      {!!r.missing.length && (
+        <div role="alert">
+          <p>حركات في المشتريات مش ظاهرة في الخزنة. حدّث المصدرين وطابق رقم الحركة.</p>
+          {r.missing.map(t => (
+            <p key={t.id} className="break-words py-1 text-xs">
+              {shortBranch(t.branch)} · {t.day} · {t.category} · {money(t.amount)} · <bdi>{t.id}</bdi>
+            </p>
+          ))}
+        </div>
+      )}
+      {!issues.length && !r.missing.length && (
+        <p>{incomplete ? 'لا توجد استثناءات ظاهرة في القيود المتاحة. راجع تغطية الملفات أولًا.' :
+          'لا توجد دفعات معلّقة أو قيود مختلفة في الفترة المحددة.'}</p>
+      )}
+      {issues.map(row => (
+        <details key={row.tx.id} className="treasury-fold">
+          <summary>
+            <span className="flex flex-wrap items-center justify-between gap-2 font-bold">
+              <span>{dayLabel(row.tx.date)} · {shortBranch(row.branch)} · {row.name || row.tx.category_name || 'بدون بند'}</span>
+              <span>{money(row.tx.amount)}</span>
+            </span>
+            <span className="treasury-warning-text mt-1 block text-xs">{supplierIssue(row)}</span>
+          </summary>
+          <div className="treasury-expanded">
+            <ul><Payment row={row} inspect={inspect}/></ul>
+            <p className="break-all">رقم الحركة · <bdi>{row.tx.id}</bdi></p>
+          </div>
+        </details>
+      ))}
+      {!!r.plan.partial && <p className="treasury-warning-text">
+        {r.plan.partial} دورة غير مكتملة. راجع بداية المتابعة قبل تقييم التأخير.
+      </p>}
+      {!!overdue.length && (
+        <details className="treasury-fold">
+          <summary className="font-bold">دورات فات موعدها وفيها رصيد مفتوح ({overdue.length}) · {money(r.plan.open)}</summary>
+          <p className="dawaa-caption text-xs">التخصيص بالأقدم تقديري. راجع كشف المورد والدفعات المعلّقة قبل السداد.</p>
+          {overdue.map(({name, bill, open}) => (
+            <p key={bill.branch + bill.supplier_code + bill.from} className="py-1">
+              <Link className="underline" to={account(bill.supplier_code)}>{name} · {shortBranch(bill.branch)}</Link>
+              {' '}· آخر موعد {dayLabel(bill.last)} · باقي {money(open)}
+            </p>
+          ))}
+        </details>
+      )}
+      {(!!absent.length || !!repeated.length || !!missingReceipt.length) && (
+        <div className="space-y-2 border-t pt-3 dawaa-theme-border">
+          <h3 className="font-bold">تغطية التوريدات</h3>
+          <p className="dawaa-caption text-xs">راجع الإقفال وتاريخ التوريد. شيفت اليوم ممكن يكون لسه مفتوح.</p>
+          <div className="flex flex-wrap gap-2">
+            {!!absent.length && <button className="treasury-button" onClick={() => openDays('absent')}>إقفالات غير ظاهرة ({absent.length})</button>}
+            {!!repeated.length && <button className="treasury-button" onClick={() => openDays('repeat')}>تكرار محتمل ({repeated.length})</button>}
+            {!!missingReceipt.length && <button className="treasury-button" onClick={() => openDays('unposted')}>تسليم بلا وارد بنفس اليوم ({missingReceipt.length})</button>}
+          </div>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 export default function SupplierReconciliation({
   report,
   vaults,
@@ -361,6 +437,7 @@ export default function SupplierReconciliation({
     () => (scope ? scope.split(',').map((k) => VAULT_BRANCH[k]) : []),
     [scope]
   );
+  const [all, setAll] = useState(false);
   const [tab, setTab] = useState(tabs[0]);
   const [dayScope, setDayScope] = useState('all');
   const [query, setQuery] = useState('');
@@ -415,13 +492,14 @@ export default function SupplierReconciliation({
     .filter(
       (d) =>
         dayScope === 'all' ||
+        (dayScope === 'unposted' && unposted(d)) ||
         (dayScope === 'absent'
           ? d.absent.length > 0
           : dayScope === 'repeat'
             ? d.repeated.length > 0
             : dayScope === 'none'
               ? d.receipts.length === 0
-              : d.shifts.length > 0 &&
+              : dayScope === 'cash' && d.shifts.length > 0 &&
                 d.net != null &&
                 d.recordedCash > Math.max(d.net, d.shiftSales))
     )
@@ -478,6 +556,7 @@ export default function SupplierReconciliation({
               onChange={(e) => e.target.value && setTo(e.target.value)}
             />
           </label>
+          <ReconciliationMode all={all} change={setAll}/>
           <Link to="/purchase-review" className="treasury-button">
             خطة الأسبوع
           </Link>
@@ -496,6 +575,9 @@ export default function SupplierReconciliation({
       </Panel>
       {!r || !plan ? (
         <EmptyState label="اختار فترة صحيحة من نفس الشهر" />
+      ) : !all ? (
+        <SupplierIssues r={r} inspect={inspect} incomplete={stale || !!lag.length || !data.sales}
+          openDays={filter => { setDayScope(filter); setTab('الشيفتات'); setAll(true); }}/>
       ) : (
         <>
           <nav aria-label="تتبع التوريدات" className="flex flex-wrap gap-2">
@@ -760,6 +842,7 @@ export default function SupplierReconciliation({
                 <option value="absent">شيفت غير ظاهر</option>
                 <option value="repeat">نوع شيفت مكرر</option>
                 <option value="none">يوم بلا وارد بيع</option>
+                <option value="unposted">تسليم بلا وارد بنفس اليوم</option>
                 <option value="cash">وارد الكاش أعلى من الفواتير والشيفتات</option>
               </select>
               <p className="dawaa-caption">

@@ -1,4 +1,4 @@
-import { indexReviews, type ReviewModel } from '@/lib/purchaseReview/cashReviews';
+import { indexReviews, reviewNames, side, type ReviewModel } from '@/lib/purchaseReview/cashReviews';
 import { CashReviewPanel, ReviewProgress, type ReviewActions } from './CashReviewPanel';
 import { useCashReviews } from './useCashReviews';
 import { ChevronDown, RefreshCw } from 'lucide-react';
@@ -13,7 +13,6 @@ import {
   describeAuditDay,
   branchBrief,
   byHeadlineAmount,
-  priorityDays,
   reviewBrief,
   ledgerDestination,
   type AuditStatus,
@@ -21,6 +20,8 @@ import {
 import { methods } from '@/lib/purchaseReview/reconciliation';
 import { shortBranch } from '../purchase-review/shared';
 import { Panel } from './DashboardPrimitives';
+import ReconciliationMode from './ReconciliationMode';
+import { auditQueue, auditReasons } from '@/lib/purchaseReview/reviewQueue';
 
 const money = (value: number | null) =>
   value === null
@@ -238,19 +239,53 @@ function BranchOverview({
   );
 }
 
+function DayReason({ row }: { row: Row }) {
+  const { day: d, review } = row;
+  const first = review.remaining[0];
+  if (review.stale) return <span>{review.decision?.action}</span>;
+  if (!d.covered) return <span>آخر حركة متاحة لا تغطي اليوم. لا يمكن تأكيد الفرق.</span>;
+  if (d.missing.length) return <span>الإقفال غير الظاهر · {d.missing.join('، ')}. راجع سجل التسليم.</span>;
+  if (d.repeated.length || d.equalCash.length) return <span>
+    {d.repeated.length ? 'تكرار اسم الشيفت · ' + d.repeated.join('، ') : 'قيود كاش بنفس القيمة. راجع أرقام الإيصالات.'}
+  </span>;
+  if (d.trace.rows.some(r => r.s.cash_handover == null))
+    return <span>مبلغ التسليم الفعلي غير مسجّل. راجع إيصال الكاش.</span>;
+  if (d.invoiceTotal == null) return <span>راجع تغطية ملف فواتير البيع.</span>;
+  if (!first) return <span>{reviewBrief(row).action}</span>;
+  const kind = first.subject.kind;
+  const channel = d.trace.channels.find(ch => ch.name === reviewNames[kind]);
+  return <>
+    <span className="block">
+      {kind === 'invoices' ? <>الفواتير {money(d.invoiceTotal)} · الشيفتات {money(d.shiftSales)}</> :
+       kind === 'drawer' ? <>بعد مصروف الدرج {money(d.shiftSales == null ? null : d.shiftSales - d.drawer)} · التسليم {money(d.handover)}</> :
+       channel ? <>تسليم {channel.name} {money(c(channel.submitted))} · {kind === 'other' ? 'بلا بند مقابل' : 'وارد الخزنة ' + money(c(channel.recorded))}</> : null}
+    </span>
+    {first.done > 0 && <span className="block">سبق تفسير {money(first.done)} من هذا الفرق.</span>}
+    {kind === 'card' && !!row.card?.pending && <span className="block">
+      في مهلة التسوية تقديريًا {money(row.card.pending)}. التأكيد من كشف البنك.
+    </span>}
+  </>;
+}
+
 function DayDetails({
   r,
+  focused = false,
   actions,
   inspect,
   settlementReady,
 }: {
   r: Row;
+  focused?: boolean;
   actions: ReviewActions | null;
   inspect: Inspector;
   settlementReady: boolean;
 }) {
   const d = r.day;
   const brief = reviewBrief(r);
+  const first = r.review.remaining[0];
+  const independent = r.review.stale || r.status === 'missing' || !!d.repeated.length || !!d.equalCash.length;
+  const showAmount = first && !independent;
+  const additional = r.review.remaining.length - (showAmount ? 1 : 0);
   const [open, setOpen] = useState(false);
   const channelDiffs = d.trace.channels
     .flatMap((x, i) => {
@@ -278,6 +313,16 @@ function DayDetails({
             )}
             {r.status === 'matched' && settlementReady && <Tag status="matched" />}
           </span>
+          {focused ? <>
+            {showAmount && <span className="mt-1 block font-bold">
+              {reviewNames[first.subject.kind]} · {side(first.subject)} · {first.done ? 'متبقي ' : 'فرق '}{money(first.left)}
+            </span>}
+            {!first && !independent && <span className="block font-bold">{brief.title} {brief.amount != null && money(brief.amount)}</span>}
+            <span className="dawaa-caption mt-1 block"><DayReason row={r}/></span>
+            {additional > 0 && <span className="treasury-warning-text block text-xs">
+              {showAmount ? 'فروق أخرى مفتوحة' : 'فروق مسجلة بانتظار التحقق'} ({additional.toLocaleString('ar-EG')})
+            </span>}
+          </> : <>
           <span className="mt-1 block font-bold">
             {brief.title}
             {brief.amount !== null && (
@@ -288,6 +333,7 @@ function DayDetails({
             )}
           </span>
           {brief.action && <span className="dawaa-caption block mt-1">{brief.action}</span>}
+          </>}
         </span>
         <ChevronDown size={18} aria-hidden className={open ? 'rotate-180' : ''} />
       </button>
@@ -305,9 +351,7 @@ function DayDetails({
                 : 'مفيش بيانات خزنة للمقارنة.'}
             </p>
           )}
-          {actions && (r.status !== 'matched' || r.review.records.length > 0) && (
-            <CashReviewPanel {...actions} day={r.review} inspect={inspect} />
-          )}
+
           {d.gap !== null && channelDiffs.length > 0 && (
             <div>
               <h4 className="font-bold mb-1">
@@ -328,6 +372,9 @@ function DayDetails({
               من فيزا اليوم {money(r.card.pending)} لسه في مهلة التحويل حسب تاريخ الإقفال. تأكيد
               الوصول من كشف البنك.
             </p>
+          )}
+          {actions && (r.status !== 'matched' || r.review.records.length > 0) && (
+            <CashReviewPanel {...actions} day={r.review} inspect={inspect} />
           )}
           <details>
             <summary className="cursor-pointer font-bold">الفواتير وباقي أسباب المراجعة</summary>
@@ -509,7 +556,7 @@ export default function DailyCashAudit({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState(''),
     [busy, setBusy] = useState(true);
-  const [dayMonth, setDayMonth] = useState(current);
+  const [dayMonth, setDayMonth] = useState(report.month >= start && report.month <= current ? report.month : current);
   const [only, setOnly] = useState<AuditStatus | 'attention' | 'all' | 'history' | 'resolved'>(
     'attention'
   );
@@ -615,7 +662,16 @@ export default function DailyCashAudit({
     invalid = true;
   }
   const [expanded, setExpanded] = useState(false);
-  const highlights = priorityDays(visible);
+  const queue = auditQueue(visible, report.today);
+  const [reason, setReason] = useState('');
+  const [waitingOpen, setWaitingOpen] = useState(false);
+  const changeMode = (all: boolean) => {
+    setOnly('all');
+    setPage(1);
+    setExpanded(all);
+    setReason('');
+    setWaitingOpen(false);
+  };
   const summaries = branches.map((b) => branchBrief(b, dayMonth, busy || failed ? [] : visible));
   const pendingSelection =
     busy && (dayMonth === 'all' || !loaded.some((m) => m.report.month === dayMonth));
@@ -690,7 +746,7 @@ export default function DailyCashAudit({
               </p>
             )}
             {partial && <p role="alert">ملخص الفترة جزئي. فيه شهور ما اتحمّلتش.</p>}
-            <BranchOverview items={summaries} partial={partial} />
+            {expanded && <BranchOverview items={summaries} partial={partial} />}
             <Panel className="p-4 sm:p-5">
               {journal.error && (
                 <p role="alert" className="treasury-warning-text mb-2">
@@ -709,7 +765,7 @@ export default function DailyCashAudit({
                     : 'جارٍ تحميل سجل المراجعات…'}
                 </p>
               )}
-              {ready && (
+              {expanded && ready && (
                 <ReviewProgress
                   days={visible.map((r) => r.review)}
                   history={() => {
@@ -719,45 +775,52 @@ export default function DailyCashAudit({
                   }}
                 />
               )}
-              <div className="mb-3 flex items-center justify-between flex-wrap gap-2">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="dawaa-title text-lg">
-                  {mode === 'history' && expanded
-                    ? 'سجل المراجعات'
-                    : expanded
-                      ? 'مراجعة الأيام'
-                      : 'أهم الفروق للمراجعة'}
+                  {!expanded ? 'أيام محتاجة مراجعة' : mode === 'history' ? 'سجل المراجعات' : 'مراجعة الأيام'}
                 </h2>
-                <button
-                  className="treasury-button"
-                  type="button"
-                  aria-expanded={expanded}
-                  onClick={() => {
-                    setOnly('attention');
-                    setPage(1);
-                    setExpanded(!expanded);
-                  }}
-                >
-                  {expanded ? 'رجوع للملخص' : 'كل الفروق المفتوحة'}
-                </button>
+                <ReconciliationMode all={expanded} change={changeMode} count={ready ? queue.count : undefined}/>
               </div>
               {!ready && !journal.error && !failed ? null : !expanded ? (
                 <>
-                  {!highlights.length && (
-                    <p>
-                      {visible.some((r) => r.day.covered)
-                        ? 'مفيش فروق مفتوحة في الأيام المغطاة.'
-                        : 'مفيش أيام متاحة للمقارنة.'}
-                    </p>
+                  {!ready && <p role="alert">القائمة مؤقتة قبل التحقق من سجل المراجعات.</p>}
+                  {queue.count > 0 && <p className="dawaa-caption mb-3 text-xs">
+                    كل يوم في كل فرع بيظهر مرة واحدة حسب المشكلة الأساسية. افتح السبب لمراجعة باقي الفروق والمستندات.
+                  </p>}
+                  {queue.buckets.map(({ reason: key, items }) => {
+                    const [title, suggestion] = auditReasons[key];
+                    const active = key === reason;
+                    return (
+                      <div key={key} className="border-t dawaa-theme-border">
+                        <button type="button" className="flex w-full items-center gap-3 py-3 text-start"
+                          aria-expanded={active} onClick={() => setReason(active ? '' : key)}>
+                          <span className="min-w-0 flex-1">
+                            <strong className="block">{title}</strong>
+                            <span className="dawaa-caption mt-1 block text-xs">{suggestion}</span>
+                          </span>
+                          <b className="dawaa-badge dawaa-badge--warning">{items.length.toLocaleString('ar-EG')}</b>
+                          <ChevronDown size={16} className={active ? 'rotate-180' : ''}/>
+                        </button>
+                        {active && <div className="px-2 sm:px-4">
+                          {items.map(r => <DayDetails key={r.review.vault + r.day.date}
+                            r={r} focused inspect={inspect} settlementReady={settlementReady} actions={actions}/>)}
+                        </div>}
+                      </div>
+                    );
+                  })}
+                  {ready && !stale && !queue.count && (
+                    <p role="status">{visible.some(r => r.day.covered)
+                      ? 'مفيش حالات مفتوحة تستدعي مراجعة في البيانات المتاحة.'
+                      : 'لا توجد تغطية كافية للمقارنة.'}</p>
                   )}
-                  {highlights.map((row) => (
-                    <DayDetails
-                      key={row.day.branch + row.day.date}
-                      r={row}
-                      inspect={inspect}
-                      settlementReady={settlementReady}
-                      actions={actions}
-                    />
-                  ))}
+                  {!!queue.waiting.length && <>
+                    <button type="button" className="dawaa-caption mt-3 text-xs underline" aria-expanded={waitingOpen}
+                      onClick={() => setWaitingOpen(!waitingOpen)}>
+                      بانتظار تحديث الخزنة أو تسوية الفيزا ({queue.waiting.length.toLocaleString('ar-EG')})
+                    </button>
+                    {waitingOpen && queue.waiting.map(r => <DayDetails key={r.review.vault + r.day.date}
+                      r={r} inspect={inspect} settlementReady={settlementReady} actions={actions}/>)}
+                  </>}
                 </>
               ) : (
                 <>

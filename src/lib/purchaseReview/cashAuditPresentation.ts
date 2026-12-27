@@ -36,6 +36,7 @@ export function describeAuditDay(day: CashAuditDay, branch: Branch) {
     amount: number | null;
     action: string;
     sources?: AccountantTransaction[];
+    waiting?: boolean;
   }[] = [];
   const missing =
     !day.covered ||
@@ -172,6 +173,7 @@ export function describeAuditDay(day: CashAuditDay, branch: Branch) {
   if (card?.pending && !onlyVisa && channelIssues.every((x) => x.i !== 2))
     issues.push({
       title: 'فيزا داخل مهلة التسوية',
+      waiting: true,
       detail: 'وجود وارد في نفس اليوم لا يثبت تسوية هذه الإقفالات.',
       amount: card.pending,
       action: 'طابق مرجع البنك بعد انتهاء المهلة.',
