@@ -1,3 +1,6 @@
+import { cairoDayOf } from '../time/cairoDateBoundary';
+import { addDays } from '../shiftHandoverLedger';
+import { SHIFT_TYPES } from '../shiftHandoverCoverage';
 import type { AccountantTransaction } from '../accountantReport';
 import { normalizeBranchName } from '../branch';
 import {
@@ -269,7 +272,15 @@ export function reconcilePeriod(
       branches.includes(s.branch as PurchaseBranch)
     )
       get(s.shift_date, s.branch as PurchaseBranch).shifts.push(s);
-  for (const t of receipts) get(t.date, VAULT_BRANCH[t.vault_code]).receipts.push(t);
+  const byDay = new Map<string, AccountantTransaction[]>();
+  for (const t of tx) {
+    const d = get(t.date, VAULT_BRANCH[t.vault_code]);
+    if (receiptKind(t)) d.receipts.push(t);
+    const key = d.date + ':' + d.branch;
+    const list = byDay.get(key) ?? [];
+    list.push(t);
+    byDay.set(key, list);
+  }
   for (const r of rows) if (r.status !== 'ignored') get(r.tx.date, r.branch).payments.push(r);
   const days = [...dayRows.values()]
     .sort((a, b) => b.date.localeCompare(a.date) || a.branch.localeCompare(b.branch))
@@ -284,6 +295,9 @@ export function reconcilePeriod(
       const received = total(d.receipts, (t) => t.amount);
       return {
         ...d,
+        ledger: byDay.get(d.date + ':' + d.branch) ?? [],
+        absent: SHIFT_TYPES.filter((k) => !d.shifts.some((s) => s.shift_type === k)),
+        repeated: SHIFT_TYPES.filter((k) => d.shifts.filter((s) => s.shift_type === k).length > 1),
         shiftSales: total(amounts, (x) => x.sales),
         netShifts: (cents(handed) + cents(transfers)) / 100,
         received,
@@ -297,7 +311,11 @@ export function reconcilePeriod(
         issued: total(d.payments, (x) => x.tx.amount),
       };
     });
+  const scopedShifts = days.flatMap((d) => d.shifts);
+  if (new Set(scopedShifts.map((s) => s.id)).size !== scopedShifts.length)
+    throw new Error('نفس معرّف التسليم ظهر مرتين. حدّث بيانات الشيفتات.');
   return {
+    trace: traceCollections(tx, scopedShifts, range.to),
     days,
     suppliers,
     rows,
@@ -320,5 +338,121 @@ export function reconcilePeriod(
     shiftSales: days.some((d) => d.shifts.length) ? total(days, (d) => d.shiftSales) : null,
     netShifts: days.some((d) => d.shifts.length) ? total(days, (d) => d.netShifts) : null,
     plan: duePerformance(balances, branches, range, data.today),
+  };
+}
+
+// This projection only annotates already filtered rows. Never apply a wallet
+// payment to a supplier or a staff account based on amount or name similarity.
+export const methods = ['فودافون كاش', 'إنستا باي', 'فيزا', 'كاش', 'أخرى'] as const;
+export function methodOf(t: AccountantTransaction) {
+  const kind = receiptKind(t);
+  if (kind === 'cash') return 3;
+  if (kind === 'visaNote') return 2;
+  if (kind !== 'electronic') return -1;
+  return ['فودافون كاش', 'انستا', 'فيزا'].indexOf(t.category_name?.trim() ?? '');
+}
+export function traceCollections(
+  tx: AccountantTransaction[],
+  shifts: HandoverShift[],
+  cutoff: string
+) {
+  const receipts = tx.filter((t) => receiptKind(t) !== null);
+  const rows = shifts.map((s) => {
+    const m = handoverAmounts(s);
+    const closed = cairoDayOf(s.recorded_at);
+    return { s, closed, m, parts: [m.vodafone, m.insta, m.visa, handedCash(s), m.other] };
+  });
+  const channels = methods.map((name, i) => {
+    const entries = receipts.filter((t) => methodOf(t) === i);
+    const recorded = i === 4 ? null : total(entries, (t) => t.amount);
+    const submitted = rows.length ? total(rows, (r) => r.parts[i]) : null;
+    return {
+      name,
+      entries,
+      recorded,
+      submitted,
+      gap:
+        recorded === null || submitted === null ? null : (cents(submitted) - cents(recorded)) / 100,
+    };
+  });
+  const card = rows.filter((r) => r.m.visa !== 0);
+  const aged = card.filter((r) => r.closed && addDays(r.closed, 3) <= cutoff);
+  const window = card.filter((r) => r.closed && addDays(r.closed, 2) === cutoff);
+  const recent = card.filter((r) => r.closed && addDays(r.closed, 2) > cutoff);
+  const visaSum = (a: typeof rows) => (rows.length ? total(a, (r) => r.m.visa) : null);
+  const visa = {
+    aged: visaSum(aged),
+    window: visaSum(window),
+    recent: visaSum(recent),
+    unknown: visaSum(card.filter((r) => !r.closed)),
+    candidates: channels[2].entries.map((t) => {
+      const eligible = card.filter(
+        (r) =>
+          r.s.branch === VAULT_BRANCH[t.vault_code] &&
+          r.closed &&
+          addDays(r.closed, 2) <= t.date &&
+          addDays(r.closed, 3) >= t.date
+      );
+      return { t, eligible, amount: visaSum(eligible) };
+    }),
+  };
+  const byRow = new Map<string, AccountantTransaction[]>();
+  for (const t of tx) {
+    const ref = t.source_details?.source_row;
+    if (ref == null) continue;
+    const key = JSON.stringify([
+      t.vault_code,
+      t.date,
+      t.source_details?.source_sheet,
+      t.source_details?.import_batch,
+      ref,
+    ]);
+    const list = byRow.get(key) ?? [];
+    list.push(t);
+    byRow.set(key, list);
+  }
+  const pairs = [...byRow.values()]
+    .filter(
+      (v) =>
+        v.length === 2 &&
+        v[0].direction !== v[1].direction &&
+        cents(v[0].amount) === cents(v[1].amount)
+    )
+    .map((v) => ({
+      incoming: v.find((t) => t.direction === 'in')!,
+      outgoing: v.find((t) => t.direction === 'out')!,
+    }));
+  const advances = tx.filter(
+    (t) =>
+      t.direction === 'out' &&
+      /سلف(?:ة|ه|ات)?(?:\s|$)/.test(((t.category_name ?? '') + ' ' + (t.description ?? '')).trim())
+  );
+  const groups = new Map<string, AccountantTransaction[]>();
+  for (const t of tx) {
+    const key = (t.direction === 'in' ? 'وارد' : 'صادر') + ' · ' + (t.classification || 'غير مصنف');
+    const list = groups.get(key) ?? [];
+    list.push(t);
+    groups.set(key, list);
+  }
+  return {
+    channels,
+    visa,
+    pairs,
+    rows,
+    advances,
+    advancesTotal: total(advances, (t) => t.amount),
+    groups: [...groups].map(([name, entries]) => ({
+      name,
+      entries,
+      amount: total(entries, (t) => t.amount),
+    })),
+    incoming: total(
+      tx.filter((t) => t.direction === 'in'),
+      (t) => t.amount
+    ),
+    outgoing: total(
+      tx.filter((t) => t.direction === 'out'),
+      (t) => t.amount
+    ),
   };
 }

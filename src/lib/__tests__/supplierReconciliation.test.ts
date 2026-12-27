@@ -7,7 +7,11 @@ import {
   type PurchaseReviewData,
   type ReviewLine,
 } from '../purchaseReview/ledger';
-import { reconcilePeriod, duePerformance } from '../purchaseReview/reconciliation';
+import {
+  reconcilePeriod,
+  duePerformance,
+  traceCollections,
+} from '../purchaseReview/reconciliation';
 import {
   operatingMonth,
   compareShiftsWithLedger,
@@ -264,5 +268,82 @@ describe('supplier reconciliation', () => {
     });
     expect(r.days).toHaveLength(1);
     expect(r.days[0].count).toBe(3);
+  });
+});
+describe('read-only cash tracing', () => {
+  const receipt = (name: string, id: string, amount: number) =>
+    tx({ id, amount, direction: 'in', classification: 'تحصيل الكتروني', category_name: name });
+  it('keeps cash and Visa descriptions separate and does not assign other transfers to a wallet', () => {
+    const r = traceCollections(
+      [
+        tx({
+          direction: 'in',
+          classification: 'مبيعات',
+          category_name: 'وارد نقدي',
+          description: 'فيزا',
+          amount: 10.55,
+        }),
+        receipt('انستا', 'i', 9.5),
+        receipt('فودافون كاش', 'v', 1.05),
+        tx({
+          id: 'cash',
+          direction: 'in',
+          classification: 'مبيعات',
+          category_name: 'مبيعات',
+          amount: 2,
+        }),
+      ],
+      [shift({ insta_sales: 10, vodafone_sales: 1 })],
+      '2027-01-04'
+    );
+    expect(r.channels.map((x) => x.recorded)).toEqual([1.05, 9.5, 10.55, 2, null]);
+    expect(r.channels.map((x) => x.gap)).toEqual([-0.05, 0.5, 9.45, 83, null]);
+    expect(r.incoming).toBe(23.1);
+  });
+  it('ages Visa by actual Cairo closure and never matches a different branch', () => {
+    const x = shift({ shift_date: '2026-11-30', recorded_at: '2026-11-30T23:10:00Z' });
+    const t = { ...receipt('فيزا', 'card', 30), date: '2026-12-03' };
+    const a = traceCollections([t, { ...t, id: 'second', vault_code: 'shamy' }], [x], '2026-12-03');
+    expect(a.visa).toMatchObject({ window: 20, recent: 0, aged: 0, unknown: 0 });
+    expect(a.visa.candidates.map((x) => x.amount)).toEqual([20, 0]);
+    expect(traceCollections([t], [x], '2026-12-04').visa.aged).toBe(20);
+    expect(traceCollections([], [x], '2026-12-02').visa.recent).toBe(20);
+    expect(traceCollections([], [shift({ recorded_at: null })], '2027-01-10').visa.unknown).toBe(
+      20
+    );
+  });
+  it('keeps a mirrored expense in both directions and separates advances without another deduction', () => {
+    const a = { ...receipt('فودافون كاش', 'a', 17), source_details: { source_row: 9 } };
+    const b = tx({
+      classification: 'مصروفات ادارية',
+      amount: 17,
+      source_details: { source_row: 9 },
+    });
+    const r = traceCollections(
+      [
+        a,
+        b,
+        tx({ id: 'advance', classification: 'مرتبات', category_name: 'سلفه تجريبية', amount: 4 }),
+      ],
+      [],
+      range.to
+    );
+    expect(r).toMatchObject({ incoming: 17, outgoing: 21, advancesTotal: 4 });
+    expect(r.pairs).toHaveLength(1);
+    expect(r.channels[0].submitted).toBeNull();
+    expect(traceCollections([a, { ...b, vault_code: 'shamy' }], [], range.to).pairs).toHaveLength(
+      0
+    );
+  });
+  it('counts shifts once and keeps expense-only days with the original journal entry', () => {
+    const s = shift({ shift_date: '2026-12-11', shift_type: 'صباحي' });
+    const v = tx({ classification: 'مرتبات', category_name: 'أجور' });
+    const d = reconcilePeriod(base(), [v], [s, { ...s, id: 'y' }], null, [branch], range);
+    expect(d.days.find((t) => t.date === v.date)?.ledger).toEqual([v]);
+    expect(d.days.find((t) => t.date === s.shift_date)).toMatchObject({
+      repeated: ['صباحي'],
+      absent: ['ليلي', 'مسائي'],
+    });
+    expect(() => reconcilePeriod(base(), [v], [s, s], null, [branch], range)).toThrow();
   });
 });
