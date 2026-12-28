@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ClipboardList, FileWarning, PackageSearch } from 'lucide-react';
+import { ClipboardList, PackageSearch } from 'lucide-react';
 import { Panel } from '@/components/dashboard/DashboardPrimitives';
 import { displayNumber as n, egp } from '@/lib/purchaseReview/workspace';
 import {
@@ -13,6 +13,8 @@ const todayCairo = () => new Intl.DateTimeFormat('en-CA', {
 }).format(new Date());
 const qty = (value: number | null | undefined) => value == null ? '—' : n(value);
 const statusLabel = (value: string | null) => ({
+  open: 'مفتوح',
+  pending: 'قيد المتابعة',
   planned: 'مخطط',
   counting: 'جارٍ الجرد',
   submitted: 'مرفوع للمراجعة',
@@ -39,7 +41,7 @@ function StockoutLine({ row }: { row: ProcurementStockoutLine }) {
     <dl className="mt-3 grid gap-2 border-t border-[var(--dawaa-theme-border)] pt-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
       <div><dt className="dawaa-caption">الموظف المسجل على الفاتورة</dt><dd className="mt-1 font-bold">{row.seller_name || '—'}</dd></div>
       <div><dt className="dawaa-caption">سعر الوحدة</dt><dd className="mt-1 font-bold">{row.unit_price == null ? '—' : egp(row.unit_price)}</dd></div>
-      <div><dt className="dawaa-caption">الرصيد في آخر ملف مخزون ({row.stock_day || 'غير متاح'})</dt><dd className="mt-1 font-bold">{qty(row.current_stock)}</dd></div>
+      <div><dt className="dawaa-caption">الرصيد في آخر ملف مخزون ({row.stock_day || 'غير متاح'})</dt><dd className="mt-1 font-bold">الفرع {qty(row.branch_stock)} · المخزن {qty(row.warehouse_stock)}</dd></div>
       <div className="sm:col-span-2 lg:col-span-3">
         <dt className="dawaa-caption">مراجعة سبب العجز</dt>
         <dd className="mt-1 font-bold">
@@ -82,7 +84,7 @@ export function ProcurementStockoutReview({ account, branch, rev }: SharedProps)
       {!valid ? <p role="alert" className="text-sm">راجع نطاق التاريخ؛ تاريخ النهاية لا يسبق البداية ولا يتجاوز اليوم.</p> : null}
       {result.error ? <p role="alert" className="text-sm">{result.error.message}</p> : null}
       {valid && result.isPending ? <p role="status">جارٍ تحميل بنود العجز…</p> : null}
-      {result.data ? <>
+      {valid && result.data ? <>
         <div className="grid gap-2 sm:grid-cols-3">
           <div className="dawaa-theme-surface rounded-xl p-3"><p className="dawaa-caption text-xs">الفواتير</p><b>{n(result.data.invoice_count)}</b></div>
           <div className="dawaa-theme-surface rounded-xl p-3"><p className="dawaa-caption text-xs">بنود الأصناف الظاهرة</p><b>{n(result.data.line_count)}</b></div>
