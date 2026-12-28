@@ -1,3 +1,4 @@
+import { cycleRateSettlement } from '@/lib/payroll/cycleRateSettlement';
 import { paidAnnualLeaveCount } from '@/lib/payroll/statementDayLook';
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Download, FileCheck2, RefreshCw } from 'lucide-react';
@@ -97,7 +98,14 @@ export default function PayrollTransparencyPanel(props: { staffId: string; month
   const data = statement;
   const financial = statement.financial;
   const kpi = statement.kpi;
-  const engine = data.payroll_engine;
+  const settled = data.delivery_mode ? null : cycleRateSettlement(financial, data.payroll_engine);
+  const engine: typeof data.payroll_engine = settled
+    ? { ...data.payroll_engine, monthly_reference_rate: settled.rate, true_hourly_rate: settled.rate / 26 }
+    : data.payroll_engine;
+  const shownBase = settled?.total ?? financial.earnings.base_salary;
+  const shownAdjustment = settled
+    ? Math.round((financial.adjustments.manual_adjustment - settled.amount) * 100) / 100
+    : financial.adjustments.manual_adjustment;
   const paidAnnualDays = paidAnnualLeaveCount(engine.paid_annual_leave_days);
   const attendance = data.attendance.summary;
   const overtime = data.overtime.summary;
@@ -161,7 +169,7 @@ export default function PayrollTransparencyPanel(props: { staffId: string; month
         <div className="mt-4 space-y-4">
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label="الساعات المحتسبة للأساسي" value={duration(engine.base_payable_hours)} hint={hourRateHint(engine)} />
-            <Stat label="الأساسي المحسوب" value={money(earnings?.base_salary ?? engine.base_salary_computed)} />
+            <Stat label="الأساسي المحسوب" value={money(settled?.total ?? earnings?.base_salary ?? engine.base_salary_computed)} />
             <Stat label="أوفر تايم معتمد" value={duration(overtime.approved_hours)} hint={money(earnings?.approved_overtime ?? overtime.approved_amount)} />
             <Stat label="الحوافز الآلية" value={money(earnings?.automated_incentives_total ?? incentives.automated_incentives_total_egp)} />
           </div>
@@ -177,12 +185,12 @@ export default function PayrollTransparencyPanel(props: { staffId: string; month
             <div className="rounded-2xl border border-teal-400/20 bg-teal-400/5 p-3">
               <div className="text-xs font-black text-teal-200">المعادلة المالية الحالية — بدون تكرار الحوافز</div>
               <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
-                <div>الأساسي: <b>{money(financial.earnings.base_salary)}</b></div>
+                <div>الأساسي: <b>{money(shownBase)}</b></div>
                 <div>الحوافز الآلية: <b>{money(financial.earnings.automated_incentives_total)}</b></div>
                 <div>اللستة: <b>{money(financial.earnings.list_incentive)}</b></div>
                 <div>OT المعتمد: <b>{money(financial.earnings.approved_overtime)}</b></div>
                 <div>حوافز يدوية أخرى: <b>{money(financial.earnings.manual_other_incentives)}</b></div>
-                <div>تسوية يدوية: <b>{money(financial.adjustments.manual_adjustment)}</b></div>
+                <div>تسوية يدوية: <b>{money(shownAdjustment)}</b></div>
                 <div>الخصومات: <b className="text-rose-300">-{money(financial.adjustments.deductions_total)}</b></div>
                 <div>الصافي: <b className="text-emerald-300">{money(financial.display_net_salary)}</b></div>
               </div>
@@ -284,7 +292,7 @@ export default function PayrollTransparencyPanel(props: { staffId: string; month
             </div>
             <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <Stat label="ساعات أساسي" value={duration(engine.base_payable_hours)} hint={hourRateHint(engine)} />
-              <Stat label="الأساسي" value={money(financial.earnings.base_salary)} />
+              <Stat label="الأساسي" value={money(shownBase)} />
               <Stat label="إضافي معتمد" value={money(financial.earnings.approved_overtime)} hint={duration(overtime.approved_hours)} />
               <Stat label="الصافي الحالي" value={money(financial.display_net_salary)} hint={financial.frozen ? 'قيمة مجمدة' : 'Preview قبل الإقفال'} />
             </div>
@@ -294,7 +302,7 @@ export default function PayrollTransparencyPanel(props: { staffId: string; month
             <div className="rounded-2xl border border-emerald-400/20 bg-emerald-400/5 p-4 text-xs">
               <div className="font-black text-emerald-200">المستحقات</div>
               <div className="mt-2 space-y-1">
-                <div className="flex justify-between"><span>الراتب الأساسي</span><b>{money(financial.earnings.base_salary)}</b></div>
+                <div className="flex justify-between"><span>الراتب الأساسي</span><b>{money(shownBase)}</b></div>
                 <div className="flex justify-between"><span>حوافز آلية</span><b>{money(financial.earnings.automated_incentives_total)}</b></div>
                 <div className="flex justify-between"><span>حافز اللستة</span><b>{money(financial.earnings.list_incentive)}</b></div>
                 <div className="flex justify-between"><span>Overtime معتمد</span><b>{money(financial.earnings.approved_overtime)}</b></div>
@@ -308,7 +316,7 @@ export default function PayrollTransparencyPanel(props: { staffId: string; month
                 <div className="flex justify-between"><span>خصم عام فرع</span><b>{money(financial.adjustments.branch_general_deduction)}</b></div>
                 <div className="flex justify-between"><span>خصم فردي</span><b>{money(financial.adjustments.individual_deduction)}</b></div>
                 <div className="flex justify-between"><span>خصومات أخرى</span><b>{money(financial.adjustments.other_deduction)}</b></div>
-                <div className="flex justify-between"><span>تسوية يدوية (+/-)</span><b>{money(financial.adjustments.manual_adjustment)}</b></div>
+                <div className="flex justify-between"><span>تسوية يدوية (+/-)</span><b>{money(shownAdjustment)}</b></div>
               </div>
             </div>
           </div>

@@ -1,3 +1,4 @@
+import { cyclePayDisplay } from '@/lib/payroll/cycleRateSettlement';
 import { supabase } from '@/lib/supabase';
 import ManualPunchFromMessage from '@/components/attendance/ManualPunchFromMessage';
 import {
@@ -6712,6 +6713,10 @@ const PAYROLL_FILTERS = [
   ['failed', 'تعذر الحساب'],
 ] as const;
 
+const payrollMoney = (row: EmployeePayrollFinancialCompositionV2, value: number) =>
+  cyclePayDisplay(row).settlement
+    ? Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ج'
+    : money(value);
 const rowDebts = (row: EmployeePayrollFinancialCompositionV2) => staffDebtTotals(row.manual_ledger?.entries);
 /** The deductions that are not an advance, installment, savings circle or debt (those have their own columns). */
 const otherDeductions = (row: EmployeePayrollFinancialCompositionV2) =>
@@ -7023,7 +7028,7 @@ function SalariesTab({
   const incentives = (row: EmployeePayrollFinancialCompositionV2) =>
     row.earnings.automated_incentives_total + row.earnings.list_incentive;
   const additions = (row: EmployeePayrollFinancialCompositionV2) =>
-    row.earnings.manual_other_incentives + row.adjustments.manual_adjustment;
+    row.earnings.manual_other_incentives + cyclePayDisplay(row).adjustments;
   const failed = (rows || []).filter((r) => !r.row).length;
   const blocked = ok.filter((row) => !row.frozen && row.blockers.length).length;
   const picked = rows?.find((r) => r.staffId === selected)?.row || null;
@@ -7117,7 +7122,7 @@ function SalariesTab({
       ) : (
         <>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-            <Kpi label="إجمالي الأساسي" value={sum((r) => r.earnings.base_salary)} />
+            <Kpi label="إجمالي الأساسي" value={sum((r) => cyclePayDisplay(r).base)} />
             <Kpi label="الحوافز" value={sum(incentives)} tone="green" />
             <Kpi label="الأوفر تايم" value={sum((r) => r.earnings.approved_overtime)} tone="blue" />
             <Kpi label="إضافات وتسويات" value={sum(additions)} tone="blue" />
@@ -7237,10 +7242,10 @@ function SalariesTab({
                   <Td className={MUTED}>{byId.get(staffId)?.branch}</Td>
                   {row ? (
                     <>
-                      <Td className="font-bold">{money(row.earnings.base_salary)}</Td>
-                      <Td className="text-emerald-600">{money(incentives(row))}</Td>
-                      <Td>{money(row.earnings.approved_overtime)}</Td>
-                      <Td>{money(additions(row))}</Td>
+                      <Td className="font-bold">{payrollMoney(row, cyclePayDisplay(row).base)}</Td>
+                      <Td className="text-emerald-600">{payrollMoney(row, incentives(row))}</Td>
+                      <Td>{payrollMoney(row, row.earnings.approved_overtime)}</Td>
+                      <Td>{payrollMoney(row, additions(row))}</Td>
                       {STAFF_DEBT_CATEGORIES.map((key) => {
                         const value = rowDebts(row)[key];
                         return (
@@ -7253,7 +7258,7 @@ function SalariesTab({
                         {otherDeductions(row) ? `-${money(otherDeductions(row))}` : '—'}
                       </Td>
                       <Td className="font-bold text-violet-600 dark:text-violet-400">
-                        {money(row.display_net_salary)}
+                        {payrollMoney(row, row.display_net_salary)}
                       </Td>
                       <Td>
                         <Pill tone={row.frozen ? 'green' : row.blockers?.length ? 'red' : 'gray'}>
@@ -7528,9 +7533,10 @@ function Payslip({
   cycle: string;
   row: EmployeePayrollFinancialCompositionV2;
 }) {
+  const shown = cyclePayDisplay(row);
   const debts = rowDebts(row);
   const lines: Array<[string, number]> = [
-    ['الراتب الأساسي', row.earnings.base_salary],
+    ['الراتب الأساسي', shown.base],
     ['حافز الأداء', row.earnings.performance_incentive_included_in_automated_total],
     ['حافز التارجت', row.earnings.target_bonus_included_in_automated_total],
     [
@@ -7542,7 +7548,7 @@ function Payslip({
     ['حافز اللستة والرواكد', row.earnings.list_incentive],
     ['الأوفر تايم المعتمد', row.earnings.approved_overtime],
     ['حوافز يدوية', row.earnings.manual_other_incentives],
-    ['تسويات', row.adjustments.manual_adjustment],
+    ['تسويات', shown.adjustments],
     ['خصم عجز / صلاحية', -row.adjustments.expiry_shortage_deduction],
     ['خصم عام على الفرع', -row.adjustments.branch_general_deduction],
     ['خصم فردي', -row.adjustments.individual_deduction],
@@ -7557,13 +7563,18 @@ function Payslip({
       <p className={`flex items-center gap-1 text-xs ${MUTED}`}>
         <CalendarDays size={13} /> {cycleLabel(cycle)}
       </p>
+      {shown.settlement && (
+        <p className={`rounded-lg p-2 text-xs ${SOFT}`}>
+          سعر الساعة الشهرية لهذه الدورة {money(shown.settlement.rate)} · الأساسي يشمل فرق السعر {payrollMoney(row, shown.settlement.amount)}
+        </p>
+      )}
       <dl className="space-y-1.5">
         {lines
           .filter(([, value]) => Number(value || 0) !== 0)
           .map(([label, value]) => (
             <div key={label} className={`${SOFT} flex justify-between px-3 py-2 text-xs`}>
               <dt className="font-bold">{label}</dt>
-              <dd className={`font-bold ${value < 0 ? 'text-rose-600' : ''}`}>{money(value)}</dd>
+              <dd className={`font-bold ${value < 0 ? 'text-rose-600' : ''}`}>{payrollMoney(row, value)}</dd>
             </div>
           ))}
       </dl>
@@ -7571,8 +7582,11 @@ function Payslip({
         className={`flex justify-between rounded-xl px-3 py-3 text-base font-bold ${TONES.violet}`}
       >
         <span>الصافي {row.frozen ? '(مقفول)' : '(معاينة)'}</span>
-        <span>{money(row.display_net_salary)}</span>
+        <span>{payrollMoney(row, row.display_net_salary)}</span>
       </div>
+      {shown.settlement && (
+        <p className={`text-xs ${MUTED}`}>الصرف بعد استبعاد الكسور {money(Math.trunc(Math.round(row.display_net_salary * 100) / 100))}</p>
+      )}
       {row.blockers?.length ? (
         <p className={`flex items-center gap-1 text-xs ${MUTED}`}>
           <Clock size={13} /> فيه {row.blockers.length} حاجة لسه بتمنع قفل المرتب (راجعها في صفحة
