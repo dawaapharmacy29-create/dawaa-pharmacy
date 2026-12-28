@@ -1,7 +1,7 @@
 import { branches, cairoToday, clean, type Branch } from './youssefConversation';
 import { sections, type Choice, type Section } from './youssefIntent';
 import { getPharmacyCycleRange } from './pharmacy-cycle';
-import type { Candidate, Outcome, Table } from './youssefLookup';
+import { branchStock, type Candidate, type Outcome, type Table } from './youssefLookup';
 import type { StaffDirectoryIdentity } from './readModels/staffDirectoryReadModel';
 import { normalizeBranchName } from './branch';
 import { namedStaff } from './youssefIdentity';
@@ -62,15 +62,23 @@ export async function idleReport(q: Choice, design: boolean): Promise<Outcome> {
             (!r.nearest_expiry || r.nearest_expiry > cairoToday())))
     )
     .slice(0, design ? q.limit : 30);
-  const products: Candidate[] = matching.map((r) => ({
-    name: r.name,
-    code: r.code,
-    qty: r.qty,
-    branch: normalizeBranchName(r.branch) as Branch,
-    price: Number.isFinite(r.price) && r.price > 0 ? r.price : null,
-    day: report.day,
-    expiry: r.nearest_expiry || null,
-  }));
+  // Recheck all selected codes in one stock read, including mixed-price batches.
+  const candidates = design && report.day === cairoToday() ? matching : [];
+  const details = candidates.length
+    ? await (await import('./inventory/stock')).searchInventoryItems([...new Set(candidates.map(r => r.code))])
+    : null;
+  const products: Candidate[] = candidates.map((r) => {
+    const branch = normalizeBranchName(r.branch) as Branch;
+    const hits = details?.rows.filter(item => item.code === r.code);
+    if (details?.day !== report.day || hits?.length !== 1 || !branch) throw Error('Stock evidence unavailable');
+    const stock = branchStock(hits[0], branch);
+    if (!stock.verified || stock.qty !== r.qty || hits[0].name?.trim() !== r.name.trim() ||
+        (stock.expiry && stock.expiry <= cairoToday())) throw Error('Inventory changed');
+    return {
+      name: r.name, code: r.code, qty: r.qty, branch,
+      price: stock.price, day: report.day, expiry: stock.expiry,
+    };
+  });
   return {
     text: [
       matching.length

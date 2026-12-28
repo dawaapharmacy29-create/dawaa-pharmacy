@@ -2,8 +2,8 @@ import { describe,it,vi,expect } from 'vitest';
 import { operations,idleReport } from '../../src/lib/youssefOperations';
 import {cairoToday} from '../../src/lib/youssefConversation';
 import {planAssistant,type Choice} from '../../src/lib/youssefIntent';
-const mocks=vi.hoisted(()=>({look:vi.fn(),requests:vi.fn(),late:vi.fn(),held:vi.fn(),statement:vi.fn(),sales:vi.fn()}));
-vi.mock('@/lib/inventory/stock',()=>({loadActionList:mocks.look,loadPurchaseCategories:async()=>({})}));
+const mocks=vi.hoisted(()=>({look:vi.fn(),search:vi.fn(),requests:vi.fn(),late:vi.fn(),held:vi.fn(),statement:vi.fn(),sales:vi.fn()}));
+vi.mock('@/lib/inventory/stock',()=>({loadActionList:mocks.look,searchInventoryItems:mocks.search,loadPurchaseCategories:async()=>({})}));
 vi.mock('@/features/customer-requests/data/customerRequestsRepository',()=>({getCustomerRequestsCommandSummary:mocks.requests}));
 vi.mock('@/lib/customerServiceTasks/heldInvoices',()=>({loadHeldInvoices:mocks.held,heldDeduction:()=>50}));
 vi.mock('@/lib/payroll/payrollStatementService',()=>({getEmployeePayrollStatementV1:mocks.statement}));
@@ -36,7 +36,8 @@ describe('standalone management readers with synthetic sources',()=>{
  it('keeps only eligible branch, stock and date with a cautious category label',async()=>{
    const row={branch:q.branch,name:'Cosmetic shampoo',code:'86123',idle_days:60,qty:2};
    mocks.look.mockResolvedValueOnce({day:today,sales_since:'2020-01-01',rows:[row,{...row,qty:1},{...row,idle_days:59},{...row,branch:'فرع شكري'},{...row,nearest_expiry:'2020-02-01'},{...row,name:'tablets'}]});
-   const a=await idleReport(q,true);expect(a.products).toHaveLength(1);expect(a.products[0].code).toBe(row.code);
+   mocks.search.mockResolvedValueOnce({day:today,rows:[{...row,shami:2,price:99,stock_shami:{low:50,high:70,expiry:null}}]});
+   const a=await idleReport(q,true);expect(a.products[0].price).toBeNull();expect(mocks.search).toHaveBeenCalledTimes(1);expect(a.products).toHaveLength(1);expect(a.products[0].code).toBe(row.code);
  });
  it('declines promotions on missing history',async()=>{
    mocks.look.mockResolvedValueOnce({day:today,sales_since:today,rows:[]});

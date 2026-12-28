@@ -30,6 +30,9 @@ try {
   await db.exec(
     readFileSync('supabase/migrations/20261127100000_inventory_item_search_v1.sql', 'utf8')
   );
+  await db.exec(
+    readFileSync('supabase/migrations/20261228213000_youssef_inventory_branch_evidence_v1.sql', 'utf8')
+  );
   const lookup = async (code) =>
     (await db.query('select dawaa_inventory_item_search_v1(array[$1::text]) as report', [code]))
       .rows[0].report;
@@ -61,6 +64,21 @@ try {
     result.products.map((p) => [p.branch, p.qty, p.price]),
     [['فرع الشامي', 5, 15]]
   );
+  await db.exec(`
+    update inventory_stock_batches set price=77, expiry=expiry+10 where branch='فرع شكري';
+    update inventory_stock_batches set price=91, expiry=expiry-20 where store_kind='expiry';
+  `);
+  const scoped = await lookup('80635');
+  const split = stockResult(step.choice, scoped.rows, scoped.day, true);
+  assert.deepEqual(split.table.rows.map(r => r[4]), [77, 15]);
+  assert.ok(split.table.rows[0][5] > split.table.rows[1][5]);
+  assert.equal(split.products[0].expiry, split.table.rows[1][5]);
+  assert.equal(scoped.rows[0].price, 91); // Legacy field retained for other consumers.
+  await db.exec("update inventory_stock_batches set price=17 where store_kind='doctor'");
+  const conflict = await lookup('80635');
+  const mixed = stockResult(step.choice, conflict.rows, conflict.day, true);
+  assert.equal(mixed.table.rows[1][4], '15 – 17');
+  assert.equal(mixed.products[0].price, null);
   assert.equal((await lookup('11119')).rows.length, 0);
   console.log(
     'PASS — original inventory RPC in local PostgreSQL and Youssef agree on both branches, doctor stock, expiry exclusion, price and design threshold.'

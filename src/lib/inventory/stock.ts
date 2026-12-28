@@ -448,7 +448,10 @@ export async function loadInventoryOverview(opts: {
 
 // ---------- بحث صنف: رصيد أي صنف من آخر ملف (migration 20261127100000_inventory_item_search_v1) ----------
 
+export type BranchStockEvidence = { low: number | null; high: number | null; expiry: string | null };
 export type InvItem = {
+  stock_shokry?: BranchStockEvidence;
+  stock_shami?: BranchStockEvidence;
   code: string;
   name: string | null;
   company: string | null;

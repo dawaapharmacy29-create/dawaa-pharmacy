@@ -66,14 +66,14 @@ assert.equal(choice.minimum, 2);
 assert.equal(choice.branch, null);
 assert.equal(planAssistant('رصيد مخزن د وائل من صنف ٨٠٦٣٥')[0].choice.branch, 'فرع شكري');
 assert.equal(planAssistant('رصيد مخزن د معاذ من صنف ٨٠٦٣٥')[0].choice.branch, 'فرع الشامي');
-const row = { name: 'Fixture', code: '80635', shokry: 1, shami: 2, price: null };
+const row = { name: 'Fixture', code: '80635', shokry: 1, shami: 2, price: null, stock_shami: { low: null, high: null, expiry: null } };
 const result = stockResult(choice, [row, { ...row, code: '1000' }], cairoToday(), true);
 assert.equal(result.products.length, 1);
 assert.equal(result.products[0].branch, 'فرع الشامي');
 assert.equal(result.products[0].price, null);
 assert.equal(stockResult(choice, [row], '2026-12-27', true).products, undefined);
 assert.equal(
-  stockResult(choice, [{ ...row, nearest_expiry: '2026-12-01' }], cairoToday(), true).products
+  stockResult(choice, [{ ...row, stock_shami: { ...row.stock_shami, expiry: '2026-12-01' } }], cairoToday(), true).products
     .length,
   0
 );

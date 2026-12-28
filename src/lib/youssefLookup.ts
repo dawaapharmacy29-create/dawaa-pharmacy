@@ -19,6 +19,21 @@ export type Outcome = {
   source?: string;
   choice?: Choice;
 };
+// Never substitute the report-wide maximum price or earliest date for a branch.
+export function branchStock(item: InvItem, branch: Branch) {
+  const first = branch === branches[0];
+  const evidence = first ? item.stock_shokry : item.stock_shami;
+  const { low, high, expiry } = evidence || {};
+  const priced = typeof low === 'number' && Number.isFinite(low) && low > 0 &&
+    typeof high === 'number' && Number.isFinite(high) && high >= low;
+  return {
+    verified: !!branch && !!evidence,
+    qty: first ? item.shokry : item.shami,
+    price: priced && low === high ? low : null,
+    range: priced && low !== high ? low + ' – ' + high : '',
+    expiry: expiry || null,
+  };
+}
 export function stockResult(
   choice: Choice,
   rows: InvItem[],
@@ -37,26 +52,31 @@ export function stockResult(
     };
   const products: Candidate[] = [];
   const table: Table = {
-    headers: ['الكود', 'الصنف', 'الفرع', 'الرصيد', 'سعر الملف'],
+    headers: ['الكود', 'الصنف', 'الفرع', 'الرصيد', 'سعر الفرع', 'أقرب صلاحية'],
     rows: [],
     metric: 3,
   };
+  let conflicting = false;
+  let incomplete = false;
   for (const item of selected) {
     for (const branch of branches.filter((b) => !choice.branch || choice.branch === b)) {
-      const qty = branch === branches[0] ? item.shokry : item.shami;
-      const price = Number.isFinite(item.price) && item.price > 0 ? item.price : null;
+      const { qty, price, range, expiry, verified } = branchStock(item, branch);
+      conflicting ||= !!range;
+      incomplete ||= !verified;
       table.rows.push([
         item.code,
         item.name || 'غير متاح',
         branch,
         Number.isFinite(qty) ? qty : 'غير متاح',
-        price ?? 'غير متاح',
+        price ?? (range || 'غير متاح'),
+        expiry || 'غير متاح',
       ]);
       if (
         !item.name ||
         !Number.isFinite(qty) ||
         qty < choice.minimum ||
-        (item.nearest_expiry && item.nearest_expiry <= cairoToday())
+        !verified ||
+        (expiry && expiry <= cairoToday())
       )
         continue;
       products.push({
@@ -66,13 +86,15 @@ export function stockResult(
         qty,
         price,
         day,
-        expiry: item.nearest_expiry,
+        expiry,
       });
     }
   }
   const lines = [
     'الرصيد يشمل الرئيسي ومخزن الدكتور في كل فرع، من غير مخزن الإكسبير. شكري مع د. وائل والشامي مع د. معاذ.',
   ];
+  if (conflicting) lines.push('فيه أكتر من سعر لنفس الصنف داخل الفرع. عرضت النطاق ومش هستخدم سعر تلقائي للتصميم.');
+  if (incomplete) lines.push('تفاصيل السعر والصلاحية لكل فرع غير متاحة. حدّث بيانات البحث قبل التصميم.');
   if (rows.length > 20 && !exact) lines.push('عرضت أول ٢٠ نتيجة. حدّد الكود للتأكيد.');
   if (day !== cairoToday())
     lines.push('ملف الرصيد مش بتاع النهارده. حدّث الملف قبل تجهيز التصميم.');

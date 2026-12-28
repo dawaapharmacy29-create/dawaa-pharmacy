@@ -14,7 +14,7 @@ const p = {
 };
 const data = {
   day: p.day,
-  rows: [{ code: p.code, name: p.name, shami: 2, shokry: 1, price: p.price }],
+  rows: [{ code: p.code, name: p.name, shami: 2, shokry: 1, price: 799, stock_shami: {low: p.price, high: p.price, expiry: null} }],
 } as InvItemSearch;
 const s: Settings = {
   format: 'story',
@@ -40,6 +40,13 @@ describe('local export preflight', () => {
     expect(validateBatch([p], data, 3, true)).toBe(false);
     expect(validateBatch([p], { ...data, rows: [] }, 2, false)).toBe(false);
     expect(validateBatch(Array(11).fill(p), data, 2, false)).toBe(false);
+  });
+  it('requires a single positive price in the chosen branch and rechecks its expiry', () => {
+    for (const evidence of [undefined, {low: 95, high: p.price, expiry: null},
+      {low: 0, high: p.price, expiry: null}, {low: p.price, high: p.price, expiry: p.day}]) {
+      const updated = {day: p.day, rows: [{...data.rows[0], stock_shami: evidence}]};
+      expect(validateBatch([p], updated, 2, true)).toBe(false);
+    }
   });
   it('supports three sizes, hide-price and cents', () => {
     expect(heights).toEqual({ story: 1920, post: 1350, square: 1080 });
