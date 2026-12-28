@@ -63,7 +63,7 @@ function Summary({ period, data, account }: { period: Period; data: PurchaseRevi
   const { month: { total, branches }, range, through, custom, monthOffset } = period;
   const currentMonth = !custom && monthOffset === 0;
   const bonus = !custom ? purchaseBonus(total.net) : null;
-  const attribution = procurementAttribution(month);
+  const attribution = procurementAttribution(period.month);
   const files = uploadFreshness(data.uploads, data.today);
   const late = files.filter(f => !f.upload || (f.daysBehind !== null && f.daysBehind > 1));
   return <>
