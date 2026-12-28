@@ -75,7 +75,7 @@ export default function DesignStudio({
     try {
       const { searchInventoryItems, download } = await import('@/lib/inventory/stock');
       const codes = batch.map((p) => p.code);
-      if (!codes.every((code) => /^\d{1,12}$/.test(code))) throw Error('invalid code');
+      if (!codes.every((code) => /^\d{2,12}$/.test(code))) throw Error('invalid code');
       const latest = await searchInventoryItems([...new Set(codes)]);
       if (!mounted.current) return;
       if (!validateBatch(batch, latest, choice.minimum, s.show)) {

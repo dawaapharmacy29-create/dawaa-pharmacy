@@ -96,10 +96,13 @@ saveMemory('a', {
   entries: [question],
   itemCode: '80635',
   apiKey: 'unsafe',
+  history:[{entries:[question], itemCode:'80635', text:'unsafe'},{entries:[],password:'unsafe'}],
   options: { concise: true, secret: 'unsafe' },
 });
 assert(!mem.get('a').includes('unsafe'));
 assert.equal(readMemory('b').entries.length, 0);
+assert.equal(readMemory('a').history.length,1);
+assert.equal(readMemory('a').history[0].itemCode,'80635');
 assert.equal(
   planAssistant('باقي منه كام', readMemory('a').entries, null, readMemory('a').itemCode)[0].choice
     .term,

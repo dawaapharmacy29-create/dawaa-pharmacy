@@ -177,7 +177,7 @@ export async function answerYoussefReadRequest(q: Question, code = '', input='')
   if(q.topic==='attendance' && /تأخر|تاخر|متأخر|متاخر|تأخير|تاخير/.test(input)){
     const {getAttendanceDailyCommand}=await import('./attendance/attendanceOperationsService');
     const records=await getAttendanceDailyCommand(q.period.startDate,q.branch);
-    if(!records.length) throw Error('No attendance records');
+    if(!records.some(r=>r.work_date===q.period.startDate&&(!q.branch||normalizeBranchName(r.branch)===q.branch)&&r.late_minutes!=null&&Number.isFinite(Number(r.late_minutes)))) throw Error('No attendance records in scope');
     const rows=records.filter(r=>Number(r.late_minutes)>0&&r.work_date===q.period.startDate&&(!q.branch||normalizeBranchName(r.branch)===q.branch));
     table={headers:['الاسم','الفرع','دقائق التأخير','استثناء معتمد'],rows:rows.slice(0,40).map(r=>[String(r.staff_name||'غير متاح'),String(r.branch||'غير متاح'),Number(r.late_minutes),String(r.approved_exception_type||'—')]),metric:2};
     const text='مراجعة التأخير · '+(q.branch||'الفرعين')+' · '+q.period.startDate+'\n'+(rows.length?'عدد السجلات '+count(rows.length)+(rows.length>40?' · أول ٤٠ سجل':'')+'، راجع الاستثناءات قبل أي إجراء.':'مفيش تأخير ظاهر في السجلات المتاحة. راجع البصمات الناقصة.');
@@ -227,11 +227,16 @@ async function readReport(q: Question, code: string, explain: (details: Explanat
       return 'مفيش فواتير متاحة في ' + label + '. راجع رفع البيانات قبل اعتبار المبيعات صفر.';
     }
     if (topic === 'doctors') {
-      const rows = current.doctorRows.filter(row => !branch || normalizeBranchName(row.branch) === branch).slice(0, 5);
+      const available = current.doctorRows.filter(row => !branch || normalizeBranchName(row.branch) === branch);
+      const rows = available.slice(0, 5);
+      if(available.length) grid({headers:['الدكتور','الفرع','الصافي','الفواتير','متوسط الفاتورة','الهوية'],rows:available.map(r=>[r.doctor,r.branch||'غير محدد',r.netSales,r.invoicesCount,r.avgInvoice,r.staffId&&!r.duplicateWarning?'مربوط':'راجع الاسم']),metric:2});
       if (!rows.length) return 'مش لاقي مبيعات مرتبطة بدكاترة في ' + label;
+      const linked=available.filter(r=>r.staffId&&!r.duplicateWarning&&Number.isFinite(r.netSales)&&r.invoicesCount>0);
+      const low=linked.at(-1);
+      const signal=linked.length>1&&low.netSales<linked[0].netSales?'للمراجعة · '+low.doctor+' أقل صافي بين الأسماء المرتبطة الظاهرة. قارن ساعات العمل وعدد الفواتير ومتوسطها قبل تقييم الأداء.':'صافي البيع وحده مش كفاية لتقييم الموظف.';
       return ['أعلى مبيعات الدكاترة · ' + label, ...rows.map((row, i) =>
         count(i + 1) + '. ' + row.doctor + ' — ' + money(row.netSales) + ' من ' + count(row.invoicesCount) + ' فاتورة'
-        + (row.duplicateWarning ? ' · راجع ربط الاسم' : ''))].join('\n');
+        + (row.duplicateWarning ? ' · راجع ربط الاسم' : '')),signal].join('\n');
     }
     const buyers = topic === 'buyers';
     const format = (k: Indicators) => buyers ? count(k.uniqueCustomers) + ' عميل فريد'

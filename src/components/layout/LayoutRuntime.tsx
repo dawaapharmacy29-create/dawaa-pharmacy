@@ -1,3 +1,4 @@
+import YoussefDock from '@/components/youssef/YoussefDock';
 import { Children, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
@@ -186,6 +187,7 @@ export default function LayoutRuntime({ children }: { children: React.ReactNode 
           </div>
           <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
             <div className="animate-fade-in mx-auto min-h-[calc(100vh-120px)] max-w-[1720px] space-y-4">
+              {!singlePage && <YoussefDock key={location.pathname} path={location.pathname} />}
               {!singlePage && <PageSectionsPreview path={location.pathname} />}
               {showTargetEditor ? <FoldedTargetEditor /> : null}
               {showReviewsHub ? (
