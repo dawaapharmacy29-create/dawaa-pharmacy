@@ -111,6 +111,9 @@ const thisMonth = /(?:من|بدايه) (?:اول |بدايه )?الشهر(?: |$)
 const yesterday = /امبارح|مبارح|البارح|(?:^| |ب)امس(?: |$)/;
 const todayWord = /النهارد[ها]|اليوم(?: |$)/;
 const compareWith = /مقابل|باللي فات|مقارنه ب|مع |بنفس|بالفتره|بامبارح|بالشهر|بالاسبوع/;
+const weekdayNames = [['الاحد', 'الحد'], ['الاتنين', 'الاثنين'], ['التلات', 'التلاتاء', 'الثلاثاء'], ['الاربع', 'الاربعاء'], ['الخميس'], ['الجمعه'], ['السبت']];
+// «الاتنين» و«الاربع» ليهم معنى تاني في الكلام، فلازم «يوم» قبلهم أو «اللي فات» بعدهم.
+const weekdayWords = /(?:^| )(?:يوم (الاحد|الحد|الاتنين|الاثنين|التلاتاء|التلات|الثلاثاء|الاربعاء|الاربع|الخميس|الجمعه|السبت)(?= |$)|(الاحد|الاتنين|الاثنين|التلاتاء|التلات|الثلاثاء|الاربعاء|الاربع|الخميس|الجمعه|السبت)(?= (?:(?:اللي|الي) )?(?:فات|فاتت|الماضي|الماضيه|السابق)(?: |$))|(?:و|ب)?(الخميس|الجمعه|السبت|الثلاثاء|الاربعاء)(?= |$))/g;
 const currentCycle = (today: string) => ({ startDate: getPharmacyCycleRange(today).start, endDate: today });
 
 export function when(s: string, today: string): { period?: Period; against?: Period; error?: string } {
@@ -157,6 +160,16 @@ export function when(s: string, today: string): { period?: Period; against?: Per
     return { period: months[0], against: months[1] };
   }
   if (/اول امبارح|اول مبارح|قبل امس/.test(s)) return { period: day(shift(today, -2)) };
+  const spokenDays = [...s.matchAll(weekdayWords)];
+  if (spokenDays.length) {
+    // «كل جمعة» أو يومين في نفس السؤال محتاجين تواريخ صريحة، مش تخمين.
+    if (spokenDays.length > 1 || /(?:^| )كل يوم /.test(s)) return { error: unclear };
+    const index = weekdayNames.findIndex(names => names.includes(spokenDays[0][1] || spokenDays[0][2] || spokenDays[0][3]));
+    const back = (new Date(today).getUTCDay() - index + 7) % 7;
+    const spoken = shift(today, -(back || (/فات|الماضي|السابق/.test(s) ? 7 : 0)));
+    const open = /(?:^| )من .*(?:لحد|حتي|لغايه|الي )/.test(s);
+    return { period: { startDate: spoken, endDate: !open ? spoken : yesterday.test(s) ? shift(today, -1) : today } };
+  }
   if (todayWord.test(s) && yesterday.test(s)) return /من .*بارح/.test(s) ? { period: { startDate: shift(today, -1), endDate: today } } : { period: day(today), against: day(shift(today, -1)) };
   if (/(?:اخر |خلال |من |في )(?:يومين|اسبوعين)(?: |$)/.test(s)) {
     const endDate = /مكتمل|كامل|امبارح/.test(s) ? shift(today, -1) : today;

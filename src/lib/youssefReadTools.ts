@@ -112,6 +112,19 @@ function explainMetrics(q: Question, a: Indicators, b?: Indicators): Explanation
   };
 }
 
+// يوم خلص لكن آخر رفع لفواتيره كان في نفس اليوم. من غير التنبيه الرقم بيبان كأن المبيعات وقعت.
+async function incompleteUpload(end: string, branch: string | null): Promise<string[]> {
+  try {
+    const { salesUploadState } = await import('./youssefWorkspaceStore');
+    const late = (await salesUploadState(end)).filter(x => !x.complete && (!branch || x.branch === branch));
+    return late.length ? ['⚠️ فواتير يوم ' + end + ' غالبًا ناقصة في ' + late.map(x => x.branch).join(' و')
+      + '. ' + (late.every(x => !x.uploaded_at) ? 'مفيش فواتير مرفوعة لليوم ده.' : 'آخر رفع كان في نفس اليوم.')
+      + ' ارفع باقي اليوم قبل ما تحكم على الرقم.'] : [];
+  } catch {
+    return ['ماقدرتش أتأكد إن فواتير يوم ' + end + ' مرفوعة كاملة.'];
+  }
+}
+
 function comparison(a: Indicators, b: Indicators, buyers: boolean, across: boolean) {
   const first = across ? 'شكري' : 'الفترة المطلوبة';
   const second = across ? 'الشامي' : 'فترة المقارنة';
@@ -286,6 +299,7 @@ async function readReport(q: Question, code: string, explain: (details: Explanat
       }
     }
     if (period.endDate === cairoToday()) lines.push('اليوم لسه ما خلصش. الأرقام حسب الفواتير المرفوعة لحد دلوقتي.');
+    else lines.push(...await incompleteUpload(period.endDate, branch));
     return lines.join('\n');
   }
 
