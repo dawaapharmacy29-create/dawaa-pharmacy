@@ -15,6 +15,7 @@ import {
   type Question,
 } from './youssefConversation';
 import { getPharmacyCycleRange } from './pharmacy-cycle';
+import { asksForItems, parseItem, type ItemRequest } from './youssefItems';
 
 export const sections = {
   target: ['التارجت', 'view_sales_reports', '/reports'],
@@ -53,7 +54,8 @@ export type Step = { input: string } & (
   | { kind: 'clarify' | 'chat' | 'arrival'; message: string }
   | { kind: 'section'; key: Section; choice: Choice }
   | { kind: 'stockItem' | 'design'; choice: Choice }
-  | { kind: 'payroll' | 'advice' | 'fallback' }
+  | { kind: 'item'; item: ItemRequest }
+  | { kind: 'payroll' | 'advice' | 'fallback' | 'items' }
 );
 
 const nextDate = (s: string, days: number) =>
@@ -82,7 +84,7 @@ const sectionPatterns: [Section, RegExp][] = [
   ['ratings', /نجم الشهر|تقييم الموظفين|التقييم الشهري/],
   ['requests', /طلبات العملاء|الاصناف الناقصه|نواقص العملاء/],
   ['followup', /متابعات العملاء|خدمه العملاء/],
-  ['orders', /طلبيه|طلبيات|تحويل(?:ات)? بين|معرضه للنقص|هتخلص/],
+  ['orders', /^(?:ايه )?(?:ال)?نواقص(?: (?:فرع )?(?:الشامي|شكري|الفرعين))?$|طلبيه|طلبيات|تحويل(?:ات)? بين|معرضه للنقص|هتخلص/],
   ['over', /اوفر ?ستوك|مخزون زائد|زياده المخزون/],
   ['audits', /جرد|عجز المخزون/],
   ['medicines', /اللسته|حوافز الاصناف/],
@@ -126,6 +128,22 @@ function choose(input: string, history: Question[], preferred: Branch, lastCode?
   const s = tidy(input),
     last = history[0];
   const clarify = (message: string): Step => ({ kind: 'clarify', input, message });
+  // أسئلة كانت بترجع تقرير تاني. الأفضل نقول مش متاح بدل رقم مش هو المطلوب.
+  if (/كاش ?باك/.test(s) && !artWords.test(s))
+    return clarify('الكاش باك لسه مش متوصل بيوسف. ده مختلف عن مبيعات أو مشتريات الكاش، فمش هديك رقم مكانه.');
+  if (
+    /(?:اكتر|اعلي|اقل|احسن|افضل|توب)(?: \d+)? (?:ال)?(?:صنف|اصناف|منتج|منتجات|ادويه|دواء)/.test(s) &&
+    /بيع|بيتباع|اتباع|مبيعات|باع/.test(s)
+  )
+    return clarify('ترتيب الأصناف بالبيع لسه مش متوصل بيوسف هنا. أقدر أطلع إجمالي المبيعات أو الأصناف الراكدة.');
+  if (/^(?:(?:عايز|عاوز) )?(?:كافئ|كافي)(?: |$)/.test(s) || /^(?:اصرف|سجل|اضف|ضيف|ادي|اعمل) .*مكافا/.test(s))
+    return clarify('تسجيل المكافآت من يوسف لسه مش متاح، وماسجلتش حاجة. سجلها من صفحة الخصومات والمكافآت.');
+  if (/مين .*(?:ماجاش|ما جاش|مجاش|غايب|غاب)/.test(s))
+    return choose('الغياب ' + s.replace(/مين|ماجاش|ما جاش|مجاش|غايب|غاب/g, ' '), history, preferred, lastCode);
+  if (/(?:اهم|اول) حاجه (?:اعملها|محتاجه|مطلوبه)/.test(s))
+    return { input, kind: 'report', q: { topic: 'review', branch: null, period: null, comparison: null } };
+  if (/(?:اصناف|ادويه|حاجات).*(?:هتنتهي|هينتهي|قربت تنتهي|تنتهي قريب)/.test(s))
+    return choose('الاكسبير ' + (mentionedBranch(s) || ''), history, preferred, lastCode);
   const picked = mentionedBranch(s);
   if (/الفرع التاني/.test(s) && !last?.branch && picked === undefined)
     return clarify('تقصد شكري ولا الشامي؟');
@@ -336,6 +354,10 @@ export function planAssistant(
   preferred: Branch = null,
   lastCode?: string
 ): Step[] {
+  // القرار أو المهمة بتتاخد كلها زي ما اتقالت، من غير تقسيم ولا تنفيذ لأي حاجة جواها.
+  const item = parseItem(input);
+  if (item) return [{ input, kind: 'item', item }];
+  if (asksForItems(input)) return [{ input, kind: 'items' }];
   const s = tidy(input);
   const split = input
     .split(
