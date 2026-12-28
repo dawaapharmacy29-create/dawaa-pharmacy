@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
-  Activity,
-  ArrowLeft,
+    ArrowLeft,
   AudioLines,
   BarChart3,
   CalendarDays,
@@ -19,6 +18,7 @@ import {
   Users,
   WalletCards,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
 import { useAuth } from '@/hooks/useAuth';
 import { useStaffDirectory } from '@/hooks/useStaffDirectory';
@@ -66,7 +66,7 @@ type QuickLink = {
   detail: string;
   href: string;
   permission?: string;
-  icon: typeof Activity;
+  icon: LucideIcon;
 };
 
 const QUICK_LINKS: QuickLink[] = [
@@ -132,7 +132,6 @@ function greeting() {
 }
 
 export default function YoussefWorkspace() {
-  const navigate = useNavigate();
   const { user, checkPermission } = useAuth();
   const { data: staff = [], isLoading: staffLoading, isError: staffError } = useStaffDirectory();
   const [draft, setDraft] = useState('');
@@ -146,6 +145,7 @@ export default function YoussefWorkspace() {
     },
   ]);
   const recognitionRef = useRef<RecognitionLike | null>(null);
+  const voiceBaseDraft = useRef('');
   const nextId = useRef(2);
 
   useEffect(() => () => recognitionRef.current?.stop(), []);
@@ -229,14 +229,14 @@ export default function YoussefWorkspace() {
       const recognition = new SpeechRecognition();
       recognition.lang = 'ar-EG';
       recognition.interimResults = true;
+      voiceBaseDraft.current = draft;
       recognition.continuous = false;
       recognition.onresult = (event) => {
         const transcript = Array.from({ length: event.results.length }, (_, index) => event.results[index])
-          .filter((result) => result.isFinal || result === event.results[event.results.length - 1])
           .map((result) => result[0]?.transcript || '')
           .join(' ')
           .trim();
-        if (transcript) setDraft((current) => (current ? current + ' ' + transcript : transcript));
+        if (transcript) setDraft(voiceBaseDraft.current ? voiceBaseDraft.current + ' ' + transcript : transcript);
       };
       recognition.onerror = () => {
         setVoiceMessage('ماقدرتش أسمع التسجيل. اسمح للمتصفح باستخدام المايك وجرب تاني.');
@@ -287,7 +287,7 @@ export default function YoussefWorkspace() {
               icon={<Headphones size={20} />}
             />
           </div>
-          <div className="flex-1 space-y-3 overflow-y-auto bg-[var(--dawaa-theme-soft)]/30 p-4 sm:p-6" aria-live="polite">
+          <div className="flex-1 space-y-3 overflow-y-auto bg-[var(--dawaa-theme-soft)] p-4 sm:p-6" aria-live="polite">
             {lines.map((line) => (
               <div key={line.id} className={line.role === 'owner' ? 'flex justify-start' : 'flex justify-end'}>
                 <div className={line.role === 'owner'
