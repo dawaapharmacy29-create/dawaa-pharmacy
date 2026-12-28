@@ -53,6 +53,39 @@ export async function purchaseRequests(day: string, branch: string) {
   return data as { rows: RequestRow[]; unparsed: { branch: string; request_day: string }[] };
 }
 
+export type ProcurementDailyReturnStatus='open'|'sent'|'replacement_received'|'credit_received'|'cash_received'|'rejected'|'closed';
+export type ProcurementDailyReturnIssue='wrong_item'|'quantity_mismatch';
+export type ProcurementDailyReturnSource='supplier'|'warehouse';
+export type ProcurementDailyReturnEvent={id:string;from_status:ProcurementDailyReturnStatus|null;to_status:ProcurementDailyReturnStatus;document_reference:string|null;note:string;created_at:string};
+export type ProcurementDailyReturn={id:string;branch:string;source_kind:ProcurementDailyReturnSource;source_name:string;document_reference:string;occurred_on:string;issue_kind:ProcurementDailyReturnIssue;expected_code:string|null;expected_name:string;expected_quantity:number;received_code:string|null;received_name:string;received_quantity:number;unit_cost:number;status:ProcurementDailyReturnStatus;note:string;status_note:string;resolution_reference:string|null;estimated_value:number;difference_quantity:number;created_at:string;events:ProcurementDailyReturnEvent[]};
+export type ProcurementDailyReturnsData={complete:true;total:number;rows:ProcurementDailyReturn[];summary:{open_count:number;active_count:number;active_value:number;awaiting_resolution:number}};
+export type ProcurementExpiryRow={branch:string;store:string;store_kind:'main'|'doctor'|'expiry';code:string;name:string;unit:string|null;expiry:string|null;expiry_end:string|null;supplier:string|null;qty:number;known_cost:number;unpriced_qty:number;source_rows:number;expiry_status:'overdue'|'month'|'future'|'unknown';destination:string;expiry_store_qty:number};
+export type ProcurementExpirySummary={branch:string;overdue_lines:number;overdue_cost:number;month_lines:number;month_cost:number;store_lines:number;store_cost:number;store_overdue_cost:number;store_month_cost:number;unknown_lines:number;unpriced_lines:number;upcoming_lines:number;upcoming_cost:number;store_upcoming_lines:number;store_upcoming_cost:number};
+export type ProcurementExpiryReturn={id:string;return_number:string;branch:string;supplier_name:string|null;invoice_number:string|null;return_reason:string|null;status:string;total_returned_value:number|null;returned_at:string|null;created_at:string;items:unknown};
+export type ProcurementExpiryCandidate={branch:string;store:string;serial:string;invoice_day:string;supplier_name:string|null;supplier_invoice_no:string|null;line_no:number;code:string;name:string;expiry:string|null;return_qty:number;buy_price:number|null;line_value:number|null};
+export type ProcurementExpiryData={complete:true;day:string;month:string;today:string;horizon_end:string;stale:boolean;summary:ProcurementExpirySummary[];rows:ProcurementExpiryRow[];returns:ProcurementExpiryReturn[];unclassified_invoice_returns:ProcurementExpiryCandidate[];recovery_verified:false};
+
+export async function loadProcurementExpiryControl(day:string,branch:string):Promise<ProcurementExpiryData>{
+ const {data,error}=await supabase.rpc('dawaa_inventory_expiry_control_v1',{p_expected_day:day,p_branch:branch||null});
+ if(error||!data||data.complete!==true||data.day!==day||!Array.isArray(data.rows)||!Array.isArray(data.summary)||!Array.isArray(data.returns)||!Array.isArray(data.unclassified_invoice_returns)||typeof data.horizon_end!=='string') throw new Error(error?.message||'ملف الرصيد بالتشغيلات غير متاح أو غير مطابق؛ ارفع أحدث ملف.');
+ return data as ProcurementExpiryData;
+}
+export async function listProcurementDailyReturns(branch:string,status:string,search:string,limit:number,offset:number):Promise<ProcurementDailyReturnsData>{
+ const {data,error}=await supabase.rpc('list_procurement_daily_returns_v1',{p_branch:branch||null,p_status:status,p_search:searchText(search),p_limit:limit,p_offset:offset});
+ if(error||data?.complete!==true||!Array.isArray(data.rows)||!Number.isInteger(data.total)||!data.summary) throw new Error(error?.message||'تعذر تحميل سجل مرتجعات التوريد اليومية.');
+ return data as ProcurementDailyReturnsData;
+}
+export async function recordProcurementDailyReturn(input:{branch:string;source_kind:ProcurementDailyReturnSource;source_name:string;document_reference:string;occurred_on:string;issue_kind:ProcurementDailyReturnIssue;expected_code:string|null;expected_name:string;expected_quantity:number;received_code:string|null;received_name:string;received_quantity:number;unit_cost:number;note:string}){
+ const {data,error}=await supabase.rpc('record_procurement_daily_return_v1',{p_branch:input.branch,p_source_kind:input.source_kind,p_source_name:input.source_name,p_document_reference:input.document_reference,p_day:input.occurred_on,p_issue_kind:input.issue_kind,p_expected_code:input.expected_code,p_expected_name:input.expected_name,p_expected_quantity:input.expected_quantity,p_received_code:input.received_code,p_received_name:input.received_name,p_received_quantity:input.received_quantity,p_unit_cost:input.unit_cost,p_note:input.note});
+ if(error||data?.saved!==true) throw new Error(error?.message||'لم يؤكد النظام حفظ مرتجع التوريد اليومي.');
+ return data as {saved:true;id:string};
+}
+export async function updateProcurementDailyReturn(id:string,status:ProcurementDailyReturnStatus,reference:string,note:string){
+ const {data,error}=await supabase.rpc('update_procurement_daily_return_v1',{p_id:id,p_status:status,p_reference:reference||null,p_note:note});
+ if(error||data?.saved!==true) throw new Error(error?.message||'لم يؤكد النظام حفظ إجراء المرتجع.');
+ return data as {saved:true};
+}
+
 export type ProcurementStockoutLine = {
   invoice_id: string;
   invoice_number: string | null;

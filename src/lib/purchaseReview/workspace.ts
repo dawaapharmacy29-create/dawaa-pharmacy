@@ -1,17 +1,19 @@
 import type { monthSummary } from './ledger';
 
-// The target follows the calendar in Cairo, independently of payroll and supplier cycles.
-export const PURCHASE_TARGET = 1_500_000;
+// Monthly purchasing bonus ceilings: lower included spend earns the larger bonus.
+export const PURCHASE_BONUS_TIERS = [
+  { maxSpend: 1_400_000, amount: 2_000 },
+  { maxSpend: 1_500_000, amount: 1_000 },
+] as const;
 
-export function progress(net: number, target = PURCHASE_TARGET) {
-  if (!Number.isFinite(net) || !Number.isFinite(target) || target <= 0)
-    throw new Error('قيمة المشتريات أو الهدف غير متاحة');
-  const diff = Math.round((net - target) * 100) / 100;
+export function purchaseBonus(net: number) {
+  if (!Number.isFinite(net) || net < 0)
+    throw new Error('إجمالي المشتريات غير متاح');
+  const tier = PURCHASE_BONUS_TIERS.find(({ maxSpend }) => net <= maxSpend);
   return {
-    target,
-    percent: net * 100 / target,
-    remaining: Math.max(0, -diff),
-    above: Math.max(0, diff),
+    amount: tier?.amount ?? 0,
+    maxSpend: tier?.maxSpend ?? null,
+    exceededBy: tier ? 0 : Math.round((net - PURCHASE_BONUS_TIERS[1].maxSpend) * 100) / 100,
   };
 }
 
