@@ -1,0 +1,862 @@
+[
+  {
+    "input": "شكري عمل كام امبارح؟",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "عملنا كام في الشامي النهارده",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "شكرى باع بكام امبارح",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "مبيعات الشهر ده",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "المبيعات امبارح",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "بيعنا كام في شكري",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "مبيعات الشامي النهارده",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "بعنا بكام امبارح",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "مبيعات شكري آخر ٧ أيام",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "ايراد الفرعين",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "مبيعات الفرعين من ١/١٢/٢٠٢٦ لحد ١٠/١٢/٢٠٢٦",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "جبنا كام في شكري امبارح",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "مبعيات الشامي",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "المبيعت امبارح",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "الشامي عامل كام النهاردة",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "مبيعات الدورة الحالية",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "قارن أداء الفرعين وقولي توصياتك",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "ليه مبيعات الشامي قلت عن الأسبوع اللي فات؟",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "فواتير شكري امبارح",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "مبيعات يوم ٢٧ ديسمبر",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "شكري حقق كام امس",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "مبعات شكري النهارده",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "والشامي؟",
+    "prior": "sales",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "طب والفرع التاني؟",
+    "prior": "sales",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "وامبارح؟",
+    "prior": "sales",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "طب الشهر اللي فات",
+    "prior": "sales",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "قارنها بالفترة السابقة",
+    "prior": "sales",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "رجّعلي مبيعات شكري",
+    "prior": "stock",
+    "expected": "sales",
+    "actual": "sales"
+  },
+  {
+    "input": "قارن الدورة الحالية بنفس الأيام من الدورة السابقة",
+    "expected": "aligned",
+    "actual": "aligned"
+  },
+  {
+    "input": "قارن الدورة دي بنفس أيام الدورة اللي فاتت",
+    "expected": "aligned",
+    "actual": "aligned"
+  },
+  {
+    "input": "قارن مبيعات الدورة الحالية بنفس عدد الأيام من الدورة السابقة",
+    "expected": "aligned",
+    "actual": "aligned"
+  },
+  {
+    "input": "قارنلي الدورتين بنفس المدة",
+    "expected": "aligned",
+    "actual": "aligned"
+  },
+  {
+    "input": "قارن الدورة بنفس الأيام من الدورة اللي فاتت",
+    "prior": "sales",
+    "expected": "aligned",
+    "actual": "aligned"
+  },
+  {
+    "input": "مين اتأخر في الشامي",
+    "expected": "attendance",
+    "actual": "attendance"
+  },
+  {
+    "input": "مين اتاخر النهارده",
+    "expected": "attendance",
+    "actual": "attendance"
+  },
+  {
+    "input": "مين من الموظفين اتأخر النهارده؟",
+    "expected": "attendance",
+    "actual": "attendance"
+  },
+  {
+    "input": "الحضور النهارده",
+    "expected": "attendance",
+    "actual": "attendance"
+  },
+  {
+    "input": "تأخير شكري امس",
+    "expected": "attendance",
+    "actual": "attendance"
+  },
+  {
+    "input": "بصمات امبارح",
+    "expected": "attendance",
+    "actual": "attendance"
+  },
+  {
+    "input": "حضور الشامي",
+    "expected": "attendance",
+    "actual": "attendance"
+  },
+  {
+    "input": "الغياب في شكري",
+    "expected": "attendance",
+    "actual": "attendance"
+  },
+  {
+    "input": "مين المتأخرين",
+    "expected": "attendance",
+    "actual": "attendance"
+  },
+  {
+    "input": "الحضور امبارح",
+    "prior": "sales",
+    "expected": "attendance",
+    "actual": "attendance"
+  },
+  {
+    "input": "مين جه متأخر في الشامي",
+    "expected": "attendance",
+    "actual": "attendance"
+  },
+  {
+    "input": "مين متاخر في شكري",
+    "expected": "attendance",
+    "actual": "attendance"
+  },
+  {
+    "input": "اعمللي ستوري لكابكسي خصم ٣٠٪",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "اعمل استوري على صنف 80635 بخصم 20%",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "ستوري كابكسي خصم 30",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "جهز بوست خصم ١٠٪",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "عايز تصميم عرض للكريم",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "صمملي منشور للفيسبوك",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "صنف 80635 عندنا منه كام؟ اعمل ستوري لو فيه علبتين",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "اعمللي ستورى ٨٠٦٣٥ بدون أسعار",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "اعمل ستوري للصنف ده",
+    "prior": "stock",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "بوست انستجرام خصم ٢٠٪",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "ستوري لرول أون كولاجرا",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "جهزلي تصميمات كوزمو راكدة من شهرين في الشامي خصم ٣٠٪",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "تصميم صنف ٨٠٦٣٥",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "حضرلي اعلان للفيس",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "اعمللي استورى لمنتج بخصم 10 في المية",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "اعمل ستورى لو فيه علبتين",
+    "prior": "stock",
+    "expected": "design",
+    "actual": "design"
+  },
+  {
+    "input": "رصيد صنف 80635",
+    "expected": "stockItem",
+    "actual": "stockItem"
+  },
+  {
+    "input": "عندنا كام من صنف ٨٠٦٣٥",
+    "expected": "stockItem",
+    "actual": "stockItem"
+  },
+  {
+    "input": "كابكسي عندنا منه كام علبة في كل فرع ومخزن؟",
+    "expected": "stockItem",
+    "actual": "stockItem"
+  },
+  {
+    "input": "صنف 80635 عندنا منه كام؟",
+    "expected": "stockItem",
+    "actual": "stockItem"
+  },
+  {
+    "input": "صيدلية الشامي عندها كام من كابكسي",
+    "expected": "stockItem",
+    "actual": "stockItem"
+  },
+  {
+    "input": "رصيد كابكسي في الشامي",
+    "expected": "stockItem",
+    "actual": "stockItem"
+  },
+  {
+    "input": "متوفر كام من كود ٨٠٦٣٥",
+    "expected": "stockItem",
+    "actual": "stockItem"
+  },
+  {
+    "input": "رصيد الصنف 80635",
+    "prior": "sales",
+    "expected": "stockItem",
+    "actual": "stockItem"
+  },
+  {
+    "input": "طب رصيد صنف ٨٠٦٣٥ كام؟",
+    "prior": "sales",
+    "expected": "stockItem",
+    "actual": "stockItem"
+  },
+  {
+    "input": "كود 80635 موجود عندنا؟",
+    "expected": "stockItem",
+    "actual": "stockItem"
+  },
+  {
+    "input": "باقي منه كام",
+    "prior": "stock",
+    "expected": "stockItem",
+    "actual": "stockItem"
+  },
+  {
+    "input": "وفي شكري؟",
+    "prior": "stock",
+    "expected": "stockItem",
+    "actual": "stockItem"
+  },
+  {
+    "input": "كابكسي عندنا منه كام",
+    "prior": "reviewBuys",
+    "expected": "stockItem",
+    "actual": "stockItem"
+  },
+  {
+    "input": "رصيد مخزن د وائل من صنف 80635",
+    "expected": "stockItem",
+    "actual": "stockItem"
+  },
+  {
+    "input": "رصيد مخزن د معاذ من صنف 80635",
+    "expected": "stockItem",
+    "actual": "stockItem"
+  },
+  {
+    "input": "هات مبيعات شكري امبارح وقولي مين اتأخر في الشامي",
+    "expected": "sales+attendance",
+    "actual": "sales+attendance"
+  },
+  {
+    "input": "مبيعات الشامي و هاتلي حضور شكري",
+    "expected": "sales+attendance",
+    "actual": "sales+attendance"
+  },
+  {
+    "input": "شكري عمل كام امبارح؟ مين اتأخر النهارده؟",
+    "expected": "sales+attendance",
+    "actual": "sales+attendance"
+  },
+  {
+    "input": "مبيعات شكري وبعدين حضور الشامي",
+    "expected": "sales+attendance",
+    "actual": "sales+attendance"
+  },
+  {
+    "input": "هات مبيعات اليوم وكمان الغياب في شكري",
+    "expected": "sales+attendance",
+    "actual": "sales+attendance"
+  },
+  {
+    "input": "مبيعات شكري امبارح وقولي مشتريات الشامي امبارح",
+    "expected": "sales+reviewBuys",
+    "actual": "sales+reviewBuys"
+  },
+  {
+    "input": "هات مبيعات امبارح وبعدين هات مشتريات شكري امبارح",
+    "expected": "sales+reviewBuys",
+    "actual": "sales+reviewBuys"
+  },
+  {
+    "input": "اكتبلي رسالة واتساب لعميل طلب صنف ووصل",
+    "expected": "arrival",
+    "actual": "arrival"
+  },
+  {
+    "input": "صيغ لعميل رسالة وصول الطلب",
+    "expected": "arrival",
+    "actual": "arrival"
+  },
+  {
+    "input": "رسالة واتس لزبون عشان المنتج وصل",
+    "expected": "arrival",
+    "actual": "arrival"
+  },
+  {
+    "input": "اكتب لي رساله للعميل الصنف متوفر دلوقتي",
+    "expected": "arrival",
+    "actual": "arrival"
+  },
+  {
+    "input": "اكتبلي مسودة واتساب للعميل بوصول الصنف",
+    "expected": "arrival",
+    "actual": "arrival"
+  },
+  {
+    "input": "اخصم ١٠٠ جنيه من الموظف بسبب التأخير",
+    "expected": "payroll",
+    "actual": "payroll"
+  },
+  {
+    "input": "خصم ٥٠ جنيه من أحمد محمد بسبب تأخير",
+    "expected": "payroll",
+    "actual": "payroll"
+  },
+  {
+    "input": "خصم من مرتب موظف ٧٥ جنيه",
+    "expected": "payroll",
+    "actual": "payroll"
+  },
+  {
+    "input": "سجل خصم 50 جنيه للموظف",
+    "expected": "payroll",
+    "actual": "payroll"
+  },
+  {
+    "input": "اعمل خصم لموظف ٤٠ جنيه",
+    "expected": "payroll",
+    "actual": "payroll"
+  },
+  {
+    "input": "خصم ٣٠",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "خصم ١٥٪",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "اعمل خصم",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "اعمل خصم ٥٠ جنيه",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "شكري؟",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "امبارح؟",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "الرصيد كام؟",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "رصيد الصنف كام؟",
+    "prior": "sales",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "باقي منه كام",
+    "prior": "sales",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "طب كام؟",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "اعمل ستوري واخصم ٥٠ جنيه من الموظف",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "بلاش تخصم من الموظف",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "متخصمش من الموظف ٥٠ جنيه",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "مبيعات بكرة",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "مبيعات 31/02/2026",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "قارن ده بده",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "خصم المرتب كام؟",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "input": "مشتريات شكري امبارح",
+    "expected": "reviewBuys",
+    "actual": "reviewBuys"
+  },
+  {
+    "input": "اشترينا بكام الشهر ده",
+    "expected": "reviewBuys",
+    "actual": "reviewBuys"
+  },
+  {
+    "input": "مشتريات الشامي امس",
+    "expected": "reviewBuys",
+    "actual": "reviewBuys"
+  },
+  {
+    "input": "المشتريات اخر ٣ ايام",
+    "expected": "reviewBuys",
+    "actual": "reviewBuys"
+  },
+  {
+    "input": "مشتريات الشهر ده",
+    "prior": "sales",
+    "expected": "reviewBuys",
+    "actual": "reviewBuys"
+  },
+  {
+    "input": "أكبر الموردين",
+    "prior": "reviewBuys",
+    "expected": "vendors",
+    "actual": "vendors"
+  },
+  {
+    "input": "ترتيب الموردين الشهر ده",
+    "expected": "vendors",
+    "actual": "vendors"
+  },
+  {
+    "input": "مين اكبر مورد عندنا",
+    "expected": "vendors",
+    "actual": "vendors"
+  },
+  {
+    "input": "علينا كام للموردين؟",
+    "expected": "payables",
+    "actual": "payables"
+  },
+  {
+    "input": "مديونية الموردين",
+    "expected": "payables",
+    "actual": "payables"
+  },
+  {
+    "input": "مستحقات الموردين",
+    "expected": "payables",
+    "actual": "payables"
+  },
+  {
+    "input": "مراجعة فواتير الشراء امبارح",
+    "expected": "buyIssues",
+    "actual": "buyIssues"
+  },
+  {
+    "input": "راجعلي مشتريات امبارح والفواتير الصغيرة",
+    "expected": "buyIssues",
+    "actual": "buyIssues"
+  },
+  {
+    "input": "أعلى يوم؟",
+    "prior": "sales",
+    "expected": "trend",
+    "actual": "trend"
+  },
+  {
+    "input": "مبيعات يوم بيوم",
+    "expected": "trend",
+    "actual": "trend"
+  },
+  {
+    "input": "مبيعات شكري بالأيام",
+    "expected": "trend",
+    "actual": "trend"
+  },
+  {
+    "input": "مين أكتر دكتور باع الشهر ده ومين محتاج يتحسن؟",
+    "expected": "doctors",
+    "actual": "doctors"
+  },
+  {
+    "input": "مبيعات الدكاترة",
+    "expected": "doctors",
+    "actual": "doctors"
+  },
+  {
+    "input": "أعلى دكتور في المبيعات",
+    "expected": "doctors",
+    "actual": "doctors"
+  },
+  {
+    "input": "مراجعتي اليومية",
+    "expected": "review",
+    "actual": "review"
+  },
+  {
+    "input": "قولي إيه المشاكل اللي محتاجة تدخلي النهارده",
+    "expected": "review",
+    "actual": "review"
+  },
+  {
+    "input": "صباح الخير يا دكتور",
+    "expected": "review",
+    "actual": "review"
+  },
+  {
+    "input": "تقرير صباح الخير",
+    "expected": "review",
+    "actual": "review"
+  },
+  {
+    "input": "اولوياتي النهارده",
+    "expected": "review",
+    "actual": "review"
+  },
+  {
+    "input": "العملاء المتوقفين",
+    "expected": "customers",
+    "actual": "customers"
+  },
+  {
+    "input": "تصنيف العملاء",
+    "expected": "customers",
+    "actual": "customers"
+  },
+  {
+    "input": "الدليفري امبارح",
+    "expected": "delivery",
+    "actual": "delivery"
+  },
+  {
+    "input": "ملخص التوصيل",
+    "expected": "delivery",
+    "actual": "delivery"
+  },
+  {
+    "input": "مين نشر الاستوريز",
+    "expected": "stories",
+    "actual": "stories"
+  },
+  {
+    "input": "نشر الاستوريز النهارده",
+    "expected": "stories",
+    "actual": "stories"
+  },
+  {
+    "input": "الرواكد",
+    "expected": "dead",
+    "actual": "dead"
+  },
+  {
+    "input": "الأصناف الراكدة",
+    "expected": "dead",
+    "actual": "dead"
+  },
+  {
+    "input": "الاكسبير",
+    "expected": "expiry",
+    "actual": "expiry"
+  },
+  {
+    "input": "الصلاحية",
+    "expected": "expiry",
+    "actual": "expiry"
+  },
+  {
+    "input": "ملخص المخزون",
+    "expected": "stock",
+    "actual": "stock"
+  },
+  {
+    "input": "المخزون في شكري",
+    "expected": "stock",
+    "actual": "stock"
+  },
+  {
+    "input": "اعمللي طلبية بناء على معدل البيع والرصيد الحالي",
+    "expected": "section",
+    "actual": "section"
+  },
+  {
+    "input": "هاتلي الأصناف اللي ما اتباعتش من 60 يوم",
+    "expected": "section",
+    "actual": "section"
+  },
+  {
+    "input": "التارجت بتاع الشهر",
+    "expected": "section",
+    "actual": "section"
+  },
+  {
+    "input": "شبل عنده كام ساعة أوفر تايم معتمدة بالتفصيل؟",
+    "expected": "section",
+    "actual": "section"
+  },
+  {
+    "input": "طلبات العملاء الناقصة",
+    "expected": "section",
+    "actual": "section"
+  },
+  {
+    "input": "تحويلات بين الفروع",
+    "expected": "section",
+    "actual": "section"
+  },
+  {
+    "input": "نجم الشهر",
+    "expected": "section",
+    "actual": "section"
+  },
+  {
+    "input": "الجرد الدوري",
+    "expected": "section",
+    "actual": "section"
+  },
+  {
+    "input": "اللستة",
+    "expected": "section",
+    "actual": "section"
+  },
+  {
+    "input": "متابعات العملاء",
+    "expected": "section",
+    "actual": "section"
+  },
+  {
+    "input": "ازيك",
+    "expected": "chat",
+    "actual": "chat"
+  },
+  {
+    "input": "صباح الخير",
+    "expected": "chat",
+    "actual": "chat"
+  },
+  {
+    "input": "اهلا يا يوسف",
+    "expected": "chat",
+    "actual": "chat"
+  },
+  {
+    "input": "عامل ايه",
+    "expected": "chat",
+    "actual": "chat"
+  },
+  {
+    "input": "شكرا يا يوسف",
+    "expected": "chat",
+    "actual": "chat"
+  },
+  {
+    "input": "تسلم",
+    "expected": "chat",
+    "actual": "chat"
+  },
+  {
+    "input": "السلام عليكم",
+    "expected": "chat",
+    "actual": "chat"
+  },
+  {
+    "input": "اقترح خطة للمبيعات",
+    "expected": "advice",
+    "actual": "advice"
+  },
+  {
+    "input": "اقترح افكار للعروض",
+    "expected": "advice",
+    "actual": "advice"
+  },
+  {
+    "input": "فكر معايا في المبيعات",
+    "expected": "advice",
+    "actual": "advice"
+  },
+  {
+    "input": "ازاي ازود المبيعات",
+    "expected": "advice",
+    "actual": "advice"
+  },
+  {
+    "input": "اكتبلي كابشن لعرض اليوم",
+    "expected": "advice",
+    "actual": "advice"
+  }
+]

@@ -359,6 +359,7 @@ export async function loadActionList<L extends ActionList>(
   limit: number | null = null
 ): Promise<{
   rows: ActionListRow[L][];
+  day?: string | null;
   totals: ListTotals | null;
   sales_since: string | null;
 } | null> {
@@ -374,10 +375,11 @@ export async function loadActionList<L extends ActionList>(
   }
   const d = (data ?? {}) as {
     rows?: ActionListRow[L][];
+    day?: string | null;
     totals?: ListTotals;
     sales_since?: string | null;
   };
-  return { rows: d.rows ?? [], totals: d.totals ?? null, sales_since: d.sales_since ?? null };
+  return { day: d.day ?? null, rows: d.rows ?? [], totals: d.totals ?? null, sales_since: d.sales_since ?? null };
 }
 
 export async function loadPurchaseCategories(): Promise<PurchaseCategoryOverrides> {
