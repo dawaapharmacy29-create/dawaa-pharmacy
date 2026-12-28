@@ -38,6 +38,7 @@ const CUSTOMER_CODING_ITEM: NavItem = { path: '/customer-coding', icon: UserPlus
 export const GROUPS: NavGroup[] = [
   { title: 'الرئيسية والإدارة', icon: Crown, items: [
     { path: '/', icon: LayoutDashboard, label: 'لوحة القيادة', permission: 'view_dashboard', excludeRoles: ['customer_service_manager', 'procurement_manager', 'inventory_assistant', 'customer_service', 'delivery', 'cleaning_supervisor'] },
+    { path: '/youssef', icon: Sparkles, label: 'يوسف', allowedRoles: ['general_manager'] },
     { path: DR_WAEL_FINGERPRINTS_PATH, icon: Fingerprint, label: 'بصمات د وائل' },
     { path: DR_WAEL_SHOKRY_REPORTS_PATH, icon: Landmark, label: 'تقارير شكري' },
     { path: '/consolidated-reports', icon: Landmark, label: 'التقارير المجمعة', allowedRoles: ['general_manager', 'admin', 'executive_manager'] },
@@ -223,7 +224,7 @@ export const MANAGEMENT_GROUPS: NavGroup[] = [
   // Owner 2026-11-27: every page of the daily round in one group, in the order of the day: the dashboard and the
   // Owner 2026-12-11: what he follows himself comes first: «بصمات د وائل», the held invoices, his own samples.
   // daily list, the uploads (sales invoices, stock file), the stock and purchases, the customer service team, the doctors.
-  { title: 'يومي', icon: LayoutDashboard, items: managerItems('/', DR_WAEL_FINGERPRINTS_PATH, '/held-invoices', '/weekly-reviews', '/customer-service-tasks', '/invoices', '/inventory-stock', '/stock-liberation', '/purchase-review', '/customer-requests', '/doctor-competition') },
+  { title: 'يومي', icon: LayoutDashboard, items: managerItems('/', '/youssef', DR_WAEL_FINGERPRINTS_PATH, '/held-invoices', '/weekly-reviews', '/customer-service-tasks', '/invoices', '/inventory-stock', '/stock-liberation', '/purchase-review', '/customer-requests', '/doctor-competition') },
   // The monthly evaluation and the branch comparison are the pages the boards are made from. Appeals, shift
   // performance and the pillars index are under "كل الصفحات" (hidden, not deleted).
   { title: 'التقييم والمسابقة', icon: ClipboardCheck, items: managerItems('/evaluation-lab', '/branch-comparison', '/penalty-incentive') },
