@@ -1,6 +1,17 @@
 import { getPharmacyCycleRange } from '@/lib/pharmacy-cycle';
 
 export const subjects = {
+  trend: ['تفصيل المبيعات بالأيام', 'view_sales_reports'],
+  reviewBuys: ['مشتريات الفترة', 'view_purchases'],
+  buyDays: ['تفصيل الشراء بالأيام', 'view_purchases'],
+  vendors: ['ترتيب الموردين', 'view_purchases'],
+  vendor: ['مشتريات مورد', 'view_purchases'],
+  payable: ['رصيد مورد', 'view_purchases'],
+  payables: ['مستحقات الموردين', 'view_purchases'],
+  buyIssues: ['مراجعة فواتير أمس', 'view_purchases'],
+  returns: ['بنود المرتجعات', 'view_procurement_workspace'],
+  item: ['فواتير شراء صنف', 'view_procurement_workspace'],
+  trade: ['المشتريات والمبيعات', 'view_purchases'],
   sales: ['المبيعات', 'view_sales_reports'],
   buyers: ['عملاء اشتروا', 'view_sales_reports'],
   customers: ['تصنيفات العملاء', 'view_customers'],
@@ -120,6 +131,15 @@ function when(s: string, today: string): { period?: Period; against?: Period; er
     const to = /(?:^|\s)من |لحد|حتي|لغايه/.test(s) ? today : dates[0];
     return { period: { startDate: dates[0], endDate: dates[1] || to } };
   }
+  const range = s.match(/(?:^| )من (?:يوم )?(\d{1,2}) (?:لحد|حتي|الي|لغايه|ل) ?(?:يوم )?(\d{1,2})(?= |$)/);
+  if (range) {
+    const names = monthNames.filter(name => s.split(' ').includes(name));
+    if (names.length > 1) return { error: unclear };
+    const prefix = names.length ? (s.match(/\b20\d\d\b/)?.[0] || today.slice(0,4)) + '-' + String(monthNames.indexOf(names[0]) + 1).padStart(2, '0') + '-'
+      : monthStart(today, lastMonth.test(s) ? -1 : 0).slice(0, 8);
+    const period = { startDate: prefix + range[1].padStart(2, '0'), endDate: prefix + range[2].padStart(2, '0') };
+    return validPeriod(period, today) ? { period } : { error: unclear };
+  }
   const datedMonth = s.match(new RegExp('(?:^| )(\\d{1,2}) (' + monthNames.join('|') + ')(?: (20\\d\\d))?(?= |$)'));
   if (datedMonth && !/من (?:يوم )?\d+ .*\d{1,2} /.test(s.replace(/20\d\d/g, ''))) {
     const exact = [datedMonth[3] || today.slice(0, 4), String(monthNames.indexOf(datedMonth[2]) + 1).padStart(2, '0'), datedMonth[1].padStart(2, '0')].join('-');
@@ -138,6 +158,10 @@ function when(s: string, today: string): { period?: Period; against?: Period; er
   }
   if (/اول امبارح|اول مبارح|قبل امس/.test(s)) return { period: day(shift(today, -2)) };
   if (todayWord.test(s) && yesterday.test(s)) return /من .*بارح/.test(s) ? { period: { startDate: shift(today, -1), endDate: today } } : { period: day(today), against: day(shift(today, -1)) };
+  if (/(?:اخر |خلال |من |في )(?:يومين|اسبوعين)(?: |$)/.test(s)) {
+    const endDate = /مكتمل|كامل|امبارح/.test(s) ? shift(today, -1) : today;
+    return { period: { startDate: shift(endDate, /اسبوعين/.test(s) ? -13 : -1), endDate } };
+  }
   const rolling = s.match(/(?:^|\s)(?:اخر |خلال |فاتوا )?(\d{1,3})\s*(?:ايام|يوم|اسابيع|اسبوع)/);
   if (rolling) {
     const n = Number(rolling[1]) * (/اسبوع|اسابيع/.test(rolling[0]) ? 7 : 1);
@@ -149,8 +173,12 @@ function when(s: string, today: string): { period?: Period; against?: Period; er
     return { period: { startDate: prior.start, endDate: prior.end } };
   }
   if (/دوره/.test(s)) return { period: currentCycle(today) };
+  if (lastMonth.test(s) && /من (?:اول |بدايه )?الشهر (?:اللي |الي )?(?:فات|السابق|الماضي)/.test(s)) {
+    return { period: { startDate: monthStart(today, -1), endDate: yesterday.test(s) ? shift(today, -1) : today } };
+  }
   if (thisMonth.test(s)) {
     const period = calendarMonth(monthStart(today), today);
+    if (yesterday.test(s)) period.endDate = shift(today,-1);
     return { period, against: lastMonth.test(s) ? sameMonthBefore(period) : undefined };
   }
   if (lastMonth.test(s)) return { period: calendarMonth(monthStart(today, -1), today) };
@@ -178,6 +206,45 @@ export const forget = /^(?:يا يوسف )?(?:امسح|انسي|صفر|افرغ)
 export const recall = /فاكر ايه|كنت بسال|كنا بنتكلم|اخر (?:اسئله|سوال|حاجه سالت)|ذاكرتك|اعرض الذاكره/;
 export const creative = /اقترح|انصحني|تنصحني|خطه|افكار|فكره|اكتبلي|اكتب لي|صيغ|مسوده|احسن ازاي|ازاي (?:احسن|اطور|ازود|انشط|ارفع|اخلي|اقلل)|اعمل ايه|طورلي|عاوز حل/;
 export const action = /(?:^|\s)(?:سجل|سجلي|سجللي|اضف|ضيف|نفذ|عدل|غير|احذف|امسح|اعتمد|اعمل بصمه|ثبت|ابعت|انشر|ابعث|ارسل|حول|الغي|وقف|افتح|صرف|اقفل|اخصم)|حافز|مكافا|جزاء|راتب|مرتب|اجازه|تقييم|رواتب|مهام|مهمه|ملف موظف/;
+
+const buyerWords = /شراء|مشتريات|اشترينا|بنتعامل مع|جبنا|شاريين|بنشتري|وردنا|المورد|نقدي|اجل|كاش/;
+const soldWords = /مبيعات|بعنا|بيعنا|المبيع|بيع بكام|ايراد|عملنا كام|دخلنا كام|(?:^| )(?:و?ال|و)?بيع(?: |$)|sales/;
+const byDay = /يوم (?:بيوم|يوم|كان|بعنا|اشترينا|باع|شراء|بيع)|ايام|يومي(?:ه| |$)|بالايام|لكل يوم|كل يوم|متوسط اليوم|يوم مبيعات|يوم مشتريات/;
+const ranking = /اعلي|اقل|احسن|افضل|اكثر|اكتر|اسوا|اضعف|اقوي|اكبر|رتب|توزيع|ترتيب|هاتلي يوم/;
+const explicitCompare = /قارن|مقارن|مقابل|الفرق بين|مقارنه|زادت|قلت/;
+export const purchaseTopics: Topic[] = ['reviewBuys', 'vendors', 'buyDays', 'vendor', 'trade'];
+export const calendarReports: Topic[] = ['sales', 'buyers', 'doctors', 'trend', ...purchaseTopics];
+export const lookupTopics: Topic[] = ['vendor', 'payable', 'item'];
+export function referenceCode(input: string) {
+  const match = clean(input).match(/(?:الصنف|صنف|المورد|مورد|كود|رقم)\s*(?:كود|رقم|بكود)?\s*[:#-]?\s*([a-z]*\d[\da-z-]{0,23})(?=\s|$)/);
+  return match?.[1] || '';
+}
+
+function commercial(s: string, last?: Question): Topic | undefined {
+  const buy = buyerWords.test(s) && !/عميل|عملاء|زبون|زباين|زبائن/.test(s);
+  const sell = soldWords.test(s);
+  const recentBuy = last && [...purchaseTopics, 'purchases', 'payables', 'payable', 'returns', 'item'].includes(last.topic);
+  if (last?.topic === 'vendor' && /^(?:(?:طب|طيب) )?و?(?:كام |ال)?(?:نقدي|اجل|كاش|فواتير|عدد الفواتير)(?: كام)?$/.test(s)) return 'vendor';
+  if (/مرتجع|رجعنا للمورد/.test(s) && !sell) return /معتمد|دوره المشتريات/.test(s) ? 'purchases' : 'returns';
+  if (buy && /معلقه|مراجعه فواتير|لسه ما اتراجعتش|مشاكل|اخطاء|خطا|مستنيه مراجعة|مستنيه مراجعه/.test(s)) return 'buyIssues';
+  if (/علينا له كام|علينا ليه كام|له كام عندنا|رصيده كام|حسابه ايه|ندفعله كام|مستحقاته/.test(s) && (last?.topic === 'vendor' || last?.topic === 'payable')) return 'payable';
+  if (/مديوني|رصيد المورد|فلوس المورد|علينا كام|علينا ايه|بندين|مستحقات المورد|ديون المورد|حساب المورد|نسدد|للموردين كام|سداد المورد/.test(s)
+    || /مورد/.test(s) && /متاخر|ندفع|مستحق/.test(s)) return referenceCode(s) ? 'payable' : 'payables';
+  if (/مشتريات|شراء|اشترينا|بنشتري|جبنا/.test(s) && sell || /نسبه الشراء|نسبه المشتريات|نسبه للمبيعات/.test(s)) return 'trade';
+  if (recentBuy && !sell && /كود/.test(s) && !/صنف|مورد/.test(s) && ['vendors', 'vendor'].includes(last.topic)) return 'vendor';
+  if (/صنف|كود/.test(s) && !sell && (buy || recentBuy) && !/مورد|مخزون|رصيد|رواكد|اكسبير/.test(s)) return 'item';
+  if (/مورد/.test(s)) return referenceCode(s) ? 'vendor' : 'vendors';
+  const days = /يوم بيوم|كل يوم|لكل يوم|بالايام|يومي(?:ه| |$)|متوسط اليوم|متوسط يوم|احسن يوم|اقوي يوم|اضعف يوم|اعلي يوم|اقل يوم|اكتر يوم|افضل يوم|اسوا يوم|اليوم الاعلي|اليوم الاقل/.test(s) || byDay.test(s) && ranking.test(s);
+  if (days && !/حضور|بصم|دليفري|دكاتر|طبيب|عميل|عملاء|مراجعتي|ملخص يومي/.test(s)) {
+    if (!sell && (buy || recentBuy)) return 'buyDays';
+    if (sell || !last || last.topic === 'sales' || last.topic === 'trend') return 'trend';
+  }
+  if (/دوره المشتريات|تقرير دوره الشراء/.test(s) && !/اللي فاتت|السابقه|خلصت/.test(s)) return 'purchases';
+  if (buy && !sell && !/عميل|عملاء|مخزون|رواكد|اكسبير|استوري|دكاتر|الصيادله/.test(s)) return 'reviewBuys';
+  if (recentBuy && !sell && /الفواتير|الفاتوره|الاجل|الكاش|الاجمالي|والصافي|والخصومات/.test(s)) return 'reviewBuys';
+  if (sell && !/دكاتر|دكتور|اطباء|طبيب|الصيادله|دليفري|عملاء|عميل/.test(s)) return 'sales';
+  return undefined;
+}
 
 function identify(s: string): Topic | undefined {
   if (/^تقرير$|^ملخص$|طمني علي الصيدليات/.test(s)) return 'review';
@@ -218,8 +285,8 @@ export function uneven(q: Question) {
 }
 
 function aligned(q: Question, today: string): AnswerPlan {
-  if (!q?.period || !['sales', 'buyers'].includes(q.topic)) {
-    return { message: 'اسألني الأول عن المبيعات أو عدد العملاء اللي اشتروا في فترتين.' };
+  if (!q?.period || !['sales', 'buyers', 'reviewBuys', 'vendors', 'vendor'].includes(q.topic)) {
+    return { message: 'اسألني الأول عن المبيعات أو مشتريات أو عدد العملاء اللي اشتروا في فترتين.' };
   }
   if (q.comparison === 'branches') return { message: 'الفرعين متقارنين في نفس الأيام بالفعل · ' + periodLabel(q.period) };
   const from = q.period;
@@ -235,11 +302,11 @@ function aligned(q: Question, today: string): AnswerPlan {
   return { topic: q.topic, branch: q.branch, period: first, comparison: second };
 }
 
-const salesTopics: Topic[] = ['sales', 'buyers', 'doctors'];
+
 export function planQuestion(input: string, history: Question[], preferred?: Branch): AnswerPlan {
   const s = clean(input);
   if (action.test(s) || creative.test(s)) return null;
-  if (/ربح|ارباح|هامش|تكلفه البيع|صافي الربح/.test(s)) return { message: 'صافي المبيعات مختلف عن الربح. أقدر أطلع المبيعات والفواتير، وتكلفة البضاعة المباعة مش متاحة لي هنا.' };
+  if (/ربح|ارباح|هامش|تكلفه البيع|صافي الربح|كسبنا كام|المكسب/.test(s)) return { message: 'صافي المبيعات مختلف عن الربح. أقدر أطلع المبيعات والفواتير، وتكلفة البضاعة المباعة مش متاحة لي هنا.' };
   if (/تسويق|فيسبوك|فيس بوك|سوشيال|مشاهدات|تفاعل الصفحه|ريتش/.test(s) && !/نشر/.test(s)) {
     return { message: 'أقدر أراجع تأكيدات نشر الاستوريز في الإدارة. إحصائيات فيسبوك ومشاهدات واتساب مش متاحة هنا.' };
   }
@@ -250,37 +317,51 @@ export function planQuestion(input: string, history: Question[], preferred?: Bra
     return { topic: 'customers', branch: null, period: null, comparison: null };
   }
   const today = cairoToday();
-  const found = identify(s);
-  if (found === 'purchases' && /مبيعات|بعنا/.test(s)) {
-    return { message: 'المشتريات بتغطي دورة الشراء الحالية، والمبيعات بتقبل فترة محددة. حدّد أنهي تقرير أفتحه الأول.' };
+  const found = commercial(s, last) || identify(s);
+  if (soldWords.test(s) && /صنف|الاصناف|منتج|كود |مرتجع|ربحيه|بالشيفت|شيفت|ورديه/.test(s)) {
+    return { message: 'تقرير المبيعات المتصل فيه إجماليات الفرع واليوم والفواتير والدكاترة. مش متاح منه مبيعات صنف أو شيفت أو تفصيل مرتجعات البيع.' };
   }
+  if (soldWords.test(s) && /نقدي|اجل|كاش|فيزا|طريقه الدفع|خصومات/.test(s)) return { message: 'المتاح من المبيعات هنا صافي البيع وعدد الفواتير ومتوسطها. تفاصيل طرق الدفع والخصومات مش متاحة في الملخص.' };
+  if (found === 'returns' && /صنف|كود|مورد(?!ين)/.test(s)) return { message: 'بنود المرتجعات هنا للشهر والفرع كله. للتفصيل حسب صنف أو مورد افتح متابعة المشتريات.' };
+  if (found === 'vendors' && /(?:^| )(?:ال)?مورد(?: |$)/.test(s) && !/اكبر|اكتر|اعلي|افضل|اهم|مين|كام مورد/.test(s)) {
+    return { message: 'عشان أحدد مورد بعينه، اكتب «مشتريات مورد» وبعدها الكود من «أكبر الموردين».' };
+  }
+  if ((found === 'item' && /صنف|كود/.test(s) || found === 'vendor' && /كود/.test(s)) && !referenceCode(s)) {
+    return { message: found === 'item' ? 'حدّد كود الصنف زي «مشتريات صنف ٧١٢٧٦ الشهر ده».' : 'حدّد كود المورد من «أكبر الموردين».' };
+  }
+  if (found === 'payables' && /مورد(?!ين)/.test(s)) return { message: 'عشان أراجع حساب مورد بعينه، اكتب «حساب المورد» وبعدها الكود من «أكبر الموردين».' };
   const picked = mentionedBranch(s);
   const timing = when(s, today);
   const follow = /^(?:و(?:ال|شكري|شامي|مبيعات|كام|عدد|عملاء|حضور|دكاتر|دليفري|استوري|مشتريات)|(?:طب|طيب) و|نفس |كمل$|ليه|الفرق|ايه السبب|باللي قبل|زادت|قلت|اكتر|اقل|هات كمان|بدل |اعرض تاني|عيد$|تاني$)|الفتره (?:دي|اللي فاتت|السابقه)|الفرع التاني/.test(s);
   const contextual = !found && (follow || picked !== undefined || timing.period || timing.error || compare.test(s));
-  const topic = found || (contextual && last?.topic) || (compare.test(s) && picked === null ? 'sales' : null);
+  let topic = found || (contextual ? last?.topic : null) || (compare.test(s) && picked === null ? 'sales' : null);
+  if (!found && topic === 'purchases' && timing.period) topic = 'reviewBuys';
+  if (!found && explicitCompare.test(s) && topic === 'buyDays') topic = 'reviewBuys';
+  if (!found && explicitCompare.test(s) && topic === 'trend') topic = 'sales';
   if (!topic) {
     if ((picked !== undefined || timing.period) && !last) return { message: 'تقصد مبيعات ولا حضور ولا مشتريات؟ اكتب مثلًا «مبيعات شكري امبارح».' };
     return null;
   }
   if (timing.error) return { message: timing.error };
-  const useLast = last && (contextual || follow || /نفس الفتره|نفس الفرع|نفس المده|نفس اليوم/.test(s));
+  const drill = ['trend', 'buyDays', 'vendors', 'vendor', 'trade', 'payable'].includes(topic) || (topic === 'payables' && last && purchaseTopics.includes(last.topic)) || /^(?:طب |طيب )?(?:وال|و |كام فاتوره|متوسط الفاتوره|نسبه|كام كاش|كام نقدي|كام اجل|كاش|اجل|مين|وايه|والاجل|النقدي|تفاصيل|نفس)/.test(s);
+  const useLast = last && (contextual || follow || drill || /نفس الفتره|نفس الفرع|نفس المده|نفس اليوم/.test(s));
   let branch = picked !== undefined ? picked : useLast ? last.branch : preferred ?? null;
   if (/الفرع التاني/.test(s)) {
     if (!last?.branch) return { message: 'تقصد شكري ولا الشامي؟' };
     branch = last.branch === branches[0] ? branches[1] : branches[0];
   }
-  const sales = salesTopics.includes(topic);
-  const supportsCompare = topic === 'sales' || topic === 'buyers';
-  const compared = compare.test(s);
+  const sales = calendarReports.includes(topic);
+  const supportsCompare = ['sales', 'buyers', 'reviewBuys', 'vendors', 'vendor'].includes(topic);
+  const compared = topic === 'trade' ? false : purchaseTopics.includes(topic) || topic === 'trend'
+    ? explicitCompare.test(s) || /ليه|السبب|فرق/.test(s) : compare.test(s);
   const otherBranch = !found && last?.branch && picked && last.branch !== picked && /قارن|مقارن|مقابل|الفرق/.test(s);
   const split = (otherBranch || picked === null && (compared || /كل فرع|فرع بفرع|انهي فرع|اي فرع/.test(s)))
     && !timing.against && !/السابقه|اللي قبل|الفتره اللي فاتت/.test(s);
   let period: Period | null = null;
   let comparison: Question['comparison'] = null;
   if (sales) {
-    const past = useLast && last.period && salesTopics.includes(last.topic) ? last.period : null;
-    period = timing.period || past || currentCycle(today);
+    const past = useLast && last.period && calendarReports.includes(last.topic) ? last.period : null;
+    period = timing.period || past || (purchaseTopics.includes(topic) ? calendarMonth(monthStart(today), today) : currentCycle(today));
     if (timing.against) comparison = timing.against;
     else if (split) {
       comparison = 'branches';
@@ -299,11 +380,24 @@ export function planQuestion(input: string, history: Question[], preferred?: Bra
     } else if (past && !timing.period && !found && last.comparison && last.comparison !== 'branches') {
       comparison = last.comparison;
     } else if (past && !timing.period && !found && /الفتره (?:اللي فاتت|السابقه)/.test(s)) period = previous(past);
-    if (!supportsCompare && comparison && /قارن|مقارن|مقابل/.test(s)) return { message: 'أقدر أرتّب مبيعات الدكاترة لفترة واحدة. حدّد الفرع والفترة المطلوبة.' };
+    if (!supportsCompare && comparison && (topic !== 'trade' || timing.against) && /قارن|مقارن|مقابل/.test(s)) return { message: 'التفصيل ده متاح لفترة واحدة. حدّد الفترة أو اطلب مقارنة إجماليات المبيعات أو المشتريات.' };
     if (!supportsCompare) comparison = null;
+    if (topic === 'trade' && timing.against) return { message: 'أقدر أقارن المبيعات بالمشتريات لنفس الفترة. اكتب تاريخ البداية والنهاية لفترة واحدة.' };
     if (comparison && comparison !== 'branches' && comparison.startDate === period.startDate && comparison.endDate === period.endDate) {
       return { message: 'الفترتان متطابقتان. اكتب فترتين مختلفتين أو «قارن بالفترة السابقة».' };
     }
+  } else if (topic === 'returns' || topic === 'item') {
+    const month = timing.period || (useLast && (!found || /نفس الفتره|نفس الشهر/.test(s)) && last.period ? last.period : calendarMonth(monthStart(today), today));
+    const full = calendarMonth(monthStart(month.startDate), today);
+    if (month.startDate !== full.startDate || month.endDate !== full.endDate || timing.against || explicitCompare.test(s)) {
+      return { message: 'بنود الأصناف والمرتجعات بتتقرأ لشهر ميلادي واحد. حدّد شهر زي «مرتجعات ديسمبر» أو «مشتريات صنف ٧١٢٧٦ الشهر ده».' };
+    }
+    period = full;
+  } else if (topic === 'buyIssues') {
+    period = day(shift(today, -1));
+    if (timing.period && (timing.period.startDate !== period.startDate || timing.period.endDate !== period.endDate)) return { message: 'مراجعة مشاكل فواتير الشراء متاحة لأمس فقط، من ٩ الصبح إلى ٩ الصبح.' };
+  } else if (topic === 'payables' || topic === 'payable') {
+    if (timing.against || timing.period && (timing.period.startDate !== today || timing.period.endDate !== today)) return { message: 'أرصدة الموردين معروضة حسب آخر تسوية حالية فقط. اسألني «علينا كام للموردين؟».' };
   } else if (topic === 'attendance') {
     period = timing.period || (useLast && last.topic === 'attendance' ? last.period : null) || day(today);
     if (period.startDate !== period.endDate || timing.against) return { message: 'الحضور متاح ليوم واحد. حدّد يوم البصمات المطلوب.' };

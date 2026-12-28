@@ -35,6 +35,17 @@ type Indicators = { netSales: number; invoicesCount: number; avgInvoice: number;
 export type Explanation = Record<Clarification, string>;
 
 const meanings: Record<Question['topic'], [string, string]> = {
+  trend: ['الترتيب بيحسب الأيام المكتملة اللي فيها فواتير فقط. متوسط اليوم مختلف عن متوسط الفاتورة.', 'قارن عدد الفواتير ومتوسط الفاتورة في أقوى وأضعف يوم بعد مراجعة رفع الملفات.'],
+  reviewBuys: ['ده صافي النقدي والآجل حسب فواتير الفترة بعد الاستبعادات. الآجل مش بالضرورة مستحق حاليًا.', 'راجع «أكبر الموردين» ثم «علينا كام للموردين؟» لتحديد الالتزامات.'],
+  buyDays: ['اليوم بيتحدد بتاريخ فاتورة الشراء. أيام بلا فواتير مش محسوبة كصفر في المتوسط.', 'طابق الأيام الأعلى مع الطلبيات ومواعيد التوريد.'],
+  vendors: ['الترتيب بصافي مشتريات كل كود مورد داخل الفترة والفرع، مش برصيد المديونية.', 'اكتب «مشتريات مورد» وبعدها كود من القائمة لتفصيل النقدي والآجل.'],
+  vendor: ['التفصيل مقصور على كود المورد المطلوب والفترة المحددة.', 'راجع النقدي والآجل وآخر تاريخ توريد.'],
+  payable: ['الرصيد مبني على فواتير الآجل والتسويات والمدفوعات للمورد ده حسب آخر تحديث.', 'راجع تاريخ الاستحقاق وآخر دفعة قبل قرار السداد.'],
+  payables: ['المتأخر والمستحق قريبًا جزء من المبالغ اللي علينا. الأرصدة لصالحنا معروضة لوحدها.', 'راجع المدفوعات وربطها بالفواتير قبل اعتماد سداد.'],
+  buyIssues: ['اليوم التشغيلي للمراجعة بيبدأ ٩ صباحًا وينتهي ٩ صباح اليوم التالي. ممكن يختلف عن فواتير اليوم الميلادي.', 'راجع الفواتير المعلقة واللي عليها مشاكل من المراجعة اليومية.'],
+  returns: ['الكميات المرتجعة مسجلة على بنود الشراء. قيمتها بسعر الشراء تقديرية ومش دليل إن المورد سددها.', 'طابق إشعارات الخصم مع المورد قبل اعتبار القيمة مستردة.'],
+  item: ['دي بنود الشراء المطابقة لكود الصنف في أول صفحة من نتائج الشهر، مش جرد ولا تقرير مبيعات.', 'طابق سعر الشراء والكمية والبونص مع الفاتورة.'],
+  trade: ['النسبة بتحسب صافي الشراء مقسوم على صافي المبيعات لنفس الفترة. ده مش هامش الربح.', 'راجع حركة المخزون وشروط دفع الموردين قبل تغيير خطة الشراء.'],
   buyers: ['العميل الفريد بيتحسب مرة واحدة في الفترة حتى لو اشترى أكتر من مرة. مجموع الفرعين ممكن يكون أكبر من الإجمالي لو عميل اشترى في الاتنين.', 'قارن بعدد أيام متساوٍ قبل تقييم نمو عدد المشترين.'],
   sales: ['صافي المبيعات هو قيمة البيع في التقرير. متوسط الفاتورة بيوضح قيمة الفاتورة الواحدة في المتوسط. الربح محتاج بيانات التكلفة كمان.', 'راجع عدد الفواتير ومتوسطها كل واحد لوحده.'],
   customers: ['التصنيف الحالي للفرعين بيخص حالة العملاء. فرق عدد المشترين بين فترتين ما يحددش لوحده مين انقطع أو رجع.', 'ابدأ بمراجعة متابعات العملاء المعرّضين للتوقف في شاشة العملاء.'],
@@ -51,8 +62,9 @@ const meanings: Record<Question['topic'], [string, string]> = {
 
 function simpleExplanation(q: Question, answer: string): Explanation {
   const [meaning, next] = meanings[q.topic];
-  const summary = answer.split('\n').slice(0, 2).join('\n');
-  if (/^(مفيش|مش لاقي)/.test(answer)) {
+  const lines = answer.split('\n');
+  const summary = lines.filter((line, i) => i < 2 || /التغطيه|التغطية|غير متاحة لعدم|اليوم الحالي|النهارده لسه|أيام بلا بيانات|ما تخصمهاش|مش إجمالي|^نسبة الشراء|^أعلى يوم|^أقل يوم|^الفترة المطلوبة|^المدتين|^مقابل |^مقارنة الفرعين|مقدرش أحكم/.test(line)).join('\n');
+  if (/(?:^|\n)(?:مفيش|مش لاقي|مراجعة فواتير المشتريات هنا لآخر)/.test(answer)) {
     return { short: answer, explain: answer + '\nالبيانات دي لا تكفي للحكم على الأداء.', next: 'راجع رفع البيانات والفترة والفرع قبل تكرار الاستعلام.' };
   }
   return { short: summary, explain: summary + '\n' + meaning, next: summary + '\n' + next };
@@ -157,16 +169,20 @@ async function daily(q: Question) {
   ].join('\n');
 }
 
-export async function answerYoussefReadRequest(q: Question) {
+export async function answerYoussefReadRequest(q: Question, code = '') {
   let details: Explanation | undefined;
-  const text = await readReport(q, value => { details = value; });
+  const text = await readReport(q, code, value => { details = value; });
   return { text, details: details || simpleExplanation(q, text) };
 }
 
-async function readReport(q: Question, explain: (details: Explanation) => void): Promise<string> {
+async function readReport(q: Question, code: string, explain: (details: Explanation) => void): Promise<string> {
   const { topic, branch, period, comparison: against } = q;
   const branchLabel = branch || 'الفرعين';
   if (topic === 'review' || topic === 'delivery') return daily(q);
+  if (['trend', 'reviewBuys', 'buyDays', 'vendors', 'vendor', 'payables', 'payable', 'buyIssues', 'returns', 'item', 'trade'].includes(topic)) {
+    const { readCommercial } = await import('./youssefCommercial');
+    return readCommercial(q, code);
+  }
   if (topic === 'sales' || topic === 'customers' || topic === 'buyers' || topic === 'doctors') {
     const includeCustomerCards = topic === 'customers';
     const filter = { ...(period || { startDate: cairoToday(), endDate: cairoToday() }), ...(branch ? { branch } : {}) };
