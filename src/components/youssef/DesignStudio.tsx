@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { drawDesign, offer, validateBatch, type Settings, type Format } from '@/lib/youssefDesign';
+import { drawDesign, offer, offerProblem, validateBatch, type Settings, type Format } from '@/lib/youssefDesign';
 import { branches } from '@/lib/youssefConversation';
 import type { Candidate } from '@/lib/youssefLookup';
 import type { Choice } from '@/lib/youssefIntent';
@@ -45,8 +45,10 @@ export default function DesignStudio({
   const [picked, setPicked] = useState<Record<number, Selected>>({});
   const [s, set] = useState<Settings>({
     format: choice.post ? 'post' : 'story',
-    discount: choice.discount || 0,
-    show: !choice.hidePrice && products.every((p) => p.price > 0),
+    discount: choice.discount ?? 0,
+    cash: choice.cash,
+    durationDays: choice.durationDays,
+    show: !choice.hidePrice && (!!choice.cash || products.every((p) => p.price > 0)),
     theme: 'auto',
     headline: 'اختيارات دواء',
   });
@@ -70,6 +72,7 @@ export default function DesignStudio({
   async function save(ids: number[], zip: boolean) {
     if (!valid || busy || !ids.length || ids.some((i) => !picked[i]?.reviewed)) return;
     const batch = ids.map((i) => products[i]);
+    if (batch.some(p => offerProblem(p, s))) return;
     lock(true);
     note('براجع أحدث رصيد والأسعار…');
     try {
@@ -78,7 +81,7 @@ export default function DesignStudio({
       if (!codes.every((code) => /^\d{2,12}$/.test(code))) throw Error('invalid code');
       const latest = await searchInventoryItems([...new Set(codes)]);
       if (!mounted.current) return;
-      if (!validateBatch(batch, latest, choice.minimum, s.show)) {
+      if (!validateBatch(batch, latest, choice.minimum, s.show || !!s.cash)) {
         note('الرصيد أو بيانات الصنف اتغيّرت أو تعذّر تأكيدها. اطلب ترشيح جديد قبل التحميل.');
         return;
       }
@@ -146,7 +149,12 @@ export default function DesignStudio({
             <option key={t}>{t}</option>
           ))}
         </select>
-        <label>
+        {s.cash ? (
+          <strong>
+            {s.cash.kind === 'amount' ? 'خصم ثابت' : 'سعر العرض'} {s.cash.value} ج.م
+            {s.cash.expected !== undefined && ' بدل ' + s.cash.expected + ' ج.م'}
+          </strong>
+        ) : <label>
           الخصم ٪{' '}
           <input
             className="w-20 rounded-lg border p-1"
@@ -157,7 +165,7 @@ export default function DesignStudio({
             value={Number.isFinite(s.discount) ? s.discount : ''}
             onChange={(e) => edit({ discount: e.target.valueAsNumber })}
           />
-        </label>
+        </label>}
         <label>
           <input
             type="checkbox"
@@ -173,7 +181,8 @@ export default function DesignStudio({
       {!valid && <p role="alert">راجع نسبة الخصم وعدد المنتجات.</p>}
       {products.map((p, i) => {
         const selection = picked[i];
-        const ready = valid && (!s.show || p.price > 0);
+        const problem = offerProblem(p, s);
+        const ready = valid && !problem;
         return (
           <div className="space-y-2 rounded-xl border p-3" key={i}>
             <b dir="auto">
@@ -182,12 +191,12 @@ export default function DesignStudio({
             <p>
               {p.branch} · {p.qty} علبة · {p.day} · الصلاحية {p.expiry || 'تحتاج تأكيد يدوي'}
             </p>
-            {s.show && !(p.price > 0) && <p>السعر غير متاح. اقفل عرض الأسعار.</p>}
+            {problem && <p role="alert">{problem}</p>}
             <input
               aria-label={'صورة ' + p.code + ' ' + p.branch}
               className="block max-w-full text-xs"
               type="file"
-              disabled={!selection && selected.length >= 10}
+              disabled={!ready || (!selection && selected.length >= 10)}
               accept="image/png,image/jpeg,image/webp"
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -262,7 +271,7 @@ export default function DesignStudio({
       <button
         className={btn}
         type="button"
-        disabled={!valid || !selected.length || selected.some((i) => !picked[i].reviewed)}
+        disabled={!valid || !selected.length || selected.some((i) => !picked[i].reviewed || !!offerProblem(products[i], s))}
         onClick={() => save(selected, true)}
       >
         تحميل الصور والكابشن ZIP ({selected.length})

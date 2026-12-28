@@ -184,12 +184,11 @@ export async function answerYoussefReadRequest(q: Question, code = '', input='')
     return {text,table,source:source(),details:simpleExplanation(q,text)};
   }
   if(q.topic==='buyIssues' && /صغير/.test(input)){
-    const {listProcurementSmallInvoices}=await import('./purchaseReview/api');
-    const r=await listProcurementSmallInvoices({from:q.period.startDate,to:q.period.endDate,branch:q.branch,limit:20});
-    if(!r.complete||!r.summary?.all_invoice_count)throw Error('No purchase evidence');
-    const audit=await readReport(q,code,()=>{},()=>{});
-    const text=audit+'\nتقرير الفواتير الصغيرة حسب تاريخ الفاتورة · '+count(r.summary.small_invoice_count)+' بقيمة '+money(r.summary.small_value)+' · عرض أول ٢٠ بند.';
-    const table={headers:['الفرع','رقم','المورد','بنود','الصافي'],rows:r.rows.map(v=>[v.branch,v.serial,v.supplier_name,v.items,v.net]),metric:4};
+    const { smallInvoices } = await import('./youssefSmallInvoices');
+    const result = await smallInvoices(q.period, q.branch);
+    const audit = await readReport(q, code, () => {}, () => {});
+    const text = audit + '\n' + result.text;
+    table = result.table;
     return {text,table,source:source(),details:simpleExplanation(q,text)};
   }
   let details: Explanation | undefined;

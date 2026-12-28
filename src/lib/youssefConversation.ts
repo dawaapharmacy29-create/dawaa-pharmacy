@@ -113,7 +113,7 @@ const todayWord = /النهارد[ها]|اليوم(?: |$)/;
 const compareWith = /مقابل|باللي فات|مقارنه ب|مع |بنفس|بالفتره|بامبارح|بالشهر|بالاسبوع/;
 const currentCycle = (today: string) => ({ startDate: getPharmacyCycleRange(today).start, endDate: today });
 
-function when(s: string, today: string): { period?: Period; against?: Period; error?: string } {
+export function when(s: string, today: string): { period?: Period; against?: Period; error?: string } {
   const dated = [...s.matchAll(/\b(?:(20\d\d)-(\d{1,2})-(\d{1,2})|(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?)\b/g)];
   const dates = dated.map(m => {
     const year = m[1] || (m[6]?.length === 2 ? '20' + m[6] : m[6]) || today.slice(0, 4);
@@ -172,14 +172,23 @@ function when(s: string, today: string): { period?: Period; against?: Period; er
     const prior = getPharmacyCycleRange(shift(currentCycle(today).startDate, -1));
     return { period: { startDate: prior.start, endDate: prior.end } };
   }
-  if (/دوره/.test(s)) return { period: currentCycle(today) };
+  if (/دوره/.test(s)) {
+    const period = currentCycle(today);
+    if (yesterday.test(s) && /لحد|حتي|لغايه|الي /.test(s)) {
+      if (period.startDate === today) return { error: 'الدورة بدأت النهارده. لسه مفيش يوم مكتمل فيها.' };
+      period.endDate = shift(today, -1);
+    }
+    return { period };
+  }
   if (lastMonth.test(s) && /من (?:اول |بدايه )?الشهر (?:اللي |الي )?(?:فات|السابق|الماضي)/.test(s)) {
     return { period: { startDate: monthStart(today, -1), endDate: yesterday.test(s) ? shift(today, -1) : today } };
   }
   if (thisMonth.test(s)) {
     const period = calendarMonth(monthStart(today), today);
     if (yesterday.test(s)) period.endDate = shift(today,-1);
-    return { period, against: lastMonth.test(s) ? sameMonthBefore(period) : undefined };
+    // Only resolve the abbreviated comparison inside a current-month request.
+    const priorMonth = lastMonth.test(s) || /(?:عن |ب)(?:اللي|الي) فات(?: |$)/.test(s);
+    return { period, against: priorMonth ? sameMonthBefore(period) : undefined };
   }
   if (lastMonth.test(s)) return { period: calendarMonth(monthStart(today, -1), today) };
   if (/اخر شهر/.test(s)) return { period: { startDate: shift(today, -29), endDate: today } };

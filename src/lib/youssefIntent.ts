@@ -1,3 +1,4 @@
+import { parsePromotion, type CashOffer } from './youssefAmounts';
 import {
   action,
   branches,
@@ -6,6 +7,9 @@ import {
   creative,
   mentionedBranch,
   planQuestion,
+  when,
+  validPeriod,
+  type Period,
   referenceCode,
   type Branch,
   type Question,
@@ -21,6 +25,7 @@ export const sections = {
   overtime: ['الأوفر تايم المعتمد', 'manage_payroll', '/staff-payroll'],
   tasks: ['القرارات والاعتمادات', 'view_executive_dashboard', '/'],
   requests: ['طلبات العملاء', 'view_customer_requests', '/customer-requests'],
+  small: ['فواتير المشتريات الصغيرة', 'view_procurement_workspace', '/procurement'],
   held: ['الفواتير المعلقة','customer_service_daily_tasks_manage','/held-invoices'],
   followup: ['خدمة العملاء', 'customer_service_daily_tasks_manage', '/customer-service-tasks'],
   audits: ['الجرد', 'view_inventory', '/inventory-counts'],
@@ -32,6 +37,10 @@ export type Choice = {
   branch: Branch;
   term: string;
   discount?: number;
+  cash?: CashOffer;
+  durationDays?: number;
+  purchasePeriod?: Period;
+  valueLimit?: number;
   minimum: number;
   hidePrice: boolean;
   post: boolean;
@@ -67,7 +76,7 @@ const artWords = /ستوري|ستوريات|ستوريز|تصميم|بوست|م�
 const prepare = /اعمل|عمللي|جهز|حضر|صمم|عايز|عاوز|تصميم|خصم|عرض/;
 const moneyAction = /(?:^| )(?:اخصم|خصم|نخصم|خصملي)(?: |$)/;
 const sectionPatterns: [Section, RegExp][] = [
-  ['overtime', /اوفر ?تايم|ساعات اضافي|وقت اضافي/],
+  ['overtime', /اوفر ?تايم|ساعات اضافي|وقت اضافي|ساعات .*الاضافي|الساعات الاضافيه/],
   ['payroll', /راتب|مرتب(?: |$)|رواتب|حوافز الموظف/],
   ['target', /تارجت|المستهدف|تحقيق الهدف/],
   ['ratings', /نجم الشهر|تقييم الموظفين|التقييم الشهري/],
@@ -94,10 +103,14 @@ function tidy(s: string) {
     .trim();
 }
 export function itemTerm(text: string) {
-  const code = referenceCode(text) || text.match(/(?:^| )(\d{4,9})(?= |$)/)?.[1];
+  const subject = text
+    .replace(/(?:ب?خصم|بنسبه|بسعر|سعر العرض|السعر النهائي|لمده|ماتكتبش|ما تكتبش).*$/, '')
+    .replace(/(?:في |ف )?الفرع التاني/g, ' ')
+    .replace(/(?:^| )(?:عليه|عليها|لنفس|نفس|للصنف|الصنف) (?:ده|دا|دي)(?= |$)/g, ' ')
+    .replace(/(?:^| )(?:عليه|عليها|لنفس|نفس|للصنف)(?= |$)/g, ' ');
+  const code = referenceCode(text) || subject.match(/(?:^| )(\d{4,12})(?= |$)/)?.[1];
   if (code) return code;
-  const term = text
-    .replace(/(?:ب?خصم|بنسبه).*$/, '')
+  const term = subject
     .replace(/(?:لو |بشرط |من غير |بدون |قبل وبعد |بكام |بسعر ).*$/, '')
     .replace(/(?:في |ف |من )?(?:كل فرع ومخزن|كل فرع|الفرعين|(?:فرع )?(?:الشامي|شامي|شكري))/g, ' ')
     .replace(
@@ -114,18 +127,24 @@ function choose(input: string, history: Question[], preferred: Branch, lastCode?
     last = history[0];
   const clarify = (message: string): Step => ({ kind: 'clarify', input, message });
   const picked = mentionedBranch(s);
+  if (/الفرع التاني/.test(s) && !last?.branch && picked === undefined)
+    return clarify('تقصد شكري ولا الشامي؟');
+  if (/مخزن/.test(clean(input)) && /لوحده|فقط|بس(?: |$)|منفصل|من غير الفرع/.test(s) && stockWords.test(s))
+    return clarify('بحث الرصيد بيجمع الفرع ومخزن الدكتور. افتح تفاصيل المخازن للرصيد المنفصل أو اطلب إجمالي الفرع بالكود.');
+  if (/ليسته|لسته/.test(s) && /باع|بيع|مبيعات|كام|بكام/.test(s))
+    return clarify('المتاح هنا قواعد حوافز اللستة. راجع تفاصيل المسابقة لمبيعات أصناف كل دكتور في الدورة المطلوبة.');
+
   const follows =
-    !!lastCode &&
     last?.topic === 'stock' &&
-    /منه|منها|الصنف ده|عليه|لنفس|الفرع التاني|لو فيه|^(?:و?في |و)?(?:شكري|الشامي|الفرعين)$/.test(s);
+    /منه|منها|الصنف د[ها]|للصنف د[ها]|عليه|لنفس|الفرع التاني|لو فيه|^(?:و?في |و)?(?:شكري|الشامي|الفرعين)$/.test(s);
   const branch =
     picked !== undefined
       ? picked
-      : follows && last?.branch
-        ? /الفرع التاني/.test(s)
-          ? branches.find((b) => b !== last.branch)!
-          : last.branch
-        : preferred;
+      : /الفرع التاني/.test(s) && last?.branch
+        ? branches.find(b => b !== last.branch)!
+        : follows && last?.branch
+          ? last.branch
+          : preferred;
   if (
     /^(?:اهلا|ازيك|عامل ايه|سلام|صباح الخير|مساء الخير|السلام عليكم|شكرا|متشكر|تسلم)(?: يا يوسف)?$/.test(
       s
@@ -164,7 +183,7 @@ function choose(input: string, history: Question[], preferred: Branch, lastCode?
       'المتاح في التطبيق خطة الاستوريز وحالة نشرها. مفيش سجل مستقل للريلز أقدر أؤكد منه النشر. أقدر أكتبلك مسودة ريل.'};
   }
   const design =
-    artWords.test(s) &&
+    (artWords.test(s) || /عرض (?:ال )?\d+ ايام/.test(s)) &&
     (prepare.test(s) || /^ا?ستوري (?!النهارده|امبارح)/.test(s)) &&
     !/مين نشر|تم نشر|موعد نشر|خطه النشر/.test(s);
   const pay = moneyAction.test(s);
@@ -172,9 +191,6 @@ function choose(input: string, history: Question[], preferred: Branch, lastCode?
     /مرتب|راتب|موظف|جزاء|تاخير|غياب|خصم (?:مبلغ )?\d+(?:[.٫]\d+)? (?:جنيه |ج )?(?:من |للدكتور )/.test(
       s
     );
-  const pct =
-    s.match(/(?:خصم|بنسبه)\s*(\d+(?:[.٫]\d+)?)/)?.[1] ??
-    s.match(/(\d+(?:[.٫]\d+)?)\s*(?:[٪%]|في الميه)/)?.[1];
   if (
     pay &&
     employee &&
@@ -188,14 +204,19 @@ function choose(input: string, history: Question[], preferred: Branch, lastCode?
       /(?:الغاء|امسح|تم خصم|تخصم|مش عا|بلاش)/.test(s))
   )
     return clarify('محتاج طلب خصم صريح باسم الموظف والمبلغ والسبب لمعاينة العملية.');
-  if (pay && employee && !design && !/سعر|عميل|مورد|عرض|منتج|مبيعات/.test(s))
+  if (pay && employee && !design && !/سعر|عميل|مورد|عرض|منتج|مبيعات/.test(s)) {
+    if (/(?:كود|رقم) (?:الموظف )?[#: ]*\d/.test(s))
+      return clarify('دليل الموظفين هنا بيطابق الاسم الكامل. اكتب الاسم والمبلغ بالجنيه من غير الكود عشان أقدر أراجع الهوية.');
     return { input, kind: 'payroll' };
+  }
   if (
     /^(?:اكتبلي|اكتب لي|اقترح|فكر معايا|استشاره|ازاي ازود|ساعدني في)/.test(s) &&
     !design &&
     !action.test(s)
   )
     return { input, kind: 'advice' };
+  if (pay && !design && /عميل|زبون/.test(s))
+    return clarify('مش هغيّر حساب العميل. لو قصدك تصميم عرض، حدّد الصنف والخصم.');
   if (pay && !design && !/فاتوره|عميل|عرض|سعر|مبيعات|منتج|صنف/.test(s))
     return clarify('خصم على عرض ولا خصم موظف؟ وضّح المقصود الأول.');
   if (
@@ -226,43 +247,65 @@ function choose(input: string, history: Question[], preferred: Branch, lastCode?
       },
     };
   }
-  const discount = pct === undefined ? undefined : Number(pct.replace('٫', '.'));
-  const days = /شهرين/.test(s) ? 60 : Number(s.match(/(\d+) (?:يوم|ايام)/)?.[1]) || undefined;
-  const idle = /راكد|رواكد|ما ?اتباعتش/.test(s);
-  const term = itemTerm(s);
+  const promotion = design ? parsePromotion(input) : {};
+  if (promotion.error) return clarify(promotion.error);
+  const duration = design ? s.match(/(?:لمده|عرض (?:ال )?)\s*(\d+) (?:يوم|ايام)/)?.[1] : undefined;
+  const durationDays = duration ? Number(duration) : undefined;
+  if (duration && (!Number.isSafeInteger(durationDays) || durationDays < 1))
+    return clarify('حدّد عدد أيام العرض.');
+  const filterText = design ? s.replace(/(?:لمده|عرض (?:ال )?)\s*\d+ (?:يوم|ايام)/g, '') : s;
+  const idle = /راكد|رواكد|ما ?اتباعتش|مباعتش|لم تبع|مفيش بيع/.test(filterText);
+  const days = /شهرين/.test(filterText) ? 60 : Number(filterText.match(/(\d+) (?:يوم|ايام)/)?.[1]) || undefined;
+  const term = itemTerm(filterText);
+  if (design && idle && (referenceCode(s) || /^\d+$/.test(term)))
+    return clarify('حدّد إما تصميم للصنف بالكود، أو ترشيحات من الرواكد عشان ما نبدّلش الصنف.');
   const choice: Choice = {
     branch,
-    term: follows && (!term || /الفرع التاني/.test(s)) ? lastCode! : term,
-    discount,
+    term: term || (follows && lastCode ? lastCode : ''),
+    discount: promotion.discount,
+    cash: promotion.cash,
+    durationDays,
     minimum: Math.max(
       2,
       Number(s.match(/(?:لو|علي الاقل|رصيدها|فيه) (?:فيه )?(\d+) (?:علب|عبو)/)?.[1]) || 2
     ),
     post: /بوست|فيس|انست|منشور/.test(s),
-    hidePrice: /بدون (?:سعر|اسعار)|من غير (?:سعر|اسعار)/.test(s),
-    days: idle && design ? days || 60 : days,
+    hidePrice: /(?:بدون|من غير|و?ما ?تكتبش|و?ما ?تحطش|شيل|اخفي) (?:ال)?(?:سعر|اسعار)/.test(s),
+    days: idle ? (days || (design ? 60 : undefined)) : undefined,
     cosmetics: /كوزمو|تجميل/.test(s),
     limit: Math.min(20, Number(s.match(/(\d+) (?:اصناف|صنف|تصميمات)/)?.[1]) || 10),
   };
-  if (design) {
-    if (
-      discount !== undefined &&
-      (discount <= 0 || discount >= 100 || /خصم \d+ (?:جنيه|ج )/.test(s))
-    )
-      return clarify('اكتب نسبة خصم من ١ إلى ٩٩٪ أو اطلب تصميم بدون سعر.');
-    return { input, kind: 'design', choice };
+  if (design && !idle && !choice.term && /عليه|عليها|الصنف د[ها]|للصنف د[ها]/.test(s))
+    return clarify('حدّد كود الصنف أو اسمه وحجمه عشان أراجع الرصيد قبل التصميم.');
+  if (design) return { input, kind: 'design', choice };
+
+  // The daily audit is yesterday only. Use the dated procurement reader for other ranges.
+  const small = /فواتير|فاتوره/.test(s) && /صغيره|اقل من 3 (?:اصناف|بنود)/.test(s);
+  if (small && !/مبيعات|فواتير البيع/.test(s)) {
+    if (!/مشتريات|شراء/.test(s)) return clarify('تقصد فواتير الشراء ولا البيع؟ حدّد النوع والفترة.');
+    const today = cairoToday();
+    const timing = when(s, today);
+    if (timing.error || timing.against || !timing.period || !validPeriod(timing.period, today))
+      return clarify('حدّد فترة واحدة لفواتير المشتريات الصغيرة، مثل «الأسبوع ده» أو «امبارح».');
+    const ceiling = s.match(/(?:لحد|حتي|بحد اقصي) (\d{1,9}(?:[.٫]\d{1,2})?) *(?:جنيه|ج)(?= |$)/);
+    if (/(?:اقل من|تحت|اكتر من|اعلي من) \d+ *(?:جنيه|ج)/.test(s) ||
+        (!ceiling && /قيمتها|حد اقصي|سقف|\d+ *(?:جنيه|ج)(?= |$)/.test(s)))
+      return clarify('تقرير المشتريات بيشمل الحد نفسه. اكتب مثلًا «فواتير المشتريات الصغيرة امبارح لحد ٥٠٠ جنيه».');
+    if (/راجع|مراجعه/.test(s) && !ceiling && timing.period.startDate === nextDate(today, -1) &&
+        timing.period.endDate === timing.period.startDate && /صغير/.test(s)) {
+      return { input, kind: 'report', q: { topic: 'buyIssues', branch, period: timing.period, comparison: null } };
+    }
+    return { input, kind: 'section', key: 'small', choice: {
+      ...choice, purchasePeriod: timing.period, valueLimit: ceiling ? Number(ceiling[1].replace('٫', '.')) : undefined,
+    }};
   }
-  if (/راجع|مراجعه/.test(s) && /مشتريات|شراء/.test(s) && /صغيره|مشاكل/.test(s))
-    return {
-      input,
-      kind: 'report',
-      q: {
-        topic: 'buyIssues',
-        branch,
-        period: { startDate: nextDate(cairoToday(), -1), endDate: nextDate(cairoToday(), -1) },
-        comparison: null,
-      },
-    };
+  if (/راجع|مراجعه/.test(s) && /مشتريات|شراء/.test(s) && /مشاكل/.test(s)) {
+    const yesterday = nextDate(cairoToday(), -1);
+    const timing = when(s, cairoToday());
+    if (timing.error || timing.against || timing.period && (timing.period.startDate !== yesterday || timing.period.endDate !== yesterday))
+      return clarify('مراجعة مشاكل فواتير الشراء متاحة لأمس فقط.');
+    return { input, kind: 'report', q: { topic: 'buyIssues', branch, period: { startDate: yesterday, endDate: yesterday }, comparison: null } };
+  }
   const section = sectionPatterns.find(([, pattern]) => pattern.test(s));
   if (section && !/^(?:سجل|اعتمد|اضف|عدل|احذف|اصرف|نفذ|افتح|ابعت|اخصم|حول) /.test(s))
     return { input, kind: 'section', key: section[0], choice };
@@ -296,13 +339,21 @@ export function planAssistant(
   const s = tidy(input);
   const split = input
     .split(
-      /(?:[؟?؛;\n]+|\s+و\s*(?:قول(?:لي|ي)|هات(?:لي)?|بعدين|كمان)\s+|\s+و\s*(?=(?:مين |مبيعات |مشتريات |حضور |رصيد |اعمل|اخصم|جهز|هات )))/
+      /(?:[؟?؛;\n]+|\s+و\s*(?:قول(?:لي|ي)|هات(?:لي)?|بعدين|كمان)\s+|\s+و\s*(?=(?:مين |مبيعات |مشتريات |حضور |رصيد |(?:ال)?تارجت |(?:ا|آ)خر [٠-٩\d]+ (?:ايام|أيام|يوم) مبيعات|اعمل|اخصم|جهز|هات )))/
     )
     .map((x) => x.trim())
     .filter(Boolean);
   const conditional = artWords.test(s) && /لو |بشرط|اذا |في حاله/.test(s) && stockWords.test(s);
   const single = conditional || (artWords.test(s)&&/راكد|رواكد/.test(s)&&!/موظف|راتب|مرتب/.test(s)) || /نسبه|مقابل|قارن|مين محتاج يتحسن|^اكتب|رساله/.test(s);
   const parts = single ? [input] : split;
+  // A pair of explicit branch-and-day clauses must not become one combined comparison.
+  if (!single && parts.length === 1 && !/خصم|مرتب|راتب|تصميم|ستوري|رصيد/.test(s)) {
+    const clauses = s.split(/ و(?=(?:فرع )?(?:الشامي|شكري) (?:عمل|عامل|كام|باع|حقق))/);
+    if (clauses.length === 2 && clauses.every(x => mentionedBranch(x) && /امبارح|النهارده|امس/.test(x)) &&
+        /مبيعات|عملت? كام|باع|حقق كام/.test(clauses[0])) {
+      return clauses.map(part => choose('مبيعات ' + part, [], preferred));
+    }
+  }
   if (
     parts.length > 3 ||
     (parts.length > 1 && parts.some((x) => moneyAction.test(clean(x)) && !artWords.test(clean(x))))

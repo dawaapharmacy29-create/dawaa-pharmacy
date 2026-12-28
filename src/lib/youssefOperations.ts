@@ -131,6 +131,13 @@ async function readOperations(
   const month = cycle.end.slice(0, 7);
   const branch = q.branch;
   const label = scopeLabel(branch);
+  if (key === 'small') {
+    if (!scope.check('view_purchases') || !canAccessAccountRoute('/purchase-review', scope.id))
+      throw Error('Denied');
+    const { smallInvoices } = await import('./youssefSmallInvoices');
+    scope.signal.throwIfAborted();
+    return smallInvoices(q.purchasePeriod, branch, q.valueLimit);
+  }
   if (key === 'idle') return idleReport(q, false);
   if (key === 'orders' || key === 'over') {
     const stock = await import('./inventory/stock');
@@ -304,7 +311,7 @@ async function readOperations(
     const people = namedStaff(input, scope.staff);
     if (people.length !== 1 || !people[0].id || (branch && !inScope(branch, people[0].branch)))
       return { text: 'اكتب الاسم الكامل زي دليل الموظفين وحدد الدورة. مش هخمن هوية الموظف.' };
-    if (/شهر \d|20\d\d|شهر (?:اللي )?فات/.test(s))
+    if (/شهر \d|20\d\d|شهر (?:اللي )?فات|يناير|فبراير|مارس|ابريل|مايو|يونيو|يوليو|اغسطس|سبتمبر|اكتوبر|نوفمبر|ديسمبر/.test(s))
       return { text: 'حدّد الدورة الحالية أو الدورة السابقة في طلب الراتب.' };
     const { getEmployeePayrollStatementV1 } = await import('./payroll/payrollStatementService');
     const record = await getEmployeePayrollStatementV1(people[0].id, month);

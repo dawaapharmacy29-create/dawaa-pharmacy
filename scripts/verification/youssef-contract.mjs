@@ -117,3 +117,79 @@ assert.equal(mem.size, 0);
 console.log(
   'Cairo cutover, 744 cycle boundaries, split requests, lookup, eligibility and scoped memory passed'
 );
+
+// Check arguments and actual computed prices, not just which tool was selected.
+const { parsePayrollAmount } = api('youssefAmounts');
+const { offer: makeOffer, offerProblem } = api('youssefDesign');
+for (const text of [
+  'خصم من الموظف أحمد محمد بسبب تأخير ١٥ دقيقة',
+  'خصم من الموظف أحمد محمد بسبب غياب يوم ٢٧/١٢',
+  'اخصم من الموظف أحمد محمد كود ٢٢٥',
+  'خصم من أحمد محمد ١٥ دقيقة',
+  'خصم ٣٠٪ من الموظف',
+  'خصم ٤٠ جنيه و٥٠ جنيه',
+  'خصم ٥٠٫١٢٣ جنيه',
+  'خصم ٠ جنيه',
+  'خصم ١٠٠٠٠١ جنيه',
+]) assert.equal(parsePayrollAmount(text), null, text);
+assert.equal(parsePayrollAmount('اخصم ٥٠٫٢٥ ج من أحمد محمد بسبب تأخير ١٥ دقيقة'), 50.25);
+const withCode = 'خصم من الموظف أحمد محمد كود ٢٢٥ مبلغ ٥٠ جنيه بسبب تأخير';
+assert.equal(parsePayrollAmount(withCode), 50);
+assert.equal(planAssistant(withCode)[0].kind, 'clarify');
+
+const candidate = { ...result.products[0], price: 200, expiry: null };
+function designPlan(text, previous = [], code) {
+  const plans = planAssistant(text, previous, null, code);
+  assert.equal(plans.length, 1);
+  assert.equal(plans[0].kind, 'design', text);
+  const c = plans[0].choice;
+  return { ...c, show: !c.hidePrice, discount: c.discount ?? 0, headline: 'اختيارات دواء' };
+}
+const fixed = designPlan('اعمل ستوري لصنف 80635 خصم ٣٠ ج');
+const percent = designPlan('اعمل ستوري لصنف 80635 خصم ٣٠٪ لمدة ٣ أيام في الشامي');
+assert.equal(makeOffer(candidate, fixed).price, '170.00 ج.م');
+assert.equal(makeOffer(candidate, percent).price, '140.00 ج.م');
+assert.equal(percent.term, '80635');
+assert.equal(percent.branch, 'فرع الشامي');
+assert.equal(percent.days, undefined);
+assert.equal(percent.durationDays, 3);
+assert.match(makeOffer(candidate, percent).caption, /لمدة 3 أيام/);
+assert.doesNotMatch(makeOffer(candidate, percent).caption, /فرع|الشامي/);
+const final = designPlan('اعمل ستوري لصنف 80635 بسعر 100 جنيه بدل 150');
+assert.ok(offerProblem(candidate, final));
+assert.throws(() => makeOffer(candidate, final));
+assert.equal(makeOffer({ ...candidate, price: 150 }, final).price, '100.00 ج.م');
+assert.throws(() => makeOffer({ ...candidate, price: null }, fixed));
+assert.throws(() => makeOffer({ ...candidate, price: 30 }, fixed));
+assert.equal(planAssistant('اعمل ستوري بخصم ٣٠ جنيه و٢٠٪')[0].kind, 'clarify');
+assert.equal(planAssistant('اعمل ستوري بخصم ٣٠ جنيه و٥٠ جنيه')[0].kind, 'clarify');
+assert.equal(planAssistant('اعمل ستوري بخصم ٣٠٠٪')[0].kind, 'clarify');
+const quiet = designPlan('صمملي ستوري لمنتج كابكسي خصم ٣٠٪ وماتكتبش السعر');
+assert.equal(quiet.show, false);
+assert.doesNotMatch(makeOffer(candidate, quiet).caption, /ج\.م|بدل/);
+const idle = designPlan('صمم ستوري لأصناف كوزمو راكدة من ٦٠ يوم لمدة ٣ أيام في الشامي خصم ٣٠٪');
+assert.equal(idle.days, 60);
+assert.equal(idle.durationDays, 3);
+const priorStock = [{ ...question, branch: 'فرع شكري' }];
+for (const text of ['اعمل ستوري عليه خصم ٣٠٪', 'اعمل ستوري للصنف ده'])
+  assert.equal(designPlan(text, priorStock, '80635').term, '80635');
+const switched = planAssistant('رصيد صنف 12773 في الفرع التاني', priorStock, null, '80635')[0];
+assert.equal(switched.choice.term, '12773');
+assert.equal(switched.choice.branch, 'فرع الشامي');
+assert.equal(planAssistant('رصيد صنف 12773 في مخزن د معاذ لوحده')[0].kind, 'clarify');
+assert.equal(planAssistant('د محمد شبل باع ليسته بكام الدورة اللي فاتت')[0].kind, 'clarify');
+const month = planAssistant('قارن مبيعات شكري الشهر ده باللي فات')[0].q;
+assert.deepEqual(month.comparison, { startDate: '2026-11-01', endDate: '2026-11-28' });
+assert.deepEqual(planAssistant('ايه اللي اختلف الشهر ده عن اللي فات', [month])[0].q.comparison, month.comparison);
+assert.equal(planAssistant('مبيعات شكري من بداية الدورة لحد امبارح')[0].q.period.endDate, '2026-12-27');
+const pair = planAssistant('هات مبيعات الشامي وتارجت شكري');
+assert.equal(pair.length, 2);
+assert.equal(pair[0].q.branch, 'فرع الشامي');
+assert.equal(pair[1].key, 'target');
+assert.equal(pair[1].choice.branch, 'فرع شكري');
+const weekly = planAssistant('راجعلي مشتريات شكري الأسبوع ده والفواتير الصغيرة')[0];
+assert.equal(weekly.key, 'small');
+assert.deepEqual(weekly.choice.purchasePeriod, { startDate: '2026-12-26', endDate: '2026-12-28' });
+assert.equal(planAssistant('فواتير المشتريات الصغيرة امبارح لحد ٥٠٠ جنيه')[0].choice.valueLimit, 500);
+assert.equal(planAssistant('فواتير المشتريات الصغيرة امبارح أقل من ٥٠٠ جنيه')[0].kind, 'clarify');
+console.log('Payroll amounts, product continuity, cash offers, dates and purchase filters passed');

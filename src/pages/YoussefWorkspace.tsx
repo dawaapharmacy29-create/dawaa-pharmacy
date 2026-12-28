@@ -27,6 +27,7 @@ import { canAccessAccountRoute } from '@/lib/core/permissionSystem';
 import { useStaffDirectory } from '@/hooks/useStaffDirectory';
 import { answerYoussefReadRequest, type Explanation } from '@/lib/youssefReadTools';
 import { authorizationCacheScopeKey } from '@/lib/auth/authorizationCacheScope';
+import { parsePayrollAmount } from '@/lib/youssefAmounts';
 import { planAssistant, sections, type Step } from '@/lib/youssefIntent';
 import { namedStaff } from '@/lib/youssefIdentity';
 import { lookupStock, type Outcome } from '@/lib/youssefLookup';
@@ -119,20 +120,6 @@ function normalizeArabic(value: string) {
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-function parsePayrollAmount(text: string) {
-  const ascii = text
-    .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
-    .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
-    .replace(/٬/g, '')
-    .replace(/٫/g, '.')
-    .replace(/,/g, '');
-  const afterDeduction = ascii.split(/خصم/i).slice(1).join('خصم');
-  const match = afterDeduction.match(/(?:مبلغ|قيمه|قيمة)?\s*([0-9]{1,7}(?:\.[0-9]{1,2})?)/i);
-  if (!match) return null;
-  const amount = Number(match[1]);
-  return Number.isFinite(amount) && amount > 0 && amount <= 100000 ? amount : null;
 }
 
 function parsePayrollReason(text: string) {
@@ -650,7 +637,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
         response = {
           id: nextId.current++,
           role: 'youssef',
-          text: 'اكتب الأمر باسم موظف واضح ومبلغ، مثال: خصم ١٥٠ جنيه من أحمد محمد بسبب تأخير. هتظهر معاينة قبل التسجيل.',
+          text: 'اكتب الاسم الكامل ومبلغ واحد بالجنيه قبل السبب، زي «خصم ١٥٠ جنيه من أحمد محمد بسبب تأخير ١٥ دقيقة». هتراجع المعاينة قبل التسجيل.',
           href: '/staff-payroll',
           linkLabel: 'فتح إدارة الرواتب',
         };

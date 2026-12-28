@@ -1,3 +1,4 @@
+import type { CashOffer } from './youssefAmounts';
 import { branches, cairoToday } from './youssefConversation';
 import type { Candidate } from './youssefLookup';
 import type { InvItemSearch } from './inventory/stock';
@@ -6,6 +7,8 @@ export type Format = 'story' | 'post' | 'square';
 export type Settings = {
   format: Format;
   discount: number;
+  cash?: CashOffer;
+  durationDays?: number;
   show: boolean;
   theme: 'auto' | 'navy' | 'mint';
   headline: string;
@@ -34,27 +37,43 @@ export function validateBatch(
     );
   });
 }
+export function offerProblem(p: Candidate, s: Settings): string {
+  if (!Number.isFinite(s.discount) || s.discount < 0 || s.discount >= 100)
+    return 'راجع نسبة الخصم.';
+  if ((s.show || s.cash) && (!Number.isFinite(p.price) || p.price <= 0))
+    return 'محتاج سعر ملف صحيح لتأكيد العرض.';
+  if (s.cash) {
+    if (s.cash.expected !== undefined && s.cash.expected !== p.price)
+      return 'السعر الأصلي في الطلب مختلف عن سعر الملف. راجع السعر قبل التصميم.';
+    if (s.discount || !Number.isFinite(s.cash.value) || s.cash.value <= 0 || s.cash.value >= p.price)
+      return 'قيمة العرض بالجنيه لازم تكون موجبة وأقل من سعر الملف.';
+  } else if (s.show && Math.round(p.price * (100 - s.discount)) < 1) {
+    return 'السعر بعد الخصم أقل من قرش. راجع العرض.';
+  }
+  return '';
+}
+
 export function offer(p: Candidate, s: Settings) {
-  if (
-    !Number.isFinite(s.discount) ||
-    s.discount < 0 ||
-    s.discount >= 100 ||
-    (s.show && !(p.price > 0))
-  )
-    throw Error('Missing offer details');
-  const price = s.show ? (Math.round(p.price * (100 - s.discount)) / 100).toFixed(2) + ' ج.م' : '';
-  const discount = s.discount ? 'خصم ' + s.discount + '٪' : '';
-  const before = s.show && s.discount ? 'بدل ' + p.price.toFixed(2) + ' ج.م' : '';
+  const problem = offerProblem(p, s);
+  if (problem) throw Error(problem);
+  // Convert pounds to piastres before subtracting. Never use a cash value as a rate.
+  const cents = s.cash
+    ? s.cash.kind === 'amount'
+      ? Math.round(p.price * 100) - Math.round(s.cash.value * 100)
+      : Math.round(s.cash.value * 100)
+    : Math.round(p.price * (100 - s.discount));
+  const price = s.show ? (cents / 100).toFixed(2) + ' ج.م' : '';
+  const discount = s.cash
+    ? s.show && s.cash.kind === 'amount' ? 'خصم ' + s.cash.value + ' ج.م' : ''
+    : s.discount ? 'خصم ' + s.discount + '٪' : '';
+  const before = s.show && (s.discount || s.cash) ? 'بدل ' + p.price.toFixed(2) + ' ج.م' : '';
+  const duration = s.durationDays === 1 ? 'لمدة يوم واحد' : s.durationDays === 2 ? 'لمدة يومين'
+    : s.durationDays ? 'لمدة ' + s.durationDays + (s.durationDays <= 10 ? ' أيام' : ' يوم') : '';
   const caption = [
-    s.headline,
-    p.name,
-    discount,
-    [price, before].filter(Boolean).join(' '),
-    'في ' + p.branch + ' من صيدليات دواء. ابعتلنا رسالة عشان نأكدلك التوفر ونجهّز طلبك.',
-  ]
-    .filter(Boolean)
-    .join('\n');
-  return { price, before, discount, caption };
+    s.headline, p.name, discount, [price, before].filter(Boolean).join(' '), duration,
+    'صيدليات دواء • ابعتلنا رسالة عشان نأكدلك التوفر ونجهّز طلبك.',
+  ].filter(Boolean).join('\n');
+  return { price, before, discount, caption, duration };
 }
 export async function localPhoto(file: File) {
   if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 5 * 1024 * 1024)
@@ -73,7 +92,7 @@ export async function dawaaLogo() {
   return im;
 }
 export async function drawDesign(product: Candidate, file: File, s: Settings) {
-  const { price, before, discount } = offer(product, s);
+  const { price, before, discount, duration } = offer(product, s);
   const logo = await dawaaLogo();
   const photo = await localPhoto(file);
   try {
@@ -149,7 +168,7 @@ export async function drawDesign(product: Candidate, file: File, s: Settings) {
       if (before) label(before, end + 174, 41, ink, 382, 292);
     }
     box(75, bottom - 92, 930, 92, 45, dark ? mint : navy);
-    label('ابعتلنا رسالة للطلب  •  ' + product.branch, bottom - 46, 42, dark ? navy : 'white', 830);
+    label([duration, 'ابعتلنا رسالة للطلب'].filter(Boolean).join('  •  '), bottom - 46, 42, dark ? navy : 'white', 830);
     return await new Promise<Blob>((resolve, reject) =>
       c.toBlob((b) => (b ? resolve(b) : reject(Error('No PNG'))), 'image/png')
     );
