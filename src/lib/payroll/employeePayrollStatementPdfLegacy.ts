@@ -147,6 +147,19 @@ function paidHours(data: EmployeePayrollStatementV1) {
   return { paid: num(engine.base_payable_hours), actual: num(engine.actual_worked_hours), rate: num(engine.true_hourly_rate) };
 }
 
+/** The days a late arrival cost more than its own time (20 minutes ×2, 60 without a permission ×4), as the engine counted them. */
+function lateMultiplierHint(data: EmployeePayrollStatementV1) {
+  const source = data.delivery_mode ? obj(obj(data.financial.delivery_breakdown?.preview).attendance_hours) : obj(data.payroll_engine);
+  const days = Array.isArray(source.late_multiplier_days) ? source.late_multiplier_days.map(obj) : [];
+  if (!days.length) return '';
+  const extra = days.reduce((sum, day) => sum + num(day.extra_minutes), 0);
+  const list = days.slice(0, 8).map((day) => {
+    const [, month, date] = String(day.work_date).split('-');
+    return ar(Number(date)) + '/' + ar(Number(month)) + ' (' + ar(num(day.late_minutes)) + ' د ×' + ar(num(day.multiplier)) + ')';
+  });
+  return ' · مضاعفة التأخير شالت ' + hm(extra / 60) + ': ' + list.join('، ') + (days.length > 8 ? ' و' + ar(days.length - 8) + ' أيام تانية' : '');
+}
+
 /**
  * The monthly hour rate written in the employee's file (e.g. 800): one hour every day of the month.
  * The pay for one worked hour is this rate / 26.
@@ -318,13 +331,13 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   const cancelledIds = new Set(entries.map((l) => l.reversal_of).filter(Boolean));
   const cancelledPair = (l: Record<string, unknown>) => entries.some((o) => o !== l && num(o.signed_amount) === -num(l.signed_amount) && (o.reversal_of === l.id || l.reversal_of === o.id)) && !(l.reversal_of && cancelledIds.has(l.id));
   const ledger = entries.filter((l) => l.entry_kind === 'adjustment' && !cancelledPair(l) && l !== recalc?.entry && l !== settled?.entry && !incentive.lines.has(l) && !itemised?.settledRows.has(l));
-  const baseHint = settled
+  const baseHint = (settled
     ? ar(hours.paid, 2) + ' ساعة × (' + money(settled.rate) + ' ÷ ٢٦) · يشمل فرق السعر ' + money(settled.amount)
     : hours.paid && hours.rate
     ? hm(hours.paid) + ' × ' + money(hours.rate) + ' للساعة'
       + (Math.abs(monthlyHourRate(data) / 26 - hours.rate) < 0.01 ? ' (سعر الساعة الشهرية ' + money(monthlyHourRate(data)) + ' ÷ ٢٦)' : '')
       + (actualHours ? ' · بساعات البصمة الفعلية' : '')
-    : '';
+    : '') + lateMultiplierHint(data);
   const details =
     '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-bottom:9px">' +
       box(h2('المستحقات', esc(money(earnings))) +
