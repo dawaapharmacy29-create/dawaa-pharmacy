@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { when, clean } from '../../src/lib/youssefConversation';
 import { planAssistant } from '../../src/lib/youssefIntent';
+import { parsePayrollAmount, parseRewardAmount } from '../../src/lib/youssefAmounts';
+import { rewardedStaff, withStaffName } from '../../src/lib/youssefIdentity';
 import { asksForItems, dueDate, parseItem } from '../../src/lib/youssefItems';
 import { fromSaved, toSaved, threadTitle } from '../../src/lib/youssefWorkspaceStore';
 import { vi } from 'vitest';
@@ -54,8 +56,7 @@ describe('tasks, decisions and reminders', () => {
   it.each([
     'كام كاش باك اتصرف',
     'أكتر صنف بيتباع',
-    'كافئ هاجر 200 جنيه عشان المتابعات',
-    'اصرف مكافأة 200 لهاجر',
+    'مبيعات امبارح وكمان كافئ هاجر 200 جنيه',
   ])('says it is unavailable instead of answering something else: %s', (text) =>
     expect(kind(text)).toBe('clarify')
   );
@@ -92,4 +93,45 @@ describe('saved conversation', () => {
     expect(line.href).toBeUndefined();
     expect(threadTitle([{ id: 1, role: 'owner', text: 'س'.repeat(200) }]).length).toBe(70);
   });
+});
+
+describe('rewards', () => {
+  const staff = ['هاجر', 'هبه محمد', 'د دنيا', 'محمد عمر', 'محمد شماتة', 'لبنى سعيد'].map((name, i) => ({
+    id: 's' + i, staffId: 's' + i, name, active: true, source: 'staff',
+  })) as never[];
+  it.each([
+    ['كافئ هاجر 200 جنيه عشان المتابعات', 200, 'هاجر'],
+    ['اصرف مكافأة 200 جنيه لهاجر', 200, 'هاجر'],
+    ['مكافأة ٣٠٠ جنيه لد دنيا عشان المبيعات', 300, 'د دنيا'],
+    ['ادي محمد عمر مكافأة ب150 جنيه', 150, 'محمد عمر'],
+    ['كافئ لبنى سعيد بمبلغ 100', 100, 'لبنى سعيد'],
+  ])('%s', (text, amount, name) => {
+    expect(planAssistant(text)[0]).toMatchObject({ kind: 'payroll', reward: true });
+    expect(parseRewardAmount(text)).toBe(amount);
+    expect(rewardedStaff(text, staff).map((p) => p.name)).toEqual([name]);
+  });
+  it('never guesses an amount or a person', () => {
+    expect(parseRewardAmount('كافئ هاجر بيوم')).toBeNull();
+    expect(parseRewardAmount('كافئ هاجر 200')).toBeNull(); // زي الخصم: لازم كلمة جنيه
+    expect(parseRewardAmount('كافئ هاجر 10%')).toBeNull();
+    expect(parseRewardAmount('كافئ هاجر 200 جنيه عن شهر 12')).toBeNull();
+    expect(parseRewardAmount('كافئ هاجر عشان باعت ب 5000 جنيه')).toBeNull();
+    expect(rewardedStaff('كافئ محمد 200 جنيه', staff)).toEqual([]);
+  });
+  it('keeps deductions as they were', () => {
+    expect(planAssistant('اخصم 100 جنيه من هاجر بسبب التأخير')[0]).toEqual({ input: 'اخصم 100 جنيه من هاجر بسبب التأخير', kind: 'payroll' });
+    expect(parsePayrollAmount('اخصم 100 جنيه من هاجر بسبب التأخير')).toBe(100);
+    expect(parsePayrollAmount('اخصم 100 من هاجر بسبب التأخير')).toBeNull();
+  });
+});
+describe('who gets the task', () => {
+  const names = ['هاجر', 'هبه محمد', 'د دنيا', 'محمد عمر', 'محمد شماتة', 'محمد عبد الرحمن'];
+  const read = (s: string) => withStaffName(parseItem(s, today), names);
+  it.each([
+    ['كلف محمد عبد الرحمن يراجع فواتير الشراء', 'محمد عبد الرحمن', 'يراجع فواتير الشراء'],
+    ['كلف د دنيا تراجع الرواكد', 'د دنيا', 'تراجع الرواكد'],
+    ['ابعت مهمة لهاجر: راجعي الشيت بكرة', 'هاجر', 'راجعي الشيت'],
+    ['كلف هبه ترفع الملف', 'هبه محمد', 'ترفع الملف'],
+    ['كلف محمد يراجع الجرد', 'محمد', 'يراجع الجرد'],
+  ])('%s', (text, owner_name, title) => expect(read(text)).toMatchObject({ kind: 'task', owner_name, title }));
 });

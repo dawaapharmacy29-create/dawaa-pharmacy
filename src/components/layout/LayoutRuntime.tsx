@@ -11,6 +11,7 @@ import { normalizeRole, singleAccountRoute } from '@/lib/core/permissionSystem';
 import { assistantHomePath } from '@/lib/navigation/assistantHome';
 import { rememberHomePath } from '@/lib/navigation/homePath';
 
+const OwnerTasksBar = lazy(() => import('@/components/youssef/OwnerTasksBar'));
 const ReviewsInsightsHub = lazy(() => import('@/components/reviews/ReviewsInsightsHub'));
 
 const PAGE_TITLES: Record<string, string> = {
@@ -187,6 +188,11 @@ export default function LayoutRuntime({ children }: { children: React.ReactNode 
           </div>
           <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
             <div className="animate-fade-in mx-auto min-h-[calc(100vh-120px)] max-w-[1720px] space-y-4">
+              {user?.id && normalizeRole(user.role) !== 'general_manager' && (
+                <Suspense fallback={null}>
+                  <OwnerTasksBar key={user.id} account={user.id} />
+                </Suspense>
+              )}
               {!singlePage && <YoussefDock key={location.pathname} path={location.pathname} />}
               {!singlePage && <PageSectionsPreview path={location.pathname} />}
               {showTargetEditor ? <FoldedTargetEditor /> : null}

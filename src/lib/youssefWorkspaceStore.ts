@@ -41,10 +41,27 @@ export type ItemDraft = {
 };
 export type WorkItem = ItemDraft & {
   status: ItemStatus;
-  history: { at: string; status?: ItemStatus; title?: string }[];
+  history: {
+    at: string;
+    status?: ItemStatus;
+    title?: string;
+    event?: 'sent' | 'recalled' | 'reply';
+    name?: string;
+    reply?: StaffState;
+    note?: string | null;
+  }[];
   created_at: string;
   updated_at: string;
+  assignee_staff_id: string | null;
+  sent: { name: string; title: string; details: string; due_on: string | null } | null;
+  sent_at: string | null;
+  seen_at: string | null;
+  staff_state: StaffState | null;
+  staff_note: string;
+  staff_at: string | null;
 };
+export type StaffState = 'new' | 'doing' | 'done' | 'blocked';
+export type TaskTarget = { staff_id: string; name: string; last_seen: string | null };
 
 export const newId = () => crypto.randomUUID();
 
@@ -99,6 +116,10 @@ export const saveItem = (d: ItemDraft) =>
   });
 export const setItemStatus = (id: string, status: ItemStatus) =>
   call<void>('youssef_item_status_v1', { p_id: id, p_status: status });
+export const listTaskTargets = () => call<TaskTarget[]>('youssef_task_targets_v1');
+/** من غير موظف = سحب المهمة منه. */
+export const sendItem = (id: string, staffId: string | null) =>
+  call<void>('youssef_item_send_v1', { p_id: id, p_staff_id: staffId });
 export const salesUploadState = (day: string) =>
   call<{ branch: string; uploaded_at: string | null; complete: boolean }[]>(
     'youssef_sales_upload_state_v1',

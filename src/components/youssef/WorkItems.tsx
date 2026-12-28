@@ -3,15 +3,20 @@ import { cairoToday } from '@/lib/youssefConversation';
 import { itemNames } from '@/lib/youssefItems';
 import {
   listItems,
+  listTaskTargets,
   newId,
   saveItem,
+  sendItem,
   setItemStatus,
   type ItemDraft,
   type ItemKind,
   type ItemStatus,
+  type StaffState,
+  type TaskTarget,
   type WorkItem,
 } from '@/lib/youssefWorkspaceStore';
 import { button } from './ReplyTools';
+import { normalizeStaffName } from '@/lib/staff/staffIdentityResolver';
 import { cairoTime } from './SavedChats';
 
 const statuses: Record<ItemStatus, string> = {
@@ -20,6 +25,30 @@ const statuses: Record<ItemStatus, string> = {
   done: 'خلصت',
   cancelled: 'اتلغت',
 };
+const replies: Record<StaffState, string> = {
+  new: 'لسه مفيش رد',
+  doing: 'الشغل فيها بدأ',
+  done: 'الرد: خلصت',
+  blocked: 'محتاجة رد منك',
+};
+const changedAfterSend = (r: WorkItem) =>
+  !!r.sent &&
+  (r.sent.title !== r.title || r.sent.details !== r.details || r.sent.due_on !== r.due_on);
+export const taskMessage = (d: Pick<ItemDraft, 'title' | 'details' | 'due_on'>) =>
+  ['مهمة من الإدارة: ' + d.title, d.details, d.due_on && 'الموعد: ' + d.due_on]
+    .filter(Boolean)
+    .join('\n');
+/** آخر استخدام للتطبيق، عشان المالك يعرف المهمة هتتشاف ولا لأ. */
+export function reachNote(t: TaskTarget, now = Date.now()) {
+  if (!t.last_seen)
+    return 'الحساب ده مفيش عليه أي دخول للتطبيق، فغالبًا المهمة مش هتتشاف. ابعتها على الواتساب كمان.';
+  const late = now - Date.parse(t.last_seen) > 3 * 86400000;
+  return (
+    'آخر دخول للتطبيق ' +
+    cairoTime(t.last_seen) +
+    (late ? '. ممكن المهمة تتأخر لحد ما يفتح، فابعتها على الواتساب كمان.' : '.')
+  );
+}
 export const emptyItem = (over: Partial<ItemDraft> = {}): ItemDraft => ({
   id: newId(),
   kind: 'task',
@@ -38,17 +67,41 @@ export function ItemForm({
   thread,
   saved,
   cancel,
+  sentTo = '',
 }: {
   start: ItemDraft;
+  /** الموظف اللي المهمة عنده دلوقتي. */
+  sentTo?: string;
   names: string[];
   /** بتتقري وقت الحفظ: أول رسالة ممكن تكون لسه بتتسجل وقت فتح المعاينة. */
   thread?: () => string | null;
-  saved: (d: ItemDraft) => void;
+  /** sent = اسم الموظف اللي اتبعتله، وفاضي لو اتحفظت بس. */
+  saved: (d: ItemDraft, sent: string) => void;
   cancel: () => void;
 }) {
   const [d, set] = useState(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [targets, setTargets] = useState<TaskTarget[] | null>(null);
+  const [pick, setPick] = useState<string | null>(null);
+  const [stored, setStored] = useState(false);
+  const isTask = d.kind === 'task';
+  useEffect(() => {
+    if (!isTask || targets) return;
+    let active = true;
+    void listTaskTargets()
+      .then((rows) => active && setTargets(rows))
+      .catch(() => active && setTargets([]));
+    return () => {
+      active = false;
+    };
+  }, [isTask, targets]);
+  // الاختيار المبدئي من الاسم اللي اتقال، لحد ما المالك يختار بنفسه.
+  const named = d.owner_name
+    ? targets?.filter((t) => normalizeStaffName(t.name) === normalizeStaffName(d.owner_name))
+    : [];
+  const chosen = pick ?? (sentTo || (named?.length === 1 ? named[0].staff_id : ''));
+  const target = isTask ? targets?.find((t) => t.staff_id === chosen) : undefined;
   const missing =
     d.title.trim().length < 2
       ? 'اكتب العنوان.'
@@ -65,8 +118,23 @@ export function ItemForm({
         setBusy(true);
         setError('');
         try {
-          await saveItem({ ...d, thread_id: d.thread_id || thread?.() || null });
-          saved(d);
+          const item = {
+            ...d,
+            owner_name: target?.name ?? d.owner_name,
+            thread_id: d.thread_id || thread?.() || null,
+          };
+          await saveItem(item);
+          setStored(true);
+          if (target) {
+            try {
+              await sendItem(d.id, target.staff_id);
+            } catch (x) {
+              throw new Error(
+                'اتحفظت عندك، بس ماوصلتش للموظف. ' + (x instanceof Error ? x.message : '')
+              );
+            }
+          }
+          saved(item, target?.name ?? '');
         } catch (x) {
           setError(x instanceof Error ? x.message : 'ماتحفظش. جرّب تاني.');
           setBusy(false);
@@ -144,8 +212,28 @@ export function ItemForm({
           <option key={n} value={n} />
         ))}
       </datalist>
-      <p className="dawaa-caption text-xs">
-        بتتسجل عندك إنت بس. مابتوصلش رسالة للموظف ومابتعملش خصم أو مكافأة.
+      {isTask && !!targets?.length && (
+        <label className="block text-xs font-bold">
+          توصل لحساب
+          <select className={field} value={chosen} onChange={(e) => setPick(e.target.value)}>
+            <option value="">{sentTo ? 'من غير إرسال التعديل' : 'محدش، تتسجل عندي بس'}</option>
+            {targets.map((t) => (
+              <option key={t.staff_id} value={t.staff_id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <p className="dawaa-caption text-xs leading-5">
+        {target
+          ? 'العنوان والتفاصيل والموعد هيظهروا لـ ' +
+            target.name +
+            ' عند فتح التطبيق. ' +
+            reachNote(target)
+          : isTask && targets === null
+            ? 'بحمّل حسابات الموظفين…'
+            : 'بتتسجل عندك إنت بس، ومابتوصلش للموظف. مابتعملش خصم أو مكافأة.'}
       </p>
       {(error || missing) && (
         <p role="alert" className="text-xs text-red-700">
@@ -158,12 +246,12 @@ export function ItemForm({
           disabled={busy || !!missing}
           className="dawaa-button dawaa-button--primary min-h-10 rounded-xl px-4 text-sm"
         >
-          {busy ? 'بحفظ…' : 'حفظ'}
+          {busy ? 'لحظة…' : target ? 'حفظ وإرسال لـ ' + target.name : 'حفظ'}
         </button>
         <button
           type="button"
           disabled={busy}
-          onClick={cancel}
+          onClick={() => (stored ? saved(d, '') : cancel())}
           className="dawaa-button dawaa-button--secondary min-h-10 rounded-xl px-4 text-sm"
         >
           إلغاء
@@ -171,6 +259,14 @@ export function ItemForm({
       </div>
     </form>
   );
+}
+
+function pastEvent(h: WorkItem['history'][number]) {
+  const note = h.note ? ' «' + h.note + '»' : '';
+  if (h.event === 'sent') return 'اتبعتت لـ ' + h.name;
+  if (h.event === 'recalled') return 'اتسحبت من ' + h.name;
+  if (h.event === 'reply') return h.name + ': ' + replies[h.reply || 'new'] + note;
+  return 'كانت ' + (h.status ? statuses[h.status] : '«' + h.title + '»');
 }
 
 export default function WorkItems({
@@ -185,7 +281,8 @@ export default function WorkItems({
   const [closed, setClosed] = useState(false);
   const [kind, setKind] = useState<ItemKind | ''>('');
   const [rows, setRows] = useState<WorkItem[] | null>(null);
-  const [edit, setEdit] = useState<ItemDraft | null>(null);
+  const [edit, setEdit] = useState<(ItemDraft & { sentTo?: string }) | null>(null);
+  const [copied, setCopied] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const today = cairoToday();
@@ -246,6 +343,7 @@ export default function WorkItems({
           key={edit.id}
           start={edit}
           names={names}
+          sentTo={edit.sentTo}
           cancel={() => setEdit(null)}
           saved={() => {
             setEdit(null);
@@ -289,12 +387,57 @@ export default function WorkItems({
                 .filter(Boolean)
                 .join(' · ')}
             </p>
+            {r.sent && (
+              <div className="mt-2 rounded-xl border p-2 text-xs leading-5">
+                <strong className={r.staff_state === 'blocked' ? 'text-red-700' : ''}>
+                  {r.sent.name} · {replies[r.staff_state || 'new']}
+                </strong>
+                <p className="dawaa-caption">
+                  {'اتبعتت ' + cairoTime(r.sent_at!)}
+                  {r.staff_at
+                    ? ' · آخر رد ' + cairoTime(r.staff_at)
+                    : r.seen_at
+                      ? ' · اتشافت ' + cairoTime(r.seen_at)
+                      : ' · لسه ماتشافتش'}
+                </p>
+                {r.staff_note && (
+                  <p className="whitespace-pre-line break-words">«{r.staff_note}»</p>
+                )}
+                {changedAfterSend(r) && (
+                  <p>اتعدلت بعد الإرسال. الموظف شايف النسخة القديمة لحد ما تبعتها تاني.</p>
+                )}
+                {!closed && (
+                  <div className="mt-1 flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      className="min-h-9 underline"
+                      onClick={() =>
+                        void navigator.clipboard
+                          .writeText(taskMessage(r.sent!))
+                          .then(() => setCopied(r.id))
+                          .catch(() => setError('المتصفح منع النسخ.'))
+                      }
+                    >
+                      {copied === r.id ? 'اتنسخت' : 'انسخها للواتساب'}
+                    </button>
+                    <button
+                      type="button"
+                      className="min-h-9 underline"
+                      disabled={busy}
+                      onClick={() => void run(() => sendItem(r.id, null))}
+                    >
+                      اسحبها من الموظف
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             {r.history.length > 0 && (
               <details className="mt-1 text-xs">
-                <summary className="cursor-pointer">التعديلات السابقة ({r.history.length})</summary>
+                <summary className="cursor-pointer">اللي حصل قبل كده ({r.history.length})</summary>
                 {r.history.map((h, i) => (
                   <p key={i} className="mt-1">
-                    {cairoTime(h.at)} · كانت {h.status ? statuses[h.status] : '«' + h.title + '»'}
+                    {cairoTime(h.at)} · {pastEvent(h)}
                   </p>
                 ))}
               </details>
@@ -343,6 +486,7 @@ export default function WorkItems({
                         branch: r.branch,
                         due_on: r.due_on,
                         thread_id: r.thread_id,
+                        sentTo: r.assignee_staff_id || '',
                       })
                     }
                   >
