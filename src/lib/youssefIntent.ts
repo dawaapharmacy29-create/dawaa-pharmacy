@@ -21,7 +21,8 @@ export const sections = {
   overtime: ['الأوفر تايم المعتمد', 'manage_payroll', '/staff-payroll'],
   tasks: ['القرارات والاعتمادات', 'view_executive_dashboard', '/'],
   requests: ['طلبات العملاء', 'view_customer_requests', '/customer-requests'],
-  followup: ['خدمة العملاء', 'view_executive_dashboard', '/'],
+  held: ['الفواتير المعلقة','customer_service_daily_tasks_manage','/held-invoices'],
+  followup: ['خدمة العملاء', 'customer_service_daily_tasks_manage', '/customer-service-tasks'],
   audits: ['الجرد', 'view_inventory', '/inventory-counts'],
   medicines: ['أصناف اللستة', 'view_incentive_medicines', '/incentive-medicines'],
   ratings: ['التقييم الشهري', 'view_team', '/staff-monthly-evaluation'],
@@ -76,6 +77,7 @@ const sectionPatterns: [Section, RegExp][] = [
   ['over', /اوفر ?ستوك|مخزون زائد|زياده المخزون/],
   ['audits', /جرد|عجز المخزون/],
   ['medicines', /اللسته|حوافز الاصناف/],
+  ['held', /(?:فواتير|فاتوره) (?:البيع )?(?:ال)?معلق/],
   ['tasks', /الاعتمادات|القرارات|المهام/],
   ['idle', /ما ?اتباعتش|مباعتش|لم تبع|مفيش بيع|(?:راكد|رواكد).*?(?:يوم|شهر)/],
 ];
@@ -294,7 +296,7 @@ export function planAssistant(
     .map((x) => x.trim())
     .filter(Boolean);
   const conditional = artWords.test(s) && /لو |بشرط|اذا |في حاله/.test(s) && stockWords.test(s);
-  const single = conditional || /نسبه|مقابل|قارن|مين محتاج يتحسن|^اكتب|رساله/.test(s);
+  const single = conditional || (artWords.test(s)&&/راكد|رواكد/.test(s)&&!/موظف|راتب|مرتب/.test(s)) || /نسبه|مقابل|قارن|مين محتاج يتحسن|^اكتب|رساله/.test(s);
   const parts = single ? [input] : split;
   if (
     parts.length > 3 ||

@@ -228,6 +228,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
   function canRead(q: Question) {
     const permission = subjects[q.topic][1];
     if (!checkPermission(permission)) return false;
+    if(q.topic==='buyIssues'&&!canUse('view_procurement_workspace','/procurement'))return false;
     if (['sales','buyers'].includes(q.topic)&&!canAccessAccountRoute('/reports',user?.id)) return false;
     if (q.topic==='attendance'&&!canAccessAccountRoute('/attendance-report',user?.id)) return false;
     if (q.topic==='stock'&&!canAccessAccountRoute('/inventory-stock',user?.id)) return false;
@@ -489,7 +490,9 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
             if(!canUse('view_purchases','/inventory-stock')||step.kind==='design'&&!canUse('manage_operations','/campaign-stories')) answer.text='مش متاح لحسابك استخدام الأداة دي.';
             else {
               const choice={...step.choice,hidePrice:step.choice.hidePrice||!!context.options?.hidePrice&&!/قبل وبعد|بالسعر/.test(step.input)};
-              const result=await lookupStock(choice,step.kind==='design');
+              const result=step.kind==='design'&&choice.days
+                ?await (await import('@/lib/youssefOperations')).idleReport(choice,true)
+                :await lookupStock(choice,step.kind==='design');
               if(controller.signal.aborted)return;
               Object.assign(answer,result);
               lastReport.current=null;
@@ -501,7 +504,11 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
             else {
               answer.href=path;
               answer.linkLabel='فتح '+label;
-              answer.text='راجع '+label+' من الشاشة الرسمية.';
+              const {operations}=await import('@/lib/youssefOperations');
+              const result=await operations(step.key,step.choice,step.input,{id:user.id,role:user.role,branch:user.branch,staff,signal:controller.signal,check:checkPermission});
+              if(controller.signal.aborted)return;
+              Object.assign(answer,result);
+              lastReport.current=null;
             }
           } else answer.text='محتاج توضيح للجزء ده. ابعته لوحده من فضلك.';
         }catch{answer.text='تعذّر التحقق من البيانات. جرّب تاني من التقرير الأصلي.'}
