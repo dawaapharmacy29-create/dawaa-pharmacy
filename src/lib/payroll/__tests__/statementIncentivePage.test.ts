@@ -84,6 +84,20 @@ describe('incentive page', () => {
     expect(buildStatementPages(statement(false, 0), null, null)[0]).not.toContain('إجازة ملغية');
   });
 
+  it('leaves out a settlement that was cancelled', () => {
+    const data = statement(false, 0);
+    const row = (over: object) => ({ entry_kind: 'adjustment', category: 'salary', metadata: {}, ...over });
+    (data.financial.manual_ledger as unknown as { entries: object[] }).entries = [
+      row({ id: 'a', signed_amount: 70, reason: 'تسوية ملغية' }),
+      row({ id: 'b', signed_amount: -70, reason: 'إلغاء التسوية', reversal_of: 'a' }),
+      row({ id: 'c', signed_amount: 20, reason: 'تسوية قائمة' }),
+    ];
+    const page = buildStatementPages(data, null, null)[0];
+    expect(page).not.toContain('تسوية ملغية');
+    expect(page).not.toContain('إلغاء التسوية');
+    expect(page).toContain('تسوية قائمة');
+  });
+
   it('reads the items an approved evaluation saved', () => {
     const scheme = {
       total: 800,
