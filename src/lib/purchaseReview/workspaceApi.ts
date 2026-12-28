@@ -126,11 +126,11 @@ export type ProcurementCountItem = {
   reviewed_at: string | null;
 };
 
-export async function procurementCountItems(sessionId: string) {
+export async function procurementCountItems(sessionId: string, page: number) {
   const { data, error } = await supabase.rpc('procurement_count_items_v1', {
-    p_session_id: sessionId, p_offset: 0, p_limit: 200,
+    p_session_id: sessionId, p_offset: page * 100, p_limit: 100,
   });
-  if (error || !Array.isArray(data?.rows) || !Number.isInteger(data?.count) || data.count > 200)
-    throw new Error('تعذر تحميل أصناف جلسة الجرد كاملة. أعد المحاولة أو افتح الجلسة من صفحة الجرد.');
+  if (error || !Array.isArray(data?.rows) || !Number.isInteger(data?.count))
+    throw new Error('تعذر تحميل صفحة أصناف جلسة الجرد. أعد المحاولة.');
   return data as { rows: ProcurementCountItem[]; count: number };
 }
