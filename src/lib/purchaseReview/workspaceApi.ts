@@ -71,7 +71,6 @@ export type ProcurementStockoutLine = {
   shortage_current_qty: number | null;
   shortage_min_qty: number | null;
   shortage_requested_qty: number | null;
-  shortage_notes: string | null;
 };
 
 export async function procurementStockoutLines(from: string, to: string, branch: string, page: number) {
@@ -120,7 +119,6 @@ export type ProcurementCountItem = {
   difference: number | null;
   reason: string | null;
   action: string | null;
-  notes: string | null;
   expiry_date: string | null;
   reviewed_qty: number | null;
   review_result: string | null;
