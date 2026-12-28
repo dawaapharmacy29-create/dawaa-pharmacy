@@ -47,10 +47,12 @@ begin
       and not coalesce(t.excluded, false)
   ), small as materialized (
     select * from included where items < 3
+  ), filtered as materialized (
+    select * from small where p_value_limit is null or net <= p_value_limit
   )
   select jsonb_build_object(
     'complete', true,
-    'total', (select count(*) from small),
+    'total', (select count(*) from filtered),
     'summary', jsonb_build_object(
       'all_invoice_count', (select count(*) from included),
       'all_value', coalesce((select sum(net) from included), 0),
@@ -69,7 +71,7 @@ begin
         'supplier_invoice_no', i.supplier_invoice_no, 'items', i.items, 'net', i.net
       ) order by i.invoice_at desc, i.store, i.serial)
       from (
-        select * from small order by invoice_at desc, store, serial
+        select * from filtered order by invoice_at desc, store, serial
         limit p_limit offset p_offset
       ) i
     ), '[]'::jsonb)
