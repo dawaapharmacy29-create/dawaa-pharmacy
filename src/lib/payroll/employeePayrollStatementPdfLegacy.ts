@@ -360,11 +360,50 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   return pageShell(data, 'كشف المرتب · المرتب والحضور', hero + details + stats + calendar + bottom, pageNo, status);
 }
 
+// A cycle-approved work report replaces sales/rankings for purchasing and customer-service staff only.
+export function workReportPage(data: EmployeePayrollStatementV1, report: Record<string, unknown>, status: string, pageNo: string) {
+  const n = (key: string, digits = 0) => ar(report[key], digits);
+  const cell = (label: string, value: string) =>
+    '<div style="padding:7px 10px;border:1px solid '+ C.line +';border-radius:9px"><div style="font-size:9px;color:'+ C.muted +'">'+esc(label)+'</div><b style="font-size:16px;color:'+ C.tealDark +'">'+esc(value)+'</b></div>';
+  const grid = (items: string[]) => '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px">'+items.join('')+'</div>';
+  const note = (text: string) => '<div style="font-size:9px;line-height:1.6;color:'+C.muted+';margin-top:5px">'+esc(text)+'</div>';
+  const tasks = Array.isArray(report.tasks) ? report.tasks.filter((t): t is Record<string, unknown> => !!t && typeof t === 'object') : [];
+  const rows = tasks.map(t => [esc(t.title), ar(t.done), ar(t.assigned), num(t.assigned) > 0 ? ar(num(t.done) / num(t.assigned) * 100, 1)+'٪' : '—']);
+  const e = data.financial.earnings;
+  const amount = num(e.performance_incentive_included_in_automated_total);
+  const summary = box(h2('الحافز المعتمد وأسباب التقييم') + grid([
+    cell('الحافز المعتمد', money(amount)), cell('الحد الأقصى للحافز', money(report.incentive_max)),
+    cell('نسبة الحافز', n('incentive_pct',1)+'٪')
+  ])+'<div style="font-size:11px;line-height:1.8;margin-top:8px">'+esc(report.reason)+'</div>');
+  const attendance = box(h2('الالتزام خلال الدورة') + grid([
+    cell('الحضور', n('attendance_days')+' يوم'), cell('التأخير', n('late_minutes')+' دقيقة'),
+    cell('انصراف مبكر', n('early_minutes')+' دقيقة'), cell('غياب مسجل', n('absence_days')+' يوم'),
+    cell('أيام نشاط خدمة العملاء', n('activity_days')+' يوم'), cell('جودة العينات', n('quality_pct',1)+'٪')
+  ])+note('جودة العمل مبنية على '+n('quality_samples')+' عينة تمت مراجعتها.'));
+  const purchases = box(h2('مراجعة المشتريات والتحويلات') + grid([
+    cell('فواتير بحالة مراجعة مسجلة', n('purchase_checked')), cell('سليمة', n('purchase_ok')),
+    cell('تم تصحيحها', n('purchase_fixed')), cell('مشكلات قائمة في المراجعة', n('purchase_problem')),
+    cell('مراجع تحويلات مختلفة', n('transfer_refs')), cell('بلاغات أخطاء', n('reported_cases'))
+  ])+note('حالة البلاغات: '+n('pending_cases')+' معلقة، '+n('dismissed_cases')+' مستبعدة، '+n('deducted_cases')+' صدر بها خصم. البلاغ ليس خطأً على الموظف المراجع. لا يوجد مستهدف مشتريات فردي موثق لحساب نسبة الإنجاز.'));
+  const service = box(h2('خدمة العملاء: الإنجاز والنتائج') + grid([
+    cell('تحقيق المهام', n('task_achievement_pct',1)+'٪'), cell('المستهدف', n('task_target_pct')+'٪'),
+    cell('عملاء مختلفون بنشاط مسجل', n('customers'))
+  ])+ '<div style="margin-top:6px">'+bar(num(report.task_achievement_pct))+'</div>'+
+    note(n('task_done')+' من '+n('task_cap')+' مهمة بعد مراعاة الحد اليومي وأيام الحضور من ٥ ديسمبر؛ '+String(report.task_coverage || '')+'.') +
+    table(rows, ['نوع المهمة','مكتملة / محاولة','مسندة','نسبة خام'], ['48%','19%','17%','16%'])+
+    note('القوائم الخام للدورة قد تتجاوز السقف اليومي، وتشمل محاولات التواصل وليست نتائج ناجحة بالضرورة.'));
+  return pageShell(data, 'كشف المرتب · المشتريات وخدمة العملاء', [summary,attendance,purchases,service].join('<div style="height:6px"></div>'), pageNo, status);
+}
+
 // ---------- page 2: the month's performance and the incentives ----------
 function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval, scorecard: Scorecard | null, extra: string, status: string, pageNo: string, rulesBook = '') {
   const f = data.financial;
   const e = f.earnings;
   const approval = evaluation?.approved ? evaluation.approval : null;
+  const report = approval?.details?.work_report;
+  if (!data.delivery_mode && report && typeof report === 'object' && !Array.isArray(report) && (report as Record<string, unknown>).focus === 'purchases_customer_service') {
+    return workReportPage(data, report as Record<string, unknown>, status, pageNo);
+  }
   const listItems = evaluation?.list_items || [];
   const kpi = data.kpi;
   const looks = data.attendance.days.map((d) => statementDayLook(d));
