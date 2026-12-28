@@ -62,6 +62,24 @@ export function currentBalance(vaults: Pick<AccountantVault, 'balance'>[]) {
   return vaults.reduce((sum, v) => sum + Number(v.balance), 0);
 }
 
+export const movementRowId = (id: string) => 'treasury-entry-' + id;
+
+// Reverse only this entry's signed effect on its posted running balance.
+// The previous visible row can be filtered out or belong to a different vault.
+export function balanceBeforeMovement(
+  entry: Pick<AccountantTransaction, 'direction' | 'amount' | 'running_balance'>
+) {
+  const { amount, running_balance: after, direction } = entry;
+  if (!Number.isFinite(amount) || !Number.isFinite(after) ||
+      (direction !== 'in' && direction !== 'out')) return null;
+  const change = Math.round(amount * 100);
+  const balance = Math.round(after * 100);
+  const before = balance + (direction === 'in' ? -change : change);
+  if (![balance, change, before].every(Number.isSafeInteger) ||
+      change / 100 !== amount || balance / 100 !== after) return null;
+  return before / 100;
+}
+
 export const money = (value: number | null | undefined) =>
   value == null || !Number.isFinite(Number(value))
     ? 'غير متاح'

@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test tests/treasury-summary.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { currentBalance, filtersForView, money, summarizeMovements } from '../src/lib/treasurySummary.ts';
+import { balanceBeforeMovement, currentBalance, filtersForView, money, summarizeMovements } from '../src/lib/treasurySummary.ts';
 
 const base = {
   date: '2026-12-26', vault_code: 'a', direction: 'in', amount: 125.25,
@@ -55,4 +55,22 @@ test('all-time balances include negatives but never stand in for period cash flo
   assert.equal(currentBalance([]), null);
   assert.equal(currentBalance([{balance: 70}, {balance: null}]), null);
   assert.equal(money(null), 'غير متاح');
+});
+
+test('prior balance reverses only the posted movement, independent of filters, vault or order', () => {
+  const before = (direction, amount, running_balance) =>
+    balanceBeforeMovement({ direction, amount, running_balance });
+  assert.equal(before('out', 4500, -936225), -931725);
+  assert.equal(before('out', 0.29, -0.14), 0.15);
+  assert.equal(before('in', 0.29, 0.28), -0.01);
+  assert.equal(before('in', 36, 36), 0);
+  assert.equal(before('in', 0, -38.75), -38.75);
+});
+
+test('missing, unsafe or sub-piastre inputs cannot manufacture a prior balance', () => {
+  for (const value of [null, undefined, NaN, Infinity, 0.001, Number.MAX_SAFE_INTEGER]) {
+    assert.equal(balanceBeforeMovement({direction:'out', amount:value, running_balance:70}), null);
+    assert.equal(balanceBeforeMovement({direction:'in', amount:1, running_balance:value}), null);
+  }
+  assert.equal(balanceBeforeMovement({direction:'unknown', amount:4, running_balance:7}), null);
 });
