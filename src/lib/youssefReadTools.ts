@@ -2,15 +2,9 @@ import { loadSalesAnalyticsSummary } from '@/lib/salesAnalyticsSummaryService';
 import { loadLiberation, libTotals } from '@/lib/inventory/liberation';
 import { loadCampaignAdminState } from '@/lib/campaignStories';
 import { getAttendanceDashboardDailySummary } from '@/lib/attendance/attendanceOperationsService';
-import { formatCycleDate, getCurrentCycle } from '@/lib/pharmacy-cycle';
 import { supabase } from '@/lib/supabase';
-
-export type YoussefReadIntent = {
-  kind: 'sales' | 'customers' | 'doctors' | 'purchases' | 'stock' | 'stories' | 'attendance';
-  permission: string;
-};
-
-type DateRange = { startDate: string; endDate: string; label: string };
+import { normalizeBranchName } from '@/lib/branch';
+import { branches as operatingBranches, cairoToday, periodLabel, type Question } from './youssefConversation';
 
 type PurchaseRow = {
   branch?: string | null;
@@ -21,184 +15,146 @@ type PurchaseRow = {
   avg_invoice_value?: number | string | null;
 };
 
-function normalizeArabic(value: string) {
-  return value.toLocaleLowerCase('ar-EG').replace(/[ًٌٍَُِّْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي');
-}
-
-function asciiDigits(value: string) {
-  return value
-    .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
-    .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
-}
-
-function number(value: unknown) {
-  const parsed = Number(value ?? 0);
-  return Number.isFinite(parsed) ? parsed : 0;
+function count(value: unknown) {
+  if (value == null || value === '' || !Number.isFinite(Number(value))) return 'غير متاح';
+  return Number(value).toLocaleString('ar-EG', { maximumFractionDigits: 2 });
 }
 
 function money(value: unknown) {
-  return `${Math.round(number(value)).toLocaleString('ar-EG')} ج.م`;
+  const amount = count(value);
+  return amount === 'غير متاح' ? amount : amount + ' ج.م';
 }
 
-function count(value: unknown) {
-  return number(value).toLocaleString('ar-EG');
+function change(now: number, prior: number) {
+  if (prior <= 0) return 'لا يوجد أساس موجب لحساب النسبة';
+  return count((now - prior) * 100 / prior) + '٪';
 }
 
-function cairoToday() {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Africa/Cairo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
+type Indicators = { netSales: number; invoicesCount: number; avgInvoice: number; uniqueCustomers: number };
+
+function comparison(a: Indicators, b: Indicators, buyers: boolean, across: boolean) {
+  const first = across ? 'شكري' : 'الفترة المطلوبة';
+  const second = across ? 'الشامي' : 'فترة المقارنة';
+  const delta = buyers ? a.uniqueCustomers - b.uniqueCustomers : a.netSales - b.netSales;
+  const amount = buyers ? count(Math.abs(delta)) + ' عميل' : money(Math.abs(delta));
+  const direction = delta === 0 ? 'القيمتان متساويتان' : first + (delta > 0 ? ' أعلى من ' : ' أقل من ') + second + ' بـ ' + amount;
+  const notice = buyers
+    ? 'العملاء الفريدون بيتحسبوا لكل نطاق لوحده. نفس العميل ممكن يكون اشترى في الاتنين.'
+    : 'عدد الفواتير ' + change(a.invoicesCount, b.invoicesCount) + '، ومتوسط الفاتورة ' + change(a.avgInvoice, b.avgInvoice) + '.';
+  const advice = a.invoicesCount < b.invoicesCount && a.avgInvoice >= b.avgInvoice
+    ? 'ابدأ بمراجعة عدد الطلبات اللي اكتملت ومتابعات العملاء، لأن عدد الفواتير أقل رغم إن المتوسط مش أقل.'
+    : a.avgInvoice < b.avgInvoice && a.invoicesCount >= b.invoicesCount
+      ? 'راجع توفر الأصناف المطلوبة ومزيج المبيعات. متوسط الفاتورة أقل رغم إن عدد الفواتير مش أقل.'
+      : a.avgInvoice < b.avgInvoice && a.invoicesCount < b.invoicesCount
+        ? 'راجع الطلبات غير المكتملة ونواقص المخزون، لأن عدد الفواتير ومتوسطها أقل.'
+        : 'راجع توزيع الفواتير على الشيفتات قبل ما تعمّم النتيجة.';
+  return [
+    direction + ' · التغير ' + (buyers ? change(a.uniqueCustomers, b.uniqueCustomers) : change(a.netSales, b.netSales)),
+    notice,
+    buyers ? 'الفرق في العدد لوحده ما يحددش مين توقف عن الشراء.' : 'اقتراحي — ' + advice,
+  ].join('\n');
 }
 
-function shiftDay(iso: string, offset: number) {
-  const [year, month, day] = iso.split('-').map(Number);
-  return new Date(Date.UTC(year, month - 1, day + offset)).toISOString().slice(0, 10);
-}
-
-function isValidDate(year: number, month: number, day: number) {
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-}
-
-function explicitDates(text: string) {
-  const ascii = asciiDigits(text);
-  const dates: string[] = [];
-  for (const match of ascii.matchAll(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/g)) {
-    const year = Number(match[1]);
-    const month = Number(match[2]);
-    const day = Number(match[3]);
-    if (isValidDate(year, month, day)) dates.push(`${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
+async function daily(q: Question) {
+  const { loadGmDailyReview, withOperationalReviewTasks, GM_REVIEW_LABELS } = await import('@/lib/gmDailyReview');
+  const review = await loadGmDailyReview();
+  if (!review?.items?.length || review.day !== cairoToday()) throw new Error('Review unavailable');
+  if (q.topic === 'delivery') {
+    const entry = review.items.find(item => item.key === 'delivery');
+    const detail = entry?.detail as { branches?: Record<string, unknown>[]; synced_at?: string };
+    if (!detail?.branches?.length || review.yesterday !== q.period?.startDate) throw new Error('Delivery unavailable');
+    const rows = detail.branches.filter(r => !q.branch || normalizeBranchName(r.branch) === q.branch);
+    if (!rows.length) throw new Error('Delivery branch unavailable');
+    const synced = Date.parse(detail.synced_at || '');
+    const syncLine = !Number.isFinite(synced) ? 'وقت المزامنة غير متاح.'
+      : 'آخر مزامنة ' + new Date(synced).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' }) +
+        (Date.now() - synced > 3600000 ? ' — راجع حداثة البيانات.' : '');
+    return [
+      'الدليفري · تسليمات ' + review.yesterday + ' والمعلّق وقت المراجعة',
+      ...rows.map(r => '• ' + normalizeBranchName(r.branch) + ' — تم تسليم ' + count(r.delivered) +
+        '، فشل ' + count(r.failed) + '، طلبات عالقة من قبل اليوم ' + count(r.stuck) + '، مشاوير تنتظر الاعتماد ' + count(r.pending_errands)),
+      syncLine,
+      ...(rows.some(r => Number(r.stuck) > 0) ? ['ابدأ بالطلبات العالقة وتحقق من حالة التسليم قبل إعادة التوجيه.'] : []),
+    ].join('\n');
   }
-  for (const match of ascii.matchAll(/(?:^|\D)(\d{1,2})[/.](\d{1,2})(?:[/.](20\d{2}))?(?=\D|$)/g)) {
-    const day = Number(match[1]);
-    const month = Number(match[2]);
-    const year = Number(match[3] || cairoToday().slice(0, 4));
-    if (isValidDate(year, month, day)) dates.push(`${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
-  }
-  return [...new Set(dates)].sort();
+  const result = await withOperationalReviewTasks(review);
+  const pending = result.items.filter(i => !i.info && (!i.done || i.state === 'issue'));
+  const missing = ['held_invoices', 'owner_samples', 'decisions'].some(key => !result.items.some(i => i.key === key));
+  return [
+    'مراجعة الفرعين · ' + result.day + ' — تمّت مراجعة ' + count(result.done) + ' من ' + count(result.total) + ' بند متاح.',
+    ...(pending.length ? pending.slice(0, 5).map((i, index) => {
+      const label = GM_REVIEW_LABELS[i.key];
+      return (index === 0 ? 'ابدأ هنا — ' : '• ') + label.title + (i.state === 'issue' ? ' (مشكلة مسجّلة)' : '') + ' · ' + label.question;
+    }) : ['مفيش بنود مفتوحة ظاهرة في الجزء المتاح.']),
+    ...(missing ? ['جزء من بنود قرارات الإدارة غير متاح.'] : []),
+  ].join('\n');
 }
 
-function salesRange(text: string): DateRange {
-  const dates = explicitDates(text);
-  if (dates.length >= 2) return { startDate: dates[0], endDate: dates[dates.length - 1], label: `من ${dates[0]} إلى ${dates[dates.length - 1]}` };
-  if (dates.length === 1) {
-    if (/من|بدايه|بداية/.test(normalizeArabic(text))) {
-      const endDate = cairoToday();
-      if (dates[0] <= endDate) return { startDate: dates[0], endDate, label: `من ${dates[0]} إلى ${endDate}` };
-    }
-    return { startDate: dates[0], endDate: dates[0], label: dates[0] };
-  }
-
-  const today = cairoToday();
-  const value = normalizeArabic(text);
-  if (/امبارح|مبارح|البارحه/.test(value)) {
-    const yesterday = shiftDay(today, -1);
-    return { startDate: yesterday, endDate: yesterday, label: 'أمس' };
-  }
-  if (/النهارده|اليوم/.test(value)) return { startDate: today, endDate: today, label: 'اليوم' };
-  if (/اخر 30|آخر 30|30 يوم|شهر مضى/.test(asciiDigits(text)) || /اخر شهر|الشهر اللي فات/.test(value)) {
-    const startDate = shiftDay(today, -29);
-    return { startDate, endDate: today, label: 'آخر 30 يومًا' };
-  }
-  if (/اخر 7|آخر 7|7 ايام|اسبوع/.test(asciiDigits(text)) || /اخر اسبوع|الأسبوع اللي فات|الاسبوع اللي فات/.test(value)) {
-    const startDate = shiftDay(today, -6);
-    return { startDate, endDate: today, label: 'آخر 7 أيام' };
-  }
-
-  const cycle = getCurrentCycle();
-  const startDate = formatCycleDate(cycle.start);
-  const endDate = formatCycleDate(cycle.end);
-  return { startDate, endDate, label: 'دورة الصيدلية الحالية' };
-}
-
-function branchIn(text: string) {
-  const value = normalizeArabic(text);
-  if (value.includes('شكري')) return 'فرع شكري';
-  if (value.includes('الشامي') || value.includes('شامي')) return 'فرع الشامي';
-  return null;
-}
-
-export function resolveYoussefReadIntent(text: string): YoussefReadIntent | null {
-  const value = normalizeArabic(text);
-  if (/سجل|اعمل|اضف|نفذ/.test(value) && /بصمه|حضور|انصراف/.test(value)) return null;
-  if (/عميل|عملاء|زبون|زبائن|متوقف|مهدد/.test(value)) return { kind: 'customers', permission: 'view_customers' };
-  if (/بصمه|حضور|انصراف|تأخير|متأخر/.test(value)) return { kind: 'attendance', permission: 'view_attendance_leaves' };
-  if (/دكتور|دكاتره|دكاترة|طبيب|اطباء|أطباء|تقييم/.test(value)) return { kind: 'doctors', permission: 'view_doctor_dashboard' };
-  if (/مشتريات|مورد|مرتجع/.test(value)) return { kind: 'purchases', permission: 'view_purchases' };
-  if (/راكد|رواكد|اكسبير|صلاحية|انتهاء|مخزون/.test(value)) return { kind: 'stock', permission: 'view_purchases' };
-  if (/استوري|عروض|تسويق|سوشيال|صفحه|صفحة/.test(value)) return { kind: 'stories', permission: 'manage_operations' };
-  if (/مبيعات|فاتوره|فواتير|ايراد|تحليل|قارن|مقارنه|تقرير/.test(value)) return { kind: 'sales', permission: 'view_sales_reports' };
-  return null;
-}
-
-function previousRange(range: DateRange): DateRange {
-  const days = Math.max(1, Math.round((Date.parse(range.endDate + 'T00:00:00Z') - Date.parse(range.startDate + 'T00:00:00Z')) / 86400000) + 1);
-  const endDate = shiftDay(range.startDate, -1);
-  const startDate = shiftDay(endDate, -(days - 1));
-  return { startDate, endDate, label: `الفترة السابقة ${startDate} إلى ${endDate}` };
-}
-
-export async function answerYoussefReadRequest(intent: YoussefReadIntent, text: string): Promise<string> {
-  const branch = branchIn(text);
+export async function answerYoussefReadRequest(q: Question): Promise<string> {
+  const { topic, branch, period, comparison: against } = q;
   const branchLabel = branch || 'الفرعين';
-  if (intent.kind === 'sales' || intent.kind === 'customers' || intent.kind === 'doctors') {
-    const range = salesRange(text);
-    const includeCustomerCards = intent.kind === 'customers';
-    const filter = { startDate: range.startDate, endDate: range.endDate, ...(intent.kind === 'customers' || !branch ? {} : { branch }) };
-    const current = await loadSalesAnalyticsSummary(filter, false, { includeCustomerCards });
-    if (intent.kind === 'customers') {
+  if (topic === 'review' || topic === 'delivery') return daily(q);
+  if (topic === 'sales' || topic === 'customers' || topic === 'buyers' || topic === 'doctors') {
+    const includeCustomerCards = topic === 'customers';
+    const filter = { ...(period || { startDate: cairoToday(), endDate: cairoToday() }), ...(branch ? { branch } : {}) };
+    const current = await loadSalesAnalyticsSummary(filter, true, { includeCustomerCards });
+    if (current.errorsBySection.sales) throw new Error('Sales unavailable');
+    if (topic === 'customers') {
       const cards = current.customerCards;
-      if (current.errorsBySection.customerCards) return 'تعذرت قراءة تصنيفات العملاء من المصدر المعتمد.';
+      if (current.errorsBySection.customerCards) throw new Error('Customer segments unavailable');
       return [
-        'لقطة حالية إجمالية للعملاء في الفرعين (المصدر لا يقسم هذه المؤشرات حسب الفرع أو الفترة):',
-        `• عملاء مهمون: ${cards.important == null ? 'البيانات غير متاحة' : count(cards.important)}`,
-        `• توقفوا عن الشراء: ${cards.stopped == null ? 'البيانات غير متاحة' : count(cards.stopped)}`,
-        `• معرضون للتوقف: ${cards.threatened == null ? 'البيانات غير متاحة' : count(cards.threatened)}`,
-        `• سجلات بلا رقم صالح: ${cards.invalidPhone == null ? 'البيانات غير متاحة' : count(cards.invalidPhone)}`,
+        'تصنيفات العملاء الحالية للفرعين معًا. المصدر لا يقسّم التصنيفات حسب الفرع أو الفترة.',
+        '• عملاء مهمون ' + count(cards.important),
+        '• توقفوا عن الشراء ' + count(cards.stopped),
+        '• معرضون للتوقف ' + count(cards.threatened),
+        '• سجلات بلا رقم صالح ' + count(cards.invalidPhone),
       ].join('\n');
     }
-    if (current.errorsBySection.sales) return 'تعذرت قراءة المبيعات من المصدر المعتمد؛ ما حولتش العطل إلى أرقام صفرية.';
-    if (intent.kind === 'doctors' && current.errorsBySection.staffIdentity) return 'أرقام المبيعات موجودة، لكن ربطها بهوية الدكاترة تعذّر. افتح تقرير الدكاترة للمراجعة.';
-    if (!current.sourceHealth.some((source) => source.status === 'ready')) {
-      return `مصدر المبيعات جاهز لكنه لا يحتوي فواتير في الفترة ${range.label} لـ${branchLabel}.`;
+    if (!period || current.errorsBySection.staffIdentity && topic === 'doctors') throw new Error('Identity unavailable');
+    const label = branchLabel + ' · ' + periodLabel(period);
+    if (!current.sourceHealth.some(source => source.status === 'ready')) {
+      return 'مفيش فواتير متاحة في ' + label + '. راجع رفع البيانات قبل اعتبار المبيعات صفر.';
     }
-    if (intent.kind === 'doctors') {
-      const rows = current.doctorRows.filter((row) => !branch || row.branch === branch).sort((a, b) => b.netSales - a.netSales).slice(0, 5);
-      if (!rows.length) return `مش لاقي بيانات دكاترة موثوقة لـ${branchLabel} خلال ${range.label}.`;
-      return [
-        `مبيعات الدكاترة في ${branchLabel} خلال ${range.label}:`,
-        ...rows.map((row, index) => `${index + 1}. ${row.doctor}: ${money(row.netSales)} من ${count(row.invoicesCount)} فاتورة`),
-      ].join('\n');
+    if (topic === 'doctors') {
+      const rows = current.doctorRows.filter(row => !branch || normalizeBranchName(row.branch) === branch).slice(0, 5);
+      if (!rows.length) return 'مش لاقي مبيعات مرتبطة بدكاترة في ' + label;
+      return ['أعلى مبيعات الدكاترة · ' + label, ...rows.map((row, i) =>
+        count(i + 1) + '. ' + row.doctor + ' — ' + money(row.netSales) + ' من ' + count(row.invoicesCount) + ' فاتورة'
+        + (row.duplicateWarning ? ' · راجع ربط الاسم' : ''))].join('\n');
     }
-    const currentSales = current.kpis.netSales;
-    const lines = [
-      `مبيعات ${branchLabel} خلال ${range.label}:`,
-      `• صافي المبيعات: ${money(currentSales)}`,
-      `• الفواتير: ${count(current.kpis.invoicesCount)}`,
-      `• متوسط الفاتورة: ${money(current.kpis.avgInvoice)}`,
-      `• العملاء الفريدون: ${count(current.kpis.uniqueCustomers)}`,
-    ];
-    if (/قارن|مقارنه/.test(normalizeArabic(text))) {
-      const prior = await loadSalesAnalyticsSummary({ ...previousRange(range), ...(branch ? { branch } : {}) }, false, { includeCustomerCards: false });
-      if (prior.errorsBySection.sales || !prior.sourceHealth.some((source) => source.status === 'ready')) {
-        lines.push('• المقارنة بالفترة السابقة غير متاحة من مصدر موثوق.');
-        return lines.join('\n');
+    const buyers = topic === 'buyers';
+    const format = (k: Indicators) => buyers ? count(k.uniqueCustomers) + ' عميل فريد'
+      : 'صافي ' + money(k.netSales) + ' · ' + count(k.invoicesCount) + ' فاتورة · متوسط ' + money(k.avgInvoice);
+    const k = current.kpis;
+    const lines = [(buyers ? 'العملاء اللي اشتروا في ' : 'مبيعات ') + label, format(k)];
+    if (!buyers) lines.push('العملاء الفريدون ' + count(k.uniqueCustomers));
+    if (!branch) {
+      const [a, b] = operatingBranches.map(name => {
+        const rows = current.branchRows.filter(row => normalizeBranchName(row.branch) === name);
+        const row = rows.length === 1 && rows[0].invoicesCount > 0 ? rows[0] : null;
+        lines.push('• ' + name + ' — ' + (row ? format(row) : 'غير متاح'));
+        return row;
+      });
+      if (against === 'branches') lines.push(a && b ? comparison(a, b, buyers, true) : 'محتاج فواتير للفرعين عشان أقارن.');
+    }
+    if (against && against !== 'branches') {
+      try {
+        const prior = await loadSalesAnalyticsSummary({ ...against, ...(branch ? { branch } : {}) }, true, { includeCustomerCards: false });
+        if (prior.errorsBySection.sales || !prior.sourceHealth.some(source => source.status === 'ready')) throw new Error('Comparison unavailable');
+        lines.push('مقابل ' + periodLabel(against) + ' — ' + format(prior.kpis), comparison(k, prior.kpis, buyers, false));
+        if (Date.parse(period.endDate) - Date.parse(period.startDate) !== Date.parse(against.endDate) - Date.parse(against.startDate)) {
+          lines.push('خد بالك إن عدد أيام الفترتين مختلف.');
+        }
+      } catch {
+        lines.push('المقارنة مع ' + periodLabel(against) + ' غير متاحة حاليًا.');
       }
-      const delta = currentSales - prior.kpis.netSales;
-      const percent = prior.kpis.netSales > 0 ? (delta / prior.kpis.netSales) * 100 : null;
-      lines.push(`• الفترة السابقة: ${money(prior.kpis.netSales)}`);
-      lines.push(percent == null ? '• المقارنة النسبية غير متاحة لعدم وجود أساس موثوق.' : `• التغير: ${delta >= 0 ? '+' : ''}${money(delta)} (${delta >= 0 ? '+' : ''}${percent.toFixed(1)}٪)`);
     }
+    if (period.endDate === cairoToday()) lines.push('اليوم لسه ما خلصش. الأرقام حسب الفواتير المرفوعة لحد دلوقتي.');
     return lines.join('\n');
   }
 
-  if (intent.kind === 'attendance') {
-    const value = normalizeArabic(text);
-    const dates = explicitDates(text);
-    const date = /امبارح|مبارح|البارحه/.test(value) ? shiftDay(cairoToday(), -1) : dates[dates.length - 1] || cairoToday();
+  if (topic === 'attendance') {
+    const date = period.startDate;
     const summary = await getAttendanceDashboardDailySummary(date, branch);
     return [
       `ملخص الحضور في ${branchLabel} ليوم ${date}:`,
@@ -211,11 +167,11 @@ export async function answerYoussefReadRequest(intent: YoussefReadIntent, text: 
     ].join('\n');
   }
 
-  if (intent.kind === 'purchases') {
+  if (topic === 'purchases') {
     const { data, error } = await supabase.rpc('get_purchase_cycle_report_v2', { p_default_cycle_day: 1 });
     if (error) throw new Error('تعذّر تحميل تقرير المشتريات.');
     const rows = (Array.isArray(data) ? data : []) as PurchaseRow[];
-    const visible = rows.filter((row) => !branch || row.branch === branch);
+    const visible = rows.filter((row) => !branch || normalizeBranchName(row.branch) === branch);
     if (!visible.length) return `مفيش بيانات مشتريات متاحة لـ${branchLabel} في الدورة المعروضة.`;
     return [
       `المشتريات في ${branchLabel} حسب دورة المشتريات الحالية:`,
@@ -223,18 +179,17 @@ export async function answerYoussefReadRequest(intent: YoussefReadIntent, text: 
     ].join('\n');
   }
 
-  if (intent.kind === 'stock') {
+  if (topic === 'stock' || topic === 'dead' || topic === 'expiry') {
     const data = await loadLiberation(branch);
     if (data.empty) return `مفيش ملف مخزون متاح للتحليل لـ${branchLabel}.`;
     const totals = libTotals(data);
     const topNear = data.near_expiry.slice().sort((a, b) => b.risk_value - a.risk_value).slice(0, 3);
     const topDead = data.dead.slice().sort((a, b) => b.value - a.value).slice(0, 3);
-    const value = normalizeArabic(text);
     const lines = [`ملخص المخزون في ${branchLabel}، آخر ملف مرفوع ${data.upload.day || 'تاريخه غير متاح'}:`];
-    if (/راكد|رواكد/.test(value)) {
+    if (topic === 'dead') {
       lines.push(`• قيمة الراكد: ${money(totals.dead)}؛ بطيء الحركة: ${money(totals.slow)}`);
       lines.push(...topDead.map((row) => `• ${row.name || row.code}: ${money(row.value)} — ${row.branch}`));
-    } else if (/اكسبير|صلاحية|انتهاء/.test(value)) {
+    } else if (topic === 'expiry') {
       lines.push(`• أصناف قريبة الانتهاء حسب القائمة: ${count(data.totals?.near_rows ?? data.near_expiry.length)}؛ قيمة المخاطرة: ${money(totals.nearRisk)}`);
       lines.push(`• منتهي على الرف: ${money(totals.expiredShelf)}؛ في مخزن الإكسبير: ${money(totals.expiryStore)}`);
       lines.push(...topNear.map((row) => `• ${row.name || row.code}: ${count(row.risk_qty)} عبوة، مخاطرة ${money(row.risk_value)}، انتهاء ${row.expiry}`));
@@ -248,7 +203,7 @@ export async function answerYoussefReadRequest(intent: YoussefReadIntent, text: 
   }
 
   const state = await loadCampaignAdminState();
-  const branches = state.branches.filter((item) => !branch || item.name === branch);
+  const branches = state.branches.filter((item) => !branch || normalizeBranchName(item.name) === branch);
   if (!branches.length) return `مفيش حالة استوريز متاحة لـ${branchLabel}.`;
   return [
     `حالة الاستوريز والعروض — ${state.day}:`,
@@ -256,7 +211,7 @@ export async function answerYoussefReadRequest(intent: YoussefReadIntent, text: 
     ...branches.map((item) => {
       const done = item.slots.filter((slot) => slot.at).length;
       const all = item.slots.length;
-      return `• ${item.name}: ${all ? `${count(done)} من ${count(all)} دفعات منشورة` : 'مفيش جدول نشر اليوم'}؛ أصناف مخفية من الموقع: ${count(item.out.length)}`;
+      return `• ${item.name}: ${all ? `${count(done)} من ${count(all)} دفعات تم تأكيد نشرها` : 'مفيش جدول نشر اليوم'}؛ أصناف مخفية من الموقع: ${count(item.out.length)}`;
     }),
   ].join('\n');
 }

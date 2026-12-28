@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-    ArrowLeft,
+  ArrowLeft,
   AudioLines,
   BarChart3,
   CalendarDays,
@@ -24,7 +24,11 @@ import { createPayrollManualEntry, listPayrollManualEntries } from '@/lib/payrol
 import { formatCycleDate, getCurrentCycle } from '@/lib/pharmacy-cycle';
 import { useAuth } from '@/hooks/useAuth';
 import { useStaffDirectory } from '@/hooks/useStaffDirectory';
-import { answerYoussefReadRequest, resolveYoussefReadIntent } from '@/lib/youssefReadTools';
+import { answerYoussefReadRequest } from '@/lib/youssefReadTools';
+import { authorizationCacheScopeKey } from '@/lib/auth/authorizationCacheScope';
+import { action, clean, creative, describe, forget, mentionedBranch, planQuestion, recall, subjects, type Question } from '@/lib/youssefConversation';
+import { activeMemory, readMemory, saveMemory, type Memory } from '@/lib/youssefMemory';
+import { advisorSupport, startAdvisor, type Advisor, type Support } from '@/lib/youssefLocalAdvisor';
 
 type RecognitionResultLike = {
   readonly length: number;
@@ -90,8 +94,9 @@ const QUICK_LINKS: QuickLink[] = [
   { label: 'الإجازات', detail: 'طلبات الإجازة ورصيدها', href: '/time-off', permission: 'view_attendance_leaves', icon: CalendarDays },
   { label: 'الخصومات والمكافآت', detail: 'سجل النقاط والجزاءات والمكافآت', href: '/penalty-incentive', permission: 'view_penalty_management', icon: WalletCards },
   { label: 'المشتريات', detail: 'مراجعة دورات وفواتير المشتريات', href: '/purchase-cycle-report', permission: 'view_purchases', icon: ShoppingCart },
-  { label: 'الرواكد والإكسبير', detail: 'تحرير المخزون ومراجعة الأصناف', href: '/stock-liberation', icon: PackageSearch },
-  { label: 'الاستوريز والعروض', detail: 'خطة محتوى الاستوريز والعروض', href: '/campaign-stories', icon: PackageSearch },
+  { label: 'الدليفري', detail: 'متابعة التوصيل', href: '/delivery', permission: 'view_delivery', icon: PackageSearch },
+  { label: 'الرواكد والإكسبير', permission: 'view_purchases', detail: 'تحرير المخزون ومراجعة الأصناف', href: '/stock-liberation', icon: PackageSearch },
+  { label: 'الاستوريز والعروض', permission: 'manage_operations', detail: 'خطة محتوى الاستوريز والعروض', href: '/campaign-stories', icon: PackageSearch },
 ];
 
 function normalizeArabic(value: string) {
@@ -133,14 +138,14 @@ function payrollWriteErrorMessage(error: unknown) {
 }
 
 function chooseRoute(text: string) {
-  const value = normalizeArabic(text);
-  if (/بصمه|حضور|انصراف/.test(value)) {
+  const value = clean(text);
+  if (/بصم|حضور|انصراف/.test(value)) {
     return { href: '/attendance-report?tab=daily', label: 'مركز الحضور', note: 'افتح سجل الحضور واختر الإجراء المناسب.' };
   }
   if (/اجازه|اجازات|غياب/.test(value)) {
     return { href: '/time-off', label: 'الإجازات', note: 'افتح طلبات الإجازة ورصيد الموظف.' };
   }
-  if (/خصم|مكافاه|حافز|جزاء/.test(value)) {
+  if (/خصم|مكافا|حافز|جزاء/.test(value)) {
     return { href: '/penalty-incentive', label: 'الخصومات والمكافآت', note: 'افتح سجل الجزاءات والمكافآت.' };
   }
   if (/مهمه|مهام|تابع|متابعه/.test(value)) {
@@ -149,7 +154,7 @@ function chooseRoute(text: string) {
   if (/مبيعات|مبيعات|تقرير|تحليل|ارقام|مقارنه/.test(value)) {
     return { href: '/consolidated-reports', label: 'التقارير المجمعة', note: 'افتح تقارير الإدارة المتاحة لحسابك.' };
   }
-  if (/راكد|اكسبير|صلاحية|انتهاء/.test(value)) {
+  if (/راكد|رواكد|اكسبير|صلاحيه|انتهاء/.test(value)) {
     return { href: '/stock-liberation', label: 'الرواكد والإكسبير', note: 'افتح تحرير المخزون لمراجعة الأصناف.' };
   }
   if (/مشتريات|مورد|مخزون/.test(value)) {
@@ -164,6 +169,15 @@ function chooseRoute(text: string) {
   return null;
 }
 
+function guidance(text: string, q?: Question) {
+  if (/تسويق|عروض|استوري|ستوري|بوست/.test(text) || q?.topic === 'stories') return 'اختار عرض واحد متوفر في الفرعين، وثبّت وقت النشر. جرّب رسالتين مختلفتين وسجّل الاستفسارات والطلبات لكل فرع قبل تقييم النتيجة.';
+  if (/مبيعات/.test(text) || q?.topic === 'sales' || q?.topic === 'buyers') return 'ابدأ بمقارنة عدد الفواتير ومتوسطها. لو العدد أقل راجع الطلبات غير المكتملة، ولو المتوسط أقل راجع النواقص ومزيج الأصناف. اكتب «قارن بالفترة السابقة» بعد سؤال المبيعات.';
+  if (/عملاء/.test(text) || q?.topic === 'customers') return 'راجع المتابعات المتأخرة أولًا، ثم اختار مجموعة صغيرة من العملاء المعرّضين للتوقف. قارن عدد اللي رجعوا للشراء بعد أسبوع.';
+  if (q?.topic === 'expiry' || q?.topic === 'dead' || q?.topic === 'stock') return 'ابدأ بأعلى قيمة معرضة للخسارة. طابق الرصيد الفعلي وموعد قبول المرتجع قبل طلب تحويل بين الفرعين أو مراجعة المورد.';
+  if (q?.topic === 'delivery') return 'راجع وقت المزامنة، ثم الطلبات العالقة، وتأكّد من حالة التسليم قبل إسناد أي طلب مرة تانية.';
+  return 'ابدأ بـ«مراجعتي اليومية» عشان تشوف أولويات التشغيل. لو محتاج اقتراح محدد جرّب «اقترح خطة للمبيعات» أو «اقترح خطة للعروض».';
+}
+
 function greeting() {
   const hour = Number(new Intl.DateTimeFormat('en-US', {
     hour: 'numeric',
@@ -176,7 +190,14 @@ function greeting() {
 }
 
 export default function YoussefWorkspace() {
-  const { user, checkPermission } = useAuth();
+  const auth = useAuth();
+  if (!auth.user?.id) return null;
+  return <Workspace key={authorizationCacheScopeKey(auth.user) || 'signed-out'} auth={auth} />;
+}
+
+function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
+  const { user, checkPermission } = auth;
+  const memoryKey = user?.id ? 'dawaa.youssef.v1:' + user.id : '';
   const { data: staff = [], isLoading: staffLoading, isError: staffError } = useStaffDirectory();
   const [draft, setDraft] = useState('');
   const [listening, setListening] = useState(false);
@@ -188,7 +209,7 @@ export default function YoussefWorkspace() {
     {
       id: 1,
       role: 'youssef',
-      text: greeting() + ' يا دكتور. اسألني عن المبيعات والعملاء والدكاترة والمشتريات والمخزون والحضور والاستوريز، أو اختار قسم من تحت.',
+      text: greeting() + ' يا دكتور. اسألني عن الفرعين أو قول «مراجعتي اليومية». تقدر تكمّل السؤال من غير ما تكرر تفاصيله.',
     },
   ]);
   const recognitionRef = useRef<RecognitionLike | null>(null);
@@ -198,7 +219,158 @@ export default function YoussefWorkspace() {
   const currentPayrollMonth = formatCycleDate(currentCycle.end).slice(0, 7);
   const nextId = useRef(2);
 
-  useEffect(() => () => recognitionRef.current?.stop(), []);
+  const [memory, setMemory] = useState(() => readMemory(memoryKey));
+  const latest = memory.entries.find(q => checkPermission(subjects[q.topic][1]));
+  const [waiting, setWaiting] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const local = useRef<Advisor | null>(null);
+  const startup = useRef<AbortController | null>(null);
+  const [support, setSupport] = useState<Support | null>(null);
+  const [localState, setLocalState] = useState<'off' | 'starting' | 'on' | 'failed'>('off');
+  const transcript = useRef<HTMLDivElement>(null);
+  const salesContext = useRef<{ key: string; text: string; at: number } | null>(null);
+  const locked = waiting || payrollSaving;
+
+  useEffect(() => {
+    let active = true;
+    void advisorSupport().then(status => { if (active) setSupport(status); }).catch(() => { if (active) setSupport(null); });
+    return () => {
+      active = false;
+      request.current?.abort();
+      startup.current?.abort();
+      recognitionRef.current?.stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    const element = transcript.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [lines]);
+
+  useEffect(() => {
+    if (memory.temporary) return;
+    const reload = () => setMemory(readMemory(memoryKey));
+    function storage(event: StorageEvent) {
+      if (event.key !== memoryKey && event.key !== null) return;
+      salesContext.current = null;
+      if (!event.newValue) resetChat(false);
+      else reload();
+    }
+    window.addEventListener('storage', storage);
+    window.addEventListener('focus', reload);
+    const timer = window.setInterval(reload, 60000);
+    return () => {
+      window.removeEventListener('storage', storage);
+      window.removeEventListener('focus', reload);
+      window.clearInterval(timer);
+    };
+  }, [memoryKey, memory.temporary]);
+
+  function stopLocal() {
+    startup.current?.abort();
+    startup.current = null;
+    local.current = null;
+    setLocalState('off');
+  }
+
+  async function enableLocal() {
+    if (!support || startup.current) return;
+    const controller = new AbortController();
+    startup.current = controller;
+    setLocalState('starting');
+    try {
+      const instance = await startAdvisor(support.mode, controller.signal);
+      if (controller.signal.aborted) return;
+      local.current = instance;
+      setLocalState('on');
+    } catch {
+      if (controller.signal.aborted) return;
+      startup.current = null;
+      setLocalState('failed');
+    }
+  }
+
+  function resetChat(erase: boolean) {
+    request.current?.abort();
+    request.current = null;
+    recognitionRef.current?.stop();
+    recognitionRef.current = null;
+    stopLocal();
+    setWaiting(false);
+    setDraft('');
+    setListening(false);
+    setVoiceMessage('');
+    salesContext.current = null;
+    if (!payrollSubmitLock.current) {
+      setPayrollDraft(null);
+      setPayrollNotice('');
+    }
+    const empty = erase ? saveMemory(memoryKey, { entries: [] }) : readMemory(memoryKey);
+    setMemory(empty);
+    setLines([{ id: nextId.current++, role: 'youssef', text: empty.temporary
+      ? 'بدأنا محادثة جديدة. تعذّر التحقق من مسح التخزين في المتصفح.'
+      : 'مسحت سياق المحادثة وتفضيل الفرع. اسألني من جديد.' }]);
+  }
+
+  function remember(next: Memory) {
+    const result = saveMemory(memoryKey, next);
+    setMemory(result);
+    return result;
+  }
+
+  function reply(line: ChatLine, message: string) {
+    const answer: ChatLine = { id: nextId.current++, role: 'youssef', text: message };
+    setLines(existing => [...existing, line, answer]);
+    setDraft('');
+    setVoiceMessage('');
+  }
+
+  async function respond(line: ChatLine, q: Question | null, context: Memory) {
+    if (q && !checkPermission(subjects[q.topic][1])) {
+      reply(line, 'الحساب الحالي مش عنده صلاحية القسم ده.');
+      return;
+    }
+    const id = nextId.current;
+    reply(line, q ? 'براجع بيانات الإدارة…' : 'بجهز اقتراح على جهازك…');
+    const controller = new AbortController();
+    request.current = controller;
+    setWaiting(true);
+    const finish = (value: string) => setLines(current => current.map(item => item.id === id ? { ...item, text: value } : item));
+    const timer = window.setTimeout(() => {
+      if (request.current !== controller) return;
+      controller.abort();
+      request.current = null;
+      setWaiting(false);
+      finish('الرد أخد وقت طويل. جرّب مرة تانية.');
+    }, q ? 45000 : 90000);
+    try {
+      if (q) {
+        const result = await answerYoussefReadRequest(q);
+        if (controller.signal.aborted) return;
+        salesContext.current = q.topic === 'sales' || q.topic === 'buyers' ? { key: describe(q), text: result, at: Date.now() } : null;
+        const recent = context.temporary ? activeMemory(context) : readMemory(memoryKey);
+        remember({ ...recent, entries: [{ ...q, at: Date.now() }, ...recent.entries] });
+        finish(result);
+      } else {
+        const prior = context.entries[0];
+        const sample = salesContext.current;
+        const figures = prior && sample && describe(prior) === sample.key && Date.now() - sample.at < 60000 ? sample.text : '';
+        const note = prior && checkPermission(subjects[prior.topic][1]) ? describe(prior) + '\n' + figures : '';
+        const suggestion = await local.current.ask(line.text, note, controller.signal);
+        if (!controller.signal.aborted) finish('اقتراح محلي للمراجعة · لم يُنفّذ أي إجراء\n' + suggestion);
+      }
+    } catch {
+      if (!controller.signal.aborted) finish(q ? 'تعذّر تحميل بيانات القسم حاليًا. جرّب تاني أو افتح التقرير من الاختصارات.' : 'تعذّر توليد الاقتراح على الجهاز. تقدر تكمّل أسئلتك عن بيانات الإدارة.');
+    } finally {
+      window.clearTimeout(timer);
+      if (request.current === controller) {
+        request.current = null;
+        setWaiting(false);
+      }
+    }
+  }
+
+
 
   const visibleLinks = useMemo(
     () => QUICK_LINKS.filter((item) => !item.permission || checkPermission(item.permission)),
@@ -207,8 +379,34 @@ export default function YoussefWorkspace() {
 
   function sendMessage(value: string) {
     const text = value.trim();
-    if (!text) return;
+    if (!text || request.current || payrollSubmitLock.current || listening) return;
     const ownerLine: ChatLine = { id: nextId.current++, role: 'owner', text };
+    const s = clean(text);
+    if (forget.test(s) || /^(?:محادثه جديده|ابدا من جديد|انسي كل حاجه)$/.test(s)) {
+      resetChat(true);
+      return;
+    }
+    const context = memory.temporary ? { ...activeMemory(memory), temporary: true } : readMemory(memoryKey);
+    context.entries = context.entries.filter(q => checkPermission(subjects[q.topic][1]));
+    const prior = context.entries[0];
+    if (recall.test(s)) {
+      const recent = context.entries.filter(q => checkPermission(subjects[q.topic][1])).map(q => '• ' + describe(q));
+      reply(ownerLine, recent.length ? 'آخر المواضيع من الأحدث للأقدم\n' + recent.join('\n') : 'لسه مفيش موضوع محفوظ هنا.');
+      return;
+    }
+    if (/^(?:يا يوسف )?(?:افتكر|احفظ|خلي|خليك|اعتبر|ثبت|فرعي الافتراضي|دايما)/.test(s) && /افتراضي|دايما|فرعي|فرع شكري|فرع الشامي/.test(s) && !/خصم|موظف|حضور|بصم|صرف|مكافا|راتب/.test(s)) {
+      const branch = mentionedBranch(s);
+      if (branch === undefined) reply(ownerLine, 'اختار «خلي شكري الافتراضي» أو «خلي الشامي الافتراضي» أو «خلي الفرعين الافتراضي».');
+      else {
+        const saved = remember({ ...context, preference: { branch, at: Date.now() } });
+        reply(ownerLine, 'لما تبدأ سؤال من غير تحديد فرع هستخدم ' + (branch || 'الفرعين') + (saved.temporary ? ' في المحادثة دي.' : ' لمدة ٧ أيام على الجهاز ده.'));
+      }
+      return;
+    }
+    if (/^(?:اهلا|ازيك|صباح الخير|مساء الخير|سلام|يا يوسف|مساعده|بتعمل ايه|تقدر تعمل ايه|السلام عليكم|يوسف)$/.test(s)) {
+      reply(ownerLine, 'أهلًا يا دكتور. ابدأ بـ«مراجعتي اليومية» أو «مبيعات شكري الشهر ده». وبعدها كمل بـ«والشامي؟» أو «قارن بالفترة السابقة».');
+      return;
+    }
     const normalized = normalizeArabic(text);
     const matched = staff.filter((person) => {
       const name = normalizeArabic(person.name || '');
@@ -216,7 +414,9 @@ export default function YoussefWorkspace() {
     });
 
     let response: ChatLine;
-    if (/خصم/.test(normalized)) {
+    if (/خصم/.test(normalized) && !/خصومات|عروض|منتج|فاتوره|صنف|سعر/.test(s)) {
+      setPayrollDraft(null);
+      setPayrollNotice('');
       const amount = parsePayrollAmount(text);
       const reason = parsePayrollReason(text);
       if (!checkPermission('manage_payroll')) {
@@ -283,29 +483,23 @@ export default function YoussefWorkspace() {
         linkLabel: 'فتح دليل الموظفين',
       };
     } else {
-      const readIntent = resolveYoussefReadIntent(text);
-      if (readIntent) {
-        const answerId = nextId.current++;
-        const allowed = checkPermission(readIntent.permission);
-        setLines((current) => [...current, ownerLine, {
-          id: answerId,
-          role: 'youssef',
-          text: allowed ? 'براجع بيانات التطبيق المسموح بيها…' : 'حسابك الحالي مش ظاهر له إذن القسم ده.',
-        }]);
-        setDraft('');
-        setVoiceMessage('');
-        if (allowed) {
-          void answerYoussefReadRequest(readIntent, text).then((answer) => {
-            setLines((current) => current.map((line) => line.id === answerId ? { ...line, text: answer } : line));
-          }).catch(() => {
-            setLines((current) => current.map((line) => line.id === answerId
-              ? { ...line, text: 'تعذّر قراءة المصدر دلوقتي. ما اعتبرتش البيانات صفر؛ جرّب تاني أو افتح الصفحة الرسمية.' }
-              : line));
-          });
-        }
+      const consult = /^(?:استشاره|فكر معايا|ساعدني في|ساعدني ف )/.test(s);
+      const question = consult ? null : planQuestion(text, context.entries, context.preference?.branch);
+      if (question) {
+        if ('message' in question) reply(ownerLine, question.message);
+        else void respond(ownerLine, question, context);
         return;
       }
       const route = chooseRoute(text);
+      if (local.current && !action.test(s) && !/خصم|موظف|مرضي|دواء بديل|جرعه|تشخيص/.test(s) && (creative.test(s) || consult || !route)) {
+        void respond(ownerLine, null, context);
+        return;
+      }
+      if ((creative.test(s) || consult) && !action.test(s)) {
+        const hint = guidance(s, prior);
+        reply(ownerLine, hint + (support && !local.current ? '\nلصياغة اقتراح حر، فعّل المحادثة المحلية.' : ''));
+        return;
+      }
       if (!route) {
         response = {
           id: nextId.current++,
@@ -412,6 +606,7 @@ export default function YoussefWorkspace() {
       voiceBaseDraft.current = draft;
       recognition.continuous = false;
       recognition.onresult = (event) => {
+        if (recognitionRef.current !== recognition) return;
         const transcript = Array.from({ length: event.results.length }, (_, index) => event.results[index])
           .map((result) => result[0]?.transcript || '')
           .join(' ')
@@ -419,10 +614,15 @@ export default function YoussefWorkspace() {
         if (transcript) setDraft(voiceBaseDraft.current ? voiceBaseDraft.current + ' ' + transcript : transcript);
       };
       recognition.onerror = () => {
+        if (recognitionRef.current !== recognition) return;
         setVoiceMessage('ماقدرتش أسمع التسجيل. اسمح للمتصفح باستخدام المايك وجرب تاني.');
         setListening(false);
       };
-      recognition.onend = () => setListening(false);
+      recognition.onend = () => {
+        if (recognitionRef.current !== recognition) return;
+        setListening(false);
+        setVoiceMessage(message => message === 'بتكلم دلوقتي…' ? '' : message);
+      };
       recognitionRef.current = recognition;
       setVoiceMessage('بتكلم دلوقتي…');
       setListening(true);
@@ -444,7 +644,7 @@ export default function YoussefWorkspace() {
             </div>
             <h1 className="dawaa-title text-2xl sm:text-3xl">يوسف</h1>
             <p className="dawaa-muted mt-2 max-w-2xl text-sm leading-7">
-              نقطة واحدة لفتح تقارير ومهام وإجراءات تطبيق الإدارة. تقدر تثبت الصفحة كتطبيق على اللابتوب أو تضيفها للشاشة الرئيسية على الموبايل.
+              ابدأ بسؤال، وبعدها كمّل بصوتك أو بالكتابة. مثال «مبيعات شكري الشهر ده» ثم «والشامي؟».
             </p>
           </div>
           <div className="dawaa-card dawaa-card--soft flex items-center gap-3 p-4">
@@ -463,17 +663,17 @@ export default function YoussefWorkspace() {
           <div className="border-b border-[var(--dawaa-theme-border)] p-5 sm:p-6">
             <SectionTitle
               title="اسأل يوسف"
-              subtitle="النسخة الأولى تلاقي لك القسم المناسب وتفتح سير العمل الرسمي."
+              subtitle={latest ? 'آخر موضوع · ' + describe(latest) : 'بيانات الإدارة حسب صلاحيات حسابك'}
               icon={<Headphones size={20} />}
             />
           </div>
-          <div className="flex-1 space-y-3 overflow-y-auto bg-[var(--dawaa-theme-soft)] p-4 sm:p-6" aria-live="polite">
+          <div ref={transcript} className="min-h-64 max-h-[52vh] flex-1 space-y-3 overflow-y-auto bg-[var(--dawaa-theme-soft)] p-4 sm:p-6" aria-live="polite">
             {lines.map((line) => (
               <div key={line.id} className={line.role === 'owner' ? 'flex justify-start' : 'flex justify-end'}>
                 <div className={line.role === 'owner'
                   ? 'max-w-[88%] rounded-2xl rounded-bl-md bg-[var(--dawaa-theme-accent-soft)] px-4 py-3 text-sm font-bold text-[var(--dawaa-theme-primary-strong)]'
                   : 'max-w-[92%] rounded-2xl rounded-br-md border border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-surface)] px-4 py-3 text-sm leading-7 text-[var(--dawaa-theme-text)]'}>
-                  <p>{line.text}</p>
+                  <p className="whitespace-pre-line break-words">{line.text}</p>
                   {line.href ? (
                     <Link
                       className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl bg-[var(--dawaa-theme-primary-strong)] px-4 py-2 text-xs font-black text-[var(--dawaa-theme-on-primary)]"
@@ -494,6 +694,15 @@ export default function YoussefWorkspace() {
               sendMessage(draft);
             }}
           >
+            <div className="mb-3 flex flex-wrap gap-2">
+              {(latest?.topic === 'sales' || latest?.topic === 'buyers'
+                ? [latest.branch === 'فرع شكري' ? 'والشامي؟' : 'وشكري؟', 'قارن الفرعين', 'قارن بالفترة السابقة']
+                : ['مراجعتي اليومية', 'مبيعات الفرعين الشهر ده', 'الدليفري امبارح']).map(example => (
+                <button type="button" key={example} disabled={locked || listening}
+                  className="dawaa-button dawaa-button--secondary min-h-9 rounded-full px-3 text-xs"
+                  onClick={() => sendMessage(example)}>{example}</button>
+              ))}
+            </div>
             <div className="flex items-end gap-2">
               <label className="sr-only" htmlFor="youssef-command">اكتب طلبك ليوسف</label>
               <textarea
@@ -507,13 +716,14 @@ export default function YoussefWorkspace() {
                     sendMessage(draft);
                   }
                 }}
-                placeholder="مثال: راجع الحضور أو افتح ملف أحمد"
+                placeholder={waiting ? "بجهّز الرد…" : "اكتب سؤالك أو كمّل على آخر موضوع"}
+                maxLength={1500}
                 className="dawaa-input min-h-12 max-h-32 flex-1 resize-y rounded-2xl px-4 py-3 text-sm"
               />
               <button
                 type="button"
                 onClick={startVoice}
-                disabled={listening}
+                disabled={listening || locked}
                 aria-label={listening ? 'جارٍ الاستماع' : 'إملاء صوتي'}
                 className="dawaa-button dawaa-button--secondary min-h-12 min-w-12 rounded-2xl px-3"
               >
@@ -521,7 +731,8 @@ export default function YoussefWorkspace() {
               </button>
               <button
                 type="submit"
-                disabled={!draft.trim()}
+                disabled={!draft.trim() || locked || listening}
+                aria-label="إرسال الرسالة"
                 className="dawaa-button dawaa-button--primary min-h-12 min-w-12 rounded-2xl px-3"
               >
                 <Send size={18} />
@@ -533,7 +744,45 @@ export default function YoussefWorkspace() {
 
         <div className="space-y-5">
           <Panel className="p-5 sm:p-6">
-            <SectionTitle title="ابدأ من هنا" subtitle="اختصارات للأقسام المتاحة لحسابك" icon={<Search size={20} />} />
+            <SectionTitle title="ذاكرة يوسف" icon={<CheckCircle2 size={20} />}
+              subtitle={memory.temporary ? 'مؤقتة في الصفحة دي فقط' : 'على المتصفح ده لحسابك · آخر ٨ استعلامات لمدة ٧ أيام'} />
+            <p className="dawaa-body mb-3 text-sm leading-6">
+              بفتكر الموضوع والفرع والتواريخ بس. بتقدر تقول «خلي شكري الافتراضي» أو «خلي الفرعين الافتراضي».
+            </p>
+            <p className="dawaa-caption text-xs">الافتراضي للأسئلة الجديدة · {memory.preference?.branch || 'الفرعين'}</p>
+            {memory.entries.length ? (
+              <details className="mt-3 text-sm">
+                <summary className="dawaa-title cursor-pointer">آخر المواضيع</summary>
+                {memory.entries.filter(q => checkPermission(subjects[q.topic][1])).map((q, index) => (
+                  <p key={q.at + '-' + index} className="dawaa-caption mt-2 break-words text-xs leading-5">{describe(q)}</p>
+                ))}
+              </details>
+            ) : null}
+            <button type="button" disabled={payrollSaving} onClick={() => resetChat(true)}
+              className="dawaa-button dawaa-button--secondary mt-4 min-h-10 rounded-xl px-3 text-sm">مسح المحادثة والذاكرة</button>
+          </Panel>
+          <Panel className="p-5 sm:p-6">
+            <SectionTitle title="المحادثة المحلية" icon={<Sparkles size={20} />}
+              subtitle={localState === 'on' ? 'مفعّلة للمحادثة دي' : 'اختيارية للأفكار والمسودات'} />
+            <p className="dawaa-body text-sm leading-6">
+              {support ? 'اسأل مثلًا «اقترح خطة للعروض». المساعد بيشتغل على جهازك، والاقتراح للمراجعة فقط.' :
+                'المحادثة الحرة بالعربي غير متاحة حاليًا في المتصفح ده. الذاكرة وتقارير الإدارة شغالين بشكل مستقل.'}
+            </p>
+            {support ? (
+              <>
+                {support.download && localState !== 'on' ? <p className="dawaa-caption mt-2 text-xs">أول تشغيل ممكن يحمّل ملفات كبيرة من المتصفح. استخدم واي فاي.</p> : null}
+                <button type="button" disabled={locked}
+                  onClick={() => localState === 'on' || localState === 'starting' ? stopLocal() : void enableLocal()}
+                  className="dawaa-button dawaa-button--secondary mt-3 min-h-10 rounded-xl px-3 text-sm">
+                  {localState === 'on' ? 'إيقاف المحادثة المحلية' : localState === 'starting' ? 'جاري التجهيز · إلغاء' : 'تفعيل المحادثة المحلية'}
+                </button>
+                {localState === 'failed' ? <p role="alert" className="dawaa-caption mt-2 text-xs">تعذّر التجهيز. راجع دعم المتصفح ومساحة الجهاز وجرب تاني.</p> : null}
+              </>
+            ) : null}
+          </Panel>
+          <Panel className="p-5 sm:p-6">
+            <details>
+              <summary className="dawaa-title mb-3 cursor-pointer font-bold"><Search size={16} className="ml-2 inline" />اختصارات الإدارة</summary>
             <div className="grid gap-2">
               {visibleLinks.map((item) => {
                 const Icon = item.icon;
@@ -553,16 +802,7 @@ export default function YoussefWorkspace() {
                 );
               })}
             </div>
-          </Panel>
-
-          <Panel className="p-5 sm:p-6">
-            <SectionTitle title="حدود النسخة الحالية" subtitle="كل إجراء يظل داخل صلاحيات الإدارة" icon={<CheckCircle2 size={20} />} />
-            <ul className="dawaa-body space-y-2 text-sm leading-6">
-              <li>• الصوت يتحول لنص داخل المتصفح لو الإملاء مدعوم.</li>
-              <li>• يوسف يفتح صفحة الإجراء الرسمية، والبيانات لا تتغير من الرسالة نفسها.</li>
-              <li>• ربط التنفيذ المباشر يحتاج معاينة وتأكيد وسجل تدقيق لكل أمر.</li>
-              <li>• لا يوجد اتصال بنموذج مدفوع في النسخة دي.</li>
-            </ul>
+            </details>
           </Panel>
         </div>
       </div>
@@ -590,7 +830,7 @@ export default function YoussefWorkspace() {
           <div className="dawaa-alert dawaa-alert--warning text-sm leading-6">الخصم هيتسجل كحركة فردية في Ledger الرواتب للدورة المحددة. لو الدورة مقفولة، قاعدة الرواتب هترفض التسجيل.</div>
           {payrollNotice ? <p role="alert" className="dawaa-alert dawaa-alert--danger text-sm leading-6">{payrollNotice}</p> : null}
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => void submitPayrollDeduction()} disabled={payrollSaving || payrollDraft.reason.trim().length < 3} className="dawaa-button dawaa-button--primary min-h-11 rounded-xl px-5">
+            <button type="button" onClick={() => void submitPayrollDeduction()} disabled={locked || payrollDraft.reason.trim().length < 3} className="dawaa-button dawaa-button--primary min-h-11 rounded-xl px-5">
               {payrollSaving ? 'جاري التسجيل…' : 'تأكيد الخصم وتسجيله'}
             </button>
             <button type="button" onClick={() => { setPayrollDraft(null); setPayrollNotice(''); }} disabled={payrollSaving} className="dawaa-button dawaa-button--secondary min-h-11 rounded-xl px-5">إلغاء</button>
@@ -598,14 +838,6 @@ export default function YoussefWorkspace() {
         </Panel>
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {visibleLinks.slice(0, 4).map((item) => (
-          <Link key={'bottom-' + item.href} to={item.href} className="dawaa-card dawaa-card--interactive flex min-h-28 items-center gap-3 p-4">
-            <div className="dawaa-icon-tile p-3"><item.icon size={20} /></div>
-            <div><p className="dawaa-title text-sm">{item.label}</p><p className="dawaa-caption mt-1 text-xs">فتح القسم الرسمي</p></div>
-          </Link>
-        ))}
-      </div>
     </main>
   );
 }
