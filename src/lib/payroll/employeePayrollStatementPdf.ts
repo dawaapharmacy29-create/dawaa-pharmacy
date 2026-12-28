@@ -71,28 +71,9 @@ export function deliveryPageHtml(statement: Awaited<ReturnType<typeof buildLegac
       const name = meta.kind === 'orders' ? 'أوردرات (تسجيل يدوي)' : meta.kind === 'trips' ? 'مشاوير (تسجيل يدوي)' : String(entry.reason || 'إضافة');
       return line(name, count ? plain(count) : '-', rate ? money(rate) : '-', entry.signed_amount, 'إضافة بقرار الإدارة');
     }),
-    num(breakdown.monthly_incentive) ? line('حافز الشهر', '-', '-', breakdown.monthly_incentive, approval ? 'معتمد من الإدارة' : '') : '',
+    num(breakdown.monthly_incentive) ? line('حافز الشهر', '-', '-', breakdown.monthly_incentive, 'التفصيل تحت') : '',
     num(breakdown.quarterly_incentive) ? line('حافز 3 شهور', '-', '-', breakdown.quarterly_incentive, approval ? 'معتمد من الإدارة' : '') : '',
   ].join('');
-
-  // The month's orders and trips in one line, the app's and the hand-recorded ones together.
-  const manualOf = (kind: string) => manual.filter((entry) => ((entry.metadata || {}) as Record<string, unknown>).kind === kind);
-  const manualCount = (kind: string) => manualOf(kind).reduce((sum, entry) => sum + num(((entry.metadata || {}) as Record<string, unknown>).count), 0);
-  const manualPay = (kind: string) => manualOf(kind).reduce((sum, entry) => sum + num(entry.signed_amount), 0);
-  const ordersAll = x1 + x15 + manualCount('orders');
-  const ordersPay = num(breakdown.order_pay) + manualPay('orders');
-  const tripsAll = trips + manualCount('trips');
-  const tripsPay = num(breakdown.trip_pay) + manualPay('trips');
-  const chip = (label: string, value: string, sub: string) =>
-    '<div style="flex:1;border:1px solid #d9e4e5;border-radius:10px;padding:7px 10px;background:#f5faf9">' +
-      '<div style="font-size:8.5px;color:#6b7f86">' + esc(label) + '</div>' +
-      '<div style="font-size:15px;font-weight:900;color:#0b6f6a">' + esc(value) + '</div>' +
-      '<div style="font-size:8.5px;color:#6b7f86">' + esc(sub) + '</div></div>';
-  const activitySummary = '<div style="display:flex;gap:8px;margin-bottom:9px">' +
-    chip('الأوردرات اللي عملتها', plain(ordersAll) + ' أوردر', 'حسابها ' + money(ordersPay)) +
-    chip('المشاوير اللي عملتها', plain(tripsAll) + ' مشوار', 'حسابها ' + money(tripsPay)) +
-    chip('الأوردرات والمشاوير مع بعض', money(ordersPay + tripsPay), x15 ? 'منهم ' + plain(x15) + ' أوردر بـ 1.5' : 'المعتمد بس') +
-  '</div>';
 
   const blockerRows = blockers.slice(0, 6).map((item) => {
     const row = item as Record<string, unknown>;
@@ -107,7 +88,6 @@ export function deliveryPageHtml(statement: Awaited<ReturnType<typeof buildLegac
         (num(get(attendance, 'attended_days')) ? ' · ' + esc(plain(num(get(attendance, 'attended_days')))) + ' يوم حضور' : '') +
       '</div>' +
     '</div>' +
-    activitySummary +
     '<table style="width:100%;border-collapse:collapse;border:1px solid #d9e4e5;border-radius:10px;overflow:hidden">' +
       '<thead><tr><th style="' + th + ';text-align:right">البند</th><th style="' + th + '">العدد</th><th style="' + th + '">السعر</th><th style="' + th + '">المبلغ</th></tr></thead>' +
       '<tbody>' + rows + '</tbody>' +
