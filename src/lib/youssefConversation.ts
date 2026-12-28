@@ -126,7 +126,7 @@ function when(s: string, today: string): { period?: Period; against?: Period; er
     if (!validPeriod(day(exact), today)) return { error: unclear };
     if (!/لحد \d|الي \d|حتي \d|مقابل \d|مع \d/.test(s)) return { period: { startDate: exact, endDate: /من |لحد الان|لغايه/.test(s) ? today : exact } };
   }
-  const named = [...s.matchAll(new RegExp('(' + monthNames.join('|') + ')(?:\\s+(20\\d\\d))?', 'g'))];
+  const named = [...s.matchAll(new RegExp('(?:^| )(?:و|ب|ل)?(' + monthNames.join('|') + ')(?:\\s+(20\\d\\d))?(?= |$)', 'g'))];
   if (named.length > 0) {
     if (/يوم \d|\d{1,2} (?:يناير|فبراير|مارس|ابريل|مايو|يونيو|يوليو|اغسطس|سبتمبر|اكتوبر|نوفمبر|ديسمبر)/.test(s.replace(/20\d\d/g, ''))) {
       return { error: unclear };
@@ -138,7 +138,7 @@ function when(s: string, today: string): { period?: Period; against?: Period; er
   }
   if (/اول امبارح|اول مبارح|قبل امس/.test(s)) return { period: day(shift(today, -2)) };
   if (todayWord.test(s) && yesterday.test(s)) return /من .*بارح/.test(s) ? { period: { startDate: shift(today, -1), endDate: today } } : { period: day(today), against: day(shift(today, -1)) };
-  const rolling = s.match(/(?:اخر |خلال |فاتوا )?(\d{1,3})\s*(?:ايام|يوم|اسابيع|اسبوع)/);
+  const rolling = s.match(/(?:^|\s)(?:اخر |خلال |فاتوا )?(\d{1,3})\s*(?:ايام|يوم|اسابيع|اسبوع)/);
   if (rolling) {
     const n = Number(rolling[1]) * (/اسبوع|اسابيع/.test(rolling[0]) ? 7 : 1);
     const endDate = /مكتمل|كامل|امبارح/.test(s) ? shift(today, -1) : today;
@@ -159,6 +159,7 @@ function when(s: string, today: string): { period?: Period; against?: Period; er
     const start = shift(today, -((new Date(today).getUTCDay() + 1) % 7));
     return { period: /فات|السابق|الماضي/.test(s) ? { startDate: shift(start, -7), endDate: shift(start, -1) } : { startDate: start, endDate: today } };
   }
+  if (/اسبوعين|شهرين|تلات شهور|3 شهور/.test(s)) return { error: unclear };
   if (/اسبوع/.test(s)) return { period: { startDate: shift(today, -6), endDate: today } };
   if (yesterday.test(s)) return { period: day(shift(today, -1)) };
   if (todayWord.test(s)) return { period: day(today) };
@@ -179,6 +180,7 @@ export const creative = /اقترح|انصحني|تنصحني|خطه|افكار|
 export const action = /(?:^|\s)(?:سجل|سجلي|سجللي|اضف|ضيف|نفذ|عدل|غير|احذف|امسح|اعتمد|اعمل بصمه|ثبت|ابعت|انشر|ابعث|ارسل|حول|الغي|وقف|افتح|صرف|اقفل|اخصم)|حافز|مكافا|جزاء|راتب|مرتب|اجازه|تقييم|رواتب|مهام|مهمه|ملف موظف/;
 
 function identify(s: string): Topic | undefined {
+  if (/^تقرير$|^ملخص$|طمني علي الصيدليات/.test(s)) return 'review';
   if (/مراجعتي|مراجعه يوميه|راجعلي يومي|ملخص (?:تشغيل|الاداره|يومي|اليوم|النهارده)|طمني (?:ع|علي) (?:الفرعين|الشغل|الفروع)|محتاج (?:اعتماد|مراجعه)|ابدا بايه|اولوياتي|ايه (?:المشاكل|المطلوب مني)/.test(s)) return 'review';
   if (/دليفري|توصيل|مندوبين/.test(s)) return 'delivery';
   if (/بصم|حضور|انصراف|تاخير|متاخرين|الغياب/.test(s)) return 'attendance';
@@ -186,9 +188,9 @@ function identify(s: string): Topic | undefined {
   if (/اكسبير|صلاحيه|انتهاء|منتهي/.test(s)) return 'expiry';
   if (/مخزون|بضاعه/.test(s)) return 'stock';
   if (/استوري|ستوري|العروض|نشر/.test(s)) return 'stories';
-  if (/مشتريات|اشترينا|شراء|مورد|مرتجعات مشتريات/.test(s)) return 'purchases';
   if (/دكتور|دكاتر|طبيب|اطباء|الصيادله/.test(s)) return 'doctors';
   if (/متوقف|مهدد|بطلوا|مهمين|توقف|تصنيف|شرايح/.test(s) && /عميل|عملاء|زبائن|زباين|الشراء/.test(s)) return 'customers';
+  if (/مشتريات|اشترينا|مورد|مرتجع(?:ات)? مشتريات/.test(s)) return 'purchases';
   if (/عميل|عملاء|زبون|زبائن|زباين|كام واحد اشتري/.test(s) && !/مبيعات/.test(s)) return 'buyers';
   if (/مبيعات|بعنا|بيعنا|باع|فواتير|فاتوره|ايراد|المبيع|الدخل|بكام|المبيعات|بكام النهارده|دخلنا كام|sales/.test(s)) return 'sales';
 }
@@ -203,8 +205,14 @@ export function planQuestion(input: string, history: Question[], preferred?: Bra
   }
   if (/خدمه العملاء|متابعات العملاء/.test(s)) return { message: 'متابعات خدمة العملاء مختلفة عن عدد المشترين. اسألني عن «مراجعتي اليومية» أو «العملاء المتوقفين».' };
   const last = history[0];
+  if (/^(?:طب |طيب )?و?(?:المتوقفين|المهددين|المهمين|اللي (?:بطلوا|توقفوا))/.test(s) && last && ['customers', 'buyers'].includes(last.topic)) {
+    return { topic: 'customers', branch: null, period: null, comparison: null };
+  }
   const today = cairoToday();
   const found = identify(s);
+  if (found === 'purchases' && /مبيعات|بعنا/.test(s)) {
+    return { message: 'المشتريات بتغطي دورة الشراء الحالية، والمبيعات بتقبل فترة محددة. حدّد أنهي تقرير أفتحه الأول.' };
+  }
   const picked = mentionedBranch(s);
   const timing = when(s, today);
   const follow = /^(?:و(?:ال|شكري|شامي|مبيعات|كام|عدد|عملاء|حضور|دكاتر|دليفري|استوري|مشتريات)|(?:طب|طيب) و|نفس |كمل$|ليه|الفرق|ايه السبب|باللي قبل|زادت|قلت|اكتر|اقل|هات كمان|بدل |اعرض تاني|عيد$|تاني$)|الفتره (?:دي|اللي فاتت|السابقه)|الفرع التاني/.test(s);
@@ -224,7 +232,8 @@ export function planQuestion(input: string, history: Question[], preferred?: Bra
   const sales = salesTopics.includes(topic);
   const supportsCompare = topic === 'sales' || topic === 'buyers';
   const compared = compare.test(s);
-  const split = picked === null && (compared || /كل فرع|فرع بفرع|انهي فرع|اي فرع/.test(s))
+  const otherBranch = !found && last?.branch && picked && last.branch !== picked && /قارن|مقارن|مقابل|الفرق/.test(s);
+  const split = (otherBranch || picked === null && (compared || /كل فرع|فرع بفرع|انهي فرع|اي فرع/.test(s)))
     && !timing.against && !/السابقه|اللي قبل|الفتره اللي فاتت/.test(s);
   let period: Period | null = null;
   let comparison: Question['comparison'] = null;
@@ -232,18 +241,19 @@ export function planQuestion(input: string, history: Question[], preferred?: Bra
     const past = useLast && last.period && salesTopics.includes(last.topic) ? last.period : null;
     period = timing.period || past || currentCycle(today);
     if (timing.against) comparison = timing.against;
-    else if (past && !found && !timing.period && last.comparison && /ليه|سبب|حلل|الفرق/.test(s)) {
+    else if (split) {
+      comparison = 'branches';
+      branch = null;
+    } else if (past && !found && !timing.period && last.comparison && /ليه|سبب|حلل|الفرق/.test(s)) {
       comparison = last.comparison;
       if (comparison === 'branches') branch = null;
     } else if (past && !found && lastMonth.test(s) && /نفس|قارن|مقارن/.test(s) && past.startDate === monthStart(past.endDate)) {
       comparison = sameMonthBefore(past);
       period = past;
-    }
-    else if (past && timing.period && !found && picked === undefined && (compareWith.test(s) || compared)) {
+    } else if (past && timing.period && !found && picked === undefined && (compareWith.test(s) || compared)) {
       comparison = timing.period;
       period = past;
-    } else if (split) comparison = 'branches';
-    else if (compared || /باللي قبله|باللي قبلها|بالسابقه|بالفتره|بالشهر/.test(s)) {
+    } else if (compared || /باللي قبله|باللي قبلها|بالسابقه|بالفتره|بالشهر/.test(s)) {
       comparison = /بنفس الفتره.*الشهر/.test(s) ? sameMonthBefore(period) : previous(period);
     } else if (past && !timing.period && !found && last.comparison && last.comparison !== 'branches') {
       comparison = last.comparison;
@@ -259,13 +269,15 @@ export function planQuestion(input: string, history: Question[], preferred?: Bra
   } else if (topic === 'delivery') {
     period = day(shift(today, -1));
     if (timing.period && (timing.period.startDate !== period.startDate || timing.period.endDate !== period.endDate)) return { message: 'ملخص التوصيل اليومي بيعرض شغل امبارح والطلبات العالقة فقط.' };
+  } else if (topic === 'purchases' && timing.period && !/الدوره (?:الحاليه|دي)/.test(s)) {
+    return { message: 'المتاح هنا دورة المشتريات الحالية فقط. اكتب «مشتريات ' + (branch || 'الفرعين') + '» لعرضها.' };
   } else if (topic === 'stories' || topic === 'review') {
     if (timing.period && (timing.period.startDate !== today || timing.period.endDate !== today)) return { message: 'المراجعة وخطة النشر هنا لليوم الحالي فقط.' };
     if (topic === 'review') branch = null;
   } else if (topic === 'customers') {
     branch = null;
   }
-  if (period && !validPeriod(period, today) || comparison && comparison !== 'branches' && !validPeriod(comparison, today)) return { message: unclear };
+  if ((period && !validPeriod(period, today)) || (comparison && comparison !== 'branches' && !validPeriod(comparison, today))) return { message: unclear };
   if (topic === 'buyers' && !timing.period && !useLast && picked === undefined && !/اشتري|اشتروا|اشترو|مشتر|فريد|كام|عدد/.test(s)) {
     return { topic: 'customers', branch: null, period: null, comparison: null };
   }

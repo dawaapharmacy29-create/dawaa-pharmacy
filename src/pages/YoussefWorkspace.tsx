@@ -151,7 +151,7 @@ function chooseRoute(text: string) {
   if (/مهمه|مهام|تابع|متابعه/.test(value)) {
     return { href: '/employee-operating-system', label: 'مهام الفريق', note: 'افتح مهام الفريق ومتابعتها.' };
   }
-  if (/مبيعات|مبيعات|تقرير|تحليل|ارقام|مقارنه/.test(value)) {
+  if (/مبيعات|تقرير|تحليل|ارقام|مقارنه/.test(value)) {
     return { href: '/consolidated-reports', label: 'التقارير المجمعة', note: 'افتح تقارير الإدارة المتاحة لحسابك.' };
   }
   if (/راكد|رواكد|اكسبير|صلاحيه|انتهاء/.test(value)) {
@@ -170,8 +170,8 @@ function chooseRoute(text: string) {
 }
 
 function guidance(text: string, q?: Question) {
-  if (/تسويق|عروض|استوري|ستوري|بوست/.test(text) || q?.topic === 'stories') return 'اختار عرض واحد متوفر في الفرعين، وثبّت وقت النشر. جرّب رسالتين مختلفتين وسجّل الاستفسارات والطلبات لكل فرع قبل تقييم النتيجة.';
-  if (/مبيعات/.test(text) || q?.topic === 'sales' || q?.topic === 'buyers') return 'ابدأ بمقارنة عدد الفواتير ومتوسطها. لو العدد أقل راجع الطلبات غير المكتملة، ولو المتوسط أقل راجع النواقص ومزيج الأصناف. اكتب «قارن بالفترة السابقة» بعد سؤال المبيعات.';
+  if (/تسويق|عروض|استوري|ستوري|بوست/.test(text) || (q?.topic === 'stories' && !/مبيعات|عملاء/.test(text))) return 'اختار عرض واحد متوفر في الفرعين، وثبّت وقت النشر. جرّب رسالتين مختلفتين وسجّل الاستفسارات والطلبات لكل فرع قبل تقييم النتيجة.';
+  if (/مبيعات/.test(text) || (!/عملاء/.test(text) && (q?.topic === 'sales' || q?.topic === 'buyers'))) return 'ابدأ بمقارنة عدد الفواتير ومتوسطها. لو العدد أقل راجع الطلبات غير المكتملة، ولو المتوسط أقل راجع النواقص ومزيج الأصناف. اكتب «قارن بالفترة السابقة» بعد سؤال المبيعات.';
   if (/عملاء/.test(text) || q?.topic === 'customers') return 'راجع المتابعات المتأخرة أولًا، ثم اختار مجموعة صغيرة من العملاء المعرّضين للتوقف. قارن عدد اللي رجعوا للشراء بعد أسبوع.';
   if (q?.topic === 'expiry' || q?.topic === 'dead' || q?.topic === 'stock') return 'ابدأ بأعلى قيمة معرضة للخسارة. طابق الرصيد الفعلي وموعد قبول المرتجع قبل طلب تحويل بين الفرعين أو مراجعة المورد.';
   if (q?.topic === 'delivery') return 'راجع وقت المزامنة، ثم الطلبات العالقة، وتأكّد من حالة التسليم قبل إسناد أي طلب مرة تانية.';
@@ -293,8 +293,9 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
   function resetChat(erase: boolean) {
     request.current?.abort();
     request.current = null;
-    recognitionRef.current?.stop();
+    const recognition = recognitionRef.current;
     recognitionRef.current = null;
+    recognition?.stop();
     stopLocal();
     setWaiting(false);
     setDraft('');
@@ -370,8 +371,6 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     }
   }
 
-
-
   const visibleLinks = useMemo(
     () => QUICK_LINKS.filter((item) => !item.permission || checkPermission(item.permission)),
     [checkPermission]
@@ -390,7 +389,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     context.entries = context.entries.filter(q => checkPermission(subjects[q.topic][1]));
     const prior = context.entries[0];
     if (recall.test(s)) {
-      const recent = context.entries.filter(q => checkPermission(subjects[q.topic][1])).map(q => '• ' + describe(q));
+      const recent = context.entries.map(q => '• ' + describe(q));
       reply(ownerLine, recent.length ? 'آخر المواضيع من الأحدث للأقدم\n' + recent.join('\n') : 'لسه مفيش موضوع محفوظ هنا.');
       return;
     }
@@ -414,7 +413,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     });
 
     let response: ChatLine;
-    if (/خصم/.test(normalized) && !/خصومات|عروض|منتج|فاتوره|صنف|سعر/.test(s)) {
+    if (/خصم/.test(normalized) && !/خصومات|عروض|منتج|فاتوره|صنف|سعر|مبيعات/.test(s)) {
       setPayrollDraft(null);
       setPayrollNotice('');
       const amount = parsePayrollAmount(text);
