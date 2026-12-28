@@ -122,6 +122,33 @@ function fingerprintRecalc(data: EmployeePayrollStatementV1) {
   };
 }
 
+// A posted salary adjustment can settle a cycle-specific rate without replacing the
+// recurring HR profile. Only regroup it if the live or frozen ledger and base agree
+// to the cent. A reversal, duplicate, changed hours or changed profile stays itemised.
+function cycleRateSettlement(data: EmployeePayrollStatementV1) {
+  if (data.delivery_mode || fingerprintRecalc(data)) return null;
+  const rows = ledgerRows(data);
+  const reversed = new Set(rows.map(r => r.reversal_of).filter(Boolean));
+  const prefix = 'cycle-rate-v1:' + data.cycle.month_cycle + ':';
+  const matches = rows.filter(r => r.entry_kind === 'adjustment' && r.category === 'salary'
+    && r.id && !r.reversal_of && !reversed.has(r.id) && r.month_cycle === data.cycle.month_cycle
+    && String(r.reference_note || '').startsWith(prefix));
+  if (matches.length !== 1) return null;
+  const entry = matches[0];
+  const month = String(entry.reference_note).slice(prefix.length);
+  if (!/^[1-9]\d{0,5}$/.test(month)) return null;
+  const rate = Number(month);
+  const paid = num(data.payroll_engine.base_payable_hours);
+  const previous = num(data.payroll_engine.monthly_reference_rate);
+  const amount = num(entry.signed_amount);
+  const cents = (n: number) => Math.round(n * 100);
+  const baseCents = (r: number) => cents(paid * (Math.round(r / 26 * 10000) / 10000));
+  if (!(paid > 0 && previous > 0 && amount > 0 && rate > previous)
+      || baseCents(previous) !== cents(num(data.financial.earnings.base_salary))
+      || baseCents(rate) - baseCents(previous) !== cents(amount)) return null;
+  return { entry, rate, amount, total: baseCents(rate) / 100 };
+}
+
 /** The hours the base salary was paid on, and the rate — the delivery pay for delivery staff, the engine otherwise. */
 function paidHours(data: EmployeePayrollStatementV1) {
   const engine = data.payroll_engine;
@@ -141,6 +168,8 @@ function paidHours(data: EmployeePayrollStatementV1) {
  * The pay for one worked hour is this rate / 26.
  */
 function monthlyHourRate(data: EmployeePayrollStatementV1) {
+  const settled = cycleRateSettlement(data);
+  if (settled) return settled.rate;
   const reference = num(data.payroll_engine.monthly_reference_rate);
   if (reference > 0) return reference;
   const rate = paidHours(data).rate;
@@ -231,13 +260,15 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   const recalc = fingerprintRecalc(data);
   const actualHours = byFingerprint || Boolean(recalc);
   const hours = paidHours(data);
-  const baseShown = recalc ? recalc.total : num(e.base_salary);
+  const settled = cycleRateSettlement(data);
+  const roomy = serviceReport || Boolean(settled);
+  const baseShown = recalc ? recalc.total : (settled?.total ?? num(e.base_salary));
   const overtimeShown = recalc ? 0 : num(e.approved_overtime);
   // The incentive management recorded by hand is shown with the incentives, not as an addition or a settlement.
   const incentive = statementIncentives(ledgerRows(data));
   const incentiveShown = Math.round((num(e.automated_incentives_total) + incentive.total) * 100) / 100;
   const additionsShown = Math.round((num(e.manual_other_incentives) - incentive.fromAdditions) * 100) / 100;
-  const settlement = Math.round((num(a.manual_adjustment) - incentive.fromSettlements - (recalc ? recalc.amount : 0)) * 100) / 100;
+  const settlement = Math.round((num(a.manual_adjustment) - incentive.fromSettlements - (recalc ? recalc.amount : 0) - (settled?.amount ?? 0)) * 100) / 100;
   const earnings = baseShown + incentiveShown + num(e.list_incentive) + overtimeShown + additionsShown;
   const exactNet = num(f.display_net_salary);
   const net = wholeNet(exactNet);
@@ -268,8 +299,8 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     '<div style="display:flex;gap:10px;margin-bottom:9px">' +
       '<div style="flex:0 0 205px;border-radius:16px;background:' + C.tealSoft + ';padding:13px 16px">' +
         '<div style="font-size:10px;color:' + C.tealDark + ';font-weight:700">صافي المرتب</div>' +
-        '<div style="font-size:30px;font-weight:900;color:' + (net < 0 ? C.red : C.tealDark) + ';line-height:1.25' + (serviceReport ? ';margin-bottom:10px' : '') + '">' + esc(money(net)) + '</div>' +
-        '<div style="font-size:8.5px;color:' + C.muted + '">' + (f.frozen ? 'نهائي ومعتمد' : net < 0 ? 'الفرق بيترحل على الشهر الجاي' : 'محسوب لآخر الدورة') + (fraction ? (serviceReport ? ' · بعد استبعاد الكسور' : ' · مقرّب لأقرب جنيه') : '') + '</div>' +
+        '<div style="font-size:30px;font-weight:900;color:' + (net < 0 ? C.red : C.tealDark) + ';line-height:1.25' + (roomy ? ';margin-bottom:10px' : '') + '">' + esc(money(net)) + '</div>' +
+        '<div style="font-size:8.5px;color:' + C.muted + '">' + (f.frozen ? 'نهائي ومعتمد' : net < 0 ? 'الفرق بيترحل على الشهر الجاي' : 'محسوب لآخر الدورة') + (fraction ? (roomy ? ' · بعد استبعاد الكسور' : ' · مقرّب لأقرب جنيه') : '') + '</div>' +
       '</div>' +
       '<div style="flex:1;min-width:0;border:1px solid ' + C.line + ';border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;justify-content:center">' +
         '<div style="font-size:9px;color:' + C.muted + ';margin-bottom:6px">المرتب اتحسب كده</div>' +
@@ -289,8 +320,10 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   ].filter(([, v]) => Math.abs(num(v)) >= 0.005);
   // Deductions are already itemised above; the ledger lines shown are the additions and the settlements.
   const additions = entries.filter((l) => l.entry_kind === 'earning' && !incentive.lines.has(l)).map((l) => String(l.reason || '')).filter(Boolean);
-  const ledger = entries.filter((l) => l.entry_kind === 'adjustment' && l !== recalc?.entry && !incentive.lines.has(l));
-  const baseHint = hours.paid && hours.rate
+  const ledger = entries.filter((l) => l.entry_kind === 'adjustment' && l !== recalc?.entry && l !== settled?.entry && !incentive.lines.has(l));
+  const baseHint = settled
+    ? ar(hours.paid, 2) + ' ساعة × (' + money(settled.rate) + ' ÷ ٢٦) · يشمل فرق السعر ' + money(settled.amount)
+    : hours.paid && hours.rate
     ? hm(hours.paid) + ' × ' + money(hours.rate) + ' للساعة'
       + (Math.abs(monthlyHourRate(data) / 26 - hours.rate) < 0.01 ? ' (سعر الساعة الشهرية ' + money(monthlyHourRate(data)) + ' ÷ ٢٦)' : '')
       + (actualHours ? ' · بساعات البصمة الفعلية' : '')
@@ -298,7 +331,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   const details =
     '<div style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:10px;margin-bottom:9px">' +
       box(h2('المستحقات', esc(money(earnings))) +
-        row('الأساسي', money(baseShown), { hint: baseHint }) +
+        row(settled ? 'الأساسي بعد تسوية سعر الدورة' : 'الأساسي', money(baseShown), { hint: baseHint }) +
         row(data.delivery_mode ? 'الأوردرات والمشاوير والحوافز' : 'حافز الأداء والتقييم', money(incentiveShown), { hint: 'تفصيله في الصفحة التانية' }) +
         (num(e.list_incentive) || (!data.delivery_mode && !serviceReport) ? row('حافز اللستة', money(e.list_incentive)) : '') +
         (overtimeShown ? row('أوفر تايم معتمد', money(overtimeShown), { hint: num(overtime.approved_hours) ? hm(overtime.approved_hours) : '' }) : '') +
@@ -307,7 +340,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
         (deductionRows.length ? deductionRows.map(([n, v]) => row(String(n), money(v), { color: C.red })).join('') : '<div style="font-size:10px;color:' + C.muted + ';padding:6px 0">مفيش خصومات على الشهر ده.</div>') +
         (stillOwed ? row('باقي الأقساط', money(stillOwed), { hint: 'للعلم: بيتخصم على الشهور الجاية', color: C.muted }) : '') +
         (ledger.length ? '<div style="margin-top:6px;font-size:9px;font-weight:700;color:' + C.ink + '">التسويات المالية اليدوية</div>' +
-          ledger.slice(0, 3).map((l) => row('تسوية', money(l.signed_amount), { hint: String(l.reason || '') })).join('') + more(ledger.length - 3, 'بند')
+          ledger.slice(0, settled ? ledger.length : 3).map((l) => row('تسوية', money(l.signed_amount), { hint: String(l.reason || '') })).join('') + (settled ? '' : more(ledger.length - 3, 'بند'))
           : settlement ? row('تسوية', money(settlement)) : '')) +
     '</div>' + audit;
 
@@ -334,10 +367,10 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     const inOut = d.first_in || d.last_out ? (clock(d.first_in) || '؟') + ' ← ' + (clock(d.last_out) || '؟') : '';
     const dayHours = blank ? 0 : dayHoursOf(d);
     cells.push(
-      '<div style="border:1px solid ' + (blank ? tone.bg : C.line) + ';border-top:3px solid ' + tone.bar + ';border-radius:8px;background:' + tone.bg + ';padding:3px 6px;' + (serviceReport ? 'height:59px;line-height:1.4;' : 'height:44px;') + 'box-sizing:border-box;overflow:hidden">' +
+      '<div style="border:1px solid ' + (blank ? tone.bg : C.line) + ';border-top:3px solid ' + tone.bar + ';border-radius:8px;background:' + tone.bg + ';padding:3px 6px;' + (roomy ? 'height:59px;line-height:1.4;' : 'height:44px;') + 'box-sizing:border-box;overflow:hidden">' +
         '<div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:12px;color:' + (blank ? tone.fg : C.ink) + '">' + ar(Number(d.date.slice(8, 10))) + '</b>' + (dayHours ? '<b style="font-size:10px;color:' + C.ink + '">' + esc(hm(dayHours)) + '</b>' : '') + '</div>' +
         (blank ? '' :
-          '<div style="font-size:7.5px;color:' + C.muted + ';white-space:nowrap;' + (serviceReport ? 'height:15px;font-size:8.5px;' : 'height:11px;') + '">' + esc(inOut) + '</div>' +
+          '<div style="font-size:7.5px;color:' + C.muted + ';white-space:nowrap;' + (roomy ? 'height:15px;font-size:8.5px;' : 'height:11px;') + '">' + esc(inOut) + '</div>' +
           '<div style="font-size:8px;font-weight:700;color:' + tone.fg + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(look.tag) + '</div>') +
       '</div>');
   });
