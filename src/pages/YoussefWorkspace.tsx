@@ -34,6 +34,7 @@ import { cairoToday, action, clarification, clean, creative, describe, forget, m
 import { activeMemory, readMemory, saveMemory, type Memory } from '@/lib/youssefMemory';
 import { advisorSupport, startAdvisor, type Advisor, type Support } from '@/lib/youssefLocalAdvisor';
 
+import { policy,readSuggestion,reviewLocalText } from '@/lib/youssefProvider';
 import ReplyTools from '@/components/youssef/ReplyTools';
 const Attachment=lazy(()=>import('@/components/youssef/Attachment'));
 
@@ -52,6 +53,7 @@ type RecognitionEventLike = Event & {
 };
 
 type RecognitionLike = {
+  processLocally?:boolean;
   lang: string;
   interimResults: boolean;
   continuous: boolean;
@@ -69,6 +71,7 @@ type SpeechWindow = Window & {
 
 type ChatLine = Partial<Outcome> & {
   busy?: boolean;
+  suggestion?:string;
   id: number;
   role: 'owner' | 'youssef';
   text: string;
@@ -95,7 +98,7 @@ type QuickLink = {
 };
 
 const QUICK_LINKS: QuickLink[] = [
-  { label: 'مبيعات وتقارير', detail: 'افتح تقارير الفروع والمبيعات', href: '/consolidated-reports', permission: 'view_sales_reports', icon: BarChart3 },
+  { label: 'مبيعات وتقارير', detail: 'افتح تقارير الفروع والمبيعات', href: '/reports', permission: 'view_sales_reports', icon: BarChart3 },
   { label: 'الحضور والبصمات', detail: 'مركز الحضور ومراجعة السجلات', href: '/attendance-report', permission: 'view_attendance_leaves', icon: Fingerprint },
   { label: 'المهام', detail: 'مهام الفريق ومتابعتها', href: '/employee-operating-system', permission: 'employee_operating_system_view', icon: ClipboardList },
   { label: 'الموظفون', detail: 'دليل الموظفين وملفاتهم', href: '/team', permission: 'view_team', icon: Users },
@@ -104,7 +107,7 @@ const QUICK_LINKS: QuickLink[] = [
   { label: 'المشتريات', detail: 'مراجعة دورات وفواتير المشتريات', href: '/purchase-cycle-report', permission: 'view_purchases', icon: ShoppingCart },
   { label: 'الدليفري', detail: 'متابعة التوصيل', href: '/delivery', permission: 'view_delivery', icon: PackageSearch },
   { label: 'الرواكد والإكسبير', permission: 'view_purchases', detail: 'تحرير المخزون ومراجعة الأصناف', href: '/stock-liberation', icon: PackageSearch },
-  { label: 'الاستوريز والعروض', permission: 'manage_operations', detail: 'خطة محتوى الاستوريز والعروض', href: '/campaign-stories', icon: PackageSearch },
+  { label: 'الاستوريز والعروض', permission: 'manage_operations', detail: 'خطة محتوى الاستوريز والعروض', href: '/stories', icon: PackageSearch },
 ];
 
 function normalizeArabic(value: string) {
@@ -169,7 +172,7 @@ function chooseRoute(text: string) {
     return { href: '/purchase-cycle-report', label: 'المشتريات', note: 'افتح تقرير دورة المشتريات.' };
   }
   if (/استوري|عروض|تسويق|فيس|سوشيال|صفحه/.test(value)) {
-    return { href: '/campaign-stories', label: 'الاستوريز والعروض', note: 'افتح خطة الاستوريز والعروض.' };
+    return { href: '/stories', label: 'الاستوريز والعروض', note: 'افتح خطة الاستوريز والعروض.' };
   }
   if (/دليفري|توصيل/.test(value)) {
     return { href: '/delivery', label: 'إدارة التوصيل', note: 'افتح متابعة التوصيل.' };
@@ -197,13 +200,13 @@ function greeting() {
   return 'مساء الخير';
 }
 
-export default function YoussefWorkspace() {
+export default function YoussefWorkspace({pagePrompt}:{pagePrompt?:string}={}) {
   const auth = useAuth();
   if (!auth.user?.id) return null;
-  return <Workspace key={authorizationCacheScopeKey(auth.user) || 'signed-out'} auth={auth} />;
+  return <Workspace key={authorizationCacheScopeKey(auth.user) || 'signed-out'} auth={auth} pagePrompt={pagePrompt} />;
 }
 
-function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
+function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pagePrompt?:string }) {
   const { user, checkPermission } = auth;
   const memoryKey = user?.id ? 'dawaa.youssef.v1:' + user.id : '';
   const { data: staff = [], isLoading: staffLoading, isError: staffError } = useStaffDirectory();
@@ -231,9 +234,14 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
   function canRead(q: Question) {
     const permission = subjects[q.topic][1];
     if (!checkPermission(permission)) return false;
-    if(q.topic==='buyIssues'&&!canUse('view_procurement_workspace','/procurement'))return false;
+
     if (['sales','buyers'].includes(q.topic)&&!canAccessAccountRoute('/reports',user?.id)) return false;
     if (q.topic==='attendance'&&!canAccessAccountRoute('/attendance-report',user?.id)) return false;
+    if (q.topic==='stories'&&!canAccessAccountRoute('/stories',user?.id))return false;
+    if (q.topic==='doctors'&&!canAccessAccountRoute('/doctor-dashboard',user?.id))return false;
+    if (q.topic==='customers'&&!canAccessAccountRoute('/customers',user?.id))return false;
+    if (q.topic==='delivery'&&!canAccessAccountRoute('/delivery',user?.id))return false;
+    if (['dead','expiry'].includes(q.topic)&&!canAccessAccountRoute('/stock-liberation',user?.id))return false;
     if (q.topic==='stock'&&!canAccessAccountRoute('/inventory-stock',user?.id)) return false;
     if ((q.topic === 'trade' || q.topic === 'trend') && (!checkPermission('view_sales_reports') || !canAccessAccountRoute('/reports', user?.id))) return false;
     if (permission === 'view_procurement_workspace') return canAccessAccountRoute('/procurement', user?.id);
@@ -242,7 +250,8 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     }
     return true;
   }
-  const latest = memory.entries.find(canRead);
+  const [detached,setDetached]=useState(false);
+  const latest = detached?undefined:memory.entries.find(canRead);
   const [waiting, setWaiting] = useState(false);
   const request = useRef<AbortController | null>(null);
   const local = useRef<Advisor | null>(null);
@@ -262,6 +271,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
       cancelJob.current?.();
       startup.current?.abort();
       recognitionRef.current?.stop();
+      window.speechSynthesis?.cancel();
     };
   }, []);
 
@@ -297,7 +307,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
   }
 
   async function enableLocal() {
-    if (!support || startup.current) return;
+    if (!support || startup.current || policy({provider:'browser',enabled:true},checkPermission('view_executive_dashboard'))!=='local') return;
     const controller = new AbortController();
     startup.current = controller;
     setLocalState('starting');
@@ -315,6 +325,8 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
 
   function resetChat(erase: boolean) {
     if (erase) setArchives([]);
+    window.speechSynthesis?.cancel();
+    setDetached(false);
     cancelJob.current?.();
     setStage('');
     request.current?.abort();
@@ -354,7 +366,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
   }
 
   async function respond(line: ChatLine, q: Question | null, context: Memory, clarify?: Clarification) {
-    if (q && !canRead(q)) {
+    if (q && (!canRead(q)||(q.topic==='buyIssues'&&/صغير/.test(line.text)&&!canUse('view_procurement_workspace','/procurement')))) {
       reply(line, 'الحساب الحالي مش عنده صلاحية القسم ده.');
       return;
     }
@@ -374,14 +386,14 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
         return;
       }
     }
-    const id = nextId.current;
-    setLines(rows=>[...rows,line,{id:nextId.current++,role:'youssef',text:q?'براجع بيانات الإدارة…':'بجهز اقتراح على جهازك…',busy:true}]);
+    const id = nextId.current++;
+    setLines(rows=>[...rows,line,{id,role:'youssef',text:q?'براجع بيانات الإدارة…':'بجهز اقتراح على جهازك…',busy:true}]);
     setStage(q?describe(q):'صياغة اقتراح محلي');
     setDraft('');
     const controller = new AbortController();
     request.current = controller;
     setWaiting(true);
-    const finish = (value:string,extra:Partial<Outcome>={})=>setLines(current=>current.map(item=>item.id===id?{...item,...extra,text:value,busy:false}:item));
+    const finish = (value:string,extra:Partial<Outcome>&{suggestion?:string}={})=>setLines(current=>current.map(item=>item.id===id?{...item,...extra,text:value,busy:false}:item));
     const timer = window.setTimeout(() => {
       if (request.current !== controller) return;
       controller.abort();
@@ -394,6 +406,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
       if (q) {
         const { text, details,table,source } = await answerYoussefReadRequest(q,code,line.text);
         if (controller.signal.aborted) return;
+        setDetached(false);
         const at = clarify ? context.entries[0].at : Date.now();
         lastReport.current = {
           key: describe(q), details, at, code,
@@ -410,7 +423,10 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
         const figures = prior && sample && describe(prior) === sample.key && Date.now() - sample.at < 60000 ? sample.text : '';
         const note = prior && canRead(prior) ? describe(prior) + '\n' + figures : '';
         const suggestion = await local.current.ask(line.text, note, controller.signal);
-        if (!controller.signal.aborted) finish('اقتراح محلي للمراجعة · لم يُنفّذ أي إجراء\n' + suggestion);
+        if (!controller.signal.aborted) {
+          const tag=suggestion.match(/\[read:(\w+)\]\s*$/);
+          finish('اقتراح محلي للمراجعة · لم يُنفّذ أي إجراء\n'+reviewLocalText(suggestion.replace(/\[read:(\w+)\]\s*$/,''),note+' '+line.text),{suggestion:readSuggestion(tag?.[1])});
+        }
       }
     } catch {
       if (!controller.signal.aborted) finish(q ? 'تعذّر تحميل بيانات القسم حاليًا. جرّب تاني أو افتح التقرير من الاختصارات.' : 'تعذّر توليد الاقتراح على الجهاز. تقدر تكمّل أسئلتك عن بيانات الإدارة.');
@@ -424,22 +440,29 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
   }
 
   const visibleLinks = useMemo(
-    () => QUICK_LINKS.filter((item) => !item.permission || checkPermission(item.permission)),
-    [checkPermission]
+    () => QUICK_LINKS.filter((item) => canAccessAccountRoute(item.href.split('?')[0],user?.id)&&(!item.permission || checkPermission(item.permission))),
+    [checkPermission,user?.id]
   );
 
   const [stage,setStage]=useState('');
   const cancelJob=useRef<(()=>void)|undefined>(undefined);
   const [attachment,attach]=useState(false);
-  const [archives,setArchives]=useState<Array<{lines:ChatLine[]; memory:Memory}>>([]);
+  const [archives,setArchives]=useState<Array<{lines:ChatLine[]; memory:Memory;detached:boolean}>>(()=>
+    (memory.history||[]).filter(h=>h.entries[0]&&canRead(h.entries[0])).map(h=>({
+      lines:[{id:1,role:'youssef',text:'الموضوع المحفوظ · '+describe(h.entries[0])+'\nاسأل من جديد لتحديث البيانات. النصوص والأرقام مش محفوظة.'}],
+      memory:h,detached:false
+    }))
+  );
   function switchThread(index?:number) {
     if (locked || listening) return;
     const target=index==null?null:archives[index];
     attach(false);
-    const saved=lines.length>1?[{lines,memory}]:[];
-    setArchives([...saved,...archives.filter((_,i)=>i!==index)].slice(0,10));
+    const saved=lines.length>1||memory.entries.length?[{lines,memory,detached}]:[];
+    const threads=[...saved,...archives.filter((_,i)=>i!==index)].slice(0,10);
+    setArchives(threads);
     resetChat(false);
-    remember({entries:target?.memory.entries||[],itemCode:target?.memory.itemCode,preference:memory.preference,options:memory.options});
+    setDetached(!!target?.detached);
+    remember({history:threads.filter(t=>!t.detached).map(t=>({entries:t.memory.entries,itemCode:t.memory.itemCode})),entries:target?.memory.entries||[],itemCode:target?.memory.itemCode,preference:memory.preference,options:memory.options});
     setLines(target?.lines||[{id:nextId.current++,role:'youssef',text:'محادثة جديدة. تحب نبدأ بإيه؟'}]);
   }
   function stopRequest() {
@@ -482,7 +505,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
         try{
           if ('message' in step) answer.text=step.message;
           else if(step.kind==='report'){
-            if(!canRead(step.q)){answer.text='القسم ده مش متاح لحسابك.';}
+            if(!canRead(step.q)||(step.q.topic==='buyIssues'&&/صغير/.test(step.input)&&!canUse('view_procurement_workspace','/procurement'))){answer.text='القسم ده مش متاح لحسابك.';}
             else if(lookupTopics.includes(step.q.topic)&&!referenceCode(step.input)){answer.text='حدّد كود الصنف أو المورد في نفس الطلب.';}
             else {
               const result=await answerYoussefReadRequest(step.q,referenceCode(step.input),step.input);
@@ -493,7 +516,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
               context=remember({...context,itemCode:undefined,entries:[{...step.q,at},...context.entries]});
             }
           } else if(step.kind==='stockItem'||step.kind==='design'){
-            if(!canUse('view_purchases','/inventory-stock')||step.kind==='design'&&!canUse('manage_operations','/campaign-stories')) answer.text='مش متاح لحسابك استخدام الأداة دي.';
+            if(!canUse('view_purchases','/inventory-stock')||step.kind==='design'&&!canUse('manage_operations','/stories')) answer.text='مش متاح لحسابك استخدام الأداة دي.';
             else {
               const choice={...step.choice,hidePrice:step.choice.hidePrice||!!context.options?.hidePrice&&!/قبل وبعد|بالسعر/.test(step.input)};
               const result=step.kind==='design'&&choice.days
@@ -521,6 +544,8 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
         if(controller.signal.aborted)return;
         answers.push(answer);
       }
+      const tail=steps.at(-1);
+      setDetached(!['report','stockItem','design'].includes(tail.kind)||!answers.at(-1)?.source&&tail.kind!=='report');
       finish();
     }finally{
       window.clearTimeout(timer);
@@ -532,6 +557,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     const text = value.trim();
     if (!text || request.current || payrollSubmitLock.current || listening) return;
     const ownerLine: ChatLine = { id: nextId.current++, role: 'owner', text };
+    if(pagePrompt&&/^(?:راجع|لخص|فهمني) (?:هنا|الصفحه دي|الصفحه)$/.test(clean(text))&&text!==pagePrompt){sendMessage(pagePrompt);return}
     const s = clean(text);
     setPayrollDraft(null);
     setPayrollNotice('');
@@ -542,6 +568,9 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     }
     const context = memory.temporary ? { ...activeMemory(memory), temporary: true } : readMemory(memoryKey);
     context.entries = context.entries.filter(canRead);
+    if(detached&&!recall.test(s)){
+      context.entries=[];context.itemCode=undefined;
+    }
     const prior = context.entries[0];
     const clarify = clarification(s);
     if (clarify && prior?.topic==='stock' && context.itemCode){
@@ -579,6 +608,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
       return;
     }
     const normalized = normalizeArabic(text);
+    if(first.kind==='payroll')setDetached(true);
     const matched = first.kind==='payroll'||/ملف|موظف|تابع|تفاصيل/.test(normalized) ? namedStaff(text,staff):[];
 
     let response: ChatLine;
@@ -774,6 +804,11 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     try {
       recognitionRef.current?.stop();
       const recognition = new SpeechRecognition();
+      if(!('processLocally' in recognition)){
+        setVoiceMessage('الإملاء المحلي مش متاح هنا. استخدم الكتابة عشان يفضل الصوت على جهازك.');
+        return;
+      }
+      recognition.processLocally=true;
       recognition.lang = 'ar-EG';
       recognition.interimResults = true;
       voiceBaseDraft.current = draft;
@@ -808,42 +843,19 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
 
   return (
     <main className="dawaa-page mx-auto w-full max-w-6xl space-y-5 pb-24" dir="rtl">
-      <Panel className="overflow-hidden p-5 sm:p-7">
-        <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
-          <div>
-            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-[var(--dawaa-theme-accent-border)] bg-[var(--dawaa-theme-accent-soft)] px-3 py-1.5 text-xs font-black text-[var(--dawaa-theme-primary-strong)]">
-              <Sparkles size={15} />
-              مساعد الإدارة
-            </div>
-            <h1 className="dawaa-title text-2xl sm:text-3xl">يوسف</h1>
-            <p className="dawaa-muted mt-2 max-w-2xl text-sm leading-7">
-              ابدأ بسؤال، وبعدها كمّل بصوتك أو بالكتابة. مثال «مبيعات شكري الشهر ده» ثم «والشامي؟».
-            </p>
-          </div>
-          <div className="dawaa-card dawaa-card--soft flex items-center gap-3 p-4">
-            <div className="dawaa-icon-tile p-3"><MessageSquareText size={22} /></div>
-            <div>
-              <p className="dawaa-caption text-xs font-bold">الحساب الحالي</p>
-              <p className="dawaa-title mt-1 text-sm">{user?.name || 'حساب الإدارة'}</p>
-              <p className="dawaa-caption mt-1 text-xs">{user?.branch || 'كل الفروع حسب الصلاحية'}</p>
-            </div>
-          </div>
-        </div>
-      </Panel>
-
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,0.8fr)]">
-        <Panel className="flex min-h-[560px] flex-col overflow-hidden">
-          <div className="border-b border-[var(--dawaa-theme-border)] p-5 sm:p-6">
+      <div className="mx-auto grid max-w-4xl min-w-0 gap-3">
+        <Panel className="flex min-h-[540px] min-w-0 flex-col overflow-hidden">
+          <div className="p-4">
             <SectionTitle
-              title="اسأل يوسف"
+              title={pagePrompt?'اسأل عن الصفحة':'يوسف'}
               subtitle={latest ? 'آخر موضوع · ' + describe(latest) : 'بيانات الإدارة حسب صلاحيات حسابك'}
               icon={<Headphones size={20} />}
             />
           </div>
           <div className="flex flex-wrap items-center gap-3 px-4 pb-3 text-sm">
             <button type="button" className="dawaa-title font-bold" disabled={locked||listening} onClick={()=>switchThread()}>＋ محادثة جديدة</button>
-            {archives.length>0&&<select aria-label="محادثات الجلسة" className="max-w-full rounded-lg border bg-transparent p-2" disabled={locked||listening} value="" onChange={e=>switchThread(Number(e.target.value))}>
-              <option value="" disabled>محادثات الجلسة ({archives.length})</option>
+            {archives.length>0&&<select aria-label="محادثات سابقة" className="max-w-full rounded-lg border bg-transparent p-2" disabled={locked||listening} value="" onChange={e=>switchThread(Number(e.target.value))}>
+              <option value="" disabled>محادثات سابقة ({archives.length})</option>
               {archives.map((t,i)=><option key={i} value={i}>{i+1} · {t.memory.entries[0]?describe(t.memory.entries[0]):'محادثة'}</option>)}
             </select>}
           </div>
@@ -854,7 +866,9 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
                   ? 'max-w-[88%] rounded-2xl rounded-bl-md bg-[var(--dawaa-theme-accent-soft)] px-4 py-3 text-sm font-bold text-[var(--dawaa-theme-primary-strong)]'
                   : 'max-w-[92%] rounded-2xl rounded-br-md border border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-surface)] px-4 py-3 text-sm leading-7 text-[var(--dawaa-theme-text)]'}>
                   <p className="whitespace-pre-line break-words">{line.text}</p>
-                  {line.role==='youssef'&&!line.busy&&line.id>0&&<ReplyTools line={line} studio={canUse('view_purchases','/inventory-stock')&&canUse('manage_operations','/campaign-stories')}/>}
+                  {line.role==='youssef'&&!line.busy&&line.id>1&&lines.length>1&&<ReplyTools line={line} studio={canUse('view_purchases','/inventory-stock')&&canUse('manage_operations','/stories')}/>}
+                  {line.role==='owner'&&<button className="mr-3 text-xs underline" type="button" disabled={locked||listening} onClick={()=>{setDraft(line.text);document.getElementById('youssef-command')?.focus()}}>تعديل الطلب</button>}
+                  {line.suggestion&&<button type="button" disabled={locked||listening} className="mt-2 rounded-xl border p-2" onClick={()=>sendMessage(line.suggestion)}>راجع التقرير · {line.suggestion}</button>}
                   {line.href ? (
                     <Link
                       className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl bg-[var(--dawaa-theme-primary-strong)] px-4 py-2 text-xs font-black text-[var(--dawaa-theme-on-primary)]"
@@ -879,7 +893,8 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
           >
             <div className="mb-3 flex flex-wrap gap-2">
               <button type="button" className="rounded-full border px-3 text-xs" aria-expanded={attachment} disabled={locked} onClick={()=>attach(!attachment)}>＋ ملف</button>
-              {(!latest ? ['مراجعتي اليومية', 'مبيعات الشهر ده', 'مشتريات الشهر ده']
+              {pagePrompt&&<button type="button" className="rounded-full border px-3 text-xs" disabled={locked||listening} onClick={()=>sendMessage(pagePrompt)}>{pagePrompt}</button>}
+              {(!latest ? ['مراجعتي اليومية', 'مبيعات الشهر ده', 'مين اتأخر النهارده؟']
                 : latest.topic === 'sales' || latest.topic === 'buyers'
                   ? ['فهمني أكتر', uneven(latest) ? 'قارن نفس عدد الأيام' : latest.topic === 'sales' ? 'أعلى يوم؟' : 'قارن الفرعين', latest.comparison ? 'أعمل إيه؟' : 'قارن بالفترة السابقة']
                   : ['reviewBuys', 'vendors', 'vendor'].includes(latest.topic)
@@ -907,7 +922,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
                 }}
                 placeholder={waiting ? "بجهّز الرد…" : "اكتب سؤالك أو كمّل على آخر موضوع"}
                 maxLength={1500}
-                className="dawaa-input min-h-12 max-h-32 flex-1 resize-y rounded-2xl px-4 py-3 text-sm"
+                className="dawaa-input min-h-12 max-h-32 min-w-0 flex-1 resize-y rounded-2xl px-4 py-3 text-sm"
               />
               <button
                 type="button"
@@ -931,12 +946,13 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
           </form>
         </Panel>
 
-        <div className="space-y-5">
+        <details className="space-y-3">
+          <summary className="dawaa-title cursor-pointer rounded-xl border p-3 text-sm font-bold">الذاكرة وإعدادات يوسف واختصارات الإدارة</summary>
           <Panel className="p-5 sm:p-6">
             <SectionTitle title="ذاكرة يوسف" icon={<CheckCircle2 size={20} />}
               subtitle={memory.temporary ? 'مؤقتة في الصفحة دي فقط' : 'على المتصفح ده لحسابك · آخر ٨ استعلامات لمدة ٧ أيام'} />
             <p className="dawaa-body mb-3 text-sm leading-6">
-              بحفظ الموضوع والفرع والتواريخ وكود آخر صنف بس. نصوص المحادثات بتفضل في الجلسة دي لحد ما تقفل الصفحة.
+              بحفظ الموضوع والفرع والتواريخ وكود آخر صنف بس. نصوص المحادثات بتفضل في الجلسة دي لحد ما تقفل الصفحة. بعدها تقدر ترجع لمواضيع التقارير لمدة ٧ أيام.
             </p>
             <p className="dawaa-caption text-xs">الافتراضي للأسئلة الجديدة · {memory.preference?.branch || 'الفرعين'}</p>
             <select aria-label="الفرع الافتراضي" className="my-2 w-full rounded-lg border bg-transparent p-2" disabled={locked} value={memory.preference?.branch||''} onChange={e=>remember({...memory,preference:{branch:mentionedBranch(clean(e.target.value))??null,at:Date.now()}})}>
@@ -947,7 +963,12 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
               <details className="mt-3 text-sm">
                 <summary className="dawaa-title cursor-pointer">آخر المواضيع</summary>
                 {memory.entries.filter(canRead).map((q, index) => (
-                  <p key={q.at + '-' + index} className="dawaa-caption mt-2 break-words text-xs leading-5">{describe(q)}</p>
+                  <div key={q.at+'-'+index} className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <p className="dawaa-caption break-words text-xs leading-5">{describe(q)}</p>
+                    {!lookupTopics.includes(q.topic)&&q.topic!=='stock'&&<button type="button" disabled={locked||listening} className="rounded-lg border px-2 text-xs" onClick={()=>{
+                      setPayrollDraft(null);setPayrollNotice('');void respond({id:nextId.current++,role:'owner',text:'تحديث · '+describe(q)},q,memory);
+                    }}>تحديث التقرير</button>}
+                  </div>
                 ))}
               </details>
             ) : null}
@@ -997,7 +1018,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
             </div>
             </details>
           </Panel>
-        </div>
+        </details>
       </div>
 
       {payrollDraft ? (

@@ -12,6 +12,7 @@ const week = 7 * 86400000;
 type Entry = Question & { at: number };
 export type Memory = {
   entries: Entry[];
+  history?: { entries: Entry[]; itemCode?: string }[];
   preference?: { branch: Branch; at: number };
   temporary?: boolean;
   options?: { concise: boolean; hidePrice: boolean };
@@ -64,17 +65,27 @@ export function activeMemory(memory: Memory): Memory {
     /^\d{2,8}$/.test(memory.itemCode)
       ? memory.itemCode
       : undefined;
-  return { entries, preference, options, itemCode };
+  const history = Array.isArray(memory.history)
+    ? memory.history.slice(0, 10).flatMap((h) => {
+        if (!Array.isArray(h?.entries)) return [];
+        const safe = activeMemory({ entries: h.entries, itemCode: h.itemCode });
+        return safe.entries.length ? [{ entries: safe.entries, itemCode: safe.itemCode }] : [];
+      })
+    : [];
+  return { entries, preference, options, itemCode, history: history.length ? history : undefined };
 }
 
 export function saveMemory(key: string, memory: Memory): Memory {
   const data = activeMemory(memory);
   try {
     if (!key) return { ...data, temporary: true };
-    if (!data.entries.length && !data.preference && !data.options) localStorage.removeItem(key);
+    if (!data.entries.length && !data.history?.length && !data.preference && !data.options)
+      localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify(data));
     const expected =
-      !data.entries.length && !data.preference && !data.options ? null : JSON.stringify(data);
+      !data.entries.length && !data.history?.length && !data.preference && !data.options
+        ? null
+        : JSON.stringify(data);
     if (localStorage.getItem(key) !== expected) return { ...data, temporary: true };
     return data;
   } catch {

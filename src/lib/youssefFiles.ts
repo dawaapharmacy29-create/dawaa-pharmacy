@@ -16,7 +16,7 @@ export function parseStock(t: Table) {
   for (const r of t.rows) {
     const key = String(r[code] ?? '').trim(),
       qty = String(r[number] ?? '').trim();
-    if (!/^\d{1,12}$/.test(key) || result.has(key) || !/^[-+]?\d{1,9}(\.\d{1,6})?$/.test(qty))
+    if (!/^\d{2,12}$/.test(key) || result.has(key) || !/^[-+]?\d{1,9}(\.\d{1,6})?$/.test(qty))
       return null;
     result.set(key, Number(qty));
   }
