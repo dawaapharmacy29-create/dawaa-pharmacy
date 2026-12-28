@@ -26,11 +26,14 @@ const statusLabel = (value: string | null) => STATUS_LABELS[value || ''] || valu
 type SharedProps = { account: string; branch: string; rev: number };
 
 function StockoutLine({ row }: { row: ProcurementStockoutLine }) {
+  const productLabel = row.product_name || row.product_code
+    ? `${row.product_name || 'صنف بدون اسم'}${row.product_code ? ` · كود ${row.product_code}` : ''}`
+    : 'الفاتورة مسجلة دون تفاصيل أصناف متاحة';
   return <details className="group rounded-xl border border-[var(--dawaa-theme-border)] p-3">
     <summary className="cursor-pointer list-none">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-black">{row.product_name || 'بند بدون اسم صنف'}{row.product_code ? ` · كود ${row.product_code}` : ''}</p>
+          <p className="font-black">{productLabel}</p>
           <p className="dawaa-caption mt-1 text-xs">{row.day} · {row.branch} · فاتورة {row.invoice_number || '—'}</p>
         </div>
         <div className="text-left text-sm">
@@ -40,6 +43,7 @@ function StockoutLine({ row }: { row: ProcurementStockoutLine }) {
       </div>
     </summary>
     <dl className="mt-3 grid gap-2 border-t border-[var(--dawaa-theme-border)] pt-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+      {!row.product_name && !row.product_code ? <div className="sm:col-span-2 lg:col-span-3 rounded-lg bg-[var(--dawaa-theme-soft)] p-2">لا توجد تفاصيل أصناف مرتبطة بهذه الفاتورة، ولم نربط صنفًا من فرع آخر.</div> : null}
       <div><dt className="dawaa-caption">الموظف المسجل على الفاتورة</dt><dd className="mt-1 font-bold">{row.seller_name || '—'}</dd></div>
       <div><dt className="dawaa-caption">سعر الوحدة</dt><dd className="mt-1 font-bold">{row.unit_price == null ? '—' : egp(row.unit_price)}</dd></div>
       <div><dt className="dawaa-caption">الرصيد في آخر ملف مخزون ({row.stock_day || 'غير متاح'})</dt><dd className="mt-1 font-bold">الفرع {qty(row.branch_stock)} · المخزن {qty(row.warehouse_stock)}</dd></div>
