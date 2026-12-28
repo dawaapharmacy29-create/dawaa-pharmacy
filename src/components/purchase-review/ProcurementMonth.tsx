@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { Panel } from '@/components/dashboard/DashboardPrimitives';
 import { uploadFreshness, type PurchaseReviewData } from '@/lib/purchaseReview/ledger';
-import { displayNumber as n, egp, progress, supplierRows } from '@/lib/purchaseReview/workspace';
+import { displayNumber as n, egp, purchaseBonus, supplierRows } from '@/lib/purchaseReview/workspace';
 import { monthLabel, shortBranch } from './shared';
 import { usePurchasePeriod } from './usePurchasePeriod';
 import { PeriodInvoices } from './MonthPurchases';
@@ -58,7 +58,8 @@ function PeriodPicker({ period, today }: { period: Period; today: string }) {
 
 function Summary({ period, data }: { period: Period; data: PurchaseReviewData }) {
   const { month: { total, branches }, range, through, custom, monthOffset } = period;
-  const goal = !custom && monthOffset === 0 ? progress(total.net) : null;
+  const currentMonth = !custom && monthOffset === 0;
+  const bonus = !custom ? purchaseBonus(total.net) : null;
   const files = uploadFreshness(data.uploads, data.today);
   const late = files.filter(f => !f.upload || (f.daysBehind !== null && f.daysBehind > 1));
   return <>
@@ -68,22 +69,25 @@ function Summary({ period, data }: { period: Period; data: PurchaseReviewData })
         <strong className="dawaa-title block text-2xl tabular-nums sm:text-3xl">{egp(total.net)}</strong>
         <p className="dawaa-caption text-xs">من <bdi>{range.from}</bdi> إلى <bdi>{through}</bdi></p>
       </div>
-      {goal && <div className="min-w-0 flex-auto space-y-1 sm:basis-64">
-        <div className="flex flex-wrap items-baseline justify-between gap-1">
-          <span className="text-sm">هدف الشهر {egp(goal.target)}</span>
-          <strong className="text-lg text-[var(--dawaa-theme-primary)]">{n(goal.percent)}٪</strong>
+      {bonus && <div className="min-w-0 flex-auto space-y-2 sm:basis-64">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <span className="text-sm">{currentMonth ? 'المكافأة الحالية · تقديرية حتى الآن' : 'مكافأة الشهر حسب الإجمالي'}</span>
+          <strong className="text-lg text-[var(--dawaa-theme-primary)]">{egp(bonus.amount)}</strong>
         </div>
-        <progress className="block h-2 w-full accent-[var(--dawaa-theme-primary)]" aria-label="تحقيق هدف المشتريات"
-          max={100} value={Math.max(0, Math.min(100, goal.percent))}/>
-        <p className="text-sm font-bold">{goal.above ? 'فوق الهدف بـ ' + egp(goal.above) :
-          goal.remaining ? 'متبقي ' + egp(goal.remaining) : 'تم تحقيق الهدف'}</p>
+        <div className="grid gap-2 text-xs sm:grid-cols-3">
+          <div className="rounded-lg border p-2">حتى {egp(1_400_000)}<b className="mt-1 block">{egp(2_000)}</b></div>
+          <div className="rounded-lg border p-2">أكثر من {egp(1_400_000)} وحتى {egp(1_500_000)}<b className="mt-1 block">{egp(1_000)}</b></div>
+          <div className="rounded-lg border p-2">أكثر من {egp(1_500_000)}<b className="mt-1 block">{egp(0)}</b></div>
+        </div>
+        {currentMonth && <p className="text-xs">المكافأة تتحدد على إجمالي الشهر النهائي؛ كلما قل إجمالي المشتريات زادت المكافأة.</p>}
+        {bonus.exceededBy > 0 && <p className="text-xs font-bold">تجاوز إجمالي الشهر سقف المكافأة بـ {egp(bonus.exceededBy)}.</p>}
       </div>}
     </div>
     <details className="text-xs">
       <summary className="cursor-pointer py-1 font-bold">
         تفاصيل الفروع والملفات
         {!!late.length && <span className="ms-2 text-[var(--dawaa-status-warning-text)]">
-          {goal ? 'الإجمالي مؤقت' : 'تحديث متأخر'} · {late.map(f => f.store).join('، ')}
+          {currentMonth ? 'الإجمالي مؤقت' : 'تحديث متأخر'} · {late.map(f => f.store).join('، ')}
         </span>}
       </summary>
       <div className="mt-2 space-y-3">

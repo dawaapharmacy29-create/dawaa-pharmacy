@@ -16,18 +16,19 @@ import InventoryExpiryControl, { useExpiryControl } from '@/components/inventory
 const Transfers = lazy(() => import('@/components/inventory/InventoryTransferWorkspace'));
 const Orders = lazy(() => import('@/components/inventory/InventorySupplierOrders'));
 const Fulfillment = lazy(() => import('@/components/inventory/InventoryRequestFulfillment'));
+const DailyReturns = lazy(() => import('@/components/inventory/InventorySupplierReturns'));
 
 const tabs = {
   month: 'ملخص الشهر', items: 'بنود الفواتير', suppliers: 'كشف الحساب',
   orders: 'الطلبيات والاستلام', requests: 'قائمة الطلبات', follow: 'متابعة التوفير',
-  expiry: 'الإكسبير', returns: 'مرتجعات الموردين', transfers: 'التحويلات',
+  expiry: 'الإكسبير', returns: 'مرتجعات الموردين', dailyReturns: 'مرتجعات التوريد اليومية', transfers: 'التحويلات',
   dead: 'الرواكد', accessories: 'الإكسسوارات والعناية',
   shortage: 'عجز الرصيد', counts: 'الجرد',
 };
 type Tab = keyof typeof tabs;
 const groups: { title: string; icon: typeof Boxes; tabs: Tab[] }[] = [
   { title: 'المشتريات', icon: ShoppingBag, tabs: ['month','items'] },
-  { title: 'الموردون', icon: Truck, tabs: ['suppliers','orders','returns'] },
+  { title: 'الموردون', icon: Truck, tabs: ['suppliers','orders','returns','dailyReturns'] },
   { title: 'طلبات العملاء', icon: Users, tabs: ['requests','follow'] },
   { title: 'المخزون', icon: Boxes, tabs: ['expiry','transfers','dead','accessories'] },
   { title: 'مراجعات المخزون', icon: ClipboardList, tabs: ['shortage','counts'] },
@@ -261,6 +262,7 @@ export default function ProcurementWorkspace() {
              lines ? data && !report.error && <ItemLines {...scope}/> :
              tab==='orders' ? canRecord && <Orders delegated branch={branch} q={q} onChanged={updated}/> :
              tab==='follow' ? canRecord && <Fulfillment delegated branch={branch} q={q} onChanged={updated}/> :
+             tab==='dailyReturns' ? canRecord && <DailyReturns branch={branch} q={q} canRecord={canRecord} onChanged={updated}/> :
              tab==='shortage' ? <ProcurementStockoutReview account={account} branch={branch} rev={rev}/> :
              tab==='counts' ? <ProcurementCountReview account={account} branch={branch} rev={rev}/> :
              <InventoryPane scope={scope} canRecord={canRecord}/>}

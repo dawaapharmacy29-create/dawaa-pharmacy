@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { monthRange, monthSummary } from '../src/lib/purchaseReview/ledger.ts';
-import { progress, searchText, supplierRows } from '../src/lib/purchaseReview/workspace.ts';
+import { purchaseBonus, searchText, supplierRows } from '../src/lib/purchaseReview/workspace.ts';
 import { effectivePurchaseGroup } from '../src/lib/inventory/purchasePlan.ts';
 import { getRoutePermissions, hasPermission } from '../src/lib/core/permissionSystem.ts';
 
@@ -19,11 +19,15 @@ test('cash and credit across both branches, no other month, excluded invoice or 
   const total=monthSummary(data,monthRange('2026-12-27')).total;
   assert.equal(total.invoices,2);
   assert.equal(total.excluded,2_000_000);
-  assert.equal(progress(total.net).above,50_000);
-  assert.equal(progress(1_500_000).percent,100);
-  assert.equal(progress(0).remaining,1_500_000);
-  assert.equal(progress(1_399_999.75).remaining,100_000.25);
-  assert.throws(()=>progress(NaN));
+  assert.equal(purchaseBonus(total.net).amount,0);
+  assert.equal(purchaseBonus(total.net).exceededBy,50_000);
+  assert.equal(purchaseBonus(1_500_000).amount,1_000);
+  assert.equal(purchaseBonus(1_400_000).amount,2_000);
+  assert.equal(purchaseBonus(1_400_000.01).amount,1_000);
+  assert.equal(purchaseBonus(1_500_000.01).amount,0);
+  assert.equal(purchaseBonus(1_500_000.01).exceededBy,0.01);
+  assert.throws(()=>purchaseBonus(NaN));
+  assert.throws(()=>purchaseBonus(-1));
 });
 test('inventory classifier respects an override and search accepts Arabic digits',()=>{
   assert.equal(effectivePurchaseGroup({name:'Shampoo',code:'1'}),'الإكسسوارات والعناية');
