@@ -174,12 +174,16 @@ export type InvDead = {
   name: string;
   company: string | null;
   qty: number;
+  /** Current split from the same stock snapshot. */
+  main_qty?: number;
+  doctor_qty?: number;
+  other_main_qty?: number;
+  other_doctor_qty?: number;
   value: number;
   last_buy: string | null;
   last_sale: string | null;
   other_rate30: number;
   other_qty: number;
-  doctor_qty?: number;
   cost?: number | null;
   price?: number | null;
   sold_total?: number;
@@ -198,6 +202,11 @@ export type InvOver = {
   code: string;
   name: string;
   qty: number;
+  /** Current split from the same stock snapshot. */
+  main_qty?: number;
+  doctor_qty?: number;
+  other_main_qty?: number;
+  other_doctor_qty?: number;
   rate30: number;
   cover_days: number;
   excess_qty: number;
@@ -492,7 +501,7 @@ export async function loadStockForCodes(codes: string[]): Promise<StockByCode> {
 
 // ---------- التصدير ----------
 
-type Col<T> = { header: string; width: number; value: (r: T) => string | number | null };
+type Col<T> = { header: string; width: number; value: (r: T) => string | number | null; sum?: boolean };
 
 export async function exportSheets(
   sheets: Array<{ name: string; rows: unknown[]; cols: Col<never>[] }>,
@@ -500,27 +509,119 @@ export async function exportSheets(
 ): Promise<Blob> {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
+  wb.creator = 'صيدلية دواء';
+  wb.created = new Date();
+  const exportedAt = new Intl.DateTimeFormat('ar-EG', {
+    timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short',
+  }).format(new Date());
+  const moneyHeader = /قيمة|سعر|تكلفة|مبلغ|جنيه|فلوس|المبيعات المالية/i;
+  const toExcelDate = (value: string) => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+    return match ? new Date(Date.UTC(Number(match[1]), Number(match[2])-1, Number(match[3]))) : null;
+  };
   for (const s of sheets) {
+    const count = Math.max(s.cols.length, 1);
     const ws = wb.addWorksheet(s.name.slice(0, 31), {
-      views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }],
+      views: [{ rightToLeft: true, state: 'frozen', ySplit: 3, xSplit: Math.min(2, count), showGridLines: false }],
+      pageSetup: {
+        orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+        margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 },
+      },
+      headerFooter: { oddFooter: '&C&8صفحة &P من &N' },
     });
-    ws.columns = s.cols.map((c, i) => ({ header: c.header, key: `c${i}`, width: c.width }));
-    for (const r of s.rows) {
-      const row: Record<string, unknown> = {};
-      s.cols.forEach((c, i) => (row[`c${i}`] = (c.value as (x: unknown) => unknown)(r) ?? ''));
-      ws.addRow(row);
+    ws.properties.defaultRowHeight = 20;
+    s.cols.forEach((col, i) => { ws.getColumn(i + 1).width = col.width; });
+    ws.mergeCells(1, 1, 1, count);
+    const titleCell = ws.getCell(1, 1);
+    titleCell.value = s.name;
+    titleCell.font = { bold: true, size: 15, color: { argb: 'FFFFFFFF' } };
+    titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF134E4A' } };
+    titleCell.alignment = { horizontal: 'right', vertical: 'middle', readingOrder: 'rtl', indent: 1 };
+    ws.getRow(1).height = 30;
+    ws.mergeCells(2, 1, 2, count);
+    const subtitle = ws.getCell(2, 1);
+    subtitle.value = title + ' · ' + s.rows.length.toLocaleString('ar-EG') + ' صنفًا · ' + exportedAt;
+    subtitle.font = { size: 9, color: { argb: 'FF334155' } };
+    subtitle.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE6F4F1' } };
+    subtitle.alignment = { horizontal: 'right', vertical: 'middle', readingOrder: 'rtl', wrapText: true, indent: 1 };
+    ws.getRow(2).height = 34;
+    const header = ws.getRow(3);
+    s.cols.forEach((col, i) => {
+      const cell = header.getCell(i + 1);
+      cell.value = col.header;
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F766E' } };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true, readingOrder: 'rtl' };
+      cell.border = { bottom: { style: 'medium', color: { argb: 'FF134E4A' } } };
+    });
+    header.height = 38;
+    s.rows.forEach((item, rowIndex) => {
+      const row = ws.getRow(rowIndex + 4);
+      s.cols.forEach((col, colIndex) => {
+        const cell = row.getCell(colIndex + 1);
+        const raw = (col.value as (r: unknown) => string | number | null)(item);
+        if (typeof raw === 'string') {
+          const parsed = toExcelDate(raw);
+          if (parsed) {
+            cell.value = parsed;
+            cell.numFmt = 'd/m/yyyy';
+          } else cell.value = raw;
+        } else if (typeof raw === 'number' && Number.isFinite(raw)) {
+          cell.value = raw;
+          cell.numFmt = moneyHeader.test(col.header) ? '#,##0.00 "ج"' : '#,##0.##';
+        } else cell.value = raw ?? '';
+        cell.font = { size: 10, color: { argb: 'FF0F172A' } };
+        cell.alignment = {
+          horizontal: typeof raw === 'number' ? 'center' : 'right',
+          vertical: 'middle', wrapText: true, readingOrder: typeof raw === 'string' ? 'rtl' : undefined,
+        };
+        cell.border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
+        if (rowIndex % 2 === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+      });
+      row.height = 26;
+    });
+    const sums = s.cols.map((col, i) => col.sum ? i + 1 : null).filter((v): v is number => v !== null);
+    if (sums.length && s.rows.length) {
+      const totalRowNo = s.rows.length + 4;
+      const total = ws.getRow(totalRowNo);
+      total.getCell(1).value = 'الإجمالي (يتغير مع الفلتر)';
+      for (const column of sums) {
+        const letter = ws.getColumn(column).letter;
+        const cell = total.getCell(column);
+        cell.value = { formula: 'SUBTOTAL(109,' + letter + '4:' + letter + (totalRowNo - 1) + ')' };
+        cell.numFmt = moneyHeader.test(s.cols[column - 1].header) ? '#,##0.00 "ج"' : '#,##0.##';
+      }
+      for (let i = 1; i <= count; i++) {
+        const cell = total.getCell(i);
+        cell.font = { bold: true, size: 10, color: { argb: 'FF0F172A' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+        cell.border = { top: { style: 'medium', color: { argb: 'FF0F766E' } } };
+      }
+      total.height = 26;
     }
-    const head = ws.getRow(1);
-    head.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    head.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F766E' } };
-    head.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-    head.height = 24;
-    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: s.cols.length } };
+    if (s.rows.length) {
+      ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: s.rows.length + 3, column: count } };
+      ws.pageSetup.printTitlesRow = '3:3';
+    }
   }
-  const info = wb.addWorksheet('عن الملف', { views: [{ rightToLeft: true }] });
-  info.getColumn(1).width = 90;
-  info.addRow([title]).font = { bold: true, size: 13 };
-  info.addRow([`اتصدر ${new Date().toLocaleString('ar-EG')}`]);
+  const info = wb.addWorksheet('عن الملف', { views: [{ rightToLeft: true, showGridLines: false }] });
+  info.getColumn(1).width = 24;
+  info.getColumn(2).width = 100;
+  info.addRow(['التقرير', title]);
+  info.addRow(['وقت التصدير', exportedAt]);
+  info.addRow(['عدد الأوراق', sheets.length]);
+  info.addRow(['ملاحظة', 'الأرصدة والاقتراحات تعكس ملف الرصيد وتاريخ التصدير الموضحين. راجع السبب والتشغيلة قبل التنفيذ.']);
+  info.eachRow((row, rowNo) => {
+    row.height = rowNo === 1 ? 28 : 24;
+    row.eachCell(cell => {
+      cell.alignment = { vertical: 'middle', horizontal: 'right', wrapText: true, readingOrder: 'rtl' };
+      cell.border = { bottom: { style: 'hair', color: { argb: 'FFCBD5E1' } } };
+    });
+    if (rowNo === 1) {
+      row.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F766E' } };
+    }
+  });
   const buf = await wb.xlsx.writeBuffer();
   return new Blob([buf], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

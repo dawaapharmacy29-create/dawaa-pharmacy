@@ -1,5 +1,6 @@
 import { buildActionWorkbook, type ActionWorkbook, type XCol } from './actionExcel';
 import {
+  BRANCH_OWNER,
   download,
   loadActionList,
   type ActionList,
@@ -24,6 +25,11 @@ import {
 type Spec<T> = Omit<ActionWorkbook<T>, 'day' | 'branchLabel' | 'salesSince' | 'rows' | 'decide'> & {
   decide: (r: T, salesSince?: string | null) => Decision;
   text: (r: T) => string;
+  transferStock?: (r: T) => {
+    sourceBranch: string; targetBranch: string;
+    sourceMain: number | null; sourceWarehouseName: string; sourceWarehouse: number | null; sourceTotal: number;
+    targetMain: number | null; targetWarehouseName: string; targetWarehouse: number | null; targetTotal: number;
+  };
 };
 
 const branch = <T extends { branch: string }>(): XCol<T> => ({
@@ -45,6 +51,11 @@ const code = <T extends { code: string }>(): XCol<T> => ({
   value: (r) => r.code,
 });
 
+const otherBranch = (branchName: string) =>
+  branchName.includes('شكري') ? 'فرع الشامي' : 'فرع شكري';
+const warehouseName = (branchName: string) =>
+  'مخزن ' + (BRANCH_OWNER[branchName] || branchName.replace('فرع ', ''));
+
 const dead: Spec<InvDead> = {
   title: 'الرواكد',
   definition:
@@ -55,6 +66,7 @@ const dead: Spec<InvDead> = {
   supplier: (r) => realSupplier(r.supplier),
   expiryDays: (r) => r.expiry_days,
   item: (r) => ({ name: r.name, code: r.code, qty: r.qty, expiry: r.nearest_expiry }),
+  transferStock: (r) => ({ sourceBranch:r.branch,targetBranch:otherBranch(r.branch),sourceMain:r.main_qty??null,sourceWarehouseName:warehouseName(r.branch),sourceWarehouse:r.doctor_qty??null,sourceTotal:r.qty,targetMain:r.other_main_qty??null,targetWarehouseName:warehouseName(otherBranch(r.branch)),targetWarehouse:r.other_doctor_qty??null,targetTotal:r.other_qty }),
   decide: (r, since) => decideDead(r, since),
   text: (r) => `${r.code} ${r.name} ${r.company ?? ''} ${r.supplier ?? ''}`,
   cols: [
@@ -62,8 +74,11 @@ const dead: Spec<InvDead> = {
     name(),
     code(),
     { header: 'الشركة', width: 16, type: 'text', value: (r) => r.company },
-    { header: 'الرصيد', width: 8, type: 'qty', value: (r) => r.qty, sum: true },
-    { header: 'منه مخزن الدكتور', width: 9, type: 'qty', value: (r) => r.doctor_qty || null },
+    { header: 'إجمالي الفرع', width: 10, type: 'qty', value: (r) => r.qty, sum: true },
+    { header: 'رصيد الصيدلية', width: 10, type: 'qty', value: (r) => r.main_qty ?? null, sum: true },
+    { header: 'رصيد مخزن الفرع', width: 12, type: 'qty', value: (r) => r.doctor_qty ?? null, sum: true },
+    { header: 'الفرع الآخر', width: 13, type: 'text', value: (r) => otherBranch(r.branch) },
+    { header: 'إجمالي الفرع الآخر', width: 12, type: 'qty', value: (r) => r.other_qty, sum: true },
     { header: 'سعر التكلفة', width: 10, type: 'money', value: (r) => r.cost },
     { header: 'القيمة (تكلفة)', width: 12, type: 'money', value: (r) => r.value, sum: true },
     { header: 'آخر بيع', width: 11, type: 'date', value: (r) => r.last_sale },
@@ -73,13 +88,14 @@ const dead: Spec<InvDead> = {
     { header: 'باقي (يوم)', width: 8, type: 'days', value: (r) => r.expiry_days },
     { header: 'المورد', width: 18, type: 'text', value: (r) => r.supplier },
     { header: 'المكان', width: 10, type: 'text', value: (r) => r.location },
-    { header: 'الفرع التاني: رصيد', width: 9, type: 'qty', value: (r) => r.other_qty },
+
     {
       header: 'الفرع التاني: بيبيع في الشهر',
       width: 10,
       type: 'num',
       value: (r) => r.other_rate30,
     },
+
     { header: 'الفرع التاني: آخر بيع', width: 11, type: 'date', value: (r) => r.other_last_sale },
   ],
   rules: [
@@ -98,6 +114,7 @@ const over: Spec<InvOver> = {
   supplier: (r) => realSupplier(r.supplier),
   expiryDays: (r) => r.expiry_days,
   item: (r) => ({ name: r.name, code: r.code, qty: r.qty, expiry: r.nearest_expiry }),
+  transferStock: (r) => ({ sourceBranch:r.branch,targetBranch:otherBranch(r.branch),sourceMain:r.main_qty??null,sourceWarehouseName:warehouseName(r.branch),sourceWarehouse:r.doctor_qty??null,sourceTotal:r.qty,targetMain:r.other_main_qty??null,targetWarehouseName:warehouseName(otherBranch(r.branch)),targetWarehouse:null,targetTotal:r.other_qty }),
   decide: (r) => decideOver(r),
   text: (r) => `${r.code} ${r.name} ${r.company ?? ''} ${r.supplier ?? ''}`,
   cols: [
@@ -105,7 +122,11 @@ const over: Spec<InvOver> = {
     name(),
     code(),
     { header: 'الشركة', width: 16, type: 'text', value: (r) => r.company },
-    { header: 'الرصيد', width: 8, type: 'qty', value: (r) => r.qty, sum: true },
+    { header: 'إجمالي الفرع', width: 10, type: 'qty', value: (r) => r.qty, sum: true },
+    { header: 'رصيد الصيدلية', width: 10, type: 'qty', value: (r) => r.main_qty ?? null, sum: true },
+    { header: 'رصيد مخزن الفرع', width: 12, type: 'qty', value: (r) => r.doctor_qty ?? null, sum: true },
+    { header: 'الفرع الآخر', width: 13, type: 'text', value: (r) => otherBranch(r.branch) },
+    { header: 'إجمالي الفرع الآخر', width: 12, type: 'qty', value: (r) => r.other_qty, sum: true },
     { header: 'بيتباع في الشهر', width: 9, type: 'num', value: (r) => r.rate30 },
     { header: 'بيكفي (يوم)', width: 9, type: 'days', value: (r) => r.cover_days },
     { header: 'الزيادة (علبة)', width: 9, type: 'qty', value: (r) => r.excess_qty, sum: true },
@@ -116,7 +137,7 @@ const over: Spec<InvOver> = {
     { header: 'أقرب صلاحية', width: 11, type: 'date', value: (r) => r.nearest_expiry },
     { header: 'مش هيخلص قبل الصلاحية', width: 10, type: 'qty', value: (r) => r.risk_qty || null },
     { header: 'المورد', width: 18, type: 'text', value: (r) => r.supplier },
-    { header: 'الفرع التاني: رصيد', width: 9, type: 'qty', value: (r) => r.other_qty },
+
     {
       header: 'الفرع التاني: بيبيع في الشهر',
       width: 10,
@@ -176,7 +197,8 @@ const nearExpiry: Spec<InvNearExpiry> = {
       type: 'num',
       value: (r) => r.other_rate30,
     },
-    { header: 'الفرع التاني: رصيد', width: 9, type: 'qty', value: (r) => r.other_qty },
+    { header: 'رصيد الفرع الآخر', width: 12, type: 'qty', value: (r) => r.other_qty },
+
   ],
   rules: [
     'كل سطر تشغيلة (صلاحية) لوحدها. «مش هيتباع» = كمية التشغيلة ناقص (معدل البيع × الأيام اللي فاضلة لحد قبل الانتهاء بشهر).',

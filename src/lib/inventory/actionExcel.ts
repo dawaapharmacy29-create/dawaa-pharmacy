@@ -260,6 +260,12 @@ export type ActionWorkbook<T> = {
   supplier?: (r: T) => string | null | undefined;
   /** الأيام للصلاحية: أقل من ٦٠ بيتلوّن أحمر. */
   expiryDays?: (r: T) => number | null | undefined;
+  /** رصيد الفرعين مفصول حسب الصيدلية والمخزن لقوائم الرواكد والأوفر ستوك. */
+  transferStock?: (r: T) => {
+    sourceBranch: string; targetBranch: string;
+    sourceMain: number | null; sourceWarehouseName: string; sourceWarehouse: number | null; sourceTotal: number;
+    targetMain: number | null; targetWarehouseName: string; targetWarehouse: number | null; targetTotal: number;
+  };
   /** أعمدة جدول المورد/التحويل: اسم الصنف والكود والكمية. */
   item: (r: T) => { name: string; code: string; qty: number; expiry?: string | null };
   rules: string[];
@@ -501,6 +507,48 @@ export async function buildActionWorkbook<T>(spec: ActionWorkbook<T>): Promise<B
     ws.pageSetup.printTitlesRow = '3:3';
   }
 
+  // ---------- ١ج) رصيد كل فرع ومخزنه ----------
+  if (spec.transferStock && decided.length) {
+    type BranchBalanceRow = {
+      sourceBranch:string; targetBranch:string; name:string; code:string;
+      sourceMain:number|null; sourceWarehouseName:string; sourceWarehouse:number|null; sourceTotal:number;
+      targetMain:number|null; targetWarehouseName:string; targetWarehouse:number|null; targetTotal:number;
+    };
+    const balanceRows:BranchBalanceRow[]=decided.map(({r})=>{
+      const s=spec.transferStock!(r);
+      const it=spec.item(r);
+      return {...s,name:it.name,code:it.code};
+    });
+    const ws=wb.addWorksheet('رصيد الفروع', {
+      views:[{rightToLeft:true,state:'frozen',ySplit:3,xSplit:3,showGridLines:false}],
+      pageSetup:{orientation:'landscape',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0},
+    });
+    const headers=['الفرع المرسل','الصنف','الكود','صيدلية المرسل · حالي','اسم مخزن المرسل','رصيد مخزن المرسل · حالي','إجمالي المرسل · حالي','الفرع الآخر','صيدلية الفرع الآخر · حالي','اسم مخزن الفرع الآخر','رصيد مخزن الفرع الآخر · حالي','إجمالي الفرع الآخر · حالي'];
+    const readableQty=(value:number|null):[XType,string|number|null]=>value==null?['text','غير متاح في القائمة']:['qty',value];
+    titleBlock(ws,headers.length,`${spec.title}: أرصدة الصيدلية والمخزن`,'الأرصدة الحالية من ملف الرصيد نفسه، مفصولة بين الصيدلية ومخزن كل فرع. هذه معاينة؛ راجعي مركز التحويلات لتأكيد التشغيلات والكمية قبل النقل.');
+    headerRow(ws,3,headers);
+    [14,38,12,16,20,18,18,14,18,22,20,20].forEach((w,i)=>(ws.getColumn(i+1).width=w));
+    balanceRows.forEach((r,i)=>{
+      const vals:Array<[XType,string|number|null|undefined]>=[
+        ['text',r.sourceBranch],['text',r.name],['text',r.code],readableQty(r.sourceMain),
+        ['text',r.sourceWarehouseName],readableQty(r.sourceWarehouse),['qty',r.sourceTotal],
+        ['text',r.targetBranch],readableQty(r.targetMain),['text',r.targetWarehouseName],readableQty(r.targetWarehouse),['qty',r.targetTotal],
+      ];
+      const row=ws.getRow(4+i);
+      vals.forEach(([type,value],j)=>{
+        const cell=row.getCell(j+1);
+        setValue(cell,type,value);
+        cell.font={name:FONT,size:10,bold:j===1};
+        cell.alignment={horizontal:type==='text'?'right':'center',vertical:'middle',wrapText:type==='text',readingOrder:type==='text'?'rtl':undefined};
+        cell.border={bottom:thin};
+        if(i%2===1)cell.fill=fill(C.zebra);
+      });
+      row.height=28;
+    });
+    ws.autoFilter={from:{row:3,column:1},to:{row:3+balanceRows.length,column:headers.length}};
+    ws.pageSetup.printTitlesRow='3:3';
+  }
+
   // ---------- ٢) القايمة كلها ----------
   listSheet(wb, spec.title, spec.title, sub, decided, spec.cols, {
     highlightDays: spec.expiryDays,
@@ -579,45 +627,44 @@ export async function buildActionWorkbook<T>(spec: ActionWorkbook<T>): Promise<B
   // ---------- ٤) التحويلات ----------
   const transfers = decided.filter((x) => x.d.key === 'transfer');
   if (transfers.length) {
-    const ws = wb.addWorksheet('التحويلات', {
+    const hasSplit = !!spec.transferStock;
+    const headers = [
+      'من الفرع', 'إلى الفرع', 'الصنف', 'الكود', 'كمية مبدئية للمراجعة',
+      ...(hasSplit ? [
+        'صيدلية المرسل · حالي', 'اسم مخزن المرسل', 'رصيد مخزن المرسل · حالي', 'إجمالي المرسل · حالي',
+        'صيدلية المستلم · حالي', 'اسم مخزن المستلم', 'رصيد مخزن المستلم · حالي', 'إجمالي المستلم · حالي',
+      ] : ['رصيد السطر الحالي']),
+      'أقرب صلاحية', 'سبب الاقتراح',
+    ];
+    const widths = [14, 14, 38, 12, 18, ...(hasSplit ? [16, 18, 18, 18, 16, 18, 18, 18] : [16]), 14, 54];
+    const ws = wb.addWorksheet('التحويلات المقترحة', {
       views: [{ rightToLeft: true, state: 'frozen', ySplit: 3, showGridLines: false }],
-      pageSetup: {
-        orientation: 'portrait',
-        paperSize: 9,
-        fitToPage: true,
-        fitToWidth: 1,
-        fitToHeight: 0,
-      },
+      pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
     });
     titleBlock(
-      ws,
-      8,
-      `${spec.title}: التحويلات بين الفرعين`,
-      'اطبعيها وابعتيها مع التحويل. الكمية المقترحة في عمود «يتحوّل».'
+      ws, headers.length, `${spec.title}: التحويلات المقترحة`,
+      'اقتراح مبدئي للمراجعة. يوضح رصيد الصيدلية ومخزن كل فرع قبل النقل؛ راجعي «مركز التحويلات والفائض» لتأكيد الاحتياج والتشغيلات والصلاحية ومسار السحب قبل التنفيذ.'
     );
-    headerRow(ws, 3, ['من', 'إلى', 'الصنف', 'الكود', 'يتحوّل', 'الرصيد', 'الصلاحية', 'ليه']);
-    [11, 11, 38, 10, 9, 9, 12, 50].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+    headerRow(ws, 3, headers);
+    widths.forEach((w, i) => (ws.getColumn(i + 1).width = w));
     transfers
-      .sort(
-        (a, b) =>
-          spec.branch(a.r).localeCompare(spec.branch(b.r)) || spec.money(b.r) - spec.money(a.r)
-      )
+      .sort((a, b) => spec.branch(a.r).localeCompare(spec.branch(b.r)) || spec.money(b.r) - spec.money(a.r))
       .forEach((x, i) => {
         const it = spec.item(x.r);
-        const from = spec.branch(x.r);
-        const to = from.includes('شكري') ? 'فرع الشامي' : 'فرع شكري';
+        const stock = spec.transferStock?.(x.r);
+        const from = stock?.sourceBranch ?? spec.branch(x.r);
+        const to = stock?.targetBranch ?? (from.includes('شكري') ? 'فرع الشامي' : 'فرع شكري');
         const qty = x.d.qty ?? null;
-        const row = ws.getRow(4 + i);
+        const splitValues: Array<[XType, string | number | null | undefined]> = stock ? [
+          ['qty', stock.sourceMain], ['text', stock.sourceWarehouseName], ['qty', stock.sourceWarehouse], ['qty', stock.sourceTotal],
+          ['qty', stock.targetMain], ['text', stock.targetWarehouseName], ['qty', stock.targetWarehouse], ['qty', stock.targetTotal],
+        ] : [['qty', it.qty]];
         const vals: Array<[XType, string | number | null | undefined]> = [
-          ['text', from],
-          ['text', to],
-          ['text', it.name],
-          ['text', it.code],
-          ['qty', qty],
-          ['qty', it.qty],
-          ['date', it.expiry ?? null],
-          ['text', x.d.why],
+          ['text', from], ['text', to], ['text', it.name], ['text', it.code], ['qty', qty],
+          ...splitValues,
+          ['date', it.expiry ?? null], ['text', x.d.why],
         ];
+        const row = ws.getRow(4 + i);
         vals.forEach(([t, v], j) => {
           const c = row.getCell(j + 1);
           setValue(c, t, v);
@@ -625,14 +672,16 @@ export async function buildActionWorkbook<T>(spec: ActionWorkbook<T>): Promise<B
           c.alignment = {
             horizontal: t === 'text' ? 'right' : 'center',
             vertical: 'middle',
-            wrapText: j === 7,
+            wrapText: j === 2 || j === vals.length - 1,
+            readingOrder: t === 'text' ? 'rtl' : undefined,
           };
           c.border = { bottom: thin };
           if (i % 2 === 1) c.fill = fill(C.zebra);
         });
-        row.height = 26;
+        row.height = 32;
       });
-    ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3 + transfers.length, column: 8 } };
+    ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3 + transfers.length, column: headers.length } };
+    ws.pageSetup.printTitlesRow = '3:3';
   }
 
   // ---------- ٥) إزاي اتحسب ----------

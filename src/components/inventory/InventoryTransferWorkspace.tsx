@@ -39,41 +39,46 @@ async function load(day:string,view:View,source:string,q:string,offset:number,li
 function Metric({label,value}:{label:string;value:string|number}){
   return <div className="min-w-0"><div className="text-[11px] opacity-75">{label}</div><div className="font-black tabular-nums text-sm">{typeof value==='number'?num(value):value}</div></div>;
 }
-function Side({row,source}:{row:TransferRow;source:boolean}){
+function Side({row,source,transferQty}:{row:TransferRow;source:boolean;transferQty:number}){
   const r=row;
-  const name=source?r.source_branch:r.target_branch;
+  const branch=source?r.source_branch:r.target_branch;
   const qty=source?r.source_qty:r.target_qty;
   const main=source?r.source_main:r.target_main;
   const doctor=source?r.source_doctor:r.target_doctor;
-  const q30=source?r.source_q30:r.target_q30;
-  const q7=source?r.source_q7:r.target_q7;
-  const expiry=source?r.source_expiry:r.target_expiry;
-  const near=source?r.source_near:r.target_near;
-  const undated=source?r.source_undated:r.target_undated;
-  const expired=source?r.source_expired:r.target_expired;
-  const mainAfter=main+(source?-r.source_main_transfer:r.suggested_qty);
-  const doctorAfter=doctor-(source?r.source_doctor_transfer:0);
-  return <div className="rounded-xl border border-[var(--dawaa-theme-border)] p-3 space-y-2">
-    <div className="flex flex-wrap items-center justify-between gap-2"><b>{source?'المرسل':'المستلم'} · {short(name)}</b><div className="text-left"><div className="text-[11px] opacity-75">إجمالي الصيدلية + المخزن</div><span className="font-black text-lg tabular-nums">{num(qty)}</span></div></div>
-    <div className="rounded-lg bg-[var(--dawaa-theme-soft)] p-2 space-y-2">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 text-xs">
-        <span className="opacity-75">الموقع الفعلي</span><span className="opacity-75">حاليًا</span><span className="opacity-75">بعد المقترح</span>
-        <b>{pharmacy(name)}</b><span className="tabular-nums">{num(main)}</span><b className="tabular-nums">{num(mainAfter)}</b>
-        <b>{warehouse(name)}</b><span className="tabular-nums">{num(doctor)}</span><b className="tabular-nums">{num(doctorAfter)}</b>
-        <b className="border-t pt-1">الإجمالي</b><span className="border-t pt-1 tabular-nums">{num(qty)}</span><b className="border-t pt-1 tabular-nums">{num(qty+(source?-r.suggested_qty:r.suggested_qty))}</b>
+  const doctorMove=transferQty>0?r.source_doctor_transfer:0;
+  const pharmacyMove=transferQty>0?r.source_main_transfer:0;
+  const mainAfter=source?main-pharmacyMove:main+transferQty;
+  const doctorAfter=source?doctor-doctorMove:doctor;
+  const totalAfter=source?qty-transferQty:qty+transferQty;
+  return <div className="rounded-xl border border-[var(--dawaa-theme-border)] p-3 space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <b>{source?'الفرع المرسل':'الفرع المستلم'} · {short(branch)}</b>
+      <span className="text-xs opacity-75">الرصيد الحالي {num(qty)} · بعد التحويل {num(totalAfter)}</span>
+    </div>
+    <div className="rounded-lg bg-[var(--dawaa-theme-soft)] p-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-2 text-xs">
+        <span className="opacity-75">مكان التخزين</span><span className="opacity-75">حاليًا</span><span className="opacity-75">بعد التحويل</span>
+        <b>{pharmacy(branch)}</b><span className="tabular-nums">{num(main)}</span><b className="tabular-nums">{num(mainAfter)}</b>
+        <b>{warehouse(branch)}</b><span className="tabular-nums">{num(doctor)}</span><b className="tabular-nums">{num(doctorAfter)}</b>
+        <b className="border-t pt-2">إجمالي الفرع</b><span className="border-t pt-2 tabular-nums">{num(qty)}</span><b className="border-t pt-2 tabular-nums">{num(totalAfter)}</b>
       </div>
     </div>
-    <div className="grid grid-cols-2 gap-2">
-      <Metric label="بيع آخر ٧ أيام" value={q7}/><Metric label="متوسط بيع أسبوعي (٣٠ يوم)" value={weekly(q30)}/>
-      <Metric label={source?'احتياطي ١٤ يوم':'احتياج أسبوعي مستهدف'} value={source?r.source_reserve:r.target_week_need}/>
-      <Metric label={source?'فائض صالح بعد الاحتياطي':'ناقص لتغطية الأسبوع'} value={source?r.safe_excess:r.shortage}/>
-      <Metric label="أقرب صلاحية غير منتهية" value={date(expiry)}/>
-      <Metric label="رصيد غير منتهٍ أو بلا تاريخ" value={source?r.source_usable:r.target_usable}/>
-    </div>
-    {(near>0||undated>0||expired>0)&&<p className="text-xs opacity-80">قريب من الانتهاء {num(near)} · بلا تاريخ {num(undated)} · منتهي {num(expired)}</p>}
+    <details className="rounded-lg border border-[var(--dawaa-theme-border)] px-3 py-2">
+      <summary className="cursor-pointer text-xs font-bold">تفاصيل البيع والصلاحية والاحتياطي</summary>
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <Metric label="بيع آخر ٧ أيام" value={source?r.source_q7:r.target_q7}/>
+        <Metric label="بيع آخر ٣٠ يوم" value={source?r.source_q30:r.target_q30}/>
+        <Metric label={source?'احتياطي المرسل ١٤ يوم':'احتياج المستلم لأسبوع'} value={source?r.source_reserve:r.target_week_need}/>
+        <Metric label={source?'فائض صالح بعد الاحتياطي':'العجز عن احتياج الأسبوع'} value={source?r.safe_excess:r.shortage}/>
+        <Metric label={source?'رصيد بصلاحية ٩٠ يوم فأكثر':'رصيد صالح أو بلا تاريخ'} value={source?r.source_safe:r.target_usable}/>
+        <Metric label="أقرب صلاحية غير منتهية" value={date(source?r.source_expiry:r.target_expiry)}/>
+      </div>
+      {((source?r.source_near:r.target_near)>0||(source?r.source_undated:r.target_undated)>0||(source?r.source_expired:r.target_expired)>0)&&
+        <p className="mt-3 text-xs opacity-80">قريب من الانتهاء {num(source?r.source_near:r.target_near)} · بلا تاريخ {num(source?r.source_undated:r.target_undated)} · منتهي {num(source?r.source_expired:r.target_expired)}</p>}
+      {(source?r.source_requests:r.target_requests)>0&&<p className="mt-2 text-xs font-bold">طلبات عملاء مفتوحة: {num(source?r.source_requests:r.target_requests)}</p>}
+    </details>
   </div>;
 }
-
 export default function InventoryTransferWorkspace({day,branch,q}:{day:string;branch:string;q:string}){
   const [view,setView]=useState<View>('recommended');
   const [source,setSource]=useState(branch);
@@ -97,66 +102,123 @@ export default function InventoryTransferWorkspace({day,branch,q}:{day:string;br
     try{
       const full=await load(day,view,source,q,0,10000);
       if(full.rows.length!==full.total)throw new Error('عدد النتائج أكبر من حد التصدير؛ اختار فرع مرسل أو بحث أضيق.');
-      const cols:Col<TransferRow>[]=[
-        {header:'كود الصنف',width:15,value:r=>r.code},{header:'اسم الصنف',width:42,value:r=>r.name},{header:'الوحدة',width:14,value:r=>r.unit},
-        {header:'مجموعة الفرع المرسل',width:22,value:r=>r.source_branch},{header:'المستلم الفعلي',width:22,value:r=>pharmacy(r.target_branch)},
-        {header:'كمية التحويل المقترحة',width:20,value:r=>r.suggested_qty},{header:'الكمية المعتمدة',width:19,value:()=>null},
-        {header:'إجمالي المرسل (صيدلية + مخزن)',width:26,value:r=>r.source_qty},{header:'صيدلية المرسل',width:16,value:r=>r.source_main},{header:'مخزن المرسل',width:16,value:r=>r.source_doctor},
-        {header:'بيع المرسل 7 أيام',width:18,value:r=>r.source_q7},{header:'بيع المرسل 30 يوم',width:18,value:r=>r.source_q30},{header:'متوسط أسبوعي للمرسل',width:20,value:r=>weekly(r.source_q30)},
-        {header:'احتياطي المرسل 14 يوم',width:20,value:r=>r.source_reserve},{header:'فائض المرسل النظري',width:19,value:r=>r.excess},{header:'فائض صالح مؤكد',width:19,value:r=>r.safe_excess},
-        {header:'أقرب صلاحية المرسل',width:20,value:r=>r.source_expiry},{header:'منتهي في المرسل',width:18,value:r=>r.source_expired},{header:'قريب من الانتهاء في المرسل',width:23,value:r=>r.source_near},{header:'بلا تاريخ في المرسل',width:19,value:r=>r.source_undated},
-        {header:'إجمالي المستلم (صيدلية + مخزن)',width:26,value:r=>r.target_qty},{header:'صيدلية المستلم',width:16,value:r=>r.target_main},{header:'مخزن المستلم',width:16,value:r=>r.target_doctor},
-        {header:'بيع المستلم 7 أيام',width:18,value:r=>r.target_q7},{header:'بيع المستلم 30 يوم',width:18,value:r=>r.target_q30},{header:'متوسط أسبوعي للمستلم',width:20,value:r=>weekly(r.target_q30)},
-        {header:'احتياج المستلم أسبوع',width:20,value:r=>r.target_week_need},{header:'عجز الأسبوع',width:16,value:r=>r.shortage},{header:'أقرب صلاحية المستلم',width:20,value:r=>r.target_expiry},
-        {header:'منتهي في المستلم',width:18,value:r=>r.target_expired},{header:'قريب من الانتهاء في المستلم',width:23,value:r=>r.target_near},{header:'بلا تاريخ في المستلم',width:19,value:r=>r.target_undated},
-        {header:'كمية من مخزن المرسل',width:22,value:r=>r.source_doctor_transfer},{header:'كمية من صيدلية المرسل',width:22,value:r=>r.source_main_transfer},
-        {header:'رصيد صيدلية المرسل بعد النقل',width:26,value:r=>r.source_main-r.source_main_transfer},{header:'رصيد مخزن المرسل بعد النقل',width:26,value:r=>r.source_doctor-r.source_doctor_transfer},
-        {header:'إجمالي المرسل بعد النقل',width:22,value:r=>r.source_qty-r.suggested_qty},{header:'رصيد صيدلية المستلم بعد النقل',width:26,value:r=>r.target_main+r.suggested_qty},{header:'رصيد مخزن المستلم بعد النقل',width:26,value:r=>r.target_doctor},{header:'إجمالي المستلم بعد النقل',width:22,value:r=>r.target_qty+r.suggested_qty},
-        {header:'طلبات المرسل',width:16,value:r=>r.source_requests},{header:'طلبات المستلم',width:16,value:r=>r.target_requests},
-        {header:'سبب القرار',width:45,value:r=>r.reason??'تحويل مقترح من فائض صالح لتغطية أسبوع'},
-        {header:'تشغيلات النقل (المكان والتاريخ والكمية)',width:65,value:r=>r.lots.map(l=>l.store+' | '+l.expiry+' | '+l.qty).join(' ؛ ')}
+      const rows=full.rows;
+      const recommended=view==='recommended';
+      const safeQty=rows.reduce((sum,r)=>sum+(Number(r.safe_excess)||0),0);
+      const transferQty=recommended?rows.reduce((sum,r)=>sum+(Number(r.suggested_qty)||0),0):0;
+      type GuideRow={label:string;value:string|number;note:string};
+      const guideRows:GuideRow[]=[
+        {label:'القائمة المصدرة',value:LABEL[view],note:recommended?'الكمية المقترحة تحتاج مراجعة فعلية قبل النقل.':view==='review'?'كل سطر هنا يحتاج مراجعة، والكمية المقترحة للتنفيذ تظل فارغة.':'الفائض لا يعني أن الفرع الآخر يحتاج الصنف؛ لا تستخدم هذه الورقة كأمر نقل.'},
+        {label:'تاريخ ملف الرصيد',value:day,note:'الأرصدة محسوبة من أحدث ملف B-Connect بالتشغيلات والصلاحيات.'},
+        {label:'نطاق التصدير',value:source?route({source_branch:source,target_branch:source==='فرع شكري'?'فرع الشامي':'فرع شكري'}):'الاتجاهان',note:q.trim()?'بحث: '+q.trim():'كل الأصناف المطابقة للقائمة المختارة.'},
+        {label:'عدد الأصناف',value:full.total,note:'كل سطر في ورقة الأرصدة يمثل صنفًا واتجاهًا واحدًا.'},
+        {label:'كمية النقل المقترحة',value:recommended?transferQty:'—',note:recommended?'الإجمالي من التشغيلات المؤكدة التي صلاحيتها ٩٠ يومًا فأكثر.':'لا توجد كمية تنفيذ في قائمة المراجعة أو الفائض.'},
+        {label:'الفائض الصالح بعد الاحتياطي',value:safeQty,note:'رصيد صالح للصرف بعد خصم احتياطي المرسل ١٤ يومًا.'},
+        {label:'التحويل من أين؟',value:'مخزن الفرع المرسل أولًا',note:'يُستكمل من صيدلية المرسل فقط إذا لم تكفِ تشغيلات المخزن.'},
+        {label:'الاستلام أين؟',value:'صيدلية الفرع المستلم',note:'رصيد مخزن الفرع المستلم يظل كما هو؛ يظهر قبل التحويل وبعده للتوضيح.'},
+        {label:'طريقة الحساب',value:'احتياج أسبوع واحد مقابل احتياطي ١٤ يومًا',note:'احتياج الفروع مبني على بيع ٣٠ و٩٠ يومًا. الصلاحيات الأقل من ٩٠ يومًا والمنتهية لا تدخل ضمن كمية النقل المقترحة.'},
+        {label:'طريقة الاستخدام',value:'ابدأ بورقة «الأرصدة والتحويل»',note:'ورقة «الحساب والسبب» تشرح الأرقام. ورقة «تشغيلات التنفيذ» موجودة فقط للتحويلات المقترحة، وتحدد المكان والتشغيلة والكمية.'}
       ];
-      const sheets: Array<{name:string;rows:unknown[];cols:Col<never>[]}> = full.directions.filter(d=>!source||source===d.source_branch).map(d=>({name:'ملخص '+short(d.source_branch)+' إلى '+short(d.target_branch),rows:full.rows.filter(r=>r.source_branch===d.source_branch),cols:cols as Col<never>[]}));
-      const lots=full.rows.filter(r=>r.suggested_qty>0).flatMap(r=>r.lots.map(l=>({...l,code:r.code,name:r.name,source:r.source_branch,target:r.target_branch})));
-      type ExportLot=typeof lots[number];
-      const lc:Col<ExportLot>[]=[{header:'الكود',width:15,value:r=>r.code},{header:'الصنف',width:42,value:r=>r.name},{header:'الموقع المرسل',width:23,value:r=>location(r.source,r.store_kind)},{header:'اسم المخزن ببي كونكت',width:25,value:r=>r.store},{header:'المستلم الفعلي',width:23,value:r=>pharmacy(r.target)},{header:'الصلاحية',width:16,value:r=>r.expiry},{header:'رصيد التشغيلة',width:17,value:r=>r.available},{header:'الكمية المقترحة',width:18,value:r=>r.qty},{header:'الكمية المعتمدة',width:18,value:()=>null},{header:'الوحدة',width:15,value:r=>r.unit}];
-      // Each verified lot appears in exactly one execution sheet; summaries are for review only.
-      if(view==='recommended')for(const d of full.directions.filter(d=>!source||source===d.source_branch)){
-        for(const kind of ['doctor','main'] as const){
-          const rows=lots.filter(l=>l.source===d.source_branch&&l.target===d.target_branch&&l.store_kind===kind);
-          if(rows.length)sheets.push({name:location(d.source_branch,kind)+' إلى '+short(d.target_branch),rows,cols:lc as Col<never>[]});
-        }
-      }
-      download(await exportSheets(sheets,'مراجعة '+LABEL[view]+' · '+day+' · إجمالي الفرع = الصيدلية + المخزن. المخزن أولًا ثم الصيدلية، والأقرب صلاحية داخل كل موقع (90 يومًا فأكثر). احتياطي المرسل 14 يومًا، احتياج المستلم 7 أيام. أوراق الملخص للمراجعة فقط، والتنفيذ اليدوي من أوراق المواقع الفعلية للتحويلات المقترحة.'),'مراجعة-التحويلات-'+day+'.xlsx');
-      toast.success('تم تصدير '+num(full.total)+' سطر حسب النطاق المحدد');
+      type BalanceRow={route:string;code:string;name:string;unit:string;sourceBranch:string;sourcePharmacy:number;sourceWarehouse:string;sourceWarehouseQty:number;sourceTotal:number;targetBranch:string;targetPharmacy:number;targetWarehouse:string;targetWarehouseQty:number;targetTotal:number;transferQty:number|null;fromWarehouse:number|null;fromPharmacy:number|null;sourcePharmacyAfter:number;sourceWarehouseAfter:number;sourceTotalAfter:number;targetPharmacyAfter:number;targetWarehouseAfter:number;targetTotalAfter:number};
+      const balanceRows:BalanceRow[]=rows.map(r=>({
+        route:route(r),code:r.code,name:r.name||r.code,unit:r.unit||'غير مؤكدة',
+        sourceBranch:short(r.source_branch),sourcePharmacy:r.source_main,sourceWarehouse:warehouse(r.source_branch),sourceWarehouseQty:r.source_doctor,sourceTotal:r.source_qty,
+        targetBranch:short(r.target_branch),targetPharmacy:r.target_main,targetWarehouse:warehouse(r.target_branch),targetWarehouseQty:r.target_doctor,targetTotal:r.target_qty,
+        transferQty:recommended?r.suggested_qty:null,fromWarehouse:recommended?r.source_doctor_transfer:null,fromPharmacy:recommended?r.source_main_transfer:null,
+        sourcePharmacyAfter:r.source_main-(recommended?r.source_main_transfer:0),sourceWarehouseAfter:r.source_doctor-(recommended?r.source_doctor_transfer:0),sourceTotalAfter:r.source_qty-(recommended?r.suggested_qty:0),
+        targetPharmacyAfter:r.target_main+(recommended?r.suggested_qty:0),targetWarehouseAfter:r.target_doctor,targetTotalAfter:r.target_qty+(recommended?r.suggested_qty:0)
+      }));
+      type CalcRow={route:string;code:string;name:string;unit:string;sourceSale7:number;sourceSale30:number;sourceSale90:number;sourceUsable:number;sourceSafe:number;reserve14:number;excess:number;safeExcess:number;targetSale7:number;targetSale30:number;targetSale90:number;weekNeed:number;shortage:number;sourceRequests:number;targetRequests:number;sourceNear:number;sourceUndated:number;sourceExpired:number;targetNear:number;targetUndated:number;targetExpired:number;expiry:string;reason:string};
+      const calcRows:CalcRow[]=rows.map(r=>({
+        route:route(r),code:r.code,name:r.name||r.code,unit:r.unit||'غير مؤكدة',
+        sourceSale7:r.source_q7,sourceSale30:r.source_q30,sourceSale90:r.source_q90,sourceUsable:r.source_usable,sourceSafe:r.source_safe,reserve14:r.source_reserve,excess:r.excess,safeExcess:r.safe_excess,
+        targetSale7:r.target_q7,targetSale30:r.target_q30,targetSale90:r.target_q90,weekNeed:r.target_week_need,shortage:r.shortage,
+        sourceRequests:r.source_requests,targetRequests:r.target_requests,sourceNear:r.source_near,sourceUndated:r.source_undated,sourceExpired:r.source_expired,targetNear:r.target_near,targetUndated:r.target_undated,targetExpired:r.target_expired,
+        expiry:r.source_expiry||'غير مسجل',reason:r.reason|| (recommended?'اجتاز شروط الرصيد والبيع والصلاحية؛ راجع التشغيلات قبل النقل.':'لا يوجد سبب يمنع العرض، لكن هذه القائمة ليست قائمة تنفيذ.')
+      }));
+      const sheets:Array<{name:string;rows:unknown[];cols:Col<never>[]}>=[
+        {name:'ابدأ هنا',rows:guideRows,cols:[
+          {header:'المعلومة',width:24,value:r=>(r as GuideRow).label},
+          {header:'النتيجة',width:38,value:r=>(r as GuideRow).value},
+          {header:'التوضيح',width:86,value:r=>(r as GuideRow).note}
+        ] as Col<never>[]},
+        {name:'الأرصدة والتحويل',rows:balanceRows,cols:[
+          {header:'الاتجاه',width:24,value:r=>(r as BalanceRow).route},
+          {header:'كود الصنف',width:15,value:r=>(r as BalanceRow).code},{header:'اسم الصنف',width:40,value:r=>(r as BalanceRow).name},{header:'الوحدة',width:15,value:r=>(r as BalanceRow).unit},
+          {header:'صيدلية المرسل · حالي',width:18,value:r=>(r as BalanceRow).sourcePharmacy,sum:true},{header:'مخزن المرسل · الاسم',width:22,value:r=>(r as BalanceRow).sourceWarehouse},{header:'مخزن المرسل · حالي',width:18,value:r=>(r as BalanceRow).sourceWarehouseQty,sum:true},{header:'إجمالي المرسل · حالي',width:19,value:r=>(r as BalanceRow).sourceTotal,sum:true},
+          {header:'صيدلية المستلم · حالي',width:18,value:r=>(r as BalanceRow).targetPharmacy,sum:true},{header:'مخزن المستلم · الاسم',width:22,value:r=>(r as BalanceRow).targetWarehouse},{header:'مخزن المستلم · حالي',width:18,value:r=>(r as BalanceRow).targetWarehouseQty,sum:true},{header:'إجمالي المستلم · حالي',width:19,value:r=>(r as BalanceRow).targetTotal,sum:true},
+          {header:'كمية النقل المقترحة',width:18,value:r=>(r as BalanceRow).transferQty,sum:true},{header:'من مخزن المرسل',width:17,value:r=>(r as BalanceRow).fromWarehouse,sum:true},{header:'من صيدلية المرسل',width:17,value:r=>(r as BalanceRow).fromPharmacy,sum:true},
+          {header:'صيدلية المرسل · بعد',width:18,value:r=>(r as BalanceRow).sourcePharmacyAfter,sum:true},{header:'مخزن المرسل · بعد',width:18,value:r=>(r as BalanceRow).sourceWarehouseAfter,sum:true},{header:'إجمالي المرسل · بعد',width:19,value:r=>(r as BalanceRow).sourceTotalAfter,sum:true},
+          {header:'صيدلية المستلم · بعد',width:18,value:r=>(r as BalanceRow).targetPharmacyAfter,sum:true},{header:'مخزن المستلم · بعد',width:18,value:r=>(r as BalanceRow).targetWarehouseAfter,sum:true},{header:'إجمالي المستلم · بعد',width:19,value:r=>(r as BalanceRow).targetTotalAfter,sum:true}
+        ] as Col<never>[]},
+        {name:'الحساب والسبب',rows:calcRows,cols:[
+          {header:'الاتجاه',width:24,value:r=>(r as CalcRow).route},{header:'الكود',width:15,value:r=>(r as CalcRow).code},{header:'الصنف',width:40,value:r=>(r as CalcRow).name},{header:'الوحدة',width:15,value:r=>(r as CalcRow).unit},
+          {header:'بيع المرسل · ٧ أيام',width:17,value:r=>(r as CalcRow).sourceSale7,sum:true},{header:'بيع المرسل · ٣٠ يوم',width:18,value:r=>(r as CalcRow).sourceSale30,sum:true},{header:'بيع المرسل · ٩٠ يوم',width:18,value:r=>(r as CalcRow).sourceSale90,sum:true},
+          {header:'رصيد صالح أو بلا تاريخ',width:20,value:r=>(r as CalcRow).sourceUsable,sum:true},{header:'رصيد بصلاحية ٩٠ يوم فأكثر',width:22,value:r=>(r as CalcRow).sourceSafe,sum:true},{header:'احتياطي المرسل · ١٤ يوم',width:21,value:r=>(r as CalcRow).reserve14,sum:true},{header:'فائض نظري',width:15,value:r=>(r as CalcRow).excess,sum:true},{header:'فائض صالح بعد الاحتياطي',width:22,value:r=>(r as CalcRow).safeExcess,sum:true},
+          {header:'بيع المستلم · ٧ أيام',width:17,value:r=>(r as CalcRow).targetSale7,sum:true},{header:'بيع المستلم · ٣٠ يوم',width:18,value:r=>(r as CalcRow).targetSale30,sum:true},{header:'بيع المستلم · ٩٠ يوم',width:18,value:r=>(r as CalcRow).targetSale90,sum:true},{header:'احتياج المستلم · أسبوع',width:20,value:r=>(r as CalcRow).weekNeed,sum:true},{header:'العجز عن الاحتياج',width:17,value:r=>(r as CalcRow).shortage,sum:true},
+          {header:'طلبات المرسل',width:15,value:r=>(r as CalcRow).sourceRequests,sum:true},{header:'طلبات المستلم',width:15,value:r=>(r as CalcRow).targetRequests,sum:true},
+          {header:'قريب الانتهاء · المرسل',width:18,value:r=>(r as CalcRow).sourceNear,sum:true},{header:'بلا تاريخ · المرسل',width:16,value:r=>(r as CalcRow).sourceUndated,sum:true},{header:'منتهي · المرسل',width:16,value:r=>(r as CalcRow).sourceExpired,sum:true},
+          {header:'قريب الانتهاء · المستلم',width:18,value:r=>(r as CalcRow).targetNear,sum:true},{header:'بلا تاريخ · المستلم',width:16,value:r=>(r as CalcRow).targetUndated,sum:true},{header:'منتهي · المستلم',width:16,value:r=>(r as CalcRow).targetExpired,sum:true},
+          {header:'أقرب صلاحية للمرسل',width:18,value:r=>(r as CalcRow).expiry},{header:'سبب القرار أو المراجعة',width:52,value:r=>(r as CalcRow).reason}
+        ] as Col<never>[]}
+      ];
+      type ExportLot={route:string;code:string;name:string;unit:string|null;sourceWarehouse:string;store:string;expiry:string;available:number;qty:number;sourcePharmacy:number;sourceWarehouseQty:number;sourceTotal:number;sourcePharmacyAfter:number;sourceWarehouseAfter:number;sourceTotalAfter:number;targetPharmacy:number;targetWarehouse:string;targetWarehouseQty:number;targetTotal:number;targetPharmacyAfter:number;targetWarehouseAfter:number;targetTotalAfter:number};
+      const lots:ExportLot[]=recommended?rows.filter(r=>r.suggested_qty>0).flatMap(r=>r.lots.map(l=>({
+        route:route(r),code:r.code,name:r.name||r.code,unit:l.unit||r.unit,
+        sourceWarehouse:location(r.source_branch,l.store_kind),store:l.store,expiry:l.expiry,available:l.available,qty:l.qty,
+        sourcePharmacy:r.source_main,sourceWarehouseQty:r.source_doctor,sourceTotal:r.source_qty,
+        sourcePharmacyAfter:r.source_main-r.source_main_transfer,sourceWarehouseAfter:r.source_doctor-r.source_doctor_transfer,sourceTotalAfter:r.source_qty-r.suggested_qty,
+        targetPharmacy:r.target_main,targetWarehouse:warehouse(r.target_branch),targetWarehouseQty:r.target_doctor,targetTotal:r.target_qty,
+        targetPharmacyAfter:r.target_main+r.suggested_qty,targetWarehouseAfter:r.target_doctor,targetTotalAfter:r.target_qty+r.suggested_qty
+      }))):[];
+      if(recommended&&lots.length)sheets.push({name:'تشغيلات التنفيذ',rows:lots,cols:[
+        {header:'الاتجاه',width:24,value:r=>(r as ExportLot).route},{header:'الكود',width:15,value:r=>(r as ExportLot).code},{header:'الصنف',width:40,value:r=>(r as ExportLot).name},{header:'الوحدة',width:14,value:r=>(r as ExportLot).unit},
+        {header:'مكان السحب',width:22,value:r=>(r as ExportLot).sourceWarehouse},{header:'اسم الموقع في B-Connect',width:26,value:r=>(r as ExportLot).store},{header:'صلاحية التشغيلة',width:18,value:r=>(r as ExportLot).expiry},{header:'رصيد التشغيلة',width:16,value:r=>(r as ExportLot).available},{header:'الكمية المقترحة من التشغيلة',width:22,value:r=>(r as ExportLot).qty},{header:'الكمية بعد المراجعة',width:18,value:()=>null},
+        {header:'صيدلية المرسل · حالي',width:18,value:r=>(r as ExportLot).sourcePharmacy},{header:'مخزن المرسل · حالي',width:18,value:r=>(r as ExportLot).sourceWarehouseQty},{header:'إجمالي المرسل · حالي',width:18,value:r=>(r as ExportLot).sourceTotal},
+        {header:'صيدلية المرسل · بعد',width:18,value:r=>(r as ExportLot).sourcePharmacyAfter},{header:'مخزن المرسل · بعد',width:18,value:r=>(r as ExportLot).sourceWarehouseAfter},{header:'إجمالي المرسل · بعد',width:18,value:r=>(r as ExportLot).sourceTotalAfter},
+        {header:'صيدلية المستلم · حالي',width:18,value:r=>(r as ExportLot).targetPharmacy},{header:'مخزن المستلم · الاسم',width:22,value:r=>(r as ExportLot).targetWarehouse},{header:'مخزن المستلم · حالي',width:18,value:r=>(r as ExportLot).targetWarehouseQty},{header:'إجمالي المستلم · حالي',width:18,value:r=>(r as ExportLot).targetTotal},
+        {header:'صيدلية المستلم · بعد',width:18,value:r=>(r as ExportLot).targetPharmacyAfter},{header:'مخزن المستلم · بعد (كما هو)',width:22,value:r=>(r as ExportLot).targetWarehouseAfter},{header:'إجمالي المستلم · بعد',width:18,value:r=>(r as ExportLot).targetTotalAfter}
+      ] as Col<never>[]});
+      const scopeLabel=source?route({source_branch:source,target_branch:source==='فرع شكري'?'فرع الشامي':'فرع شكري'}):'الاتجاهين';
+      const title='تحويلات المخزون · '+LABEL[view]+' · رصيد '+day+' · '+scopeLabel+(q.trim()?' · بحث '+q.trim():'');
+      download(await exportSheets(sheets,title),'مراجعة-التحويلات-'+day+'.xlsx');
+      toast.success('تم تصدير '+num(full.total)+' صنفًا مع فصل الأرصدة والحساب والتشغيلات');
     }catch(e){toast.error(e instanceof Error?e.message:String(e));}finally{setExporting(false);}
   }
   return <div className="space-y-4">
     <div className="rounded-xl border border-[var(--dawaa-theme-border)] p-3">
       <h3 className="font-black">مركز التحويلات والفائض بين الفروع</h3>
-      <p className="mt-1 text-xs opacity-75">رصيد {day} · احتياج المستلم أسبوع، احتياطي المرسل أسبوعان. التحويل المقترح من التشغيلات ذات تاريخ مؤكد لا يقل عن ٩٠ يومًا. الكميات للمراجعة الفعلية فقط، ولا يتم تسجيل أي نقل تلقائيًا.</p>
-      <p className="mt-1 text-xs font-bold">الحساب على إجمالي الصيدلية ومخزنها. التنفيذ من مخزن د. وائل أو د. معاذ أولًا، ثم الصيدلية للمتبقي فقط، مع ترتيب الصلاحية داخل كل موقع. الاستلام في صيدلية الفرع الآخر.</p>
-      <p className="mt-1 text-xs opacity-75">متوسط الأسبوع = بيع آخر ٣٠ يوم × ٧ ÷ ٣٠، والاحتياج المستهدف يراعي البيع خلال ٣٠ و٩٠ يومًا. الإكسبير مستبعد. القريب أو بلا تاريخ يظهر للتنبيه وليس ضمن فائض التحويل الصالح.</p>
+      <p className="mt-1 text-xs opacity-75">ملف الرصيد: {day} · التحويلات المقترحة للمراجعة الفعلية؛ التطبيق لا يسجل نقلًا تلقائيًا.</p>
+      <details className="mt-2 rounded-lg bg-[var(--dawaa-theme-soft)] px-3 py-2">
+        <summary className="cursor-pointer text-xs font-bold">طريقة حساب الرصيد والتحويل</summary>
+        <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
+          <p><b>حساب الرصيد:</b> رصيد الفرع = رصيد الصيدلية + مخزن الفرع.</p>
+          <p><b>السحب:</b> من مخزن المرسل أولًا، ثم من صيدليته عند الحاجة.</p>
+          <p><b>الاستلام:</b> في صيدلية الفرع المستلم؛ مخزنه يظل كما هو.</p>
+          <p><b>الأمان:</b> يُترك للمرسل احتياطي ١٤ يومًا، وتُستخدم تشغيلات صلاحيتها ٩٠ يومًا فأكثر.</p>
+          <p className="sm:col-span-2"><b>الاحتياج:</b> يُقدّر لأسبوع من حركة البيع في آخر ٣٠ و٩٠ يومًا. الرصيد القريب من الانتهاء أو بلا تاريخ يظهر للمراجعة ولا يدخل في النقل المؤكد.</p>
+        </div>
+      </details>
     </div>
-    {data&&<div className="grid gap-2 sm:grid-cols-2">{data.directions.map(d=><button key={d.source_branch} type="button" aria-pressed={source===d.source_branch} onClick={()=>{setSource(source===d.source_branch?'':d.source_branch);setView('recommended');}} className={'rounded-xl border p-3 text-right '+(source===d.source_branch?'border-[var(--dawaa-theme-primary)]':'border-[var(--dawaa-theme-border)]')}><div className="font-black">{route(d)}</div><div className="mt-2 grid grid-cols-2 gap-2"><Metric label="تحويلات مقترحة" value={d.recommended}/><Metric label="أصناف بها فائض" value={d.surplus}/></div></button>)}</div>}
+    {data&&<div className="grid gap-2 sm:grid-cols-2">{data.directions.map(d=><button key={d.source_branch} type="button" aria-pressed={source===d.source_branch} onClick={()=>{setSource(source===d.source_branch?'':d.source_branch);setView('recommended');}} className={'rounded-xl border p-3 text-right '+(source===d.source_branch?'border-[var(--dawaa-theme-primary)]':'border-[var(--dawaa-theme-border)]')}><div className="font-black">{route(d)}</div><div className="mt-2 grid grid-cols-2 gap-2"><Metric label="أصناف مقترحة" value={d.recommended}/><Metric label="وحدات مقترحة" value={d.units}/><Metric label="أصناف بها فائض" value={d.surplus}/><span className="self-end text-[11px] opacity-75">اضغط لعرض الاتجاه فقط</span></div></button>)}</div>}
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label="قوائم التحويل">
       {(Object.keys(LABEL) as View[]).map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>setView(v)} className={'rounded-lg border px-3 py-2 text-xs font-bold '+(view===v?'bg-[var(--dawaa-theme-primary)] text-white border-[var(--dawaa-theme-primary)]':'border-[var(--dawaa-theme-border)]')}>{LABEL[v]} {data?'· '+num(data.stats[v]):''}</button>)}
       <label className="flex items-center gap-2 text-xs font-bold">الفرع المرسل<select className="input-field !w-auto" value={source} onChange={e=>setSource(e.target.value)}><option value="">الاتجاهين</option><option value="فرع شكري">شكري إلى الشامي</option><option value="فرع الشامي">الشامي إلى شكري</option></select></label>
-      <button className="btn-secondary inline-flex items-center gap-1 text-xs" disabled={!data||!data.total||exporting} onClick={()=>void exportAll()}>{exporting?<Loader2 size={15} className="animate-spin"/>:<Download size={15}/>} إكسيل القائمة ({data?num(data.total):'—'})</button>
+      <button className="btn-secondary inline-flex items-center gap-1 text-xs" disabled={!data||!data.total||exporting} onClick={()=>void exportAll()}>{exporting?<Loader2 size={15} className="animate-spin"/>:<Download size={15}/>} تصدير Excel واضح ({data?num(data.total):'—'})</button>
     </div>
     {!current?<div role="status" className="flex items-center justify-center gap-2 p-8"><Loader2 className="animate-spin" size={18}/> جاري حساب التحويلات والفائض</div>:current.error?<div className="rounded-xl border p-4 text-sm">{current.error}<button type="button" onClick={()=>setRetry(v=>v+1)} className="btn-secondary ms-2"><RefreshCw size={14}/> إعادة المحاولة</button></div>:data&&<>
-      <div className="text-xs font-bold">{LABEL[view]} · {num(data.total)} سطر · {source?route({source_branch:source,target_branch:source==='فرع شكري'?'فرع الشامي':'فرع شكري'}):'الاتجاهين'} {q?'· نتائج البحث':''}</div>
+      <div className="text-xs font-bold">{LABEL[view]} · {num(data.total)} صنف · {source?route({source_branch:source,target_branch:source==='فرع شكري'?'فرع الشامي':'فرع شكري'}):'الاتجاهين'} {q?'· نتائج البحث':''}</div>
       {!data.rows.length&&<div className="p-6 text-center text-sm opacity-75">لا توجد نتائج في هذا النطاق.</div>}
       {data.rows.map(r=><article key={r.source_branch+'|'+r.code} className="rounded-2xl border border-[var(--dawaa-theme-border)] p-3 sm:p-4 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-2"><div><h4 className="font-black break-words" dir="auto">{r.name||r.code}</h4><div className="text-xs opacity-75">{r.code} · {r.unit||'وحدة غير مؤكدة'}</div><div className="mt-1 text-xs opacity-75">{route(r)} (إجمالي المجموعتين)</div></div><div className="text-right"><div className="text-xs opacity-75">الكمية المقترح نقلها</div><div className={'text-2xl font-black '+(r.suggested_qty>0?'text-[var(--dawaa-status-success-text)]':'')}>{num(r.suggested_qty)}</div></div></div>
-        {r.suggested_qty>0&&<div className="rounded-lg border border-[var(--dawaa-theme-border)] p-3 space-y-1">
+        <div className="flex flex-wrap items-start justify-between gap-2"><div><h4 className="font-black break-words" dir="auto">{r.name||r.code}</h4><div className="text-xs opacity-75">{r.code} · {r.unit||'وحدة غير مؤكدة'}</div><div className="mt-1 text-xs opacity-75">{route(r)} (رصيد الصيدلية + المخزن)</div></div><div className="text-right"><div className="text-xs opacity-75">{view==='recommended'?'كمية مقترحة للمراجعة':view==='review'?'لا توجد كمية جاهزة للنقل':'فائض صالح بعد الاحتياطي'}</div><div className={'text-2xl font-black '+(view==='recommended'&&r.suggested_qty>0?'text-[var(--dawaa-status-success-text)]':'')}>{num(view==='recommended'?r.suggested_qty:view==='surplus'?r.safe_excess:0)}</div></div></div>
+        {view==='recommended'&&r.suggested_qty>0&&<div className="rounded-lg border border-[var(--dawaa-theme-border)] p-3 space-y-1">
           <div className="text-xs opacity-75">مسار التنفيذ الفعلي · إلى {pharmacy(r.target_branch)}</div>
           {r.source_doctor_transfer>0&&<div className="flex justify-between gap-2 text-sm"><b>{warehouse(r.source_branch)}</b><b className="tabular-nums">{num(r.source_doctor_transfer)} {r.unit}</b></div>}
           {r.source_main_transfer>0&&<div className="flex justify-between gap-2 text-sm"><b>{pharmacy(r.source_branch)} (المتبقي)</b><b className="tabular-nums">{num(r.source_main_transfer)} {r.unit}</b></div>}
           <p className="text-xs opacity-75">{r.source_main_transfer>0?'رصيد المخزن المؤكد لا يكفي للكمية كلها؛ استكمال من الصيدلية بعد الحفاظ على الاحتياطي.':'التحويل بالكامل من المخزن؛ دون سحب من الصيدلية.'}</p>
         </div>}
-        <div className="grid gap-2 md:grid-cols-2"><Side row={r} source/><Side row={r} source={false}/></div>
-        {r.lots.length>0?<div className="rounded-lg bg-[var(--dawaa-theme-soft)] p-3"><b className="text-xs">تشغيلات التنفيذ · المخزن أولًا ثم الأقرب صلاحية داخل كل موقع</b>{r.lots.map((l,i)=><div key={l.store+'|'+l.expiry+'|'+i} className="mt-2 flex flex-wrap justify-between gap-2 border-t border-[var(--dawaa-theme-border)] pt-2 text-xs"><b>{location(r.source_branch,l.store_kind)} · {l.store}</b><span>صلاحية {date(l.expiry)}</span><span>رصيد {num(l.available)} · نقل {num(l.qty)}</span></div>)}</div>:<div className="text-xs opacity-80">{r.reason||'لا توجد تشغيلات مقترحة للنقل'}</div>}
+        <div className="grid gap-2 md:grid-cols-2"><Side row={r} source transferQty={view==='recommended'?r.suggested_qty:0}/><Side row={r} source={false} transferQty={view==='recommended'?r.suggested_qty:0}/></div>
+        {view==='recommended'&&r.lots.length>0?<div className="rounded-lg bg-[var(--dawaa-theme-soft)] p-3"><b className="text-xs">تشغيلات التنفيذ · المخزن أولًا ثم الأقرب صلاحية داخل كل موقع</b>{r.lots.map((l,i)=><div key={l.store+'|'+l.expiry+'|'+i} className="mt-2 flex flex-wrap justify-between gap-2 border-t border-[var(--dawaa-theme-border)] pt-2 text-xs"><b>{location(r.source_branch,l.store_kind)} · {l.store}</b><span>صلاحية {date(l.expiry)}</span><span>رصيد {num(l.available)} · نقل {num(l.qty)}</span></div>)}</div>:<div className="text-xs opacity-80">{r.reason||'لا توجد تشغيلات مقترحة للنقل'}</div>}
         {view==='surplus'&&<p className="text-xs font-bold">الفائض النظري: {num(r.excess)} · الفائض المؤكد بعد الاحتياطي والصلاحية: {num(r.safe_excess)}. الفائض لا يعني أن الفرع الآخر يحتاجه.</p>}
       </article>)}
       <div className="flex justify-between items-center"><button type="button" className="btn-secondary text-xs" disabled={page<=1} onClick={()=>setPageState({scope,page:page-1})}>السابق</button><span className="text-xs">صفحة {num(page)} من {num(Math.max(1,Math.ceil(data.total/PAGE)))}</span><button type="button" className="btn-secondary text-xs" disabled={page*PAGE>=data.total} onClick={()=>setPageState({scope,page:page+1})}>التالي</button></div>
