@@ -40,6 +40,18 @@
       ]
     },
     {
+      "name": "يوسف",
+      "short_name": "يوسف",
+      "description": "مساعد الإدارة",
+      "url": "/youssef",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
       "name": "العملاء",
       "short_name": "العملاء",
       "description": "إدارة قاعدة بيانات العملاء",
