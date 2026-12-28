@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { hasDeliveryWork, statementAdditions, statementDeductions } from '../statementLines';
+
+const row = (over: Record<string, unknown>) => ({
+  entry_kind: 'deduction',
+  category: 'individual',
+  metadata: {},
+  ...over,
+});
+
+describe('statementDeductions', () => {
+  it('nets a cancelled deduction and follows a cancelled cancellation', () => {
+    const entries = [
+      row({ id: 'a', signed_amount: -100, reason: 'خطأ' }),
+      row({ id: 'b', entry_kind: 'adjustment', signed_amount: 100, reversal_of: 'a' }),
+      row({ id: 'c', category: 'cash_advance', signed_amount: -3000, reason: 'سلف كاش' }),
+      row({
+        id: 'd',
+        entry_kind: 'adjustment',
+        category: 'cash_advance',
+        signed_amount: 3000,
+        reversal_of: 'c',
+      }),
+      row({
+        id: 'e',
+        entry_kind: 'adjustment',
+        category: 'cash_advance',
+        signed_amount: -3000,
+        reversal_of: 'd',
+      }),
+      row({
+        id: 'f',
+        entry_kind: 'adjustment',
+        category: 'salary',
+        signed_amount: 50,
+        reason: 'تسوية',
+      }),
+    ];
+    const result = statementDeductions(entries, 3100);
+    expect(result).toMatchObject({
+      total: 3000,
+      cancelled: 100,
+      lines: [{ title: 'سلف كاش', hint: '', amount: 3000 }],
+    });
+    expect(result?.settledRows.has(entries[5])).toBe(false);
+  });
+
+  it('joins the days of one held invoice and leaves the customer out', () => {
+    const held = (id: string, amount: number) =>
+      row({
+        id,
+        signed_amount: amount,
+        reason: 'فاتورة معلقة',
+        reference_note: 'فاتورة 123 يوم 5/12 — اسم عميل — خصم',
+        metadata: { source: 'held_sales_invoice' },
+      });
+    const lines = statementDeductions([held('a', -50), held('b', -50)], 100)?.lines;
+    expect(lines).toEqual([
+      { title: 'فاتورة معلقة رقم 123', hint: 'من غير متابعة · فاتورة يوم 5/12', amount: 100 },
+    ]);
+  });
+
+  it('gives up when the ledger does not explain the payroll total', () => {
+    expect(
+      statementDeductions([row({ id: 'a', signed_amount: -50, reason: 'خطأ' })], 80)
+    ).toBeNull();
+  });
+});
+
+describe('statementAdditions', () => {
+  it('explains each addition and leaves out the incentive lines', () => {
+    const bonus = row({
+      entry_kind: 'earning',
+      category: 'incentive',
+      signed_amount: 400,
+      reason: 'حافز الالتزام',
+      reference_note: 'قرار الإدارة للدورة 26/11: حضور كامل',
+    });
+    const monthly = row({
+      entry_kind: 'earning',
+      category: 'incentive',
+      signed_amount: 900,
+      reason: 'حافز',
+    });
+    expect(statementAdditions([bonus, monthly], new Set([monthly]))).toEqual([
+      { title: 'مكافأة', hint: 'حافز الالتزام · حضور كامل', amount: 400 },
+    ]);
+  });
+});
+
+it('recognises an assistant paid for deliveries', () => {
+  expect(
+    hasDeliveryWork([
+      row({ entry_kind: 'earning', category: 'other', reason: 'مستحق نشاط الدليفري لدورة' }),
+    ])
+  ).toBe(true);
+  expect(hasDeliveryWork([row({ reason: 'مستحق نشاط الدليفري' })])).toBe(false);
+});
