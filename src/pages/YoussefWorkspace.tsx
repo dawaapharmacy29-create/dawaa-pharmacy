@@ -23,10 +23,11 @@ import { Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives'
 import { createPayrollManualEntry, listPayrollManualEntries } from '@/lib/payroll/payrollManualLedgerService';
 import { formatCycleDate, getCurrentCycle } from '@/lib/pharmacy-cycle';
 import { useAuth } from '@/hooks/useAuth';
+import { canAccessAccountRoute } from '@/lib/core/permissionSystem';
 import { useStaffDirectory } from '@/hooks/useStaffDirectory';
 import { answerYoussefReadRequest, type Explanation } from '@/lib/youssefReadTools';
 import { authorizationCacheScopeKey } from '@/lib/auth/authorizationCacheScope';
-import { action, clarification, clean, creative, describe, forget, mentionedBranch, planQuestion, recall, subjects, uneven, type Clarification, type Question } from '@/lib/youssefConversation';
+import { action, clarification, clean, creative, describe, forget, mentionedBranch, planQuestion, lookupTopics, purchaseTopics, referenceCode, recall, subjects, uneven, type Clarification, type Question } from '@/lib/youssefConversation';
 import { activeMemory, readMemory, saveMemory, type Memory } from '@/lib/youssefMemory';
 import { advisorSupport, startAdvisor, type Advisor, type Support } from '@/lib/youssefLocalAdvisor';
 
@@ -220,7 +221,17 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
   const nextId = useRef(2);
 
   const [memory, setMemory] = useState(() => readMemory(memoryKey));
-  const latest = memory.entries.find(q => checkPermission(subjects[q.topic][1]));
+  function canRead(q: Question) {
+    const permission = subjects[q.topic][1];
+    if (!checkPermission(permission)) return false;
+    if ((q.topic === 'trade' || q.topic === 'trend') && (!checkPermission('view_sales_reports') || !canAccessAccountRoute('/reports', user?.id))) return false;
+    if (permission === 'view_procurement_workspace') return canAccessAccountRoute('/procurement', user?.id);
+    if (purchaseTopics.includes(q.topic) || q.topic === 'payables' || q.topic === 'payable' || q.topic === 'buyIssues') {
+      return canAccessAccountRoute('/purchase-review', user?.id);
+    }
+    return true;
+  }
+  const latest = memory.entries.find(canRead);
   const [waiting, setWaiting] = useState(false);
   const request = useRef<AbortController | null>(null);
   const local = useRef<Advisor | null>(null);
@@ -228,7 +239,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
   const [support, setSupport] = useState<Support | null>(null);
   const [localState, setLocalState] = useState<'off' | 'starting' | 'on' | 'failed'>('off');
   const transcript = useRef<HTMLDivElement>(null);
-  const lastReport = useRef<{ key: string; text: string; at: number; details: Explanation } | null>(null);
+  const lastReport = useRef<{ key: string; text: string; at: number; code: string; details: Explanation } | null>(null);
   const locked = waiting || payrollSaving;
 
   useEffect(() => {
@@ -327,7 +338,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
   }
 
   async function respond(line: ChatLine, q: Question | null, context: Memory, clarify?: Clarification) {
-    if (q && !checkPermission(subjects[q.topic][1])) {
+    if (q && !canRead(q)) {
       reply(line, 'الحساب الحالي مش عنده صلاحية القسم ده.');
       return;
     }
@@ -335,6 +346,17 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     if (clarify && q && previous && previous.at === context.entries[0]?.at && previous.key === describe(q)) {
       reply(line, 'من آخر تقرير ظاهر في المحادثة\n' + previous.details[clarify]);
       return;
+    }
+    // Codes stay in this mounted conversation only. Never widen a missing lookup to all suppliers/items.
+    let code = '';
+    if (q && lookupTopics.includes(q.topic)) {
+      const last = context.entries[0];
+      const same = previous && previous.at === last?.at && (last.topic === q.topic || last.topic === 'vendor' && q.topic === 'payable');
+      code = referenceCode(line.text) || (same ? previous.code : '');
+      if (!code) {
+        reply(line, q.topic === 'item' ? 'محتاج كود الصنف. اكتب مثلًا «مشتريات صنف ٧١٢٧٦ الشهر ده».' : q.topic === 'payable' ? 'اكتب «حساب المورد» وبعدها كود المورد.' : 'اكتب «مشتريات مورد» وبعدها الكود الظاهر في «أكبر الموردين».');
+        return;
+      }
     }
     const id = nextId.current;
     reply(line, q ? 'براجع بيانات الإدارة…' : 'بجهز اقتراح على جهازك…');
@@ -351,11 +373,11 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     }, q ? 45000 : 90000);
     try {
       if (q) {
-        const { text, details } = await answerYoussefReadRequest(q);
+        const { text, details } = await answerYoussefReadRequest(q, code);
         if (controller.signal.aborted) return;
         const at = clarify ? context.entries[0].at : Date.now();
         lastReport.current = {
-          key: describe(q), details, at,
+          key: describe(q), details, at, code,
           text: q.topic === 'sales' || q.topic === 'buyers' ? text : '',
         };
         if (!clarify) {
@@ -367,7 +389,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
         const prior = context.entries[0];
         const sample = lastReport.current;
         const figures = prior && sample && describe(prior) === sample.key && Date.now() - sample.at < 60000 ? sample.text : '';
-        const note = prior && checkPermission(subjects[prior.topic][1]) ? describe(prior) + '\n' + figures : '';
+        const note = prior && canRead(prior) ? describe(prior) + '\n' + figures : '';
         const suggestion = await local.current.ask(line.text, note, controller.signal);
         if (!controller.signal.aborted) finish('اقتراح محلي للمراجعة · لم يُنفّذ أي إجراء\n' + suggestion);
       }
@@ -397,7 +419,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
       return;
     }
     const context = memory.temporary ? { ...activeMemory(memory), temporary: true } : readMemory(memoryKey);
-    context.entries = context.entries.filter(q => checkPermission(subjects[q.topic][1]));
+    context.entries = context.entries.filter(canRead);
     const prior = context.entries[0];
     const clarify = clarification(s);
     if (clarify && (prior || !local.current)) {
@@ -420,7 +442,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
       return;
     }
     if (/^(?:اهلا|ازيك|صباح الخير|مساء الخير|سلام|يا يوسف|مساعده|بتعمل ايه|تقدر تعمل ايه|السلام عليكم|يوسف)$/.test(s)) {
-      reply(ownerLine, 'أهلًا يا دكتور. ابدأ بـ«مراجعتي اليومية» أو «مبيعات شكري الشهر ده». وبعدها كمل بـ«والشامي؟» أو «قارن بالفترة السابقة».');
+      reply(ownerLine, 'أهلًا يا دكتور. جرّب تسألني كده\n• مبيعات شكري الشهر ده، ثم «أعلى يوم؟»\n• مشتريات الشامي آخر ٧ أيام، ثم «أكبر الموردين؟»\n• نسبة المشتريات للمبيعات الشهر اللي فات\n• علينا كام للموردين؟\n• مراجعة فواتير الشراء امبارح\n• مرتجعات الشهر ده\nبعد التقرير تقدر تقول «فهمني أكتر» أو «أعمل إيه؟».');
       return;
     }
     const normalized = normalizeArabic(text);
@@ -520,7 +542,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
         response = {
           id: nextId.current++,
           role: 'youssef',
-          text: 'السؤال ده لسه مش من الأدوات الموصولة. أقدر أراجع المبيعات والعملاء والدكاترة والمشتريات والمخزون والحضور والاستوريز، وأفتحلك صفحات الإجازات والمكافآت والمهام والدليفري.',
+          text: 'محتاج تحدد التقرير. جرّب «مبيعات امبارح»، «مشتريات شكري الشهر ده» أو «أكبر الموردين». اكتب «مساعدة» لأمثلة أكتر. أقدر كمان أراجع العملاء والدكاترة والمخزون والحضور والاستوريز والدليفري.',
         };
       } else {
         const allowed = visibleLinks.some((item) => item.href.split('?')[0] === route.href.split('?')[0]);
@@ -711,10 +733,14 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
             }}
           >
             <div className="mb-3 flex flex-wrap gap-2">
-              {(!latest ? ['مراجعتي اليومية', 'مبيعات الفرعين الشهر ده', 'الدليفري امبارح']
+              {(!latest ? ['مراجعتي اليومية', 'مبيعات الشهر ده', 'مشتريات الشهر ده']
                 : latest.topic === 'sales' || latest.topic === 'buyers'
-                  ? ['فهمني أكتر', uneven(latest) ? 'قارن نفس عدد الأيام' : 'قارن الفرعين', latest.comparison ? 'أعمل إيه؟' : 'قارن بالفترة السابقة']
-                  : ['فهمني أكتر', 'أعمل إيه؟', 'مراجعتي اليومية']).map(example => (
+                  ? ['فهمني أكتر', uneven(latest) ? 'قارن نفس عدد الأيام' : latest.topic === 'sales' ? 'أعلى يوم؟' : 'قارن الفرعين', latest.comparison ? 'أعمل إيه؟' : 'قارن بالفترة السابقة']
+                  : ['reviewBuys', 'vendors', 'vendor'].includes(latest.topic)
+                    ? ['فهمني أكتر', latest.topic === 'reviewBuys' ? 'أكبر الموردين' : latest.topic === 'vendor' ? 'علينا له كام؟' : 'علينا كام للموردين؟', uneven(latest) ? 'قارن نفس عدد الأيام' : 'قارن بالفترة السابقة']
+                    : latest.topic === 'trend' || latest.topic === 'buyDays'
+                      ? ['فهمني أكتر', 'نسبة المشتريات للمبيعات', 'الفرعين مع بعض']
+                      : ['فهمني أكتر', 'أعمل إيه؟', 'مساعدة']).map(example => (
                 <button type="button" key={example} disabled={locked || listening}
                   className="dawaa-button dawaa-button--secondary min-h-9 rounded-full px-3 text-xs"
                   onClick={() => sendMessage(example)}>{example}</button>
@@ -770,7 +796,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
             {memory.entries.length ? (
               <details className="mt-3 text-sm">
                 <summary className="dawaa-title cursor-pointer">آخر المواضيع</summary>
-                {memory.entries.filter(q => checkPermission(subjects[q.topic][1])).map((q, index) => (
+                {memory.entries.filter(canRead).map((q, index) => (
                   <p key={q.at + '-' + index} className="dawaa-caption mt-2 break-words text-xs leading-5">{describe(q)}</p>
                 ))}
               </details>
