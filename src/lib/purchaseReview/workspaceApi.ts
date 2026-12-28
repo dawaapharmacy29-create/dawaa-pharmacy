@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 import { loadActionList, loadPurchaseCategories } from '@/lib/inventory/stock';
 import { effectivePurchaseGroup } from '@/lib/inventory/purchasePlan';
 import { searchText } from './workspace';
+import { isRequestChatNote } from '@/lib/customerServiceTasks/requestTextQuality';
 
 export type PurchaseItem = {
   day: string; store: string; serial: string; branch: string; supplier_code: string;
@@ -41,8 +42,10 @@ export async function idleStock(branch: string) {
 type RequestRow = {
   branch: string; request_day: string; source_item: { name?: string; qty?: number | null };
   product_name: string | null; code: string | null; qty: number | null; supplier: string | null;
+  method?: string;
   stock: { branch: string; store: string; dated_usable: number }[];
 };
+type UnparsedRequest = { branch: string; request_day: string; reason?: 'chat_note' };
 export async function purchaseRequests(day: string, branch: string) {
   const { data, error } = await supabase.rpc('dawaa_inventory_request_links_v1', {
     p_expected_day: day, p_branch: branch || null,
@@ -50,7 +53,16 @@ export async function purchaseRequests(day: string, branch: string) {
   if (error || data?.complete !== true || data?.day !== day ||
       !Array.isArray(data?.rows) || !Array.isArray(data?.unparsed))
     throw new Error('تعذرت قراءة طلبات العملاء من أحدث رصيد.');
-  return data as { rows: RequestRow[]; unparsed: { branch: string; request_day: string }[] };
+  const rows = data.rows as RequestRow[];
+  const notes = rows.filter(row => row.method !== 'excluded' && isRequestChatNote(row.source_item?.name));
+  return {
+    ...(data as { rows: RequestRow[]; unparsed: UnparsedRequest[] }),
+    rows: rows.filter(row => row.method !== 'excluded' && !isRequestChatNote(row.source_item?.name)),
+    unparsed: [
+      ...(data.unparsed as UnparsedRequest[]),
+      ...notes.map(row => ({ branch: row.branch, request_day: row.request_day, reason: 'chat_note' as const })),
+    ],
+  };
 }
 
 export type ProcurementDailyReturnStatus='open'|'sent'|'replacement_received'|'credit_received'|'cash_received'|'rejected'|'closed';
