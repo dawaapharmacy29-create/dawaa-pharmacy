@@ -1,0 +1,60 @@
+import { branches, cairoToday, subjects, validPeriod, type Branch, type Period, type Question } from './youssefConversation';
+
+const week = 7 * 86400000;
+type Entry = Question & { at: number };
+export type Memory = {
+  entries: Entry[];
+  preference?: { branch: Branch; at: number };
+  temporary?: boolean;
+};
+
+const allowedBranch = (b: unknown) => b === null || branches.some(name => name === b);
+const fresh = (at: number) => Number.isSafeInteger(at) && at > Date.now() - week && at <= Date.now();
+
+function range(p: Period | null, today: string) {
+  if (p === null) return null;
+  if (!validPeriod(p, today)) throw new Error('Invalid period');
+  return { startDate: p.startDate, endDate: p.endDate };
+}
+
+// Project a strict allowlist on both read and write. Never persist any chat, figures, employee or draft fields.
+export function activeMemory(memory: Memory): Memory {
+  const today = cairoToday();
+  const entries: Entry[] = [];
+  for (const item of memory.entries.slice(0, 8)) {
+    if (!item || !fresh(item.at) || !allowedBranch(item.branch) || typeof item.topic !== 'string'
+      || !Object.prototype.hasOwnProperty.call(subjects, item.topic)) continue;
+    try {
+      const period = range(item.period, today);
+      const comparison = item.comparison === 'branches' ? 'branches' : range(item.comparison, today);
+      entries.push({ topic: item.topic, branch: item.branch, period, comparison, at: item.at });
+    } catch { continue; }
+  }
+  const pref = memory.preference;
+  const preference = pref && allowedBranch(pref.branch) && fresh(pref.at) ? { branch: pref.branch, at: pref.at } : undefined;
+  return { entries, preference };
+}
+
+export function saveMemory(key: string, memory: Memory): Memory {
+  const data = activeMemory(memory);
+  try {
+    if (!key) return { ...data, temporary: true };
+    if (!data.entries.length && !data.preference) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(data));
+    return data;
+  } catch {
+    return { ...data, temporary: true };
+  }
+}
+
+export function readMemory(key: string): Memory {
+  if (!key) return { entries: [], temporary: true };
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return { entries: [] };
+    const parsed = activeMemory(JSON.parse(raw));
+    return JSON.stringify(parsed) === raw ? parsed : saveMemory(key, parsed);
+  } catch {
+    return { entries: [], temporary: true };
+  }
+}
