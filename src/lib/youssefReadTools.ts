@@ -1,10 +1,11 @@
+import type { Table } from './youssefLookup';
 import { loadSalesAnalyticsSummary } from '@/lib/salesAnalyticsSummaryService';
 import { loadLiberation, libTotals } from '@/lib/inventory/liberation';
 import { loadCampaignAdminState } from '@/lib/campaignStories';
 import { getAttendanceDashboardDailySummary } from '@/lib/attendance/attendanceOperationsService';
 import { supabase } from '@/lib/supabase';
 import { normalizeBranchName } from '@/lib/branch';
-import { branches as operatingBranches, cairoToday, periodDays, periodLabel, uneven, type Clarification, type Question } from './youssefConversation';
+import { branches as operatingBranches, subjects, cairoToday, periodDays, periodLabel, uneven, type Clarification, type Question } from './youssefConversation';
 
 type PurchaseRow = {
   branch?: string | null;
@@ -157,9 +158,10 @@ async function daily(q: Question) {
     ].join('\n');
   }
   const result = await withOperationalReviewTasks(review);
-  const pending = result.items.filter(i => !i.info && (!i.done || i.state === 'issue'));
+  const pending = result.items.filter(i => !i.info && (!i.done || i.state === 'issue')).sort((a,b)=>Number(b.state==='issue')-Number(a.state==='issue'));
   const missing = ['held_invoices', 'owner_samples', 'decisions'].some(key => !result.items.some(i => i.key === key));
   return [
+    'صباح الخير يا دكتور',
     'مراجعة الفرعين · ' + result.day + ' — تمّت مراجعة ' + count(result.done) + ' من ' + count(result.total) + ' بند متاح.',
     ...(pending.length ? pending.slice(0, 5).map((i, index) => {
       const label = GM_REVIEW_LABELS[i.key];
@@ -169,13 +171,24 @@ async function daily(q: Question) {
   ].join('\n');
 }
 
-export async function answerYoussefReadRequest(q: Question, code = '') {
+export async function answerYoussefReadRequest(q: Question, code = '', input='') {
+  let table: Table | undefined;
+  const source=()=>'المصدر · '+subjects[q.topic][0]+' · قراءة '+new Date().toLocaleString('ar-EG',{timeZone:'Africa/Cairo'});
+  if(q.topic==='attendance' && /تأخر|تاخر|متأخر|متاخر|تأخير|تاخير/.test(input)){
+    const {getAttendanceDailyCommand}=await import('./attendance/attendanceOperationsService');
+    const records=await getAttendanceDailyCommand(q.period.startDate,q.branch);
+    if(!records.length) throw Error('No attendance records');
+    const rows=records.filter(r=>Number(r.late_minutes)>0&&r.work_date===q.period.startDate&&(!q.branch||normalizeBranchName(r.branch)===q.branch));
+    table={headers:['الاسم','الفرع','دقائق التأخير','استثناء معتمد'],rows:rows.slice(0,40).map(r=>[String(r.staff_name||'غير متاح'),String(r.branch||'غير متاح'),Number(r.late_minutes),String(r.approved_exception_type||'—')]),metric:2};
+    const text='مراجعة التأخير · '+(q.branch||'الفرعين')+' · '+q.period.startDate+'\n'+(rows.length?'عدد السجلات '+count(rows.length)+(rows.length>40?' · أول ٤٠ سجل':'')+'، راجع الاستثناءات قبل أي إجراء.':'مفيش تأخير ظاهر في السجلات المتاحة. راجع البصمات الناقصة.');
+    return {text,table,source:source(),details:simpleExplanation(q,text)};
+  }
   let details: Explanation | undefined;
-  const text = await readReport(q, code, value => { details = value; });
-  return { text, details: details || simpleExplanation(q, text) };
+  const text = await readReport(q, code, value => { details = value; },data=>{table=data});
+  return { text, table, source:source(), details: details || simpleExplanation(q, text) };
 }
 
-async function readReport(q: Question, code: string, explain: (details: Explanation) => void): Promise<string> {
+async function readReport(q: Question, code: string, explain: (details: Explanation) => void, grid:(table:Table)=>void): Promise<string> {
   const { topic, branch, period, comparison: against } = q;
   const branchLabel = branch || 'الفرعين';
   if (topic === 'review' || topic === 'delivery') return daily(q);
@@ -215,6 +228,10 @@ async function readReport(q: Question, code: string, explain: (details: Explanat
     const format = (k: Indicators) => buyers ? count(k.uniqueCustomers) + ' عميل فريد'
       : 'صافي ' + money(k.netSales) + ' · ' + count(k.invoicesCount) + ' فاتورة · متوسط ' + money(k.avgInvoice);
     const k = current.kpis;
+    const metrics:Table={headers:['النطاق','صافي البيع','الفواتير','المتوسط','عملاء'],rows:[],metric:buyers?4:1};
+    const add=(name:string,x:Indicators)=>metrics.rows.push([name,...[x.netSales,x.invoicesCount,x.avgInvoice,x.uniqueCustomers].map(v=>Number.isFinite(v)?v:'غير متاح')]);
+    add(label,k);
+    grid(metrics);
     explain(explainMetrics(q, k));
     const lines = [(buyers ? 'العملاء اللي اشتروا في ' : 'مبيعات ') + label, format(k)];
     if (!buyers) lines.push('العملاء الفريدون ' + count(k.uniqueCustomers));
@@ -223,6 +240,7 @@ async function readReport(q: Question, code: string, explain: (details: Explanat
         const rows = current.branchRows.filter(row => normalizeBranchName(row.branch) === name);
         const row = rows.length === 1 && rows[0].invoicesCount > 0 ? rows[0] : null;
         lines.push('• ' + name + ' — ' + (row ? format(row) : 'غير متاح'));
+        if(row)add(name,row);
         return row;
       });
       if (against === 'branches' && a && b) explain(explainMetrics(q, a, b));
@@ -232,6 +250,7 @@ async function readReport(q: Question, code: string, explain: (details: Explanat
       try {
         const prior = await loadSalesAnalyticsSummary({ ...against, ...(branch ? { branch } : {}) }, true, { includeCustomerCards: false });
         if (prior.errorsBySection.sales || !prior.sourceHealth.some(source => source.status === 'ready')) throw new Error('Comparison unavailable');
+        add(periodLabel(against),prior.kpis);
         explain(explainMetrics(q, k, prior.kpis));
         lines.push('مقابل ' + periodLabel(against) + ' — ' + format(prior.kpis), comparison(k, prior.kpis, buyers, false));
         if (uneven(q)) {

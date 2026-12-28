@@ -205,7 +205,7 @@ export function mentionedBranch(s: string): Branch | undefined {
 export const forget = /^(?:يا يوسف )?(?:امسح|انسي|صفر|افرغ) (?:كل |ذاكره )?(?:الذاكره|ذاكرتك|المحادثه|الشات|السياق|حاجه|يوسف|الكلام|اللي فات)$/;
 export const recall = /فاكر ايه|كنت بسال|كنا بنتكلم|اخر (?:اسئله|سوال|حاجه سالت)|ذاكرتك|اعرض الذاكره/;
 export const creative = /اقترح|انصحني|تنصحني|خطه|افكار|فكره|اكتبلي|اكتب لي|صيغ|مسوده|احسن ازاي|ازاي (?:احسن|اطور|ازود|انشط|ارفع|اخلي|اقلل)|اعمل ايه|طورلي|عاوز حل/;
-export const action = /(?:^|\s)(?:سجل|سجلي|سجللي|اضف|ضيف|نفذ|عدل|غير|احذف|امسح|اعتمد|اعمل بصمه|ثبت|ابعت|انشر|ابعث|ارسل|حول|الغي|وقف|افتح|صرف|اقفل|اخصم)|حافز|مكافا|جزاء|راتب|مرتب|اجازه|تقييم|رواتب|مهام|مهمه|ملف موظف/;
+export const action = /(?:^|\s)(?:سجل|سجلي|سجللي|اضف|ضيف|نفذ|عدل|غير|احذف|امسح|اعتمد|اعمل بصمه|ثبت|ابعت|انشر|ابعث|ارسل|حول|الغي(?= |$)|وقف|افتح|صرف|اقفل|اخصم)|حافز|مكافا|جزاء|راتب|مرتب|اجازه|تقييم|رواتب|مهام|مهمه|ملف موظف/;
 
 const buyerWords = /شراء|مشتريات|اشترينا|بنتعامل مع|جبنا|شاريين|بنشتري|وردنا|المورد|نقدي|اجل|كاش/;
 const soldWords = /مبيعات|بعنا|بيعنا|المبيع|بيع بكام|ايراد|عملنا كام|دخلنا كام|(?:^| )(?:و?ال|و)?بيع(?: |$)|sales/;
@@ -250,7 +250,7 @@ function identify(s: string): Topic | undefined {
   if (/^تقرير$|^ملخص$|طمني علي الصيدليات/.test(s)) return 'review';
   if (/مراجعتي|مراجعه يوميه|راجعلي يومي|ملخص (?:تشغيل|الاداره|يومي|اليوم|النهارده)|طمني (?:ع|علي) (?:الفرعين|الشغل|الفروع)|محتاج (?:اعتماد|مراجعه)|ابدا بايه|اولوياتي|ايه (?:المشاكل|المطلوب مني)/.test(s)) return 'review';
   if (/دليفري|توصيل|مندوبين/.test(s)) return 'delivery';
-  if (/بصم|حضور|انصراف|تاخير|متاخرين|الغياب/.test(s)) return 'attendance';
+  if (/بصم|حضور|انصراف|تاخير|متاخر|اتاخر|الغياب/.test(s)) return 'attendance';
   if (/راكد|رواكد/.test(s)) return 'dead';
   if (/اكسبير|صلاحيه|انتهاء|منتهي/.test(s)) return 'expiry';
   if (/مخزون|بضاعه/.test(s)) return 'stock';
@@ -317,7 +317,14 @@ export function planQuestion(input: string, history: Question[], preferred?: Bra
     return { topic: 'customers', branch: null, period: null, comparison: null };
   }
   const today = cairoToday();
-  const found = commercial(s, last) || identify(s);
+  const branchSales = mentionedBranch(s) !== undefined && /(?:عمل|عامل|حقق|جبنا|عملت|جابت|باع) (?:ب)?كام/.test(s) && !/موظف|دكتور|صنف|مورد|مشتريات/.test(s);
+  const found = branchSales ? 'sales' : commercial(s, last) || identify(s);
+  if (found==='sales' && /(?:قلت|انخفض|زادت|نزلت|مقارنه).*الاسبوع (?:اللي |الي )?فات/.test(s)) {
+    const startDate=shift(today,-((new Date(today).getUTCDay()+1)%7));
+    if (startDate===today) return {message:'الأسبوع بدأ النهارده. مفيش يوم كامل للمقارنة لسه.'};
+    return {topic:'sales',branch:mentionedBranch(s)===undefined?preferred??null:mentionedBranch(s),
+      period:{startDate,endDate:shift(today,-1)},comparison:{startDate:shift(startDate,-7),endDate:shift(today,-8)}};
+  }
   if (soldWords.test(s) && /صنف|الاصناف|منتج|كود |مرتجع|ربحيه|بالشيفت|شيفت|ورديه/.test(s)) {
     return { message: 'تقرير المبيعات المتصل فيه إجماليات الفرع واليوم والفواتير والدكاترة. مش متاح منه مبيعات صنف أو شيفت أو تفصيل مرتجعات البيع.' };
   }

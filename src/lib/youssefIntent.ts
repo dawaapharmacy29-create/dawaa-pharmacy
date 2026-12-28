@@ -1,0 +1,313 @@
+import {
+  action,
+  branches,
+  cairoToday,
+  clean,
+  creative,
+  mentionedBranch,
+  planQuestion,
+  referenceCode,
+  type Branch,
+  type Question,
+} from './youssefConversation';
+import { getPharmacyCycleRange } from './pharmacy-cycle';
+
+export const sections = {
+  target: ['التارجت', 'view_sales_reports', '/reports'],
+  orders: ['الطلبيات والتحويل', 'view_purchases', '/inventory-stock'],
+  over: ['المخزون الزائد', 'view_purchases', '/inventory-stock'],
+  idle: ['الرواكد', 'view_purchases', '/inventory-stock'],
+  payroll: ['بيان الراتب', 'manage_payroll', '/staff-payroll'],
+  overtime: ['الأوفر تايم المعتمد', 'manage_payroll', '/staff-payroll'],
+  tasks: ['القرارات والاعتمادات', 'view_executive_dashboard', '/'],
+  requests: ['طلبات العملاء', 'view_customer_requests', '/customer-requests'],
+  followup: ['خدمة العملاء', 'view_executive_dashboard', '/'],
+  audits: ['الجرد', 'view_inventory', '/inventory-counts'],
+  medicines: ['أصناف اللستة', 'view_incentive_medicines', '/incentive-medicines'],
+  ratings: ['التقييم الشهري', 'view_team', '/staff-monthly-evaluation'],
+} as const;
+export type Section = keyof typeof sections;
+export type Choice = {
+  branch: Branch;
+  term: string;
+  discount?: number;
+  minimum: number;
+  hidePrice: boolean;
+  post: boolean;
+  days?: number;
+  limit: number;
+  cosmetics: boolean;
+};
+export type Step = { input: string } & (
+  | { kind: 'report'; q: Question; aligned?: boolean }
+  | { kind: 'clarify' | 'chat' | 'arrival'; message: string }
+  | { kind: 'section'; key: Section; choice: Choice }
+  | { kind: 'stockItem' | 'design'; choice: Choice }
+  | { kind: 'payroll' | 'advice' | 'fallback' }
+);
+
+const nextDate = (s: string, days: number) =>
+  new Date(Date.parse(s) + days * 86400000).toISOString().slice(0, 10);
+export function completedCycles(today: string) {
+  const start = getPharmacyCycleRange(today).start;
+  const past = getPharmacyCycleRange(nextDate(start, -1));
+  const length =
+    Math.min(Date.parse(today) - Date.parse(start), Date.parse(start) - Date.parse(past.start)) /
+    86400000;
+  return length < 1
+    ? null
+    : {
+        period: { startDate: start, endDate: nextDate(start, length - 1) },
+        comparison: { startDate: past.start, endDate: nextDate(past.start, length - 1) },
+      };
+}
+const stockWords = /رصيد|مخزون|متوفر|عند(?:نا|ها)|باقي منه|موجود|كام علب|فاضل من/;
+const artWords = /ستوري|ستوريات|ستوريز|تصميم|بوست|منشور|اعلان|صمم/;
+const prepare = /اعمل|عمللي|جهز|حضر|صمم|عايز|عاوز|تصميم|خصم|عرض/;
+const moneyAction = /(?:^| )(?:اخصم|خصم|نخصم|خصملي)(?: |$)/;
+const sectionPatterns: [Section, RegExp][] = [
+  ['overtime', /اوفر ?تايم|ساعات اضافي|وقت اضافي/],
+  ['payroll', /راتب|مرتب(?: |$)|رواتب|حوافز الموظف/],
+  ['target', /تارجت|المستهدف|تحقيق الهدف/],
+  ['ratings', /نجم الشهر|تقييم الموظفين|التقييم الشهري/],
+  ['requests', /طلبات العملاء|الاصناف الناقصه|نواقص العملاء/],
+  ['followup', /متابعات العملاء|خدمه العملاء/],
+  ['orders', /طلبيه|طلبيات|تحويل(?:ات)? بين|معرضه للنقص|هتخلص/],
+  ['over', /اوفر ?ستوك|مخزون زائد|زياده المخزون/],
+  ['audits', /جرد|عجز المخزون/],
+  ['medicines', /اللسته|حوافز الاصناف/],
+  ['tasks', /الاعتمادات|القرارات|المهام/],
+  ['idle', /ما ?اتباعتش|مباعتش|لم تبع|مفيش بيع|(?:راكد|رواكد).*?(?:يوم|شهر)/],
+];
+function tidy(s: string) {
+  return clean(s)
+    .replace(/مبعيات|مبعات|مبيعت|مبيعاتت|مبايعات/g, 'مبيعات')
+    .replace(/امباراح|امبارج|مبراح|امبرح|امبارااح/g, 'امبارح')
+    .replace(/النهرده|النهردا/g, 'النهارده')
+    .replace(/بكره|بكرا/g, 'بكره')
+    .replace(/شكر[يى]+(?= |$)/g, 'شكري')
+    .replace(/مخزن (?:د[.]? |دكتور )?وائل/g, 'فرع شكري')
+    .replace(/مخزن (?:د[.]? |دكتور )?معاذ/g, 'فرع الشامي')
+    .replace(/^(?:يا يوسف |يوسف |لو سمحت |ممكن |طيب |طب )+/, '')
+    .trim();
+}
+export function itemTerm(text: string) {
+  const code = referenceCode(text) || text.match(/(?:^| )(\d{4,9})(?= |$)/)?.[1];
+  if (code) return code;
+  const term = text
+    .replace(/(?:ب?خصم|بنسبه).*$/, '')
+    .replace(/(?:لو |بشرط |من غير |بدون |قبل وبعد |بكام |بسعر ).*$/, '')
+    .replace(/(?:في |ف |من )?(?:كل فرع ومخزن|كل فرع|الفرعين|(?:فرع )?(?:الشامي|شامي|شكري))/g, ' ')
+    .replace(
+      /(?:^| )(?:ال)?(?:اعمللي|اعمل|صمملي|صمم|جهزلي|جهز|حضرلي|حضر|هاتلي|هات|قولي|عايز|عاوز|ستوري|استوري|تصميمات|تصميم|بوست|منشور|اعلان|منتج|صنف|عروض|عرض|رصيد|مخزون|صوره|موجود|موجوده|متوفر|متوفره|باقي|صيدليه|عندنا|عندها|منه|منها|عبوه|علب|علبه|كام|ده|دا|كود|على|علي|في|من|لو|فيه|علبتين|فيسبوك|انستجرام|لفيسبوك|للفيس|لصنف|للصنف|لمنتج|للمنتج|رقم|ستورى|و|وفي|ف|ايه)(?= |$)/g,
+      ' '
+    )
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^ل(?=كاب|فاكي|ستار|سير|كريم|شامبو)/, '');
+  return /^(?:كاب[كي]?سي|كابيكسي|كابكسي|كابيكسى)$/.test(term) ? 'capixy' : term;
+}
+function choose(input: string, history: Question[], preferred: Branch, lastCode?: string): Step {
+  const s = tidy(input),
+    last = history[0];
+  const clarify = (message: string): Step => ({ kind: 'clarify', input, message });
+  const picked = mentionedBranch(s);
+  const follows =
+    !!lastCode &&
+    last?.topic === 'stock' &&
+    /منه|منها|الصنف ده|عليه|لنفس|الفرع التاني|لو فيه|^(?:و?في |و)?(?:شكري|الشامي|الفرعين)$/.test(s);
+  const branch =
+    picked !== undefined
+      ? picked
+      : follows && last?.branch
+        ? /الفرع التاني/.test(s)
+          ? branches.find((b) => b !== last.branch)!
+          : last.branch
+        : preferred;
+  if (
+    /^(?:اهلا|ازيك|عامل ايه|سلام|صباح الخير|مساء الخير|السلام عليكم|شكرا|متشكر|تسلم)(?: يا يوسف)?$/.test(
+      s
+    )
+  )
+    return {
+      input,
+      kind: 'chat',
+      message: /شكرا|تسلم|متشكر/.test(s)
+        ? 'تحت أمرك يا دكتور 💚'
+        : 'أهلًا يا دكتور. تحب نشوف ملخص اليوم ولا عندك سؤال معين؟',
+    };
+  if (/صباح الخير يا دكتور|تقرير صباح الخير|ملخص الصبح|تقرير الصبح|محتاجه تدخلي/.test(s))
+    return {
+      input,
+      kind: 'report',
+      q: { topic: 'review', branch: null, period: null, comparison: null },
+    };
+  if (/بلاش تخصم|متخصمش|ما تخصمش|الغي الخصم|ما تعملش خصم/.test(s))
+    return clarify('تمام، مفيش خصم هيتسجل.');
+  if (
+    /عميل|زبون/.test(s) &&
+    /رساله|واتس|مسوده/.test(s) &&
+    /وصل|وصول|متوفر/.test(s) &&
+    !/ابعت|ارسل/.test(s)
+  )
+    return {
+      input,
+      kind: 'arrival',
+      message:
+        'مسودة واتساب للمراجعة\nأهلًا بحضرتك من صيدليات دواء 💚 الصنف اللي طلبته وصل. تحب نحجزه لحضرتك للاستلام من الفرع ولا نرتّب لك التوصيل؟',
+    };
+  const design =
+    artWords.test(s) &&
+    (prepare.test(s) || /^ا?ستوري (?!النهارده|امبارح)/.test(s)) &&
+    !/مين نشر|تم نشر|موعد نشر|خطه النشر/.test(s);
+  const pay = moneyAction.test(s);
+  const employee =
+    /مرتب|راتب|موظف|جزاء|تاخير|غياب|خصم (?:مبلغ )?\d+(?:[.٫]\d+)? (?:جنيه |ج )?(?:من |للدكتور )/.test(
+      s
+    );
+  const pct =
+    s.match(/(?:خصم|بنسبه)\s*(\d+(?:[.٫]\d+)?)/)?.[1] ??
+    s.match(/(\d+(?:[.٫]\d+)?)\s*(?:[٪%]|في الميه)/)?.[1];
+  if (
+    pay &&
+    employee &&
+    (artWords.test(s) || /صنف|عرض|منتج|فاتوره|[٪%]|في الميه|كام|هل |ليه |ينفع |لو |ازاي/.test(s))
+  )
+    return clarify('تقصد تستفسر عن جزاء موظف ولا تجهّز عرض على منتج؟ حدّد طلب واحد من غير تنفيذ.');
+  if (
+    pay &&
+    employee &&
+    (!/^(?:سجل |اعمل |جهز |عايز |عاوز )?(?:اخصم|خصم|خصملي) /.test(s) ||
+      /(?:الغاء|امسح|تم خصم|تخصم|مش عا|بلاش)/.test(s))
+  )
+    return clarify('محتاج طلب خصم صريح باسم الموظف والمبلغ والسبب لمعاينة العملية.');
+  if (pay && employee && !design && !/سعر|عميل|مورد|عرض|منتج|مبيعات/.test(s))
+    return { input, kind: 'payroll' };
+  if (
+    /^(?:اكتبلي|اكتب لي|اقترح|فكر معايا|استشاره|ازاي ازود|ساعدني في)/.test(s) &&
+    !design &&
+    !action.test(s)
+  )
+    return { input, kind: 'advice' };
+  if (pay && !design && !/فاتوره|عميل|عرض|سعر|مبيعات|منتج|صنف/.test(s))
+    return clarify('خصم على عرض ولا خصم موظف؟ وضّح المقصود الأول.');
+  if (
+    /دور/.test(s) &&
+    /نفس|متساوي/.test(s) &&
+    /سابق|فاتت|دورتين/.test(s) &&
+    /قارن|مقارن|بنفس/.test(s)
+  ) {
+    const periods = completedCycles(cairoToday());
+    if (!periods) return clarify('النهارده أول يوم في الدورة. لسه مفيش يوم مكتمل للمقارنة.');
+    if (/حضور|راتب|مرتب/.test(s))
+      return clarify('المقارنة المتاحة هنا للمبيعات أو المشتريات. محتاج أنهي تقرير؟');
+    const topic = /مشتريات|شراء/.test(s)
+      ? 'reviewBuys'
+      : /عملاء/.test(s)
+        ? 'buyers'
+        : !s.includes('مبيعات') && last && ['buyers', 'reviewBuys'].includes(last.topic)
+          ? last.topic
+          : 'sales';
+    return {
+      input,
+      kind: 'report',
+      aligned: true,
+      q: {
+        topic,
+        branch: picked === undefined && last?.topic === topic ? last.branch : branch,
+        ...periods,
+      },
+    };
+  }
+  const discount = pct === undefined ? undefined : Number(pct.replace('٫', '.'));
+  const days = /شهرين/.test(s) ? 60 : Number(s.match(/(\d+) (?:يوم|ايام)/)?.[1]) || undefined;
+  const idle = /راكد|رواكد|ما ?اتباعتش/.test(s);
+  const term = itemTerm(s);
+  const choice: Choice = {
+    branch,
+    term: follows && (!term || /الفرع التاني/.test(s)) ? lastCode! : term,
+    discount,
+    minimum: Math.max(
+      2,
+      Number(s.match(/(?:لو|علي الاقل|رصيدها|فيه) (?:فيه )?(\d+) (?:علب|عبو)/)?.[1]) || 2
+    ),
+    post: /بوست|فيس|انست|منشور/.test(s),
+    hidePrice: /بدون (?:سعر|اسعار)|من غير (?:سعر|اسعار)/.test(s),
+    days: idle && design ? days || 60 : days,
+    cosmetics: /كوزمو|تجميل/.test(s),
+    limit: Math.min(20, Number(s.match(/(\d+) (?:اصناف|صنف|تصميمات)/)?.[1]) || 10),
+  };
+  if (design) {
+    if (
+      discount !== undefined &&
+      (discount <= 0 || discount >= 100 || /خصم \d+ (?:جنيه|ج )/.test(s))
+    )
+      return clarify('اكتب نسبة خصم من ١ إلى ٩٩٪ أو اطلب تصميم بدون سعر.');
+    return { input, kind: 'design', choice };
+  }
+  if (/راجع|مراجعه/.test(s) && /مشتريات|شراء/.test(s) && /صغيره|مشاكل/.test(s))
+    return {
+      input,
+      kind: 'report',
+      q: {
+        topic: 'buyIssues',
+        branch,
+        period: { startDate: nextDate(cairoToday(), -1), endDate: nextDate(cairoToday(), -1) },
+        comparison: null,
+      },
+    };
+  const section = sectionPatterns.find(([, pattern]) => pattern.test(s));
+  if (section && !/^(?:سجل|اعتمد|اضف|عدل|احذف|اصرف|نفذ|افتح|ابعت|اخصم|حول) /.test(s))
+    return { input, kind: 'section', key: section[0], choice };
+  if (
+    (stockWords.test(s) &&
+      !/مشتريات|بيعنا|مبيعات|مورد|عميل|رصيد اجازه|الرواكد|اكسبير/.test(s) &&
+      !/^(?:ملخص |تقرير )?(?:ال)?مخزون(?: في)?(?: فرع)?(?: الشامي| شكري| الفرعين)?$/.test(s)) ||
+    (follows && !/مبيعات|مشتريات|حضور|تقرير|بيعنا/.test(s))
+  ) {
+    if (
+      !choice.term ||
+      choice.term.length < 2 ||
+      /^(?:ده|كام|منه|بتاعه|الفرع التاني)$/.test(choice.term)
+    )
+      return clarify('رصيد أنهي صنف؟ اكتب الكود أو الاسم والحجم.');
+    return { input, kind: 'stockItem', choice };
+  }
+  if (/^(?:قارن ده بده|طب كام|كام|قارنهم|ايه ده)$/.test(s) && !last)
+    return clarify('تقصد مبيعات ولا مشتريات؟ وحدّد الفرعين أو الفترتين.');
+  const plan = planQuestion(s, history, preferred);
+  if (plan) return 'message' in plan ? clarify(plan.message) : { input, kind: 'report', q: plan };
+  return { input, kind: creative.test(s) && !action.test(s) ? 'advice' : 'fallback' };
+}
+
+export function planAssistant(
+  input: string,
+  history: Question[] = [],
+  preferred: Branch = null,
+  lastCode?: string
+): Step[] {
+  const s = tidy(input);
+  const split = input
+    .split(
+      /(?:[؟?؛;\n]+|\s+و\s*(?:قول(?:لي|ي)|هات(?:لي)?|بعدين|كمان)\s+|\s+و\s*(?=(?:مين |مبيعات |مشتريات |حضور |رصيد |اعمل|اخصم|جهز|هات )))/
+    )
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const conditional = artWords.test(s) && /لو |بشرط|اذا |في حاله/.test(s) && stockWords.test(s);
+  const single = conditional || /نسبه|مقابل|قارن|مين محتاج يتحسن|^اكتب|رساله/.test(s);
+  const parts = single ? [input] : split;
+  if (
+    parts.length > 3 ||
+    (parts.length > 1 && parts.some((x) => moneyAction.test(clean(x)) && !artWords.test(clean(x))))
+  )
+    return [
+      {
+        input,
+        kind: 'clarify',
+        message: 'خلّي أي إجراء مالي في رسالة مستقلة. أقدر أراجع لحد ٣ طلبات قراءة مع بعض.',
+      },
+    ];
+  return (parts.length ? parts : [input]).map((part, i) =>
+    choose(part, i ? [] : history, preferred, i ? undefined : lastCode)
+  );
+}
