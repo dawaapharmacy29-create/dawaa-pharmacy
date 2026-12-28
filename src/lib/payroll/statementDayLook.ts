@@ -1,0 +1,24 @@
+type StatementDay = {
+  status: string | null;
+  resolution_status: string | null;
+  first_in: string | null;
+  last_out: string | null;
+};
+
+/** Preserve complete attendance; show an approved leave instead of an isolated device punch. */
+export function statementDayLook(day: StatementDay) {
+  const resolution = String(day.resolution_status || '');
+  const hasIn = Boolean(day.first_in);
+  const hasOut = Boolean(day.last_out);
+
+  if (day.status === 'approved' && resolution === 'approved_time_off' && !(hasIn && hasOut)) {
+    return { tone: 'blue', tag: '' };
+  }
+  if (hasIn || hasOut) {
+    if (hasIn !== hasOut) return { tone: 'amber', tag: 'بصمة واحدة' };
+    return { tone: 'teal', tag: resolution === 'worked_on_off' ? 'شغل يوم راحة' : 'حضور' };
+  }
+  if (/absence/.test(resolution)) return { tone: 'red', tag: '' };
+  if (/time_off|annual_leave|unpaid_leave|sick/.test(resolution)) return { tone: 'blue', tag: '' };
+  return { tone: 'grey', tag: '' };
+}
