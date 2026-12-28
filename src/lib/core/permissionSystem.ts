@@ -1010,6 +1010,7 @@ export const ROUTE_PERMISSION_MAP: Record<string, string | string[]> = {
   '/whatsapp-branch-comparison': 'view_reviews',
   // Also role-guarded in App.tsx: the general manager alone.
   '/review-pages': 'view_executive_dashboard',
+  '/youssef': 'view_executive_dashboard',
   '/team': 'view_team',
   '/staff': 'view_team',
   '/staff/:id': 'view_staff_details',
