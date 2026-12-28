@@ -1,9 +1,10 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Boxes, ChevronDown, RefreshCw, ShoppingBag, Truck, Users } from 'lucide-react';
+import { Boxes, ChevronDown, ClipboardList, RefreshCw, ShoppingBag, Truck, Users } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { Panel } from '@/components/dashboard/DashboardPrimitives';
 import ProcurementMonth from '@/components/purchase-review/ProcurementMonth';
+import { ProcurementCountReview, ProcurementStockoutReview } from '@/components/purchase-review/ProcurementOperationalReview';
 import { billingLabel } from '@/components/purchase-review/shared';
 import { loadPurchaseReview } from '@/lib/purchaseReview/api';
 import { allPayments, PURCHASE_BRANCHES, supplierBalances, type PurchaseReviewData } from '@/lib/purchaseReview/ledger';
@@ -21,6 +22,7 @@ const tabs = {
   orders: 'الطلبيات والاستلام', requests: 'قائمة الطلبات', follow: 'متابعة التوفير',
   expiry: 'الإكسبير', returns: 'مرتجعات الموردين', transfers: 'التحويلات',
   dead: 'الرواكد', accessories: 'الإكسسوارات والعناية',
+  shortage: 'عجز الرصيد', counts: 'الجرد',
 };
 type Tab = keyof typeof tabs;
 const groups: { title: string; icon: typeof Boxes; tabs: Tab[] }[] = [
@@ -28,6 +30,7 @@ const groups: { title: string; icon: typeof Boxes; tabs: Tab[] }[] = [
   { title: 'الموردون', icon: Truck, tabs: ['suppliers','orders','returns'] },
   { title: 'طلبات العملاء', icon: Users, tabs: ['requests','follow'] },
   { title: 'المخزون', icon: Boxes, tabs: ['expiry','transfers','dead','accessories'] },
+  { title: 'مراجعات المخزون', icon: ClipboardList, tabs: ['shortage','counts'] },
 ];
 const options = { retry: false, gcTime: 0, staleTime: 60_000, refetchOnWindowFocus: false } as const;
 type Cell = string | number | null | undefined;
@@ -258,6 +261,8 @@ export default function ProcurementWorkspace() {
              lines ? data && !report.error && <ItemLines {...scope}/> :
              tab==='orders' ? canRecord && <Orders delegated branch={branch} q={q} onChanged={updated}/> :
              tab==='follow' ? canRecord && <Fulfillment delegated branch={branch} q={q} onChanged={updated}/> :
+             tab==='shortage' ? <ProcurementStockoutReview account={account} branch={branch} rev={rev}/> :
+             tab==='counts' ? <ProcurementCountReview account={account} branch={branch} rev={rev}/> :
              <InventoryPane scope={scope} canRecord={canRecord}/>}
           </div>
         </Suspense>
