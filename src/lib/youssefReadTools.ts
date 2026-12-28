@@ -182,7 +182,7 @@ export async function answerYoussefReadRequest(intent: YoussefReadIntent, text: 
       `• العملاء الفريدون: ${count(current.kpis.uniqueCustomers)}`,
     ];
     if (/قارن|مقارنه/.test(normalizeArabic(text))) {
-      const prior = await loadSalesAnalyticsSummary(previousRange(range), false, { includeCustomerCards: false });
+      const prior = await loadSalesAnalyticsSummary({ ...previousRange(range), ...(branch ? { branch } : {}) }, false, { includeCustomerCards: false });
       if (prior.errorsBySection.sales || !prior.sourceHealth.some((source) => source.status === 'ready')) {
         lines.push('• المقارنة بالفترة السابقة غير متاحة من مصدر موثوق.');
         return lines.join('\n');
