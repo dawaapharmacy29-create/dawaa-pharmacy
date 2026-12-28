@@ -524,14 +524,15 @@ export async function buildActionWorkbook<T>(spec: ActionWorkbook<T>): Promise<B
       pageSetup:{orientation:'landscape',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0},
     });
     const headers=['الفرع المرسل','الصنف','الكود','صيدلية المرسل · حالي','اسم مخزن المرسل','رصيد مخزن المرسل · حالي','إجمالي المرسل · حالي','الفرع الآخر','صيدلية الفرع الآخر · حالي','اسم مخزن الفرع الآخر','رصيد مخزن الفرع الآخر · حالي','إجمالي الفرع الآخر · حالي'];
+    const readableQty=(value:number|null):[XType,string|number|null]=>value==null?['text','غير متاح في القائمة']:['qty',value];
     titleBlock(ws,headers.length,`${spec.title}: أرصدة الصيدلية والمخزن`,'الأرصدة الحالية من ملف الرصيد نفسه، مفصولة بين الصيدلية ومخزن كل فرع. ورقة التحويلات المقترحة للمراجعة فقط؛ راجعي مركز التحويلات لتأكيد التشغيلات والكمية.');
     headerRow(ws,3,headers);
     [14,38,12,16,20,18,18,14,18,22,20,20].forEach((w,i)=>(ws.getColumn(i+1).width=w));
     balanceRows.forEach((r,i)=>{
       const vals:Array<[XType,string|number|null|undefined]>=[
-        ['text',r.sourceBranch],['text',r.name],['text',r.code],['qty',r.sourceMain],
-        ['text',r.sourceWarehouseName],['qty',r.sourceWarehouse],['qty',r.sourceTotal],
-        ['text',r.targetBranch],['qty',r.targetMain],['text',r.targetWarehouseName],['qty',r.targetWarehouse],['qty',r.targetTotal],
+        ['text',r.sourceBranch],['text',r.name],['text',r.code],readableQty(r.sourceMain),
+        ['text',r.sourceWarehouseName],readableQty(r.sourceWarehouse),['qty',r.sourceTotal],
+        ['text',r.targetBranch],readableQty(r.targetMain),['text',r.targetWarehouseName],readableQty(r.targetWarehouse),['qty',r.targetTotal],
       ];
       const row=ws.getRow(4+i);
       vals.forEach(([type,value],j)=>{
@@ -642,7 +643,7 @@ export async function buildActionWorkbook<T>(spec: ActionWorkbook<T>): Promise<B
     });
     titleBlock(
       ws, headers.length, `${spec.title}: التحويلات المقترحة`,
-      'اقتراح مبدئي للمراجعة. قبل التنفيذ راجعي «مركز التحويلات والفائض» لتأكيد الاحتياج والتشغيلات والصلاحية ومسار السحب من المخزن أو الصيدلية.'
+      'اقتراح مبدئي للمراجعة. بعض قوائم التحليل تعرض إجمالي الفرعين فقط؛ الخانات الفارغة تعني أن التفصيل غير موجود في مصدر القائمة. راجعي «مركز التحويلات والفائض» لتأكيد الأرصدة والتشغيلات قبل التنفيذ.'
     );
     headerRow(ws, 3, headers);
     widths.forEach((w, i) => (ws.getColumn(i + 1).width = w));
