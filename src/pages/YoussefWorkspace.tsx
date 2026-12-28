@@ -76,8 +76,9 @@ const QUICK_LINKS: QuickLink[] = [
   { label: 'الموظفون', detail: 'دليل الموظفين وملفاتهم', href: '/team', permission: 'view_team', icon: Users },
   { label: 'الإجازات', detail: 'طلبات الإجازة ورصيدها', href: '/time-off', permission: 'view_attendance_leaves', icon: CalendarDays },
   { label: 'الخصومات والمكافآت', detail: 'سجل النقاط والجزاءات والمكافآت', href: '/penalty-incentive', permission: 'view_penalty_management', icon: WalletCards },
-  { label: 'المشتريات والمخزون', detail: 'مراجعة المشتريات والرواكد والإكسبير', href: '/purchase-cycle-report', permission: 'view_purchases', icon: ShoppingCart },
-  { label: 'الاستوريز والعروض', detail: 'خطة محتوى الاستوريز والعروض', href: '/campaign-stories', permission: 'view_marketing', icon: PackageSearch },
+  { label: 'المشتريات', detail: 'مراجعة دورات وفواتير المشتريات', href: '/purchase-cycle-report', permission: 'view_purchases', icon: ShoppingCart },
+  { label: 'الرواكد والإكسبير', detail: 'تحرير المخزون ومراجعة الأصناف', href: '/stock-liberation', icon: PackageSearch },
+  { label: 'الاستوريز والعروض', detail: 'خطة محتوى الاستوريز والعروض', href: '/campaign-stories', icon: PackageSearch },
 ];
 
 function normalizeArabic(value: string) {
@@ -108,8 +109,11 @@ function chooseRoute(text: string) {
   if (/مبيعات|مبيعات|تقرير|تحليل|ارقام|مقارنه/.test(value)) {
     return { href: '/consolidated-reports', label: 'التقارير المجمعة', note: 'افتح تقارير الإدارة المتاحة لحسابك.' };
   }
-  if (/مشتريات|مورد|مخزون|راكد|اكسبير|صلاحية/.test(value)) {
-    return { href: '/purchase-cycle-report', label: 'المشتريات والمخزون', note: 'افتح تقارير المشتريات والمخزون.' };
+  if (/راكد|اكسبير|صلاحية|انتهاء/.test(value)) {
+    return { href: '/stock-liberation', label: 'الرواكد والإكسبير', note: 'افتح تحرير المخزون لمراجعة الأصناف.' };
+  }
+  if (/مشتريات|مورد|مخزون/.test(value)) {
+    return { href: '/purchase-cycle-report', label: 'المشتريات', note: 'افتح تقرير دورة المشتريات.' };
   }
   if (/استوري|عروض|تسويق|فيس|سوشيال|صفحه/.test(value)) {
     return { href: '/campaign-stories', label: 'الاستوريز والعروض', note: 'افتح خطة الاستوريز والعروض.' };
