@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { statementDayLook } from '../statementDayLook';
+import { paidAnnualLeaveCount, statementDayLook } from '../statementDayLook';
 
 describe('payroll statement attendance day', () => {
   it('shows approved leave, not a missing-punch warning, when only an isolated punch exists', () => {
@@ -16,5 +16,16 @@ describe('payroll statement attendance day', () => {
     expect(statementDayLook({ ...day, resolution_status: 'absence_review' }).tone).toBe('red');
     expect(statementDayLook({ ...day, resolution_status: 'approved_time_off' }).tone).toBe('blue');
     expect(statementDayLook({ ...day, resolution_status: 'off_day' }).tone).toBe('grey');
+  });
+});
+
+describe('paid annual leave evidence', () => {
+  it('distinguishes a confirmed zero from unavailable or invalid engine data', () => {
+    expect(paidAnnualLeaveCount(3)).toBe(3);
+    expect(paidAnnualLeaveCount(0)).toBe(0);
+    expect(paidAnnualLeaveCount(undefined)).toBeNull();
+    expect(paidAnnualLeaveCount(null)).toBeNull();
+    expect(paidAnnualLeaveCount(-1)).toBeNull();
+    expect(paidAnnualLeaveCount('3')).toBeNull();
   });
 });
