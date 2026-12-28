@@ -237,7 +237,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   const fraction = Math.round((exactNet - net) * 100) / 100;
   const looks = days.map((d) => statementDayLook(d));
   const count = (tone: string) => looks.filter((l) => l.tone === tone).length;
-  const worked = days.filter((d) => d.first_in || d.last_out).length;
+  const worked = looks.filter((look) => look.tone === 'teal' || look.tone === 'amber').length;
   const scheduled = days.length - count('grey');
 
   const audit = f.frozen
