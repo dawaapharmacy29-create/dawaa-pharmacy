@@ -183,6 +183,15 @@ export async function answerYoussefReadRequest(q: Question, code = '', input='')
     const text='مراجعة التأخير · '+(q.branch||'الفرعين')+' · '+q.period.startDate+'\n'+(rows.length?'عدد السجلات '+count(rows.length)+(rows.length>40?' · أول ٤٠ سجل':'')+'، راجع الاستثناءات قبل أي إجراء.':'مفيش تأخير ظاهر في السجلات المتاحة. راجع البصمات الناقصة.');
     return {text,table,source:source(),details:simpleExplanation(q,text)};
   }
+  if(q.topic==='buyIssues' && /صغير/.test(input)){
+    const {listProcurementSmallInvoices}=await import('./purchaseReview/api');
+    const r=await listProcurementSmallInvoices({from:q.period.startDate,to:q.period.endDate,branch:q.branch,limit:20});
+    if(!r.complete||!r.summary?.all_invoice_count)throw Error('No purchase evidence');
+    const audit=await readReport(q,code,()=>{},()=>{});
+    const text=audit+'\nتقرير الفواتير الصغيرة حسب تاريخ الفاتورة · '+count(r.summary.small_invoice_count)+' بقيمة '+money(r.summary.small_value)+' · عرض أول ٢٠ بند.';
+    const table={headers:['الفرع','رقم','المورد','بنود','الصافي'],rows:r.rows.map(v=>[v.branch,v.serial,v.supplier_name,v.items,v.net]),metric:4};
+    return {text,table,source:source(),details:simpleExplanation(q,text)};
+  }
   let details: Explanation | undefined;
   const text = await readReport(q, code, value => { details = value; },data=>{table=data});
   return { text, table, source:source(), details: details || simpleExplanation(q, text) };

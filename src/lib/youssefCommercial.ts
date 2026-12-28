@@ -222,6 +222,9 @@ export async function readCommercial(q: Question, code: string): Promise<string>
     out.push('مقابل ' + periodLabel(prior) + ' · ' + (past.total.invoices ? summary(past.total) : 'بيانات غير متاحة'), past.warning);
     const ready = current.complete && past.complete && !current.warning && !past.warning;
     out.push(ready ? difference(current.total.net, past.total.net) : 'التغطية غير مؤكدة، فمقدرش أحكم على نسبة التغير.');
+    if (ready && !uneven(q) && prior.endDate<data.today && q.period.endDate<data.today && past.total.net>0 && current.total.net>past.total.net){
+      out.push('إشارة للمراجعة · زيادة الشراء '+pct(current.total.net-past.total.net,past.total.net)+' عن المدة المقارنة. راجع أكبر الموردين ومواعيد التوريد قبل اعتبارها زيادة غير مبررة.');
+    }
     if (uneven(q)) out.push('المدتين مختلفتين. اكتب «قارن نفس عدد الأيام».');
   }
   if (q.period.endDate === data.today || prior?.endDate === data.today) out.push('اليوم الحالي لسه ما اكتملش.');
