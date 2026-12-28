@@ -65,7 +65,8 @@ export type ProcurementStockoutLine = {
   unit_price: number | null;
   line_amount: number | null;
   stock_day: string | null;
-  current_stock: number | null;
+  branch_stock: number | null;
+  warehouse_stock: number | null;
   shortage_status: string | null;
   shortage_current_qty: number | null;
   shortage_min_qty: number | null;
