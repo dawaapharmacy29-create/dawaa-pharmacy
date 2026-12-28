@@ -185,7 +185,7 @@ export async function answerYoussefReadRequest(intent: YoussefReadIntent, text: 
   if (intent.kind === 'attendance') {
     const value = normalizeArabic(text);
     const dates = explicitDates(text);
-    const date = /امبارح|مبارح|البارحه/.test(value) ? shiftDay(cairoToday(), -1) : dates.at(-1) || cairoToday();
+    const date = /امبارح|مبارح|البارحه/.test(value) ? shiftDay(cairoToday(), -1) : dates[dates.length - 1] || cairoToday();
     const summary = await getAttendanceDashboardDailySummary(date, branch);
     return [
       `ملخص الحضور في ${branchLabel} ليوم ${date}:`,
