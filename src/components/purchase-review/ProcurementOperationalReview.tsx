@@ -12,7 +12,7 @@ const todayCairo = () => new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit',
 }).format(new Date());
 const qty = (value: number | null | undefined) => value == null ? '—' : n(value);
-const statusLabel = (value: string | null) => ({
+const STATUS_LABELS: Record<string, string> = {
   open: 'مفتوح',
   pending: 'قيد المتابعة',
   planned: 'مخطط',
@@ -20,7 +20,8 @@ const statusLabel = (value: string | null) => ({
   submitted: 'مرفوع للمراجعة',
   reviewed: 'تمت المراجعة',
   closed: 'مغلق',
-}[value || ''] || value || 'غير محدد');
+};
+const statusLabel = (value: string | null) => STATUS_LABELS[value || ''] || value || 'غير محدد';
 
 type SharedProps = { account: string; branch: string; rev: number };
 
