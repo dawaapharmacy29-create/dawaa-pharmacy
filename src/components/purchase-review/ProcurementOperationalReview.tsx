@@ -49,7 +49,6 @@ function StockoutLine({ row }: { row: ProcurementStockoutLine }) {
             ? `بلاغ نواقص مسجل · الحالة: ${statusLabel(row.shortage_status)} · الرصيد المسجل ${qty(row.shortage_current_qty)} · الحد الأدنى ${qty(row.shortage_min_qty)} · المطلوب ${qty(row.shortage_requested_qty)}`
             : 'لا يوجد بلاغ نواقص مطابق للصنف في السجل المتاح. كود العجز وحده لا يوضح سبب التسجيل.'}
         </dd>
-        {row.shortage_notes ? <p className="mt-1">{row.shortage_notes}</p> : null}
       </div>
     </dl>
   </details>;
@@ -109,10 +108,9 @@ function CountItem({ item }: { item: ProcurementCountItem }) {
       </div>
       <span className="dawaa-badge dawaa-badge--info text-xs">{item.review_result || (item.actual_qty == null ? 'لم يُسجل العد' : 'بانتظار المراجعة')}</span>
     </div>
-    {item.reason || item.action || item.notes || item.expiry_date ? <div className="mt-2 grid gap-2 border-t border-[var(--dawaa-theme-border)] pt-2 text-xs sm:grid-cols-2">
+    {item.reason || item.action || item.expiry_date ? <div className="mt-2 grid gap-2 border-t border-[var(--dawaa-theme-border)] pt-2 text-xs sm:grid-cols-2">
       {item.reason ? <p><span className="dawaa-caption">السبب: </span>{item.reason}</p> : null}
       {item.action ? <p><span className="dawaa-caption">الإجراء: </span>{item.action}</p> : null}
-      {item.notes ? <p className="sm:col-span-2"><span className="dawaa-caption">ملاحظات: </span>{item.notes}</p> : null}
       {item.expiry_date ? <p><span className="dawaa-caption">الصلاحية: </span>{item.expiry_date}</p> : null}
     </div> : null}
   </div>;
