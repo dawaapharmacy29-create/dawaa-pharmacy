@@ -3,9 +3,10 @@ import { drawDesign, offer, offerProblem, validateBatch, type Settings, type For
 import { branches } from '@/lib/youssefConversation';
 import type { Candidate } from '@/lib/youssefLookup';
 import type { Choice } from '@/lib/youssefIntent';
+import { fetchVerifiedProductImage, getVerifiedProductImage } from '@/lib/youssefProductImages';
 
 const btn = 'rounded-xl border p-2 text-xs font-bold disabled:opacity-40';
-type Selected = { file: File; reviewed: boolean };
+type Selected = { file: File; reviewed: boolean; source: 'catalog' | 'manual' };
 function Proof({ item, file, settings }: { item: Candidate; file: File; settings: Settings }) {
   const [src, setSrc] = useState('');
   useEffect(() => {
@@ -54,6 +55,7 @@ export default function DesignStudio({
   });
   const [busy, lock] = useState(false),
     [status, note] = useState('');
+  const [imageStatus, setImageStatus] = useState<Record<number, 'loading' | 'ready' | 'failed' | 'missing' | 'manual'>>({});
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -61,6 +63,29 @@ export default function DesignStudio({
       mounted.current = false;
     };
   }, []);
+  useEffect(() => {
+    let active = true;
+    const rows = products.map((item, index) => ({ item, index, image: getVerifiedProductImage(item.code) }));
+    const targets = rows.filter((row) => row.image).slice(0, 10);
+    setImageStatus(Object.fromEntries(rows.map(({ index, image }) => [index, image ? 'loading' : 'missing'])) as Record<number, 'loading' | 'missing'>);
+    let cursor = 0;
+    async function worker() {
+      while (active && cursor < targets.length) {
+        const { item, index } = targets[cursor++];
+        try {
+          const file = await fetchVerifiedProductImage(item.code);
+          if (!active) return;
+          setPicked((current) => current[index] ? current : { ...current, [index]: { file, reviewed: false, source: 'catalog' } });
+          setImageStatus((current) => ({ ...current, [index]: 'ready' }));
+        } catch {
+          if (!active) return;
+          setImageStatus((current) => ({ ...current, [index]: 'failed' }));
+        }
+      }
+    }
+    void Promise.all(Array.from({ length: Math.min(3, targets.length) }, () => worker()));
+    return () => { active = false; };
+  }, [products]);
   const selected = Object.keys(picked).map(Number);
   const valid =
     s.discount >= 0 && s.discount < 100 && Number.isFinite(s.discount) && selected.length <= 10;
@@ -176,7 +201,7 @@ export default function DesignStudio({
         </label>
       </div>
       <p className="text-xs">
-        ارفق صورة المنتج الحقيقية جنب كوده. راجع لحد ١٠ صور في الدفعة. مفيش نشر أو تعديل للأسعار.
+        يوسف بيجلب تلقائيًا صورًا مطابقة للكود من مكتبة دواء المراجَعة، ويطبّق اللوجو والألوان. راجع لحد ١٠ صور قبل التحميل. التصميم مسودة فقط ومفيش نشر أو تعديل للأسعار.
       </p>
       {!valid && <p role="alert">راجع نسبة الخصم وعدد المنتجات.</p>}
       {products.map((p, i) => {
@@ -195,8 +220,19 @@ export default function DesignStudio({
             {!p.price && <p>مفيش سعر موحّد مؤكّد للفرع. متاح تصميم من غير سعر بعد مراجعة الصنف.</p>}
             {preview && s.show && <p>{[preview.price, preview.before, preview.duration].filter(Boolean).join(' · ')}</p>}
             {problem && <p role="alert">{problem}</p>}
+            {selection?.source === 'catalog' && getVerifiedProductImage(p.code) && (
+              <p className="text-xs">
+                الصورة المعتمدة: {getVerifiedProductImage(p.code)?.source}{' · '}
+                {getVerifiedProductImage(p.code)?.productUrl && (
+                  <a href={getVerifiedProductImage(p.code)!.productUrl!} target="_blank" rel="noreferrer" className="underline">صفحة المنتج</a>
+                )}
+              </p>
+            )}
+            {!selection && imageStatus[i] === 'loading' && <p role="status">بجلب الصورة المطابقة للكود تلقائيًا…</p>}
+            {!selection && imageStatus[i] === 'missing' && <p>مفيش صورة معتمدة لهذا الكود في المكتبة الحالية. استخدم صورة بديلة لو متاحة.</p>}
+            {!selection && imageStatus[i] === 'failed' && <p role="status">المصدر تعذّر تحميله من المتصفح. تقدر تختار صورة بديلة.</p>}
             <input
-              aria-label={'صورة ' + p.code + ' ' + p.branch}
+              aria-label={'صورة بديلة ' + p.code + ' ' + p.branch}
               className="block max-w-full text-xs"
               type="file"
               disabled={!ready || (!selection && selected.length >= 10)}
@@ -213,7 +249,8 @@ export default function DesignStudio({
                   return;
                 }
                 note('');
-                setPicked({ ...next, [i]: { file, reviewed: false } });
+                setImageStatus((current) => ({ ...current, [i]: 'manual' }));
+                setPicked({ ...next, [i]: { file, reviewed: false, source: 'manual' } });
               }}
             />
             {selection && (

@@ -1,8 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { validateBatch, offer, heights, type Settings } from '../../src/lib/youssefDesign';
 import { compareStock, parseStock, inspect } from '../../src/lib/youssefFiles';
 import { branches, cairoToday } from '../../src/lib/youssefConversation';
 import type { InvItemSearch } from '../../src/lib/inventory/stock';
+import { getVerifiedProductImage, fetchVerifiedProductImage, verifiedProductImages } from '../../src/lib/youssefProductImages';
 const p = {
   code: '0051',
   day: cairoToday(),
@@ -24,6 +25,30 @@ const s: Settings = {
   headline: 'اختيارات دواء',
 };
 describe('local export preflight', () => {
+  it('only auto-selects exact SKU photos that were visually approved', () => {
+    expect(verifiedProductImages).toHaveLength(108);
+    expect(new Set(verifiedProductImages.map((item) => item.code)).size).toBe(108);
+    expect(getVerifiedProductImage('71276')).toMatchObject({
+      code: '71276',
+      name: 'Cerave Moisturising Lotion 473 ml',
+      source: 'صيدلية مصرية – عاشور',
+    });
+    expect(getVerifiedProductImage('71256')).toBeUndefined();
+    expect(getVerifiedProductImage('71276 ')).toBeUndefined();
+    expect(verifiedProductImages.every((item) => item.imageUrl.startsWith('https://'))).toBe(true);
+  });
+  it('loads a verified image without credentials and rejects unknown codes before fetching', async () => {
+    const fetcher = vi.fn(async () => new Response(new Blob(['image'], { type: 'image/png' })));
+    const file = await fetchVerifiedProductImage('71276', fetcher as unknown as typeof fetch);
+    expect(file.name).toBe('71276.png');
+    expect(file.type).toBe('image/png');
+    expect(fetcher).toHaveBeenCalledWith(
+      getVerifiedProductImage('71276')?.imageUrl,
+      expect.objectContaining({ mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' })
+    );
+    await expect(fetchVerifiedProductImage('71256', fetcher as unknown as typeof fetch)).rejects.toThrow();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
   it('requires current exact identity and sufficient quantity in the chosen branch', () => {
     expect(validateBatch([p], data, 2, true)).toBe(true);
     for (const edit of [
