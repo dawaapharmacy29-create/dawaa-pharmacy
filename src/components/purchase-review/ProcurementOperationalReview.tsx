@@ -48,7 +48,7 @@ function StockoutLine({ row }: { row: ProcurementStockoutLine }) {
       <div><dt className="dawaa-caption">سعر الوحدة</dt><dd className="mt-1 font-bold">{row.unit_price == null ? '—' : egp(row.unit_price)}</dd></div>
       <div><dt className="dawaa-caption">الرصيد في آخر ملف مخزون ({row.stock_day || 'غير متاح'})</dt><dd className="mt-1 font-bold">الفرع {qty(row.branch_stock)} · المخزن {qty(row.warehouse_stock)}</dd></div>
       <div className="sm:col-span-2 lg:col-span-3">
-        <dt className="dawaa-caption">مراجعة سبب العجز</dt>
+        <dt className="dawaa-caption">مؤشرات النقص المرتبطة</dt>
         <dd className="mt-1 font-bold">
           {row.shortage_status
             ? `بلاغ نواقص مسجل · الحالة: ${statusLabel(row.shortage_status)} · الرصيد المسجل ${qty(row.shortage_current_qty)} · الحد الأدنى ${qty(row.shortage_min_qty)} · المطلوب ${qty(row.shortage_requested_qty)}`
@@ -162,7 +162,7 @@ export function ProcurementCountReview({ account, branch, rev }: SharedProps) {
     <div className="flex items-start gap-3">
       <div className="dawaa-icon-tile p-2"><ClipboardList size={20}/></div>
       <div><h2 className="dawaa-title text-lg">متابعة الأصناف التي تم جردها</h2>
-        <p className="dawaa-caption text-sm">قراءة فقط لخطط الجرد ونتائج الأصناف والفروق والملاحظات المسجلة.</p>
+        <p className="dawaa-caption text-sm">قراءة فقط لخطط الجرد ونتائج الأصناف والفروق والأسباب والإجراءات المسجلة.</p>
       </div>
     </div>
     {result.error ? <p role="alert">{result.error.message}</p> : result.isPending ? <p role="status">جارٍ تحميل سجل الجرد…</p> :
