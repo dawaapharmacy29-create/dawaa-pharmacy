@@ -235,16 +235,16 @@
   .treasury-day-row { gap: .3rem; font-size: .75rem; }
 }
 
-/* This dialog is portalled to body, outside .treasury-report. */
+/* The portal sits outside .treasury-report and must cover the sticky app header (220). */
 .treasury-movement-overlay[data-state] {
-  z-index: 100;
+  z-index: 230;
   background: var(--dawaa-theme-overlay);
   backdrop-filter: blur(4px);
 }
 .treasury-movement[role="dialog"] {
   --movement-pad: clamp(1rem, 3vw, 1.5rem);
   position: fixed;
-  z-index: 101;
+  z-index: 231;
   inset: 50% auto auto 50%;
   transform: translate(-50%, -50%);
   width: min(36rem, 100% - 1.5rem);
@@ -409,6 +409,8 @@
   .movement-footer { justify-content: center; gap: .5rem; }
   .movement-footer a { width: 100%; }
   .movement-footer nav { width: 100%; justify-content: space-between; }
+  .movement-metadata { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .movement-metadata > div:nth-child(3) { grid-column: 1 / -1; }
   .movement-balances { gap: .35rem; }
   .movement-balances dd { font-size: .93rem; }
   .movement-main { padding: .8rem 1rem; }

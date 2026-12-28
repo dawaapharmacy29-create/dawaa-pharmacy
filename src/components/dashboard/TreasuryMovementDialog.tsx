@@ -63,7 +63,10 @@ function SourceDetails({ entry }: { entry: Entry }) {
     }
   };
   return (
-    <details className="movement-source">
+    <details className="movement-source" onToggle={event => {
+      const section = event.currentTarget;
+      if (section.open) section.scrollIntoView({ block: 'start' });
+    }}>
       <summary>
         <FileText size={17} aria-hidden/>المصدر وسجل التعديلات
         <ChevronDown size={17} aria-hidden/>
