@@ -214,7 +214,14 @@ function pageShell(data: EmployeePayrollStatementV1, title: string, body: string
 }
 
 // ---------- page 1: salary and the month day by day ----------
-function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: string, rulesStrip = '') {
+function purchaseServiceReport(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval) {
+  const report = evaluation?.approved ? evaluation.approval?.details?.work_report : null;
+  if (data.delivery_mode || !report || typeof report !== 'object' || Array.isArray(report)) return null;
+  const details = report as Record<string, unknown>;
+  return details.focus === 'purchases_customer_service' ? details : null;
+}
+
+function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: string, rulesStrip = '', serviceReport = false) {
   const f = data.financial;
   const e = f.earnings;
   const a = f.adjustments;
@@ -261,8 +268,8 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     '<div style="display:flex;gap:10px;margin-bottom:9px">' +
       '<div style="flex:0 0 205px;border-radius:16px;background:' + C.tealSoft + ';padding:13px 16px">' +
         '<div style="font-size:10px;color:' + C.tealDark + ';font-weight:700">صافي المرتب</div>' +
-        '<div style="font-size:30px;font-weight:900;color:' + (net < 0 ? C.red : C.tealDark) + ';line-height:1.25">' + esc(money(net)) + '</div>' +
-        '<div style="font-size:8.5px;color:' + C.muted + '">' + (f.frozen ? 'نهائي ومعتمد' : net < 0 ? 'الفرق بيترحل على الشهر الجاي' : 'محسوب لآخر الدورة') + (fraction ? ' · مقرّب لأقرب جنيه' : '') + '</div>' +
+        '<div style="font-size:30px;font-weight:900;color:' + (net < 0 ? C.red : C.tealDark) + ';line-height:1.25' + (serviceReport ? ';margin-bottom:10px' : '') + '">' + esc(money(net)) + '</div>' +
+        '<div style="font-size:8.5px;color:' + C.muted + '">' + (f.frozen ? 'نهائي ومعتمد' : net < 0 ? 'الفرق بيترحل على الشهر الجاي' : 'محسوب لآخر الدورة') + (fraction ? (serviceReport ? ' · بعد استبعاد الكسور' : ' · مقرّب لأقرب جنيه') : '') + '</div>' +
       '</div>' +
       '<div style="flex:1;min-width:0;border:1px solid ' + C.line + ';border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;justify-content:center">' +
         '<div style="font-size:9px;color:' + C.muted + ';margin-bottom:6px">المرتب اتحسب كده</div>' +
@@ -293,7 +300,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
       box(h2('المستحقات', esc(money(earnings))) +
         row('الأساسي', money(baseShown), { hint: baseHint }) +
         row(data.delivery_mode ? 'الأوردرات والمشاوير والحوافز' : 'حافز الأداء والتقييم', money(incentiveShown), { hint: 'تفصيله في الصفحة التانية' }) +
-        (num(e.list_incentive) || !data.delivery_mode ? row('حافز اللستة', money(e.list_incentive)) : '') +
+        (num(e.list_incentive) || (!data.delivery_mode && !serviceReport) ? row('حافز اللستة', money(e.list_incentive)) : '') +
         (overtimeShown ? row('أوفر تايم معتمد', money(overtimeShown), { hint: num(overtime.approved_hours) ? hm(overtime.approved_hours) : '' }) : '') +
         (additionsShown ? row('إضافات بقرار الإدارة', money(additionsShown), { hint: additions.join(' · ') }) : '')) +
       box(h2('الخصومات والتسويات', esc(money(a.deductions_total))) +
@@ -327,10 +334,10 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     const inOut = d.first_in || d.last_out ? (clock(d.first_in) || '؟') + ' ← ' + (clock(d.last_out) || '؟') : '';
     const dayHours = blank ? 0 : dayHoursOf(d);
     cells.push(
-      '<div style="border:1px solid ' + (blank ? tone.bg : C.line) + ';border-top:3px solid ' + tone.bar + ';border-radius:8px;background:' + tone.bg + ';padding:3px 6px;height:44px;box-sizing:border-box;overflow:hidden">' +
+      '<div style="border:1px solid ' + (blank ? tone.bg : C.line) + ';border-top:3px solid ' + tone.bar + ';border-radius:8px;background:' + tone.bg + ';padding:3px 6px;' + (serviceReport ? 'height:59px;line-height:1.4;' : 'height:44px;') + 'box-sizing:border-box;overflow:hidden">' +
         '<div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:12px;color:' + (blank ? tone.fg : C.ink) + '">' + ar(Number(d.date.slice(8, 10))) + '</b>' + (dayHours ? '<b style="font-size:10px;color:' + C.ink + '">' + esc(hm(dayHours)) + '</b>' : '') + '</div>' +
         (blank ? '' :
-          '<div style="font-size:7.5px;color:' + C.muted + ';white-space:nowrap;height:11px">' + esc(inOut) + '</div>' +
+          '<div style="font-size:7.5px;color:' + C.muted + ';white-space:nowrap;' + (serviceReport ? 'height:15px;font-size:8.5px;' : 'height:11px;') + '">' + esc(inOut) + '</div>' +
           '<div style="font-size:8px;font-weight:700;color:' + tone.fg + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(look.tag) + '</div>') +
       '</div>');
   });
@@ -400,10 +407,8 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
   const f = data.financial;
   const e = f.earnings;
   const approval = evaluation?.approved ? evaluation.approval : null;
-  const report = approval?.details?.work_report;
-  if (!data.delivery_mode && report && typeof report === 'object' && !Array.isArray(report) && (report as Record<string, unknown>).focus === 'purchases_customer_service') {
-    return workReportPage(data, report as Record<string, unknown>, status, pageNo);
-  }
+  const report = purchaseServiceReport(data, evaluation);
+  if (report) return workReportPage(data, report, status, pageNo);
   const listItems = evaluation?.list_items || [];
   const kpi = data.kpi;
   const looks = data.attendance.days.map((d) => statementDayLook(d));
@@ -698,7 +703,7 @@ export function buildStatementPages(data: EmployeePayrollStatementV1, evaluation
   const status = data.financial.frozen ? 'نهائي ومعتمد' : data.finalization.ready ? 'جاهز للاعتماد' : 'معاينة';
   const rules = workRulesParts(data, workRules);
   return [
-    salaryPage(data, status, 'صفحة ١ من ٢', rules?.strip || ''),
+    salaryPage(data, status, 'صفحة ١ من ٢', rules?.strip || '', Boolean(purchaseServiceReport(data, evaluation))),
     incentivePage(data, evaluation, scorecard, page2Extra, status, 'صفحة ٢ من ٢', rules?.book || ''),
   ];
 }
