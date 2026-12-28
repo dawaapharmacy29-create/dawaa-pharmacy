@@ -47,6 +47,57 @@ export function supplierRows(lines: SupplierLine[], branch = '', query = '') {
   return [...groups.values()].sort((a, b) => b.net - a.net || a.code.localeCompare(b.code));
 }
 
+export const DIRECT_BRANCH_PURCHASE_SUPPLIERS = [
+  { code: '399', label: 'الشحن الخارجي' },
+  { code: '471', label: 'المعداوي' },
+  { code: '208', label: 'الحياة' },
+  { code: '290', label: 'الحياة — الإكسسوار' },
+  { code: '111', label: 'الصيدليات' },
+] as const;
+
+export function procurementAttribution(month: ReturnType<typeof monthSummary>) {
+  const directCodes = new Set<string>(DIRECT_BRANCH_PURCHASE_SUPPLIERS.map((s) => s.code));
+  const directRows = month.suppliers.filter((s) => directCodes.has(s.code));
+  const directNet = directRows.reduce((sum, s) => sum + s.net, 0);
+  const directInvoices = directRows.reduce((sum, s) => sum + s.invoices, 0);
+  const directSuppliers = DIRECT_BRANCH_PURCHASE_SUPPLIERS.map((source) => {
+    const rows = directRows.filter((s) => s.code === source.code);
+    return {
+      ...source,
+      name: rows[0]?.name ?? source.label,
+      net: rows.reduce((sum, s) => sum + s.net, 0),
+      invoices: rows.reduce((sum, s) => sum + s.invoices, 0),
+      branches: month.branches.map((branch) => {
+        const row = rows.find((s) => s.branch === branch.branch);
+        return { branch: branch.branch, net: row?.net ?? 0, invoices: row?.invoices ?? 0 };
+      }),
+    };
+  });
+  return {
+    totalNet: month.total.net,
+    totalInvoices: month.total.invoices,
+    directNet,
+    directInvoices,
+    managedNet: Math.max(0, month.total.net - directNet),
+    managedInvoices: Math.max(0, month.total.invoices - directInvoices),
+    directSuppliers,
+    branches: month.branches.map((branch) => {
+      const branchDirect = directRows.filter((s) => s.branch === branch.branch);
+      const branchDirectNet = branchDirect.reduce((sum, s) => sum + s.net, 0);
+      const branchDirectInvoices = branchDirect.reduce((sum, s) => sum + s.invoices, 0);
+      return {
+        branch: branch.branch,
+        totalNet: branch.net,
+        totalInvoices: branch.invoices,
+        directNet: branchDirectNet,
+        directInvoices: branchDirectInvoices,
+        managedNet: Math.max(0, branch.net - branchDirectNet),
+        managedInvoices: Math.max(0, branch.invoices - branchDirectInvoices),
+      };
+    }),
+  };
+}
+
 export const displayNumber = (v: number | null | undefined) =>
   v == null ? '—' : v.toLocaleString('ar-EG', { maximumFractionDigits: 2 });
 export const egp = (v: number | null) => v == null ? 'غير متاح' : displayNumber(v) + ' ج';

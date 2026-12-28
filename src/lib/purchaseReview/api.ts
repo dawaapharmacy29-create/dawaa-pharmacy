@@ -298,6 +298,71 @@ export async function listReviewInvoices(params: {
   return invoiceRows(data);
 }
 
+export interface ProcurementSmallInvoice {
+  store: string;
+  serial: string;
+  branch: PurchaseBranch;
+  payment: 'credit' | 'cash';
+  invoice_day: string;
+  supplier_code: string;
+  supplier_name: string;
+  supplier_invoice_no: string | null;
+  items: number;
+  net: number;
+}
+
+export interface ProcurementSmallInvoiceReport {
+  complete: true;
+  total: number;
+  summary: {
+    all_invoice_count: number;
+    all_value: number;
+    small_invoice_count: number;
+    small_value: number;
+    under_limit_count: number | null;
+    under_limit_value: number | null;
+  };
+  rows: ProcurementSmallInvoice[];
+}
+
+export async function listProcurementSmallInvoices(params: {
+  from: string;
+  to: string;
+  branch?: PurchaseBranch | null;
+  value_limit?: number | null;
+  offset?: number;
+  limit?: number;
+}): Promise<ProcurementSmallInvoiceReport> {
+  const { data, error } = await supabase.rpc('list_procurement_small_invoices_v1', {
+    p_from: params.from,
+    p_to: params.to,
+    p_branch: params.branch ?? null,
+    p_value_limit: params.value_limit ?? null,
+    p_offset: params.offset ?? 0,
+    p_limit: params.limit ?? 20,
+  });
+  if (error || data?.complete !== true || !Array.isArray(data.rows) ||
+      !Number.isInteger(data.total) || !data.summary)
+    fail(error, 'تعذر تحميل تقرير الفواتير الصغيرة');
+  return {
+    complete: true,
+    total: num(data.total),
+    summary: {
+      all_invoice_count: num(data.summary.all_invoice_count),
+      all_value: num(data.summary.all_value),
+      small_invoice_count: num(data.summary.small_invoice_count),
+      small_value: num(data.summary.small_value),
+      under_limit_count: data.summary.under_limit_count == null ? null : num(data.summary.under_limit_count),
+      under_limit_value: data.summary.under_limit_value == null ? null : num(data.summary.under_limit_value),
+    },
+    rows: (data.rows as ProcurementSmallInvoice[]).map((row) => ({
+      ...row,
+      items: num(row.items),
+      net: num(row.net),
+    })),
+  };
+}
+
 /** One branch of yesterday's purchase invoices as the customer service team reviewed them. */
 export interface GmPurchaseDayBranch {
   branch: string;

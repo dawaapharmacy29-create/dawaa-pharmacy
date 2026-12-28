@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { Panel } from '@/components/dashboard/DashboardPrimitives';
 import { uploadFreshness, type PurchaseReviewData } from '@/lib/purchaseReview/ledger';
-import { displayNumber as n, egp, purchaseBonus, supplierRows } from '@/lib/purchaseReview/workspace';
+import { listProcurementSmallInvoices } from '@/lib/purchaseReview/api';
+import { displayNumber as n, egp, procurementAttribution, purchaseBonus, supplierRows } from '@/lib/purchaseReview/workspace';
 import { monthLabel, shortBranch } from './shared';
 import { usePurchasePeriod } from './usePurchasePeriod';
 import { PeriodInvoices } from './MonthPurchases';
@@ -10,6 +12,7 @@ import { PeriodInvoices } from './MonthPurchases';
 type Period = ReturnType<typeof usePurchasePeriod>;
 type Props = {
   data: PurchaseReviewData;
+  account: string;
   onNeedFrom: (from: string) => void;
   onOpenSupplier: (code: string, branch: string) => void;
 };
@@ -56,10 +59,11 @@ function PeriodPicker({ period, today }: { period: Period; today: string }) {
   );
 }
 
-function Summary({ period, data }: { period: Period; data: PurchaseReviewData }) {
+function Summary({ period, data, account }: { period: Period; data: PurchaseReviewData; account: string }) {
   const { month: { total, branches }, range, through, custom, monthOffset } = period;
   const currentMonth = !custom && monthOffset === 0;
   const bonus = !custom ? purchaseBonus(total.net) : null;
+  const attribution = procurementAttribution(period.month);
   const files = uploadFreshness(data.uploads, data.today);
   const late = files.filter(f => !f.upload || (f.daysBehind !== null && f.daysBehind > 1));
   return <>
@@ -83,6 +87,7 @@ function Summary({ period, data }: { period: Period; data: PurchaseReviewData })
         {bonus.exceededBy > 0 && <p className="text-xs font-bold">تجاوز إجمالي الشهر سقف المكافأة بـ {egp(bonus.exceededBy)}.</p>}
       </div>}
     </div>
+    <PurchaseControlReport period={period} account={account} attribution={attribution}/>
     <details className="text-xs">
       <summary className="cursor-pointer py-1 font-bold">
         تفاصيل الفروع والملفات
@@ -111,6 +116,169 @@ function Summary({ period, data }: { period: Period; data: PurchaseReviewData })
       </div>
     </details>
   </>;
+}
+
+function share(value: number, total: number) {
+  return total > 0 ? n(Math.round((value / total) * 1000) / 10) + '%' : '٠٪';
+}
+
+function PurchaseControlReport({ period, account, attribution }: {
+  period: Period;
+  account: string;
+  attribution: ReturnType<typeof procurementAttribution>;
+}) {
+  const { range, through } = period;
+  return <section dir="rtl" className="dawaa-theme-surface dawaa-theme-border space-y-3 rounded-2xl border p-3 sm:p-4">
+    <div>
+      <h3 className="dawaa-title text-base">توزيع المشتريات حسب المسؤول</h3>
+      <p className="dawaa-caption mt-1 text-xs leading-6">
+        الإجمالي يشمل الفرعين. اعتبرنا الشحن الخارجي والمعداوي والحياة والصيدليات مشتريات مباشرة للفروع حسب توجيهك؛ وباقي الموردين تحت متابعة محمد. التصنيف حسب المورد المسجل.
+      </p>
+    </div>
+    <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+      {[
+        ['إجمالي مشتريات الفرعين', attribution.totalNet, attribution.totalInvoices],
+        ['تحت متابعة محمد', attribution.managedNet, attribution.managedInvoices],
+        ['مشتريات مباشرة للفروع', attribution.directNet, attribution.directInvoices],
+      ].map(([label, value, invoices]) => (
+        <div key={String(label)} className="rounded-xl p-3" style={{ background: 'var(--dawaa-theme-surface-raised)' }}>
+          <p className="dawaa-caption text-xs font-bold">{label}</p>
+          <p className="mt-1 text-xl font-black tabular-nums">{egp(Number(value))}</p>
+          <p className="dawaa-caption text-xs">{n(Number(invoices))} فاتورة</p>
+        </div>
+      ))}
+      <div className="rounded-xl p-3" style={{ background: 'var(--dawaa-theme-surface-raised)' }}>
+        <p className="dawaa-caption text-xs font-bold">نسبة الشراء المباشر</p>
+        <p className="mt-1 text-xl font-black tabular-nums">{share(attribution.directNet, attribution.totalNet)}</p>
+        <p className="dawaa-caption text-xs">من قيمة المشتريات</p>
+      </div>
+    </div>
+    <div className="grid gap-3 md:grid-cols-2">
+      {attribution.branches.map((branch) => (
+        <div key={branch.branch} className="rounded-xl border p-3 dawaa-theme-border">
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+            <strong>{branch.branch}</strong>
+            <strong className="tabular-nums">{egp(branch.totalNet)}</strong>
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <p>تحت متابعة محمد <b className="block text-sm">{egp(branch.managedNet)} · {n(branch.managedInvoices)} فاتورة</b></p>
+            <p>مباشر للفروع <b className="block text-sm">{egp(branch.directNet)} · {n(branch.directInvoices)} فاتورة</b></p>
+          </div>
+          <p className="dawaa-caption mt-2 text-xs">المباشر يمثل {share(branch.directNet, branch.totalNet)} من مشتريات الفرع.</p>
+        </div>
+      ))}
+    </div>
+    <div>
+      <h4 className="mb-2 text-sm font-black">تفصيل الموردين المباشرين للفروع</h4>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {attribution.directSuppliers.filter((supplier) => supplier.invoices > 0).map((supplier) => (
+          <div key={supplier.code} className="rounded-xl border p-3 dawaa-theme-border">
+            <div className="flex items-baseline justify-between gap-2">
+              <b>{supplier.label}</b><strong className="tabular-nums">{egp(supplier.net)}</strong>
+            </div>
+            <p className="dawaa-caption mt-1 text-xs">{n(supplier.invoices)} فاتورة · كود المورد {supplier.code}</p>
+            <p className="dawaa-caption mt-1 text-xs">
+              {supplier.branches.map((b) => b.branch.replace('فرع ', '') + ' ' + egp(b.net)).join(' · ')}
+            </p>
+          </div>
+        ))}
+        {!attribution.directSuppliers.some((supplier) => supplier.invoices > 0) &&
+          <p className="dawaa-caption text-xs">لا توجد فواتير من الموردين المباشرين في الفترة.</p>}
+      </div>
+    </div>
+    <SmallInvoiceReport from={range.from} to={through} account={account}/>
+  </section>;
+}
+
+function smallInvoiceLimitKey(account: string) {
+  return 'dawaa:procurement-small-invoice-limit:v1:' + account;
+}
+function readSmallInvoiceLimit(account: string) {
+  try { return localStorage.getItem(smallInvoiceLimitKey(account)) ?? ''; } catch { return ''; }
+}
+
+function SmallInvoiceReport({ from, to, account }: { from: string; to: string; account: string }) {
+  const [limitText, setLimitText] = useState(() => readSmallInvoiceLimit(account));
+  const [position, setPosition] = useState({ key: '', page: 0 });
+  const key = from + '|' + to + '|' + limitText;
+  const page = position.key === key ? position.page : 0;
+  const numericLimit = limitText.trim() === '' ? null : Number(limitText);
+  const valueLimit = numericLimit !== null && Number.isFinite(numericLimit) && numericLimit >= 0 ? numericLimit : null;
+  useEffect(() => {
+    try {
+      if (limitText.trim()) localStorage.setItem(smallInvoiceLimitKey(account), limitText);
+      else localStorage.removeItem(smallInvoiceLimitKey(account));
+    } catch { /* Keep the current page usable when browser storage is unavailable. */ }
+  }, [account, limitText]);
+  const result = useQuery({
+    queryKey: ['proc-small-invoices', account, from, to, valueLimit, page],
+    queryFn: () => listProcurementSmallInvoices({ from, to, value_limit: valueLimit, offset: page * 20, limit: 20 }),
+    retry: false,
+    staleTime: 60_000,
+    gcTime: 0,
+  });
+  const data = result.data;
+  const setPage = (next: number) => setPosition({ key, page: next });
+  return <div className="space-y-3 border-t pt-3 dawaa-theme-border">
+    <div className="flex flex-wrap items-end justify-between gap-2">
+      <div>
+        <h4 className="font-black">الفواتير الصغيرة: أقل من ٣ أصناف</h4>
+        <p className="dawaa-caption mt-1 text-xs">نسبة الفواتير من عدد الفواتير، ونسبة قيمتها من إجمالي الشراء.</p>
+      </div>
+      <label className="flex items-center gap-2 text-xs font-bold">
+        حد القيمة
+        <input type="number" min="0" step="100" inputMode="decimal" className="input-field !w-32"
+          value={limitText} onChange={(event) => { setLimitText(event.target.value); setPosition({ key, page: 0 }); }}
+          aria-label="حد قيمة الفاتورة الصغيرة"/>
+        جنيه
+      </label>
+    </div>
+    {result.error ? <p role="alert">{result.error.message}</p> : !data ? <p role="status">جارٍ حساب الفواتير الصغيرة…</p> : <>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <div className="rounded-xl p-3" style={{ background: 'var(--dawaa-theme-surface-raised)' }}>
+          <p className="dawaa-caption text-xs">كل الفواتير في الفترة</p>
+          <b className="mt-1 block text-lg">{n(data.summary.all_invoice_count)} فاتورة</b>
+          <span className="dawaa-caption text-xs">{egp(data.summary.all_value)}</span>
+        </div>
+        <div className="rounded-xl p-3" style={{ background: 'var(--dawaa-theme-surface-raised)' }}>
+          <p className="dawaa-caption text-xs">أقل من ٣ أصناف</p>
+          <b className="mt-1 block text-lg">{n(data.summary.small_invoice_count)} فاتورة · {share(data.summary.small_invoice_count, data.summary.all_invoice_count)}</b>
+          <span className="dawaa-caption text-xs">{egp(data.summary.small_value)} · {share(data.summary.small_value, data.summary.all_value)} من القيمة</span>
+        </div>
+        <div className="rounded-xl p-3" style={{ background: 'var(--dawaa-theme-surface-raised)' }}>
+          <p className="dawaa-caption text-xs">أقل من ٣ أصناف وداخل حد القيمة</p>
+          {valueLimit === null ?
+            <span className="dawaa-caption mt-1 block text-xs">اكتب حدًا بالجنيه لحساب عدد الفواتير وقيمتها داخله.</span> :
+            <><b className="mt-1 block text-lg">{n(data.summary.under_limit_count ?? 0)} فاتورة · {share(data.summary.under_limit_count ?? 0, data.summary.all_invoice_count)}</b>
+             <span className="dawaa-caption text-xs">{egp(data.summary.under_limit_value ?? 0)} · {share(data.summary.under_limit_value ?? 0, data.summary.all_value)} من القيمة</span></>}
+        </div>
+      </div>
+      <p className="dawaa-caption text-xs">حد القيمة محفوظ على هذا الجهاز لهذا الحساب. الفواتير المستبعدة والموردون المستبعدون غير داخلين في النسب.</p>
+      {!data.rows.length ? <p className="dawaa-caption text-xs">
+        {valueLimit === null ? 'لا توجد فواتير أقل من ٣ أصناف في الفترة.' : 'لا توجد فواتير أقل من ٣ أصناف داخل حد القيمة المحدد.'}
+      </p> :
+        <div className="space-y-2">
+          <h5 className="text-sm font-bold">
+            {valueLimit === null ? 'كل الفواتير الأقل من ٣ أصناف' : 'الفواتير الأقل من ٣ أصناف وبقيمة حتى ' + egp(valueLimit)}
+          </h5>
+          {data.rows.map((invoice) => (
+            <div key={invoice.store + '|' + invoice.serial} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs dawaa-theme-border">
+              <div className="min-w-0">
+                <b>{invoice.branch} · {invoice.supplier_name}</b>
+                <p className="dawaa-caption mt-1">{invoice.invoice_day} · {n(invoice.items)} أصناف · {invoice.payment === 'cash' ? 'نقدي' : 'آجل'}</p>
+                <p className="dawaa-caption">مسلسل {invoice.serial} · فاتورة المورد {invoice.supplier_invoice_no || '—'}</p>
+              </div>
+              <strong className="text-sm tabular-nums">{egp(invoice.net)}</strong>
+            </div>
+          ))}
+          {data.total > 20 && <div className="flex items-center justify-between gap-2 text-xs">
+            <button className="btn-secondary" disabled={!page} onClick={() => setPage(page - 1)}>السابق</button>
+            <span>{n(page * 20 + 1)} – {n(Math.min(page * 20 + data.rows.length, data.total))} من {n(data.total)}</span>
+            <button className="btn-secondary" disabled={(page + 1) * 20 >= data.total} onClick={() => setPage(page + 1)}>التالي</button>
+          </div>}
+        </div>}
+    </>}
+  </div>;
 }
 
 const pageSize = 10;
@@ -209,13 +377,13 @@ function Suppliers({ period, onOpenSupplier }: { period: Period; onOpenSupplier:
   );
 }
 
-export default function ProcurementMonth({ data, onNeedFrom, onOpenSupplier }: Props) {
+export default function ProcurementMonth({ data, account, onNeedFrom, onOpenSupplier }: Props) {
   const period = usePurchasePeriod(data, data.today, onNeedFrom);
   const ready = period.range.from >= data.from;
   return <>
     <Panel className="space-y-4 p-3 sm:p-5">
       <PeriodPicker period={period} today={data.today}/>
-      {ready ? <Summary period={period} data={data}/> : <p role="status">جارٍ تحميل الفترة…</p>}
+      {ready ? <Summary period={period} data={data} account={account}/> : <p role="status">جارٍ تحميل الفترة…</p>}
     </Panel>
     {ready && <Suppliers key={period.range.from + period.through} period={period} onOpenSupplier={onOpenSupplier}/>}
   </>;
