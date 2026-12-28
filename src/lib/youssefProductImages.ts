@@ -1,5 +1,3 @@
-import type { Candidate } from './youssefLookup';
-
 export type VerifiedProductImage = {
   code: string;
   name: string;
@@ -148,7 +146,7 @@ const approvedHosts = new Set([
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 export function getVerifiedProductImage(code: string): VerifiedProductImage | undefined {
-  if (!/^\\d{2,12}$/.test(code)) return undefined;
+  if (!/^\d{2,12}$/.test(code)) return undefined;
   const entry = byCode.get(code);
   if (!entry) return undefined;
   try {
@@ -178,7 +176,7 @@ export async function fetchVerifiedProductImage(
     });
     if (!response.ok) throw new Error('Product image request failed');
     const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    if (!/^image\\/(?:png|jpe?g|webp)$/.test(contentType)) throw new Error('Unsupported image type');
+    if (!/^image\/(?:png|jpe?g|webp)$/.test(contentType)) throw new Error('Unsupported image type');
     const length = Number(response.headers.get('content-length'));
     if (Number.isFinite(length) && length > MAX_IMAGE_BYTES) throw new Error('Product image too large');
     const blob = await response.blob();
