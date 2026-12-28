@@ -353,6 +353,7 @@ function ReportWorkspace({ scope }: { scope: AccountantReportScope }) {
       {tab === 'collections' && scope !== 'shokry' && <CollectionSettlementPanel />}
       {tab === 'shifts' && !monthBusy && scope !== 'shokry' && (
         <ShiftLedgerComparisonPanel
+          coverage={chosenVaults}
           month={report.month}
           today={report.today}
           vaults={chosenVaults.map((v) => v.code)}

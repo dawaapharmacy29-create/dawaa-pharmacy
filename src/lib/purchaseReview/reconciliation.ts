@@ -27,6 +27,7 @@ export type Disbursement = {
   tx: AccountantTransaction;
   branch: PurchaseBranch;
   status: Outcome;
+  conflictReason?: string;
   supplier?: string;
   name?: string;
   applies: { bill: SupplierBill; amount: number }[];
@@ -90,25 +91,28 @@ export function reconcileSupplierPayments(
     const link = links.get(category),
       payment = payments.get(`treasury:${tx.id}`);
     const supplier = payment && suppliers.get(payment.supplier_code);
+    const differences = source && [
+      source.branch !== branch && 'الفرع',
+      source.day !== tx.date && 'التاريخ',
+      cents(source.amount) !== cents(tx.amount) && 'المبلغ',
+      source.category !== category && 'البند',
+    ].filter(Boolean);
     let status: Outcome = 'conflict';
-    if (
-      source &&
-      source.branch === branch &&
-      source.day === tx.date &&
-      cents(source.amount) === cents(tx.amount) &&
-      source.category === category
-    ) {
-      if (link?.ignored) status = 'ignored';
-      else if (data.track_from && tx.date < data.track_from) status = 'before';
-      else if (!link) status = 'pending';
-      else if (supplier && !supplier.excluded) status = 'linked';
-    }
+    let conflictReason: string | undefined;
+    if (!source) conflictReason = 'رقم حركة الخزنة غير موجود في بيانات المشتريات.';
+    else if (differences?.length) conflictReason = 'اختلاف بين الخزنة والمشتريات في ' + differences.join(' و') + '.';
+    else if (link?.ignored) status = 'ignored';
+    else if (data.track_from && tx.date < data.track_from) status = 'before';
+    else if (!link) status = 'pending';
+    else if (supplier && !supplier.excluded) status = 'linked';
+    else conflictReason = 'البند مربوط لكن حساب المورد غير متاح أو مستبعد من المتابعة.';
     const match = status === 'linked' ? payment : undefined;
     const applies = match ? (uses.get(match.id) ?? []) : [];
     result.push({
       tx,
       branch,
       status,
+      ...(conflictReason ? { conflictReason } : {}),
       supplier: match?.supplier_code,
       name: match ? supplier?.name : undefined,
       applies,

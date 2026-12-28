@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, Smartphone } from 'lucide-react';
+import ReconciliationMode from './ReconciliationMode';
+import { transferIssue } from '@/lib/purchaseReview/reviewQueue';
+import { AlertTriangle, CheckCircle2, RefreshCw, ExternalLink, Loader2, Smartphone } from 'lucide-react';
 import {
   Panel,
   SectionTitle,
@@ -55,6 +57,7 @@ function TransferRow({ t }: { t: CollectionTransfer }) {
 export default function CollectionSettlementPanel() {
   const [data, setData] = useState<CollectionSettlement | null>(null);
   const [error, setError] = useState(false);
+  const [all, setAll] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
@@ -78,19 +81,29 @@ export default function CollectionSettlementPanel() {
         <Loader2 className="animate-spin" />
       </div>
     );
-  if (error || !data)
+  if (error || !data || !Array.isArray(data.pending) || !Array.isArray(data.confirmed) ||
+      !Array.isArray(data.wallets) || !data.collected || !Array.isArray(data.collected.by_branch))
     return <EmptyState label="تعذّر تحميل تسوية التحصيلات" error onRetry={() => void load()} />;
 
   const balance = data.wallets.reduce((a, w) => a + Number(w.balance || 0), 0);
   const pendingAmount = data.pending.reduce((a, t) => a + Number(t.amount || 0), 0);
   const late = data.pending.filter(isLateTransfer);
-  const stale = !data.synced_at || Date.now() - new Date(data.synced_at).getTime() > 3600e3;
+  const stale = !data.synced_at || !Number.isFinite(Date.parse(data.synced_at)) ||
+    Date.now() - Date.parse(data.synced_at) > 3600e3;
+  const flagged = data.pending.flatMap(t => {
+    const reason = transferIssue(t, isLateTransfer(t));
+    return reason ? [{ transfer: t, reason }] : [];
+  }).sort((a,b) => Number(b.transfer.days ?? 0) - Number(a.transfer.days ?? 0));
+  const negative = data.wallets.filter(w => Number(w.balance) < 0);
 
   return (
     <div className="space-y-4">
       <Panel className="p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <SectionTitle title="تسوية التحصيلات — فروع دواء بيلز" icon={<Smartphone size={18} />} />
+          <button type="button" className="treasury-button" onClick={() => void load()}>
+            <RefreshCw size={14}/>تحديث
+          </button>
           <a
             href="https://dawaabill.lovable.app/shift-handover"
             target="_blank"
@@ -100,6 +113,7 @@ export default function CollectionSettlementPanel() {
             <ExternalLink className="h-3 w-3" /> افتح دواء بيلز
           </a>
         </div>
+        <ReconciliationMode all={all} change={setAll}/>
         <p className="dawaa-caption text-xs">
           فلوس فودافون كاش وإنستا باي والفيزا اللي اتحصّلت في شيفتات زكريا وبسيسة والمنشية: اللي لسه
           عند الفروع، والتحويلات اللي المحاسب لسه ما أكدهاش. بداية التسوية{' '}
@@ -117,6 +131,39 @@ export default function CollectionSettlementPanel() {
         ) : null}
       </Panel>
 
+      {!all ? (
+        <Panel className="space-y-3 p-4 text-sm">
+          {!!flagged.length && <h3 className="font-bold">
+            تحويلات محتاجة مراجعة ({flagged.length.toLocaleString('ar-EG')})
+          </h3>}
+          {flagged.map(({transfer: t, reason}) => (
+            <details className="treasury-fold" key={t.id}>
+              <summary>
+                <span className="flex flex-wrap items-center justify-between gap-2">
+                  <b>{WALLET_LABELS[t.wallet] ?? t.wallet} · {dayLabel(t.date)}</b>
+                  <strong>{money(t.amount)}</strong>
+                </span>
+                <span className="dawaa-caption mt-1 block text-xs">{reason}</span>
+              </summary>
+              <div className="treasury-expanded space-y-1">
+                <p>المستلم · {t.recipient || 'غير مسجل'}</p>
+                <p>تاريخ التحويل · <bdi>{t.date || 'غير متاح'}</bdi></p>
+                {t.days != null && t.days >= 0 && <p>مدة الانتظار · {t.days} يوم</p>}
+                {t.notes && <p>{t.notes}</p>}
+                <p className="break-all">رقم التحويل · <bdi>{t.id}</bdi></p>
+              </div>
+            </details>
+          ))}
+          {negative.map(w => <p key={w.wallet} className="treasury-warning-text">
+            {WALLET_LABELS[w.wallet]} · رصيد سالب {money(w.balance)}. طابق رصيد البداية والتحويلات مع التحصيلات.
+          </p>)}
+          {!stale && !data.unknown_events && !flagged.length && !negative.length &&
+            <p role="status">مفيش تحويلات متأخرة أو أرصدة سالبة في البيانات المتاحة.</p>}
+          {data.pending.length > flagged.length && <p className="dawaa-caption text-xs">
+            داخل مهلة التأكيد ({data.pending.length - flagged.length}) · متاحة في «عرض الكل».
+          </p>}
+        </Panel>
+      ) : <>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <MiniBox label="لسه ما اتحولش للمحاسب" value={money(balance)} tone="amber" />
         {data.wallets.map((w) => (
@@ -237,6 +284,7 @@ export default function CollectionSettlementPanel() {
           </div>
         </Panel>
       ) : null}
+      </>}
     </div>
   );
 }

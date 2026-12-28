@@ -7,9 +7,14 @@ import {
   EmptyState,
   MiniBox,
 } from '@/components/dashboard/DashboardPrimitives';
-import type { AccountantTransaction } from '@/lib/accountantReport';
+import ReconciliationMode from './ReconciliationMode';
+import { shiftIssue } from '@/lib/purchaseReview/reviewQueue';
+import { SHIFT_TYPES } from '@/lib/shiftHandoverCoverage';
+import type { AccountantTransaction, AccountantVault } from '@/lib/accountantReport';
 import {
   VAULT_BRANCH,
+  MISMATCH_TOLERANCE,
+  type ComparisonDay,
   compareShiftsWithLedger,
   comparisonTotals,
   handedCash,
@@ -27,7 +32,7 @@ const dayLabel = (value: string) =>
     month: 'numeric',
   });
 const diffClass = (value: number) =>
-  Math.abs(value) <= 1
+  Math.abs(value) <= MISMATCH_TOLERANCE
     ? 'dawaa-caption'
     : value > 0
       ? 'treasury-warning-text'
@@ -36,7 +41,48 @@ const diffClass = (value: number) =>
 function Diff({ value }: { value: number }) {
   return (
     <span className={`font-black whitespace-nowrap ${diffClass(value)}`}>
-      {Math.abs(value) <= 1 ? '✓' : (value > 0 ? '+' : '') + money(value)}
+      {Math.abs(value) <= MISMATCH_TOLERANCE ? '✓' : (value > 0 ? '+' : '') + money(value)}
+    </span>
+  );
+}
+
+function ShiftEvidence({ d }: { d: ComparisonDay }) {
+  return (
+    <>
+      {d.shifts.length ? (
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          {d.shifts.map((s) => (
+            <div key={s.id} className="treasury-shift">
+              <b>
+                {s.branch.replace('فرع ', '')} · {s.shift_type}
+                {s.source_date &&
+                  s.source_date !== s.shift_date &&
+                  ` · مسجل ${dayLabel(s.source_date)}`}
+              </b>
+              <span className="dawaa-caption text-xs">
+                {s.submitted_by || 'بدون اسم'}
+              </span>
+              <span className="text-xs">
+                كاش {money(handedCash(s))} · تحويلات {money(handedElectronic(s))}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="dawaa-caption text-xs">مفيش شيفتات اتقفلت اليوم ده.</p>
+      )}
+    </>
+  );
+}
+
+function Difference({ name, expected, received, gap }: {
+  name: string; expected: number; received: number; gap: number;
+}) {
+  if (Math.abs(gap) <= MISMATCH_TOLERANCE) return null;
+  return (
+    <span className="mt-1 block text-sm">
+      <b>{name} · {gap > 0 ? 'التسليم أعلى' : 'الخزنة أعلى'} بـ {money(Math.abs(gap))}</b>
+      <span className="dawaa-caption block text-xs">تسليم {money(expected)} · وارد {money(received)}</span>
     </span>
   );
 }
@@ -48,6 +94,7 @@ export default function ShiftLedgerComparisonPanel({
   vaults,
   transactions,
   vaultName,
+  coverage,
 }: {
   month: string;
   today: string;
@@ -55,9 +102,11 @@ export default function ShiftLedgerComparisonPanel({
   vaults: string[];
   transactions: AccountantTransaction[];
   vaultName: (code: string) => string;
+  coverage: AccountantVault[];
 }) {
   const [shifts, setShifts] = useState<HandoverShift[] | null>(null);
   const [error, setError] = useState('');
+  const [all, setAll] = useState(false);
   const [onlyMismatch, setOnlyMismatch] = useState(false);
   const [day, setDay] = useState('');
   const [open, setOpen] = useState<string | null>(null);
@@ -91,6 +140,17 @@ export default function ShiftLedgerComparisonPanel({
     () => compareShiftsWithLedger(transactions, shifts ?? [], compared, month, today),
     [transactions, shifts, compared, month, today]
   );
+  // Compare separately before aggregation. Opposite branch differences can cancel.
+  const cases = compared.flatMap(code => {
+    const vault = coverage.find(v => v.code === code);
+    const scoped = compared.length === 1 ? days :
+      compareShiftsWithLedger(transactions, shifts ?? [], [code], month, today);
+    return scoped.filter(d => !day || d.date === day).map(d => ({
+      code, d, ...shiftIssue(d, vault, SHIFT_TYPES, today),
+    }));
+  });
+  const issues = cases.filter(x => x.needsReview);
+  const waiting = cases.filter(x => x.d.date === today && !x.covered && !x.needsReview);
   const totals = comparisonTotals(days);
   const last = days[days.length - 1];
   const visible = days
@@ -123,13 +183,13 @@ export default function ShiftLedgerComparisonPanel({
             فتح تسليم الشيفتات
           </Link>
         </div>
-        <p className="dawaa-caption text-xs">
-          بنفس يوم التشغيل في التسليمات، بنقارن الكاش المسلّم أو المتوقع بعد مصروفات الدرج لو مفيش
-          رقم مسجّل وكل التحويلات بما فيها «أخرى». وارد نقدي بوصف «فيزا» ضمن الإلكتروني للمراجعة.
-          الفرق الموجب يعني إن التسليمات أعلى والسالب إن الخزنة أعلى. فرق التوقيت وارد، والمطابقة
-          النهائية محتاجة إيصال. الإجماليات للشهر حتى اليوم.
-          {vaults.includes('other') ? ' خزنة باقي الفروع مش داخلة في المقارنة.' : ''}
-        </p>
+        <ReconciliationMode all={all} change={setAll} count={issues.length}/>
+        {all && (
+          <p className="dawaa-caption text-xs">
+            الجدول التفصيلي يجمع الخزن المختارة قبل أي ربط يدوي. الموجب يعني إن التسليم أعلى.
+            يشمل الإلكتروني «أخرى» والوارد النقدي بوصف فيزا. القيم خارج تغطية الخزنة غير مؤكدة.
+          </p>
+        )}
         <div className="flex flex-wrap items-end gap-3">
           <label className="text-xs font-bold">
             يوم معيّن
@@ -147,6 +207,7 @@ export default function ShiftLedgerComparisonPanel({
               كل أيام الشهر
             </button>
           ) : null}
+          {all && (
           <label className="flex items-center gap-2 text-sm font-bold">
             <input
               type="checkbox"
@@ -155,21 +216,67 @@ export default function ShiftLedgerComparisonPanel({
             />
             أيام الفرق بس ({totals.mismatchDays})
           </label>
+          )}
         </div>
       </Panel>
 
+      {!all ? <Panel className="space-y-3 p-4 text-sm">
+        <p className="dawaa-caption text-xs">
+          بنقارن كل فرع لوحده قبل أي ربط يدوي. بنعرض فرق الكاش أو التحويلات الأكبر من جنيه، وأي نقص في الإقفالات.
+          {vaults.includes('other') ? ' خزنة باقي الفروع خارج المقارنة.' : ''}
+        </p>
+        {!!waiting.length && <p role="status" className="treasury-warning-text">
+          في انتظار تحديث الخزنة لليوم · {waiting.map(x => vaultName(x.code)).join('، ')}
+        </p>}
+        {!issues.length && <p>لا توجد حالات للمراجعة في الأيام المكتملة لهذا الاختيار.</p>}
+        {compared.map(code => {
+          const list = issues.filter(x => x.code === code).reverse();
+          return list.length > 0 && (
+            <details key={code} className="treasury-fold">
+              <summary className="flex items-center justify-between font-bold">
+                {vaultName(code)} · {list.length.toLocaleString('ar-EG')} يوم
+                <ChevronDown size={15}/>
+              </summary>
+              {list.map(({ d, comparable, reasons, covered }) => (
+                <details key={d.date} className="treasury-fold">
+                  <summary className="flex items-start justify-between gap-3">
+                    <span className="flex-1">
+                      <b>{dayLabel(d.date)}</b>
+                      {reasons.map(message => <span key={message} className="treasury-warning-text block">{message}</span>)}
+                      {comparable && <>
+                        <Difference name="الكاش" expected={d.shiftCash} received={d.ledgerCash} gap={d.cashDiff}/>
+                        <Difference name="التحويلات" expected={d.shiftElectronic} received={d.ledgerElectronic} gap={d.electronicDiff}/>
+                      </>}
+                    </span>
+                    <ChevronDown size={15}/>
+                  </summary>
+                  <div className="treasury-expanded space-y-2">
+                    {reasons.length > 0 && <p>راجع الإقفالات وإيصالات التسليم قبل حساب أي عجز.</p>}
+                    {comparable && Math.abs(d.cashDiff) > MISMATCH_TOLERANCE &&
+                      <p>راجع إيصال الإيداع وتاريخه ومصروف الدرج. التوريد ممكن يجمع أكثر من يوم.</p>}
+                    {comparable && Math.abs(d.electronicDiff) > MISMATCH_TOLERANCE &&
+                      <p>راجع التحويلات وتاريخ إقفال الفيزا مع كشف البنك. افتح المطابقة اليومية للتفصيل حسب وسيلة الدفع.</p>}
+                    {!comparable && covered && <p>وارد الكاش {money(d.ledgerCash)} · وارد التحويلات {money(d.ledgerElectronic)}</p>}
+                    <ShiftEvidence d={d}/>
+                  </div>
+                </details>
+              ))}
+            </details>
+          );
+        })}
+      </Panel> : <>
       <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <MiniBox label="كاش الشيفتات" value={money(totals.shiftCash)} tone="green" />
         <MiniBox label="مبيعات الخزنة" value={money(totals.ledgerCash)} />
         <MiniBox
           label="فرق الكاش المتراكم"
           value={money(last?.cashRunning ?? 0)}
-          tone={Math.abs(last?.cashRunning ?? 0) > 1 ? 'amber' : 'green'}
+          tone={Math.abs(last?.cashRunning ?? 0) > MISMATCH_TOLERANCE ? 'amber' : 'green'}
         />
         <MiniBox
           label="فرق التحويلات المتراكم"
           value={money(last?.electronicRunning ?? 0)}
-          tone={Math.abs(last?.electronicRunning ?? 0) > 1 ? 'amber' : 'green'}
+          tone={Math.abs(last?.electronicRunning ?? 0) > MISMATCH_TOLERANCE ? 'amber' : 'green'}
         />
       </div>
 
@@ -231,28 +338,7 @@ export default function ShiftLedgerComparisonPanel({
                   {open === d.date ? (
                     <tr>
                       <td colSpan={9}>
-                        {d.shifts.length ? (
-                          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                            {d.shifts.map((s) => (
-                              <div key={s.id} className="treasury-shift">
-                                <b>
-                                  {s.branch.replace('فرع ', '')} · {s.shift_type}
-                                  {s.source_date &&
-                                    s.source_date !== s.shift_date &&
-                                    ` · مسجل ${dayLabel(s.source_date)}`}
-                                </b>
-                                <span className="dawaa-caption text-xs">
-                                  {s.submitted_by || 'بدون اسم'}
-                                </span>
-                                <span className="text-xs">
-                                  كاش {money(handedCash(s))} · تحويلات {money(handedElectronic(s))}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="dawaa-caption text-xs">مفيش شيفتات اتقفلت اليوم ده.</p>
-                        )}
+                        <ShiftEvidence d={d}/>
                       </td>
                     </tr>
                   ) : null}
@@ -265,6 +351,7 @@ export default function ShiftLedgerComparisonPanel({
           <EmptyState label={onlyMismatch ? 'مفيش أيام فيها فرق' : 'مفيش أيام في الفترة دي'} />
         )}
       </Panel>
+      </>}
     </div>
   );
 }
