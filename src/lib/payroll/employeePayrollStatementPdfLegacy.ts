@@ -314,7 +314,10 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     ? [['أوردرات', num(delivery.order_pay)], ['مشاوير', num(delivery.trip_pay)], ['الحافز', num(delivery.monthly_incentive) + num(delivery.quarterly_incentive)]]
     : [];
   const deliverySplit = delivery && Math.abs(deliveryParts.reduce((s, [, v]) => s + v, 0) - incentiveShown) < 0.01 ? deliveryParts : null;
-  const ledger = entries.filter((l) => l.entry_kind === 'adjustment' && l !== recalc?.entry && l !== settled?.entry && !incentive.lines.has(l) && !itemised?.settledRows.has(l));
+  // A settlement and its cancellation add up to nothing, so neither is printed.
+  const cancelledIds = new Set(entries.map((l) => l.reversal_of).filter(Boolean));
+  const cancelledPair = (l: Record<string, unknown>) => entries.some((o) => o !== l && num(o.signed_amount) === -num(l.signed_amount) && (o.reversal_of === l.id || l.reversal_of === o.id)) && !(l.reversal_of && cancelledIds.has(l.id));
+  const ledger = entries.filter((l) => l.entry_kind === 'adjustment' && !cancelledPair(l) && l !== recalc?.entry && l !== settled?.entry && !incentive.lines.has(l) && !itemised?.settledRows.has(l));
   const baseHint = settled
     ? ar(hours.paid, 2) + ' ساعة × (' + money(settled.rate) + ' ÷ ٢٦) · يشمل فرق السعر ' + money(settled.amount)
     : hours.paid && hours.rate
