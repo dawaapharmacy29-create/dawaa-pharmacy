@@ -248,7 +248,7 @@ export default function ProcurementWorkspace() {
     </nav>}
     {report.error ? <Panel className="p-4"><p role="alert">{report.error.message}</p><button className="btn-secondary" onClick={()=>void report.refetch()}>إعادة المحاولة</button></Panel> :
       !data && <p>جارٍ تحميل فواتير الشهر…</p>}
-    {tab==='month' ? data && !report.error && <ProcurementMonth key={account} data={data} onNeedFrom={setFrom}
+    {tab==='month' ? data && !report.error && <ProcurementMonth key={account} data={data} account={account} onNeedFrom={setFrom}
       onOpenSupplier={(code,filter)=>changeTab('suppliers',code,filter)}/> :
       <Panel className="min-w-0 space-y-4 p-4">
         <form className="flex flex-wrap items-center gap-2" onSubmit={e=>{e.preventDefault();search();}}>
