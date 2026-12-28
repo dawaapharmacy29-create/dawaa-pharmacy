@@ -84,9 +84,12 @@ function explicitDates(text: string) {
 function salesRange(text: string): DateRange {
   const dates = explicitDates(text);
   if (dates.length >= 2) return { startDate: dates[0], endDate: dates[dates.length - 1], label: `من ${dates[0]} إلى ${dates[dates.length - 1]}` };
-  if (dates.length === 1 && /من|بدايه|بداية/.test(normalizeArabic(text))) {
-    const endDate = cairoToday();
-    return { startDate: dates[0], endDate: dates[0] <= endDate ? endDate : dates[0], label: `من ${dates[0]} إلى ${endDate}` };
+  if (dates.length === 1) {
+    if (/من|بدايه|بداية/.test(normalizeArabic(text))) {
+      const endDate = cairoToday();
+      return { startDate: dates[0], endDate: dates[0] <= endDate ? endDate : dates[0], label: `من ${dates[0]} إلى ${endDate}` };
+    }
+    return { startDate: dates[0], endDate: dates[0], label: dates[0] };
   }
 
   const today = cairoToday();
@@ -144,18 +147,21 @@ export async function answerYoussefReadRequest(intent: YoussefReadIntent, text: 
   if (intent.kind === 'sales' || intent.kind === 'customers' || intent.kind === 'doctors') {
     const range = salesRange(text);
     const includeCustomerCards = intent.kind === 'customers';
-    const filter = { startDate: range.startDate, endDate: range.endDate, ...(branch ? { branch } : {}) };
+    const filter = { startDate: range.startDate, endDate: range.endDate, ...(intent.kind === 'customers' || !branch ? {} : { branch }) };
     const current = await loadSalesAnalyticsSummary(filter, false, { includeCustomerCards });
     if (intent.kind === 'customers') {
       const cards = current.customerCards;
+      if (current.errorsBySection.customerCards) return 'تعذرت قراءة تصنيفات العملاء من المصدر المعتمد.';
       return [
-        `ملخص العملاء في ${branchLabel} خلال ${range.label}:`,
+        'لقطة حالية إجمالية للعملاء في الفرعين (المصدر لا يقسم هذه المؤشرات حسب الفرع أو الفترة):',
         `• عملاء مهمون: ${cards.important == null ? 'البيانات غير متاحة' : count(cards.important)}`,
         `• توقفوا عن الشراء: ${cards.stopped == null ? 'البيانات غير متاحة' : count(cards.stopped)}`,
         `• معرضون للتوقف: ${cards.threatened == null ? 'البيانات غير متاحة' : count(cards.threatened)}`,
-        `• فواتير بلا رقم صالح: ${cards.invalidPhone == null ? 'البيانات غير متاحة' : count(cards.invalidPhone)}`,
-      ].join('\n');
+        `• سجلات بلا رقم صالح: ${cards.invalidPhone == null ? 'البيانات غير متاحة' : count(cards.invalidPhone)}`,
+      ].join('\\n');
     }
+    if (current.errorsBySection.sales) return 'تعذرت قراءة المبيعات من المصدر المعتمد؛ ما حولتش العطل إلى أرقام صفرية.';
+    if (intent.kind === 'doctors' && current.errorsBySection.staffIdentity) return 'أرقام المبيعات موجودة، لكن ربطها بهوية الدكاترة تعذّر. افتح تقرير الدكاترة للمراجعة.';
     if (intent.kind === 'doctors') {
       const rows = current.doctorRows.filter((row) => !branch || row.branch === branch).sort((a, b) => b.netSales - a.netSales).slice(0, 5);
       if (!rows.length) return `مش لاقي بيانات دكاترة موثوقة لـ${branchLabel} خلال ${range.label}.`;
