@@ -52,11 +52,18 @@ describe('standalone management readers with synthetic sources',()=>{
    expect((await operations('overtime',q,'أوفر تايم',scope)).text).toContain('الاسم الكامل');
    expect(mocks.statement).not.toHaveBeenCalled();
  });
- it('filters late records to the selected date and branch',async()=>{
-   const row={work_date:today,branch:q.branch,late_minutes:6,staff_name:'fixture'};
-   mocks.late.mockResolvedValueOnce([row,{...row,work_date:'2020-01-01'},{...row,late_minutes:0},{...row,branch:'فرع شكري'}]);
+ it('uses the command status, not minutes inside grace or incomplete punches',async()=>{
+   const row={work_date:today,branch:q.branch,attendance_status:'late',late_minutes:22,staff_name:'fixture'};
+   mocks.late.mockResolvedValueOnce([row,{...row,attendance_status:'very_late',late_minutes:49},
+     {...row,work_date:'2020-01-01'},{...row,attendance_status:'on_time',late_minutes:11},
+     {...row,attendance_status:'missing_checkout'},{...row,attendance_status:'sync_pending_checkout'},
+     {...row,branch:'فرع شكري'}]);
    const a=await answerYoussefReadRequest({branch:q.branch,topic:'attendance',period:{startDate:today,endDate:today},comparison:null},'','مين اتأخر');
-   expect(a.table.rows).toHaveLength(1);expect(a.table.rows[0][2]).toBe(6);
+   expect(a.table.rows.map(r=>r[2])).toEqual([22,49]);
+ });
+ it('never presents an unclassified day as zero late records',async()=>{
+   mocks.late.mockResolvedValueOnce([{work_date:today,branch:q.branch,late_minutes:3}]);
+   await expect(answerYoussefReadRequest({branch:q.branch,topic:'attendance',period:{startDate:today,endDate:today},comparison:null},'','مين اتأخر')).rejects.toThrow();
  });
  it('fails closed on a sales outage',async()=>{
    mocks.sales.mockResolvedValueOnce({errorsBySection:{sales:true}});

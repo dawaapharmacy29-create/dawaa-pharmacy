@@ -176,11 +176,23 @@ export async function answerYoussefReadRequest(q: Question, code = '', input='')
   const source=()=>'المصدر · '+subjects[q.topic][0]+' · قراءة '+new Date().toLocaleString('ar-EG',{timeZone:'Africa/Cairo'});
   if(q.topic==='attendance' && /تأخر|تاخر|متأخر|متاخر|تأخير|تاخير/.test(input)){
     const {getAttendanceDailyCommand}=await import('./attendance/attendanceOperationsService');
-    const records=await getAttendanceDailyCommand(q.period.startDate,q.branch);
-    if(!records.some(r=>r.work_date===q.period.startDate&&(!q.branch||normalizeBranchName(r.branch)===q.branch)&&r.late_minutes!=null&&Number.isFinite(Number(r.late_minutes)))) throw Error('No attendance records in scope');
-    const rows=records.filter(r=>Number(r.late_minutes)>0&&r.work_date===q.period.startDate&&(!q.branch||normalizeBranchName(r.branch)===q.branch));
+    if (!q.period || q.period.startDate !== q.period.endDate) {
+      const text = 'حدّد يوم واحد لمراجعة التأخير حسب تصنيف مركز الحضور.';
+      return { text, table, source: source(), details: simpleExplanation(q, text) };
+    }
+    const day = q.period.startDate;
+    const records = await getAttendanceDailyCommand(day, q.branch);
+    const scoped = records.filter(r => r.work_date === day &&
+      (!q.branch || normalizeBranchName(r.branch) === q.branch));
+    if (!scoped.length || scoped.some(r => typeof r.attendance_status !== 'string' || !r.attendance_status.trim()))
+      throw Error('Attendance status unavailable');
+    // The attendance command applies the official grace, exception and sync policies.
+    // Minutes alone can be positive even when the employee is on time.
+    const rows = scoped.filter(r => r.attendance_status === 'late' || r.attendance_status === 'very_late');
+    if (rows.some(r => typeof r.late_minutes !== 'number' || !Number.isFinite(r.late_minutes) || r.late_minutes < 0))
+      throw Error('Late minutes unavailable');
     table={headers:['الاسم','الفرع','دقائق التأخير','استثناء معتمد'],rows:rows.slice(0,40).map(r=>[String(r.staff_name||'غير متاح'),String(r.branch||'غير متاح'),Number(r.late_minutes),String(r.approved_exception_type||'—')]),metric:2};
-    const text='مراجعة التأخير · '+(q.branch||'الفرعين')+' · '+q.period.startDate+'\n'+(rows.length?'عدد السجلات '+count(rows.length)+(rows.length>40?' · أول ٤٠ سجل':'')+'، راجع الاستثناءات قبل أي إجراء.':'مفيش تأخير ظاهر في السجلات المتاحة. راجع البصمات الناقصة.');
+    const text='مراجعة التأخير · '+(q.branch||'الفرعين')+' · '+q.period.startDate+'\n'+(rows.length?'عدد المتأخرين حسب مركز الحضور '+count(rows.length)+(rows.length>40?' · أول ٤٠ سجل':'')+'، راجع الاستثناءات قبل أي إجراء.':'مفيش تأخير ظاهر في السجلات المتاحة. راجع البصمات الناقصة.');
     return {text,table,source:source(),details:simpleExplanation(q,text)};
   }
   if(q.topic==='buyIssues' && /صغير/.test(input)){
