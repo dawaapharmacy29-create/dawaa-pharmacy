@@ -24,9 +24,9 @@ import { createPayrollManualEntry, listPayrollManualEntries } from '@/lib/payrol
 import { formatCycleDate, getCurrentCycle } from '@/lib/pharmacy-cycle';
 import { useAuth } from '@/hooks/useAuth';
 import { useStaffDirectory } from '@/hooks/useStaffDirectory';
-import { answerYoussefReadRequest } from '@/lib/youssefReadTools';
+import { answerYoussefReadRequest, type Explanation } from '@/lib/youssefReadTools';
 import { authorizationCacheScopeKey } from '@/lib/auth/authorizationCacheScope';
-import { action, clean, creative, describe, forget, mentionedBranch, planQuestion, recall, subjects, type Question } from '@/lib/youssefConversation';
+import { action, clarification, clean, creative, describe, forget, mentionedBranch, planQuestion, recall, subjects, uneven, type Clarification, type Question } from '@/lib/youssefConversation';
 import { activeMemory, readMemory, saveMemory, type Memory } from '@/lib/youssefMemory';
 import { advisorSupport, startAdvisor, type Advisor, type Support } from '@/lib/youssefLocalAdvisor';
 
@@ -228,7 +228,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
   const [support, setSupport] = useState<Support | null>(null);
   const [localState, setLocalState] = useState<'off' | 'starting' | 'on' | 'failed'>('off');
   const transcript = useRef<HTMLDivElement>(null);
-  const salesContext = useRef<{ key: string; text: string; at: number } | null>(null);
+  const lastReport = useRef<{ key: string; text: string; at: number; details: Explanation } | null>(null);
   const locked = waiting || payrollSaving;
 
   useEffect(() => {
@@ -252,7 +252,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     const reload = () => setMemory(readMemory(memoryKey));
     function storage(event: StorageEvent) {
       if (event.key !== memoryKey && event.key !== null) return;
-      salesContext.current = null;
+      lastReport.current = null;
       if (!event.newValue) resetChat(false);
       else reload();
     }
@@ -301,7 +301,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     setDraft('');
     setListening(false);
     setVoiceMessage('');
-    salesContext.current = null;
+    lastReport.current = null;
     if (!payrollSubmitLock.current) {
       setPayrollDraft(null);
       setPayrollNotice('');
@@ -326,9 +326,14 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     setVoiceMessage('');
   }
 
-  async function respond(line: ChatLine, q: Question | null, context: Memory) {
+  async function respond(line: ChatLine, q: Question | null, context: Memory, clarify?: Clarification) {
     if (q && !checkPermission(subjects[q.topic][1])) {
       reply(line, 'الحساب الحالي مش عنده صلاحية القسم ده.');
+      return;
+    }
+    const previous = lastReport.current;
+    if (clarify && q && previous && previous.at === context.entries[0]?.at && previous.key === describe(q)) {
+      reply(line, 'من آخر تقرير ظاهر في المحادثة\n' + previous.details[clarify]);
       return;
     }
     const id = nextId.current;
@@ -346,15 +351,21 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     }, q ? 45000 : 90000);
     try {
       if (q) {
-        const result = await answerYoussefReadRequest(q);
+        const { text, details } = await answerYoussefReadRequest(q);
         if (controller.signal.aborted) return;
-        salesContext.current = q.topic === 'sales' || q.topic === 'buyers' ? { key: describe(q), text: result, at: Date.now() } : null;
-        const recent = context.temporary ? activeMemory(context) : readMemory(memoryKey);
-        remember({ ...recent, entries: [{ ...q, at: Date.now() }, ...recent.entries] });
-        finish(result);
+        const at = clarify ? context.entries[0].at : Date.now();
+        lastReport.current = {
+          key: describe(q), details, at,
+          text: q.topic === 'sales' || q.topic === 'buyers' ? text : '',
+        };
+        if (!clarify) {
+          const recent = context.temporary ? activeMemory(context) : readMemory(memoryKey);
+          remember({ ...recent, entries: [{ ...q, at }, ...recent.entries] });
+        }
+        finish(clarify ? 'أعدت قراءة التقرير من الإدارة بنفس الاختيارات المحفوظة.\n' + details[clarify] : text);
       } else {
         const prior = context.entries[0];
-        const sample = salesContext.current;
+        const sample = lastReport.current;
         const figures = prior && sample && describe(prior) === sample.key && Date.now() - sample.at < 60000 ? sample.text : '';
         const note = prior && checkPermission(subjects[prior.topic][1]) ? describe(prior) + '\n' + figures : '';
         const suggestion = await local.current.ask(line.text, note, controller.signal);
@@ -388,6 +399,12 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     const context = memory.temporary ? { ...activeMemory(memory), temporary: true } : readMemory(memoryKey);
     context.entries = context.entries.filter(q => checkPermission(subjects[q.topic][1]));
     const prior = context.entries[0];
+    const clarify = clarification(s);
+    if (clarify && (prior || !local.current)) {
+      if (!prior) reply(ownerLine, 'محتاج تقرير أشرحه الأول. اكتب مثلًا «قارن عملاء الفرعين الشهر ده»، وبعدها «فهمني أكتر».');
+      else void respond(ownerLine, prior, context, clarify);
+      return;
+    }
     if (recall.test(s)) {
       const recent = context.entries.map(q => '• ' + describe(q));
       reply(ownerLine, recent.length ? 'آخر المواضيع من الأحدث للأقدم\n' + recent.join('\n') : 'لسه مفيش موضوع محفوظ هنا.');
@@ -694,9 +711,10 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
             }}
           >
             <div className="mb-3 flex flex-wrap gap-2">
-              {(latest?.topic === 'sales' || latest?.topic === 'buyers'
-                ? [latest.branch === 'فرع شكري' ? 'والشامي؟' : 'وشكري؟', 'قارن الفرعين', 'قارن بالفترة السابقة']
-                : ['مراجعتي اليومية', 'مبيعات الفرعين الشهر ده', 'الدليفري امبارح']).map(example => (
+              {(!latest ? ['مراجعتي اليومية', 'مبيعات الفرعين الشهر ده', 'الدليفري امبارح']
+                : latest.topic === 'sales' || latest.topic === 'buyers'
+                  ? ['فهمني أكتر', uneven(latest) ? 'قارن نفس عدد الأيام' : 'قارن الفرعين', latest.comparison ? 'أعمل إيه؟' : 'قارن بالفترة السابقة']
+                  : ['فهمني أكتر', 'أعمل إيه؟', 'مراجعتي اليومية']).map(example => (
                 <button type="button" key={example} disabled={locked || listening}
                   className="dawaa-button dawaa-button--secondary min-h-9 rounded-full px-3 text-xs"
                   onClick={() => sendMessage(example)}>{example}</button>
@@ -765,7 +783,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
               subtitle={localState === 'on' ? 'مفعّلة للمحادثة دي' : 'اختيارية للأفكار والمسودات'} />
             <p className="dawaa-body text-sm leading-6">
               {support ? 'اسأل مثلًا «اقترح خطة للعروض». المساعد بيشتغل على جهازك، والاقتراح للمراجعة فقط.' :
-                'المحادثة الحرة بالعربي غير متاحة حاليًا في المتصفح ده. الذاكرة وتقارير الإدارة شغالين بشكل مستقل.'}
+                'تقدر تقول «فهمني أكتر» أو «لخّصلي» بعد أي تقرير. توليد المسودات الحرة بالعربي غير متاح في المتصفح ده حاليًا.'}
             </p>
             {support ? (
               <>

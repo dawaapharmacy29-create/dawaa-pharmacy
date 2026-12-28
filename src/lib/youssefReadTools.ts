@@ -4,7 +4,7 @@ import { loadCampaignAdminState } from '@/lib/campaignStories';
 import { getAttendanceDashboardDailySummary } from '@/lib/attendance/attendanceOperationsService';
 import { supabase } from '@/lib/supabase';
 import { normalizeBranchName } from '@/lib/branch';
-import { branches as operatingBranches, cairoToday, periodLabel, type Question } from './youssefConversation';
+import { branches as operatingBranches, cairoToday, periodDays, periodLabel, uneven, type Clarification, type Question } from './youssefConversation';
 
 type PurchaseRow = {
   branch?: string | null;
@@ -31,6 +31,73 @@ function change(now: number, prior: number) {
 }
 
 type Indicators = { netSales: number; invoicesCount: number; avgInvoice: number; uniqueCustomers: number };
+
+export type Explanation = Record<Clarification, string>;
+
+const meanings: Record<Question['topic'], [string, string]> = {
+  buyers: ['العميل الفريد بيتحسب مرة واحدة في الفترة حتى لو اشترى أكتر من مرة. مجموع الفرعين ممكن يكون أكبر من الإجمالي لو عميل اشترى في الاتنين.', 'قارن بعدد أيام متساوٍ قبل تقييم نمو عدد المشترين.'],
+  sales: ['صافي المبيعات هو قيمة البيع في التقرير. متوسط الفاتورة بيوضح قيمة الفاتورة الواحدة في المتوسط. الربح محتاج بيانات التكلفة كمان.', 'راجع عدد الفواتير ومتوسطها كل واحد لوحده.'],
+  customers: ['التصنيف الحالي للفرعين بيخص حالة العملاء. فرق عدد المشترين بين فترتين ما يحددش لوحده مين انقطع أو رجع.', 'ابدأ بمراجعة متابعات العملاء المعرّضين للتوقف في شاشة العملاء.'],
+  doctors: ['الترتيب حسب صافي المبيعات المسندة لكل دكتور. عدد الساعات والشيفتات والتقييم المعتمد عوامل منفصلة.', 'قارن شيفتات متشابهة وراجع ربط الأسماء قبل تقييم الأداء.'],
+  attendance: ['البصمة الناقصة محتاجة مراجعة قبل اعتبارها غياب. خروج الشيفت الليلي ممكن يظهر في اليوم التالي.', 'طابق بداية الشيفت ونهايته مع البصمتين وراجع الحالات المعلّقة.'],
+  stories: ['تأكيد النشر معناه إن الدفعة اتعلّمت منشورة على الموقع. مشاهدات واتساب وحجم الطلبات محتاجين قياس مستقل.', 'راجع الدفعات اللي موعدها فات والأصناف المخفية قبل تجهيز عرض جديد.'],
+  purchases: ['الأرقام لدورة المشتريات الحالية. المرتجعات المعتمدة بتقلل صافي الشراء. صافي الشراء لوحده ما يقيسش الربح.', 'طابق الفواتير والمرتجعات المعتمدة مع الدورة والفرع.'],
+  stock: ['قيمة المخزون بتوضح رأس المال المرتبط بالأصناف حسب آخر ملف. قيمة المخاطرة تقدير وليست خسارة مؤكدة.', 'تأكد من تاريخ آخر ملف وراجع الأعلى مخاطرة أولًا.'],
+  dead: ['الراكد وبطيء الحركة تصنيفين مختلفين. القيمة المعروضة مرتبطة برصيد آخر ملف، مش خسارة نهائية.', 'ابدأ بأكبر قيمة راكدة وقارن حركة الصنف في الفرع التاني.'],
+  expiry: ['قريب الانتهاء لسه له مدة صلاحية. المبلغ المعرّض للخطر تقدير للكمية المهددة حسب التحليل.', 'طابق التشغيلات والتواريخ الفعلية وراجع آخر موعد للمرتجع مع المورد.'],
+  delivery: ['التسليمات تخص أمس، بينما المعلّق بيعكس وضع الطلبات وقت المزامنة. بعض الطلبات ممكن تكون من أيام أقدم.', 'راجع آخر مزامنة والطلبات العالقة قبل إعادة إسناد أي طلب.'],
+  review: ['القائمة بتعرض أهم البنود المفتوحة من الأجزاء المتاحة. البند اللي عليه مشكلة مسجلة ممكن يكون اتراجع ولسه محتاج حل.', 'افتح أول بند معلّق وراجع مصدره قبل اتخاذ قرار.'],
+};
+
+function simpleExplanation(q: Question, answer: string): Explanation {
+  const [meaning, next] = meanings[q.topic];
+  const summary = answer.split('\n').slice(0, 2).join('\n');
+  if (/^(مفيش|مش لاقي)/.test(answer)) {
+    return { short: answer, explain: answer + '\nالبيانات دي لا تكفي للحكم على الأداء.', next: 'راجع رفع البيانات والفترة والفرع قبل تكرار الاستعلام.' };
+  }
+  return { short: summary, explain: summary + '\n' + meaning, next: summary + '\n' + next };
+}
+
+function explainMetrics(q: Question, a: Indicators, b?: Indicators): Explanation {
+  const buyers = q.topic === 'buyers';
+  const cross = q.comparison === 'branches';
+  const other = q.comparison && q.comparison !== 'branches' ? q.comparison : null;
+  const title = (q.branch || 'الفرعين') + ' · ' + periodLabel(q.period);
+  const first = cross ? 'شكري' : 'الفترة المطلوبة';
+  const second = cross ? 'الشامي' : 'فترة المقارنة';
+  const n = (k: Indicators) => buyers ? k.uniqueCustomers : k.netSales;
+  const unit = (v: number) => buyers ? count(v) + ' عميل' : money(v);
+  const [meaning, suggestion] = meanings[q.topic];
+  const partial = [q.period.endDate, other?.endDate].includes(cairoToday());
+  const caveat = partial ? 'اليوم الحالي لسه ما اكتملش.' : '';
+  if (!b) {
+    const missing = q.comparison ? 'الطرف التاني مش متاح، فمقدرش أحكم على الفرق.' : 'محتاجين فترة تانية عشان نقيس التغيّر.';
+    const summary = title + '\n' + (buyers ? 'اشترى ' : 'صافي المبيعات ') + unit(n(a)) + ' في ' + count(a.invoicesCount) + ' فاتورة.';
+    return { short: [summary, caveat].filter(Boolean).join('\n'), explain: [summary, meaning, missing, caveat].filter(Boolean).join('\n'),
+      next: q.comparison ? 'راجع اكتمال رفع فواتير الطرفين الأول.' : 'اكتب «قارن بالفترة السابقة» للمقارنة بنفس عدد الأيام.' };
+  }
+  const different = uneven(q);
+  const delta = n(a) - n(b);
+  const direction = delta === 0 ? 'الرقمان متساويان.' : first + (delta > 0 ? ' أعلى من ' : ' أقل من ') + second + ' بـ' + unit(Math.abs(delta)) + '.';
+  const percent = n(b) > 0 ? 'فرق ' + unit(Math.abs(delta)) + ' على أساس ' + unit(n(b)) + '، يعني ' + change(n(a), n(b)) + '.' : 'مينفعش أحسب نسبة تغير على أساس صفر أو سالب.';
+  const periods = other ? periodLabel(q.period) + ' (' + count(periodDays(q.period)) + ' يوم) مقابل ' + periodLabel(other) + ' (' + count(periodDays(other)) + ' يوم).' : title;
+  const warning = different ? 'عدد الأيام مختلف. طول الفترة ممكن يغيّر الإجمالي، فمينفعش نحكم على تحسّن الأداء من الفرق ده وحده.' : '';
+  const short = [cross ? periods : title + ' مقابل ' + periodLabel(other), direction, warning, caveat].filter(Boolean).join('\n');
+  let reason = buyers
+    ? 'لو نفس العميل اشترى ٣ مرات بيتحسب مرة واحدة في كل فترة. فرق العدد ما يوضحش كام عميل جديد أو كام واحد رجع أو توقف.'
+    : 'عدد الفواتير ' + count(a.invoicesCount) + ' مقابل ' + count(b.invoicesCount) + '، ومتوسط الفاتورة ' + money(a.avgInvoice) + ' مقابل ' + money(b.avgInvoice) + '.';
+  if (buyers && cross) reason = 'نفس العميل ممكن يتحسب مرة في شكري ومرة في الشامي. فرق العدد بين الفرعين ما يبيّنش كام عميل جديد.';
+  if (buyers && !cross && different) reason += 'وعشان العميل ممكن يشتري في أكتر من يوم، قسمة عدد العملاء الفريدين على الأيام مش هتدينا عدد العملاء الفريدين لكل يوم.';
+  const next = other && (different || partial)
+    ? 'اكتب «قارن نفس عدد الأيام» عشان أرجع للفواتير من بداية كل فترة وأحسب الأيام المكتملة بس.'
+    : buyers ? 'راجع العملاء اللي اشتروا في الفترتين واللي ظهروا في واحدة بس قبل ما تنسب الفرق لحملة أو لتوقف عملاء.'
+    : a.invoicesCount < b.invoicesCount ? 'راجع الطلبات اللي ما اكتملتش والشيفتات الأقل في عدد الفواتير.' : a.avgInvoice < b.avgInvoice ? 'راجع نواقص الأصناف ومزيج المبيعات لتفسير انخفاض المتوسط.' : suggestion;
+  return {
+    short, next,
+    explain: [cross ? periods : (q.branch || 'الفرعين') + ' · ' + periods,
+      first + ' ' + unit(n(a)) + '، و' + second + ' ' + unit(n(b)) + '.', direction, percent, reason, warning, caveat, next].filter(Boolean).join('\n'),
+  };
+}
 
 function comparison(a: Indicators, b: Indicators, buyers: boolean, across: boolean) {
   const first = across ? 'شكري' : 'الفترة المطلوبة';
@@ -90,7 +157,13 @@ async function daily(q: Question) {
   ].join('\n');
 }
 
-export async function answerYoussefReadRequest(q: Question): Promise<string> {
+export async function answerYoussefReadRequest(q: Question) {
+  let details: Explanation | undefined;
+  const text = await readReport(q, value => { details = value; });
+  return { text, details: details || simpleExplanation(q, text) };
+}
+
+async function readReport(q: Question, explain: (details: Explanation) => void): Promise<string> {
   const { topic, branch, period, comparison: against } = q;
   const branchLabel = branch || 'الفرعين';
   if (topic === 'review' || topic === 'delivery') return daily(q);
@@ -126,6 +199,7 @@ export async function answerYoussefReadRequest(q: Question): Promise<string> {
     const format = (k: Indicators) => buyers ? count(k.uniqueCustomers) + ' عميل فريد'
       : 'صافي ' + money(k.netSales) + ' · ' + count(k.invoicesCount) + ' فاتورة · متوسط ' + money(k.avgInvoice);
     const k = current.kpis;
+    explain(explainMetrics(q, k));
     const lines = [(buyers ? 'العملاء اللي اشتروا في ' : 'مبيعات ') + label, format(k)];
     if (!buyers) lines.push('العملاء الفريدون ' + count(k.uniqueCustomers));
     if (!branch) {
@@ -135,15 +209,17 @@ export async function answerYoussefReadRequest(q: Question): Promise<string> {
         lines.push('• ' + name + ' — ' + (row ? format(row) : 'غير متاح'));
         return row;
       });
+      if (against === 'branches' && a && b) explain(explainMetrics(q, a, b));
       if (against === 'branches') lines.push(a && b ? comparison(a, b, buyers, true) : 'محتاج فواتير للفرعين عشان أقارن.');
     }
     if (against && against !== 'branches') {
       try {
         const prior = await loadSalesAnalyticsSummary({ ...against, ...(branch ? { branch } : {}) }, true, { includeCustomerCards: false });
         if (prior.errorsBySection.sales || !prior.sourceHealth.some(source => source.status === 'ready')) throw new Error('Comparison unavailable');
+        explain(explainMetrics(q, k, prior.kpis));
         lines.push('مقابل ' + periodLabel(against) + ' — ' + format(prior.kpis), comparison(k, prior.kpis, buyers, false));
-        if (Date.parse(period.endDate) - Date.parse(period.startDate) !== Date.parse(against.endDate) - Date.parse(against.startDate)) {
-          lines.push('خد بالك إن عدد أيام الفترتين مختلف.');
+        if (uneven(q)) {
+          lines.push('المدة ' + count(periodDays(period)) + ' يوم مقابل ' + count(periodDays(against)) + ' يوم. لو عايز مقارنة متساوية اكتب «قارن نفس عدد الأيام».');
         }
       } catch {
         lines.push('المقارنة مع ' + periodLabel(against) + ' غير متاحة حاليًا.');

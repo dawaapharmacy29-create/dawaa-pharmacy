@@ -71,7 +71,7 @@ export function describe(q: Question) {
 }
 
 export function previous(period: Period) {
-  const length = (Date.parse(period.endDate) - Date.parse(period.startDate)) / 86400000 + 1;
+  const length = periodDays(period);
   return { startDate: shift(period.startDate, -length), endDate: shift(period.startDate, -1) };
 }
 
@@ -195,6 +195,46 @@ function identify(s: string): Topic | undefined {
   if (/مبيعات|بعنا|بيعنا|باع|فواتير|فاتوره|ايراد|المبيع|الدخل|بكام|المبيعات|بكام النهارده|دخلنا كام|sales/.test(s)) return 'sales';
 }
 
+export type Clarification = 'explain' | 'short' | 'next';
+
+// Match a whole follow-up, never swallow a new date, branch, staff name or action.
+export function clarification(s: string): Clarification | null {
+  const request = s.replace(/[.؛:…]+$/g, '').trim()
+    .replace(/^(?:(?:يا يوسف|يوسف|طب|طيب|طايب|ممكن|لو سمحت|بعد اذنك|عايزك|عاوزك|عايز|عاوز|ياريت) )+/, '')
+    .replace(/(?: (?:يا يوسف|لو سمحت|من فضلك|بقا|بقي|اكتر|اكثر|كمان|تاني|شويه|بالتفصيل|بشكل ابسط|ببساطه|بالمصري|بالارقام))+$/, '');
+  if (/^(?:لخص|لخصلي|اختصر|اختصرلي|الخلاصه|الملخص|بالمختصر|هات الخلاصه|من الاخر|قوللي المختصر)(?: ده| الكلام| النتيجه| التقرير)?$/.test(request)) return 'short';
+  if (/^(?:اعمل ايه|واعمل ايه|ايه الحل|الحل ايه|ابدا منين|تنصحني بايه|ايه اقتراحك|وبعدين|ايه الخطوه الجايه)(?: دلوقتي| بعد كده| في الموضوع ده)?$/.test(request)) return 'next';
+  if (/^(?:فهمني|تفهمني|افهم|تشرحلي|توضحلي|اشرح(?:لي| لي)?|وضح(?:لي| لي)?|فسر(?:لي| لي)?|بسط(?:لي| لي)?|حلل(?:ها|لي)?|مش فاهم|مش واضح)(?: (?:ده|دي|كده|كدا|الفرق|السبب|الارقام|النسبه|التقرير|النتيجه|المقارنه|الرد|الموضوع|معني الكلام|الكلام ده|الارقام دي|النسبه دي|النتيجه دي|ايه اللي حصل|الموضوع ده|المعني))?$/.test(request)
+    || /^(?:ليه|يعني ايه|ده معناه ايه|يعني ايه الكلام ده|ايه معني ده|معني كده ايه|ايه السبب|سبب ايه|السبب ايه|الفرق ده ليه|ليه كده|ليه كدا|ده كويس ولا وحش|النسبه دي اتحسبت ازاي|حسبتها ازاي|ازاي حسبتها|دول عملاء جدد|يعني دول عملاء جدد|فيه تحسن|زادت ولا قلت|وضحها)$/.test(request)) return 'explain';
+  return null;
+}
+
+export function periodDays(p: Period) {
+  return (Date.parse(p.endDate) - Date.parse(p.startDate)) / 86400000 + 1;
+}
+
+export function uneven(q: Question) {
+  return !!(q?.period && q.comparison && q.comparison !== 'branches' && periodDays(q.period) !== periodDays(q.comparison));
+}
+
+function aligned(q: Question, today: string): AnswerPlan {
+  if (!q?.period || !['sales', 'buyers'].includes(q.topic)) {
+    return { message: 'اسألني الأول عن المبيعات أو عدد العملاء اللي اشتروا في فترتين.' };
+  }
+  if (q.comparison === 'branches') return { message: 'الفرعين متقارنين في نفس الأيام بالفعل · ' + periodLabel(q.period) };
+  const from = q.period;
+  const to = q.comparison || previous(from);
+  const completeDays = (p: Period) => periodDays(p) - Number(p.endDate === today);
+  const days = Math.min(completeDays(from), completeDays(to));
+  if (days < 1) return { message: 'فترة فيها اليوم بس، ولسه ما اكتملش. حدّد فترتين فيهما يوم كامل على الأقل.' };
+  const trim = (p: Period) => ({ startDate: p.startDate, endDate: shift(p.startDate, days - 1) });
+  const first = trim(from);
+  const second = trim(to);
+  if (!validPeriod(first, today) || !validPeriod(second, today)) return { message: unclear };
+  if (first.startDate === second.startDate) return { message: 'بعد توحيد المدة الفترتان بقتا نفس الأيام. حدّد تاريخ بداية مختلف لكل فترة.' };
+  return { topic: q.topic, branch: q.branch, period: first, comparison: second };
+}
+
 const salesTopics: Topic[] = ['sales', 'buyers', 'doctors'];
 export function planQuestion(input: string, history: Question[], preferred?: Branch): AnswerPlan {
   const s = clean(input);
@@ -205,6 +245,7 @@ export function planQuestion(input: string, history: Question[], preferred?: Bra
   }
   if (/خدمه العملاء|متابعات العملاء/.test(s)) return { message: 'متابعات خدمة العملاء مختلفة عن عدد المشترين. اسألني عن «مراجعتي اليومية» أو «العملاء المتوقفين».' };
   const last = history[0];
+  if (/^(?:(?:طب|طيب|يا يوسف|لو سمحت) )*(?:قارن(?:ها|هم|لي)? |خليهم |وحد )?(?:بنفس |نفس |لنفس )?(?:عدد (?:الايام|ايام)|مده متساويه|الفترتين بالتساوي|فترتين متساويتين)(?: كامله| المكتمله| لو سمحت)?$/.test(s)) return aligned(last, cairoToday());
   if (/^(?:طب |طيب )?و?(?:المتوقفين|المهددين|المهمين|اللي (?:بطلوا|توقفوا))/.test(s) && last && ['customers', 'buyers'].includes(last.topic)) {
     return { topic: 'customers', branch: null, period: null, comparison: null };
   }
