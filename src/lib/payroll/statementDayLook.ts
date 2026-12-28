@@ -5,6 +5,11 @@ type StatementDay = {
   last_out: string | null;
 };
 
+/** Null means the payroll engine did not provide a count, not that no leave was paid. */
+export function paidAnnualLeaveCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
 /** Preserve complete attendance; show an approved leave instead of an isolated device punch. */
 export function statementDayLook(day: StatementDay) {
   const resolution = String(day.resolution_status || '');
