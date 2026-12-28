@@ -66,7 +66,7 @@ const dead: Spec<InvDead> = {
   supplier: (r) => realSupplier(r.supplier),
   expiryDays: (r) => r.expiry_days,
   item: (r) => ({ name: r.name, code: r.code, qty: r.qty, expiry: r.nearest_expiry }),
-  transferStock: (r) => ({ sourceBranch:r.branch,targetBranch:otherBranch(r.branch),sourceMain:r.main_qty??(r.doctor_qty==null?null:r.qty-r.doctor_qty),sourceWarehouseName:warehouseName(r.branch),sourceWarehouse:r.doctor_qty??null,sourceTotal:r.qty,targetMain:r.other_main_qty??null,targetWarehouseName:warehouseName(otherBranch(r.branch)),targetWarehouse:r.other_doctor_qty??null,targetTotal:r.other_qty }),
+  transferStock: (r) => ({ sourceBranch:r.branch,targetBranch:otherBranch(r.branch),sourceMain:r.main_qty??null,sourceWarehouseName:warehouseName(r.branch),sourceWarehouse:r.doctor_qty??null,sourceTotal:r.qty,targetMain:r.other_main_qty??null,targetWarehouseName:warehouseName(otherBranch(r.branch)),targetWarehouse:r.other_doctor_qty??null,targetTotal:r.other_qty }),
   decide: (r, since) => decideDead(r, since),
   text: (r) => `${r.code} ${r.name} ${r.company ?? ''} ${r.supplier ?? ''}`,
   cols: [
@@ -114,7 +114,7 @@ const over: Spec<InvOver> = {
   supplier: (r) => realSupplier(r.supplier),
   expiryDays: (r) => r.expiry_days,
   item: (r) => ({ name: r.name, code: r.code, qty: r.qty, expiry: r.nearest_expiry }),
-  transferStock: (r) => ({ sourceBranch:r.branch,targetBranch:otherBranch(r.branch),sourceMain:null,sourceWarehouseName:warehouseName(r.branch),sourceWarehouse:null,sourceTotal:r.qty,targetMain:null,targetWarehouseName:warehouseName(otherBranch(r.branch)),targetWarehouse:null,targetTotal:r.other_qty }),
+  transferStock: (r) => ({ sourceBranch:r.branch,targetBranch:otherBranch(r.branch),sourceMain:r.main_qty??null,sourceWarehouseName:warehouseName(r.branch),sourceWarehouse:r.doctor_qty??null,sourceTotal:r.qty,targetMain:r.other_main_qty??null,targetWarehouseName:warehouseName(otherBranch(r.branch)),targetWarehouse:null,targetTotal:r.other_qty }),
   decide: (r) => decideOver(r),
   text: (r) => `${r.code} ${r.name} ${r.company ?? ''} ${r.supplier ?? ''}`,
   cols: [
