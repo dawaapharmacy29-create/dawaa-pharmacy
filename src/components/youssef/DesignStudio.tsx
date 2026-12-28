@@ -6,7 +6,7 @@ import type { Choice } from '@/lib/youssefIntent';
 import { fetchVerifiedProductImage, getVerifiedProductImage } from '@/lib/youssefProductImages';
 
 const btn = 'rounded-xl border p-2 text-xs font-bold disabled:opacity-40';
-type Selected = { file: File; reviewed: boolean };
+type Selected = { file: File; reviewed: boolean; source: 'catalog' | 'manual' };
 function Proof({ item, file, settings }: { item: Candidate; file: File; settings: Settings }) {
   const [src, setSrc] = useState('');
   useEffect(() => {
@@ -75,7 +75,7 @@ export default function DesignStudio({
         try {
           const file = await fetchVerifiedProductImage(item.code);
           if (!active) return;
-          setPicked((current) => current[index] ? current : { ...current, [index]: { file, reviewed: false } });
+          setPicked((current) => current[index] ? current : { ...current, [index]: { file, reviewed: false, source: 'catalog' } });
           setImageStatus((current) => ({ ...current, [index]: 'ready' }));
         } catch {
           if (!active) return;
@@ -220,7 +220,7 @@ export default function DesignStudio({
             {!p.price && <p>مفيش سعر موحّد مؤكّد للفرع. متاح تصميم من غير سعر بعد مراجعة الصنف.</p>}
             {preview && s.show && <p>{[preview.price, preview.before, preview.duration].filter(Boolean).join(' · ')}</p>}
             {problem && <p role="alert">{problem}</p>}
-            {selection && getVerifiedProductImage(p.code) && (
+            {selection?.source === 'catalog' && getVerifiedProductImage(p.code) && (
               <p className="text-xs">
                 الصورة المعتمدة: {getVerifiedProductImage(p.code)?.source}{' · '}
                 {getVerifiedProductImage(p.code)?.productUrl && (
@@ -250,7 +250,7 @@ export default function DesignStudio({
                 }
                 note('');
                 setImageStatus((current) => ({ ...current, [i]: 'manual' }));
-                setPicked({ ...next, [i]: { file, reviewed: false } });
+                setPicked({ ...next, [i]: { file, reviewed: false, source: 'manual' } });
               }}
             />
             {selection && (
@@ -260,7 +260,6 @@ export default function DesignStudio({
                   const next = { ...picked };
                   delete next[i];
                   setPicked(next);
-                  setImageStatus((current) => ({ ...current, [i]: getVerifiedProductImage(p.code) ? 'failed' : 'missing' }));
                   note('');
                 }}
                 type="button"
