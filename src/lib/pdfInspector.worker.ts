@@ -26,6 +26,7 @@ async function inspect(bytes: Uint8Array) {
   const doc = await PDFParser.forBytesWithOptions(bytes, 100, true).parseDocument();
   if (doc.trailerInfo.Encrypt) throw Error('Encrypted PDF');
   const catalog = doc.lookup(doc.trailerInfo.Root, PDFCatalog);
+  if (!(catalog instanceof PDFCatalog)) throw Error("Malformed PDF");
   const pages: PDFPageLeaf[] = [];
   catalog.Pages().traverse((node) => {
     if (node instanceof PDFPageLeaf) pages.push(node);
