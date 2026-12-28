@@ -86,7 +86,7 @@ export function ProcurementStockoutReview({ account, branch, rev }: SharedProps)
       {valid && result.data ? <>
         <div className="grid gap-2 sm:grid-cols-3">
           <div className="dawaa-theme-surface rounded-xl p-3"><p className="dawaa-caption text-xs">الفواتير</p><b>{n(result.data.invoice_count)}</b></div>
-          <div className="dawaa-theme-surface rounded-xl p-3"><p className="dawaa-caption text-xs">بنود الأصناف الظاهرة</p><b>{n(result.data.line_count)}</b></div>
+          <div className="dawaa-theme-surface rounded-xl p-3"><p className="dawaa-caption text-xs">بنود الأصناف</p><b>{n(result.data.line_count)}</b></div>
           <div className="dawaa-theme-surface rounded-xl p-3"><p className="dawaa-caption text-xs">قيمة البنود المعروفة</p><b>{egp(result.data.total)}</b></div>
         </div>
         {result.data.count === 0 ? <p className="dawaa-caption text-sm">لا توجد فواتير مسجلة بكود عجز رصيد في الفترة والفرع المحددين.</p> :
@@ -116,11 +116,11 @@ function CountItem({ item }: { item: ProcurementCountItem }) {
   </div>;
 }
 
-function CountSessionCard({ session }: { session: ProcurementCountSession }) {
+function CountSessionCard({ account, session }: { account: string; session: ProcurementCountSession }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
   const detail = useQuery({
-    queryKey: ['procurement-count-items', session.id, page],
+    queryKey: ['procurement-count-items', account, session.id, page],
     queryFn: () => procurementCountItems(session.id,page),
     enabled: open,
     retry: false,
@@ -162,7 +162,7 @@ export function ProcurementCountReview({ account, branch, rev }: SharedProps) {
     </div>
     {result.error ? <p role="alert">{result.error.message}</p> : result.isPending ? <p role="status">جارٍ تحميل سجل الجرد…</p> :
       !result.data?.count ? <p className="dawaa-caption">لا توجد جلسات جرد مسجلة للفرع أو الفروع المحددة.</p> :
-      <div className="space-y-2">{result.data.rows.map(session=><CountSessionCard key={session.id} session={session}/>)}</div>}
+      <div className="space-y-2">{result.data.rows.map(session=><CountSessionCard key={session.id} account={account} session={session}/>)}</div>}
     {result.data && result.data.count>50 ? <div className="flex items-center justify-between text-xs"><b>{n(page*50+1)}–{n(Math.min((page+1)*50,result.data.count))} من {n(result.data.count)}</b><div className="flex gap-2"><button className="btn-secondary" disabled={!page} onClick={()=>setPage(page-1)}>السابق</button><button className="btn-secondary" disabled={(page+1)*50>=result.data.count} onClick={()=>setPage(page+1)}>التالي</button></div></div> : null}
   </Panel>;
 }
