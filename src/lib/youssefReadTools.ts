@@ -87,7 +87,7 @@ function salesRange(text: string): DateRange {
   if (dates.length === 1) {
     if (/من|بدايه|بداية/.test(normalizeArabic(text))) {
       const endDate = cairoToday();
-      return { startDate: dates[0], endDate: dates[0] <= endDate ? endDate : dates[0], label: `من ${dates[0]} إلى ${endDate}` };
+      if (dates[0] <= endDate) return { startDate: dates[0], endDate, label: `من ${dates[0]} إلى ${endDate}` };
     }
     return { startDate: dates[0], endDate: dates[0], label: dates[0] };
   }
@@ -162,6 +162,9 @@ export async function answerYoussefReadRequest(intent: YoussefReadIntent, text: 
     }
     if (current.errorsBySection.sales) return 'تعذرت قراءة المبيعات من المصدر المعتمد؛ ما حولتش العطل إلى أرقام صفرية.';
     if (intent.kind === 'doctors' && current.errorsBySection.staffIdentity) return 'أرقام المبيعات موجودة، لكن ربطها بهوية الدكاترة تعذّر. افتح تقرير الدكاترة للمراجعة.';
+    if (!current.sourceHealth.some((source) => source.status === 'ready')) {
+      return `مصدر المبيعات جاهز لكنه لا يحتوي فواتير في الفترة ${range.label} لـ${branchLabel}.`;
+    }
     if (intent.kind === 'doctors') {
       const rows = current.doctorRows.filter((row) => !branch || row.branch === branch).sort((a, b) => b.netSales - a.netSales).slice(0, 5);
       if (!rows.length) return `مش لاقي بيانات دكاترة موثوقة لـ${branchLabel} خلال ${range.label}.`;
@@ -180,6 +183,10 @@ export async function answerYoussefReadRequest(intent: YoussefReadIntent, text: 
     ];
     if (/قارن|مقارنه/.test(normalizeArabic(text))) {
       const prior = await loadSalesAnalyticsSummary(previousRange(range), false, { includeCustomerCards: false });
+      if (prior.errorsBySection.sales || !prior.sourceHealth.some((source) => source.status === 'ready')) {
+        lines.push('• المقارنة بالفترة السابقة غير متاحة من مصدر موثوق.');
+        return lines.join('\\n');
+      }
       const delta = currentSales - prior.kpis.netSales;
       const percent = prior.kpis.netSales > 0 ? (delta / prior.kpis.netSales) * 100 : null;
       lines.push(`• الفترة السابقة: ${money(prior.kpis.netSales)}`);
@@ -195,11 +202,11 @@ export async function answerYoussefReadRequest(intent: YoussefReadIntent, text: 
     const summary = await getAttendanceDashboardDailySummary(date, branch);
     return [
       `ملخص الحضور في ${branchLabel} ليوم ${date}:`,
-      `• عدد الموظفين في النطاق: ${count(summary.staff)}`,
-      `• في الموعد أو على رأس العمل: ${count(summary.on_time)}`,
-      `• متأخرون: ${count(summary.late)}`,
-      `• غياب أو بصمة ناقصة: ${count(summary.missing)}`,
-      `• حالات تحتاج مراجعة: ${count(summary.issues)}`,
+      `• عدد الموظفين في النطاق: ${summary.staff == null ? 'غير متاح' : count(summary.staff)}`,
+      `• في الموعد أو على رأس العمل: ${summary.on_time == null ? 'غير متاح' : count(summary.on_time)}`,
+      `• متأخرون: ${summary.late == null ? 'غير متاح' : count(summary.late)}`,
+      `• غياب أو بصمة ناقصة: ${summary.missing == null ? 'غير متاح' : count(summary.missing)}`,
+      `• حالات تحتاج مراجعة: ${summary.issues == null ? 'غير متاح' : count(summary.issues)}`,
       'ده ملخص يومي؛ تسجيل أو تصحيح بصمة يتم من شاشة الحضور الرسمية.',
     ].join('\\n');
   }
