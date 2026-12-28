@@ -113,20 +113,20 @@ export async function drawDesign(product: Candidate, file: File, s: Settings) {
         ? Array.from(key).reduce((n, ch) => n + ch.charCodeAt(0), 0) % 2 === 0
         : s.theme === 'navy';
     const ink = dark ? 'white' : navy;
-    function box(x: number, y: number, w: number, h: number, r: number, color: string) {
+    const box = (x: number, y: number, w: number, h: number, r: number, color: string) => {
       g.fillStyle = color;
       g.beginPath();
       g.roundRect(x, y, w, h, r);
       g.fill();
-    }
-    function label(t: string, y: number, size: number, color: string, width = 930, x = 540) {
+    };
+    const label = (t: string, y: number, size: number, color: string, width = 930, x = 540) => {
       g.font = 'bold ' + size + 'px Tahoma, Arial, sans-serif';
       g.fillStyle = color;
       g.direction = 'rtl';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.fillText(t, x, y, width);
-    }
+    };
     const bg = g.createLinearGradient(0, 0, 920, H);
     bg.addColorStop(0, dark ? navy : '#f6fffc');
     bg.addColorStop(1, dark ? '#064755' : '#b4f4ea');
