@@ -168,7 +168,7 @@ export default function PayrollTransparencyPanel(props: { staffId: string; month
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
             <Stat label="أيام حضور" value={num(attendance.worked_days).toLocaleString('ar-EG')} />
             <Stat label="إجازات/أذونات معتمدة" value={approvedTimeOff.toLocaleString('ar-EG')} />
-            <Stat label="أيام الإجازة السنوية المدفوعة" value={paidAnnualDays === null ? 'غير متاح' : paidAnnualDays.toLocaleString('ar-EG')} hint="العدد من محرك حساب الأساسي" />
+            <Stat label="أيام الإجازة السنوية في المحرك" value={paidAnnualDays === null ? 'غير متاح' : paidAnnualDays.toLocaleString('ar-EG')} hint="العدد لا يؤكد ساعات كل يوم" />
             <Stat label="تأخير" value={num(attendance.late_minutes).toLocaleString('ar-EG') + ' دقيقة'} />
             <Stat label="خروج مبكر" value={num(attendance.early_leave_minutes).toLocaleString('ar-EG') + ' دقيقة'} />
             <Stat label="نسيان بصمة" value={num(missing.incidents).toLocaleString('ar-EG')} hint={'خصم فعلي: ' + money(missing.deduction_amount)} />
