@@ -28,6 +28,7 @@ const queryClient = new QueryClient({
 });
 
 const Login = lazy(() => import('@/pages/Login'));
+const YoussefWorkspace = lazy(() => import('@/pages/YoussefWorkspace'));
 const BranchComparison = lazy(() => import('@/pages/BranchComparison'));
 const EvaluationRules2027 = lazy(() => import('@/pages/EvaluationRules2027'));
 const EvaluationLab = lazy(() => import('@/pages/EvaluationLab'));
@@ -321,6 +322,16 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={routeSuspense(<Login />, 'تسجيل الدخول')} />
+      <Route
+        path="/youssef"
+        element={
+          <ProtectedRoute>
+            <GeneralManagerRoute>
+              {routeSuspense(<YoussefWorkspace />, 'يوسف')}
+            </GeneralManagerRoute>
+          </ProtectedRoute>
+        }
+      />
       <Route
         path="/"
         element={
