@@ -1,3 +1,4 @@
+import { cycleRateSettlement as settledRate } from './cycleRateSettlement';
 import { getEmployeePayrollStatementV1, type EmployeePayrollStatementV1 } from './payrollStatementService';
 import { getEvaluationApproval } from '@/lib/evaluationLab/cycleApproval';
 import { supabase } from '@/lib/supabase';
@@ -122,31 +123,9 @@ function fingerprintRecalc(data: EmployeePayrollStatementV1) {
   };
 }
 
-// A posted salary adjustment can settle a cycle-specific rate without replacing the
-// recurring HR profile. Only regroup it if the live or frozen ledger and base agree
-// to the cent. A reversal, duplicate, changed hours or changed profile stays itemised.
 function cycleRateSettlement(data: EmployeePayrollStatementV1) {
   if (data.delivery_mode || fingerprintRecalc(data)) return null;
-  const rows = ledgerRows(data);
-  const reversed = new Set(rows.map(r => r.reversal_of).filter(Boolean));
-  const prefix = 'cycle-rate-v1:' + data.cycle.month_cycle + ':';
-  const matches = rows.filter(r => r.entry_kind === 'adjustment' && r.category === 'salary'
-    && r.id && !r.reversal_of && !reversed.has(r.id) && r.month_cycle === data.cycle.month_cycle
-    && String(r.reference_note || '').startsWith(prefix));
-  if (matches.length !== 1) return null;
-  const entry = matches[0];
-  const month = String(entry.reference_note).slice(prefix.length);
-  if (!/^[1-9]\d{0,5}$/.test(month)) return null;
-  const rate = Number(month);
-  const paid = num(data.payroll_engine.base_payable_hours);
-  const previous = num(data.payroll_engine.monthly_reference_rate);
-  const amount = num(entry.signed_amount);
-  const cents = (n: number) => Math.round(n * 100);
-  const baseCents = (r: number) => cents(paid * (Math.round(r / 26 * 10000) / 10000));
-  if (!(paid > 0 && previous > 0 && amount > 0 && rate > previous)
-      || baseCents(previous) !== cents(num(data.financial.earnings.base_salary))
-      || baseCents(rate) - baseCents(previous) !== cents(amount)) return null;
-  return { entry, rate, amount, total: baseCents(rate) / 100 };
+  return settledRate(data.financial, data.payroll_engine);
 }
 
 /** The hours the base salary was paid on, and the rate — the delivery pay for delivery staff, the engine otherwise. */
@@ -298,9 +277,9 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   const hero =
     '<div style="display:flex;gap:10px;margin-bottom:9px">' +
       '<div style="flex:0 0 205px;border-radius:16px;background:' + C.tealSoft + ';padding:13px 16px">' +
-        '<div style="font-size:10px;color:' + C.tealDark + ';font-weight:700">صافي المرتب</div>' +
+        '<div style="font-size:10px;color:' + C.tealDark + ';font-weight:700">' + (settled ? 'صافي الصرف بالجنيه الصحيح' : 'صافي المرتب') + '</div>' +
         '<div style="font-size:30px;font-weight:900;color:' + (net < 0 ? C.red : C.tealDark) + ';line-height:1.25' + (roomy ? ';margin-bottom:10px' : '') + '">' + esc(money(net)) + '</div>' +
-        '<div style="font-size:8.5px;color:' + C.muted + '">' + (f.frozen ? 'نهائي ومعتمد' : net < 0 ? 'الفرق بيترحل على الشهر الجاي' : 'محسوب لآخر الدورة') + (fraction ? (roomy ? ' · بعد استبعاد الكسور' : ' · مقرّب لأقرب جنيه') : '') + '</div>' +
+        '<div style="font-size:8.5px;color:' + C.muted + '">' + (settled ? 'الصافي قبل استبعاد الكسور ' + esc(money(exactNet)) : (f.frozen ? 'نهائي ومعتمد' : net < 0 ? 'الفرق بيترحل على الشهر الجاي' : 'محسوب لآخر الدورة') + (fraction ? (roomy ? ' · بعد استبعاد الكسور' : ' · مقرّب لأقرب جنيه') : '')) + '</div>' +
       '</div>' +
       '<div style="flex:1;min-width:0;border:1px solid ' + C.line + ';border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;justify-content:center">' +
         '<div style="font-size:9px;color:' + C.muted + ';margin-bottom:6px">المرتب اتحسب كده</div>' +
