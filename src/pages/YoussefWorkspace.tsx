@@ -188,7 +188,7 @@ export default function YoussefWorkspace() {
     {
       id: 1,
       role: 'youssef',
-      text: greeting() + ' يا دكتور. اكتب طلبك أو اختار قسم من تحت. هحددلك المكان المناسب في تطبيق الإدارة.',
+      text: greeting() + ' يا دكتور. اسألني عن المبيعات والعملاء والدكاترة والمشتريات والمخزون والحضور والاستوريز، أو اختار قسم من تحت.',
     },
   ]);
   const recognitionRef = useRef<RecognitionLike | null>(null);
@@ -310,7 +310,7 @@ export default function YoussefWorkspace() {
         response = {
           id: nextId.current++,
           role: 'youssef',
-          text: 'لسه ما ربطتش كل الأوامر الحرة. جرّب «مبيعات»، «بصمة»، «إجازة»، «مكافأة»، «مهام»، «مشتريات» أو «دليفري».',
+          text: 'السؤال ده لسه مش من الأدوات الموصولة. أقدر أراجع المبيعات والعملاء والدكاترة والمشتريات والمخزون والحضور والاستوريز، وأفتحلك صفحات الإجازات والمكافآت والمهام والدليفري.',
         };
       } else {
         const allowed = visibleLinks.some((item) => item.href.split('?')[0] === route.href.split('?')[0]);
