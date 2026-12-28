@@ -38,13 +38,13 @@ const CUSTOMER_CODING_ITEM: NavItem = { path: '/customer-coding', icon: UserPlus
 export const GROUPS: NavGroup[] = [
   { title: 'الرئيسية والإدارة', icon: Crown, items: [
     { path: '/', icon: LayoutDashboard, label: 'لوحة القيادة', permission: 'view_dashboard', excludeRoles: ['customer_service_manager', 'procurement_manager', 'inventory_assistant', 'customer_service', 'delivery', 'cleaning_supervisor'] },
-    { path: '/youssef', icon: Sparkles, label: 'يوسف', allowedRoles: ['general_manager'] },
     { path: DR_WAEL_FINGERPRINTS_PATH, icon: Fingerprint, label: 'بصمات د وائل' },
     { path: DR_WAEL_SHOKRY_REPORTS_PATH, icon: Landmark, label: 'تقارير شكري' },
     { path: '/consolidated-reports', icon: Landmark, label: 'التقارير المجمعة', allowedRoles: ['general_manager', 'admin', 'executive_manager'] },
     { path: '/daily-command', icon: Target, label: 'مراجعتي اليومية', allowedRoles: ['general_manager', 'admin', 'executive_manager'] },
     { path: '/daily-command', icon: Target, label: 'الأمر اليومي', allowedRoles: ['branches_manager'] },
     { path: '/operations-center', icon: BellRing, label: 'مركز المهام والتنبيهات', permission: 'view_operations' },
+    { path: '/youssef', icon: Sparkles, label: 'يوسف', allowedRoles: ['general_manager'] },
   ]},
 
   { title: 'الموارد البشرية', icon: UserCheck, items: [
