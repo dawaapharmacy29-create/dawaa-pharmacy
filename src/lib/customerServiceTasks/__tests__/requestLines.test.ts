@@ -5,6 +5,7 @@ import {
   extractInvoiceNo,
   parseItems,
 } from '@/lib/customerServiceTasks/groups';
+import { isRequestChatNote } from '@/lib/customerServiceTasks/requestTextQuality';
 import {
   bestMatch,
   buildIndex,
@@ -62,6 +63,15 @@ describe('request lines that are not items', () => {
       true
     );
     expect(TEAM_ANNOUNCEMENT.test('محمد كمال 01274852066 ريجين 1 علبة')).toBe(false);
+  });
+});
+
+describe('WhatsApp follow-up notes in procurement requests', () => {
+  it('recognizes full follow-up sentences as notes rather than product names', () => {
+    expect(isRequestChatNote('طلبنا نتابع معاها إن بلغته ب')).toBe(true);
+    expect(isRequestChatNote('لما بيجي يبلغوه الإدارة بلغتنا إنه ب مخصوص عشان خاطر حضرتك طبعا')).toBe(true);
+    expect(isRequestChatNote('هو احتمال يكررها تاني')).toBe(true);
+    expect(isRequestChatNote('سوميناليتا')).toBe(false);
   });
 });
 

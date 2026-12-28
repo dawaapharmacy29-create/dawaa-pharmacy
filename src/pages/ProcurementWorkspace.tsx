@@ -153,11 +153,16 @@ async function listRows(tab: Tab, day: string, branch: string): Promise<{ header
   }
   if (tab==='requests') {
     const list = await purchaseRequests(day,branch);
-    return { headers: ['الصنف المطلوب','الفرع','الكمية','التاريخ','الكود','المورد','الرصيد الصالح حسب المكان'],
-      note: 'عبارات الاستفسار والمتابعة لا تُحسب كأصناف. الكمية — معناها غير محددة في الرسالة، مش صفر. طلبات أو عبارات محتاجة مراجعة المصدر: '+n(list.unparsed.length),
+    return { headers: ['الصنف أو نوع الرسالة','الفرع','الكمية','التاريخ','الكود','المورد','الرصيد الصالح حسب المكان'],
+      note: [
+        'مصدر القائمة: رسائل طلبات العملاء في مجموعات الفروع.',
+        'الكمية (—): لم تُذكر في الرسالة؛ الشرطة لا تعني أن الكمية صفر.',
+        'المتابعة أو الاستفسار يظهر للتوضيح فقط، ولا يُحسب صنفًا أو قيمة شراء.',
+        'مراجعة المصدر: '+n(list.unparsed.length)+' رسالة لم يتحدد منها صنف مؤكد. راجع الرسالة الأصلية قبل ربطها بصنف.',
+      ].join('\n'),
       rows: [...list.rows.map(r => [r.product_name || r.source_item?.name,r.branch,r.qty ?? r.source_item?.qty,r.request_day,r.code,r.supplier,
         r.stock?.map(s => s.store+' · '+n(s.dated_usable)).join('، ') || 'لا يوجد رصيد موثّق']),
-        ...list.unparsed.map(r => [r.reason === 'chat_note' ? 'نص متابعة/استفسار من الجروب' : 'لا يوجد صنف مستخرج من الرسالة',r.branch,null,r.request_day,null,null,null])] };
+        ...list.unparsed.map(r => [r.reason === 'chat_note' ? 'متابعة/استفسار — ليست صنفًا' : 'لم يتحدد صنف من الرسالة',r.branch,null,r.request_day,null,null,null])] };
   }
   const list = await idleStock(branch);
   return { headers: ['الصنف','الفرع','الرصيد','القيمة','الكود','آخر بيع','آخر شراء','الفرع الآخر','أقرب صلاحية','المورد'],
@@ -174,7 +179,7 @@ function InventoryList({branch,tab,q,day,account,rev}: Scope) {
   if (error) return <p role="alert">{error.message}</p>;
   if (!rows || !data) return <p>جارٍ تجهيز القائمة…</p>;
   return <div className="space-y-3 text-sm">
-    <p>{data.note}</p><Table headers={data.headers} rows={rows.slice(page*50,page*50+50)} total={rows.length} page={page} change={v=>setPosition({ q, page:v })}/>
+    <p dir="rtl" className="whitespace-pre-line text-right leading-7">{data.note}</p><Table headers={data.headers} rows={rows.slice(page*50,page*50+50)} total={rows.length} page={page} change={v=>setPosition({ q, page:v })}/>
   </div>;
 }
 
