@@ -154,10 +154,10 @@ async function listRows(tab: Tab, day: string, branch: string): Promise<{ header
   if (tab==='requests') {
     const list = await purchaseRequests(day,branch);
     return { headers: ['الصنف المطلوب','الفرع','الكمية','التاريخ','الكود','المورد','الرصيد الصالح حسب المكان'],
-      note: 'تابع البنود المربوطة من «متابعة التوفير». عدد الطلبات التي تحتاج استخراج الأصناف '+n(list.unparsed.length),
+      note: 'عبارات الاستفسار والمتابعة لا تُحسب كأصناف. الكمية — معناها غير محددة في الرسالة، مش صفر. طلبات أو عبارات محتاجة مراجعة المصدر: '+n(list.unparsed.length),
       rows: [...list.rows.map(r => [r.product_name || r.source_item?.name,r.branch,r.qty ?? r.source_item?.qty,r.request_day,r.code,r.supplier,
-        r.stock?.map(s=>s.store+' · '+n(s.dated_usable)).join('، ') || 'لا يوجد رصيد موثّق']),
-        ...list.unparsed.map(r=>['يحتاج مراجعة المصدر',r.branch,null,r.request_day,null,null,null])] };
+        r.stock?.map(s => s.store+' · '+n(s.dated_usable)).join('، ') || 'لا يوجد رصيد موثّق']),
+        ...list.unparsed.map(r => [r.reason === 'chat_note' ? 'نص متابعة/استفسار من الجروب' : 'لا يوجد صنف مستخرج من الرسالة',r.branch,null,r.request_day,null,null,null])] };
   }
   const list = await idleStock(branch);
   return { headers: ['الصنف','الفرع','الرصيد','القيمة','الكود','آخر بيع','آخر شراء','الفرع الآخر','أقرب صلاحية','المورد'],
