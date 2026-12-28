@@ -24,6 +24,7 @@ import { createPayrollManualEntry, listPayrollManualEntries } from '@/lib/payrol
 import { formatCycleDate, getCurrentCycle } from '@/lib/pharmacy-cycle';
 import { useAuth } from '@/hooks/useAuth';
 import { useStaffDirectory } from '@/hooks/useStaffDirectory';
+import { answerYoussefReadRequest, resolveYoussefReadIntent } from '@/lib/youssefReadTools';
 
 type RecognitionResultLike = {
   readonly length: number;
@@ -282,6 +283,28 @@ export default function YoussefWorkspace() {
         linkLabel: 'فتح دليل الموظفين',
       };
     } else {
+      const readIntent = resolveYoussefReadIntent(text);
+      if (readIntent) {
+        const answerId = nextId.current++;
+        const allowed = checkPermission(readIntent.permission);
+        setLines((current) => [...current, ownerLine, {
+          id: answerId,
+          role: 'youssef',
+          text: allowed ? 'براجع بيانات التطبيق المسموح بيها…' : 'حسابك الحالي مش ظاهر له إذن القسم ده.',
+        }]);
+        setDraft('');
+        setVoiceMessage('');
+        if (allowed) {
+          void answerYoussefReadRequest(readIntent, text).then((answer) => {
+            setLines((current) => current.map((line) => line.id === answerId ? { ...line, text: answer } : line));
+          }).catch(() => {
+            setLines((current) => current.map((line) => line.id === answerId
+              ? { ...line, text: 'تعذّر قراءة المصدر دلوقتي. ما اعتبرتش البيانات صفر؛ جرّب تاني أو افتح الصفحة الرسمية.' }
+              : line));
+          });
+        }
+        return;
+      }
       const route = chooseRoute(text);
       if (!route) {
         response = {
