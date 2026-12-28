@@ -82,49 +82,21 @@ export async function inspect(file: File): Promise<Inspection> {
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (/\.pdf$/i.test(file.name)) {
-    const [pdf, worker] = await Promise.all([
-      import('pdfjs-dist'),
-      import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
-    ]);
-    pdf.GlobalWorkerOptions.workerSrc = worker.default;
-    const task = pdf.getDocument({
-      data: bytes,
-      useWorkerFetch: false,
-      disableFontFace: true,
-      stopAtErrors: true,
-      maxImageSize: 4000000,
-      enableXfa: false,
+    const worker = new Worker(new URL('./pdfInspector.worker.ts', import.meta.url), {
+      type: 'module',
     });
-    const timer = setTimeout(() => {
-      void task.destroy();
-    }, 20000);
+    let timer: number;
     try {
-      const doc = await task.promise,
-        parts: string[] = [];
-      for (let i = 1; i <= Math.min(doc.numPages, 6); i++) {
-        const page = await doc.getPage(i);
-        const t = await page.getTextContent();
-        parts.push(
-          t.items
-            .map((it) => ('str' in it ? it.str : ''))
-            .join(' ')
-            .trim()
-            .slice(0, 600)
-        );
-        page.cleanup();
-      }
-      return {
-        text:
-          'PDF · ' +
-          doc.numPages +
-          ' صفحة · مقتطفات من أول ٦ صفحات بحد أقصى.\n' +
-          (parts.join('').trim()
-            ? parts.filter(Boolean).join('\n')
-            : 'الملف محتاج قراءة ضوئية. مش هقدر أستنتج أرقام من الصور.'),
-      };
+      return await new Promise<Inspection>((resolve, reject) => {
+        const fail = () => reject(Error('PDF unavailable'));
+        timer = window.setTimeout(fail, 12000);
+        worker.onerror = fail;
+        worker.onmessage = (e) => (e.data?.text ? resolve({ text: e.data.text }) : fail());
+        worker.postMessage(bytes, [bytes.buffer]);
+      });
     } finally {
       clearTimeout(timer);
-      await task.destroy();
+      worker.terminate();
     }
   }
   if (!/\.(csv|xlsx)$/i.test(file.name)) throw Error('extension');
