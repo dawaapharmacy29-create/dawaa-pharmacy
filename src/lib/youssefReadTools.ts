@@ -158,7 +158,7 @@ export async function answerYoussefReadRequest(intent: YoussefReadIntent, text: 
         `• توقفوا عن الشراء: ${cards.stopped == null ? 'البيانات غير متاحة' : count(cards.stopped)}`,
         `• معرضون للتوقف: ${cards.threatened == null ? 'البيانات غير متاحة' : count(cards.threatened)}`,
         `• سجلات بلا رقم صالح: ${cards.invalidPhone == null ? 'البيانات غير متاحة' : count(cards.invalidPhone)}`,
-      ].join('\\n');
+      ].join('\n');
     }
     if (current.errorsBySection.sales) return 'تعذرت قراءة المبيعات من المصدر المعتمد؛ ما حولتش العطل إلى أرقام صفرية.';
     if (intent.kind === 'doctors' && current.errorsBySection.staffIdentity) return 'أرقام المبيعات موجودة، لكن ربطها بهوية الدكاترة تعذّر. افتح تقرير الدكاترة للمراجعة.';
@@ -185,7 +185,7 @@ export async function answerYoussefReadRequest(intent: YoussefReadIntent, text: 
       const prior = await loadSalesAnalyticsSummary(previousRange(range), false, { includeCustomerCards: false });
       if (prior.errorsBySection.sales || !prior.sourceHealth.some((source) => source.status === 'ready')) {
         lines.push('• المقارنة بالفترة السابقة غير متاحة من مصدر موثوق.');
-        return lines.join('\\n');
+        return lines.join('\n');
       }
       const delta = currentSales - prior.kpis.netSales;
       const percent = prior.kpis.netSales > 0 ? (delta / prior.kpis.netSales) * 100 : null;
@@ -208,7 +208,7 @@ export async function answerYoussefReadRequest(intent: YoussefReadIntent, text: 
       `• غياب أو بصمة ناقصة: ${summary.missing == null ? 'غير متاح' : count(summary.missing)}`,
       `• حالات تحتاج مراجعة: ${summary.issues == null ? 'غير متاح' : count(summary.issues)}`,
       'ده ملخص يومي؛ تسجيل أو تصحيح بصمة يتم من شاشة الحضور الرسمية.',
-    ].join('\\n');
+    ].join('\n');
   }
 
   if (intent.kind === 'purchases') {
