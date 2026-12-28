@@ -254,9 +254,13 @@ function SmallInvoiceReport({ from, to, account }: { from: string; to: string; a
         </div>
       </div>
       <p className="dawaa-caption text-xs">حد القيمة محفوظ على هذا الجهاز لهذا الحساب. الفواتير المستبعدة والموردون المستبعدون غير داخلين في النسب.</p>
-      {!data.rows.length ? <p className="dawaa-caption text-xs">لا توجد فواتير أقل من ٣ أصناف في الفترة.</p> :
+      {!data.rows.length ? <p className="dawaa-caption text-xs">
+        {valueLimit === null ? 'لا توجد فواتير أقل من ٣ أصناف في الفترة.' : 'لا توجد فواتير أقل من ٣ أصناف داخل حد القيمة المحدد.'}
+      </p> :
         <div className="space-y-2">
-          <h5 className="text-sm font-bold">الفواتير (قيمة الفاتورة ظاهرة بالكامل)</h5>
+          <h5 className="text-sm font-bold">
+            {valueLimit === null ? 'كل الفواتير الأقل من ٣ أصناف' : 'الفواتير الأقل من ٣ أصناف وبقيمة حتى ' + egp(valueLimit)}
+          </h5>
           {data.rows.map((invoice) => (
             <div key={invoice.store + '|' + invoice.serial} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs dawaa-theme-border">
               <div className="min-w-0">
