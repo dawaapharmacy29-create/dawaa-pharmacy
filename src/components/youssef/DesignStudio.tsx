@@ -183,6 +183,7 @@ export default function DesignStudio({
         const selection = picked[i];
         const problem = offerProblem(p, s);
         const ready = valid && !problem;
+        const preview = ready ? offer(p, s) : null;
         return (
           <div className="space-y-2 rounded-xl border p-3" key={i}>
             <b dir="auto">
@@ -191,6 +192,8 @@ export default function DesignStudio({
             <p>
               {p.branch} · {p.qty} علبة · {p.day} · الصلاحية {p.expiry || 'تحتاج تأكيد يدوي'}
             </p>
+            {!p.price && <p>مفيش سعر موحّد مؤكّد للفرع. متاح تصميم من غير سعر بعد مراجعة الصنف.</p>}
+            {preview && s.show && <p>{[preview.price, preview.before, preview.duration].filter(Boolean).join(' · ')}</p>}
             {problem && <p role="alert">{problem}</p>}
             <input
               aria-label={'صورة ' + p.code + ' ' + p.branch}
@@ -230,7 +233,7 @@ export default function DesignStudio({
             {ready && selection && (
               <>
                 <Proof settings={s} file={selection.file} item={p} />
-                <p className="whitespace-pre-line">{offer(p, s).caption}</p>
+                <p className="whitespace-pre-line">{preview?.caption}</p>
                 <label className="block">
                   <input
                     type="checkbox"

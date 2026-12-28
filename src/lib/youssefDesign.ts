@@ -1,6 +1,6 @@
 import type { CashOffer } from './youssefAmounts';
 import { branches, cairoToday } from './youssefConversation';
-import type { Candidate } from './youssefLookup';
+import { branchStock, type Candidate } from './youssefLookup';
 import type { InvItemSearch } from './inventory/stock';
 
 export type Format = 'story' | 'post' | 'square';
@@ -24,16 +24,17 @@ export function validateBatch(
   return rows.every((p) => {
     const hits = current.rows.filter((r) => r.code === p.code);
     if (hits.length !== 1 || p.day !== current.day || !branches.includes(p.branch)) return false;
-    const hit = hits[0],
-      qty = p.branch === branches[0] ? hit.shokry : hit.shami;
+    const hit = hits[0];
+    const { qty, price, expiry, verified } = branchStock(hit, p.branch);
     return (
-      hit.name.trim() === p.name.trim() &&
+      verified &&
+      hit.name?.trim() === p.name.trim() &&
       Number.isFinite(qty) &&
       qty >= minimum &&
       qty === p.qty &&
-      (hit.nearest_expiry || null) === p.expiry &&
+      expiry === p.expiry &&
       (!p.expiry || p.expiry > current.day) &&
-      (!show || (Number.isFinite(p.price) && p.price > 0 && p.price === hit.price))
+      (!show || (Number.isFinite(p.price) && p.price > 0 && p.price === price))
     );
   });
 }
