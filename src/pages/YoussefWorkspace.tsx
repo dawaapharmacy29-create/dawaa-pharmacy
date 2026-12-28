@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
+import { createPayrollManualEntry, listPayrollManualEntries } from '@/lib/payroll/payrollManualLedgerService';
+import { formatCycleDate, getCurrentCycle } from '@/lib/pharmacy-cycle';
 import { useAuth } from '@/hooks/useAuth';
 import { useStaffDirectory } from '@/hooks/useStaffDirectory';
 
@@ -61,6 +63,16 @@ type ChatLine = {
   linkLabel?: string;
 };
 
+type PayrollDeductionDraft = {
+  staffId: string;
+  staffName: string;
+  branch: string;
+  amount: number;
+  monthCycle: string;
+  reason: string;
+  referenceNote: string;
+};
+
 type QuickLink = {
   label: string;
   detail: string;
@@ -90,6 +102,33 @@ function normalizeArabic(value: string) {
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function parsePayrollAmount(text: string) {
+  const ascii = text
+    .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+    .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+    .replace(/٬/g, '')
+    .replace(/٫/g, '.')
+    .replace(/,/g, '');
+  const afterDeduction = ascii.split(/خصم/i).slice(1).join('خصم');
+  const match = afterDeduction.match(/(?:مبلغ|قيمه|قيمة)?\s*([0-9]{1,7}(?:\.[0-9]{1,2})?)/i);
+  if (!match) return null;
+  const amount = Number(match[1]);
+  return Number.isFinite(amount) && amount > 0 && amount <= 100000 ? amount : null;
+}
+
+function parsePayrollReason(text: string) {
+  const match = text.match(/(?:بسبب|عشان|علشان)\s+(.+)$/i);
+  return match?.[1]?.trim() || '';
+}
+
+function payrollWriteErrorMessage(error: unknown) {
+  const message = error instanceof Error ? error.message : '';
+  if (/finalized_payroll_cycle_is_immutable/.test(message)) return 'دورة الراتب مقفولة أو معتمدة، فالنظام رفض تعديلها.';
+  if (/not_authorized|permission|42501/i.test(message)) return 'حسابك غير مصرح له بتسجيل خصم لهذا الموظف أو الدورة.';
+  if (/invalid_payroll_manual_entry|reason_required/i.test(message)) return 'راجع المبلغ والسبب ودورة الراتب.';
+  return 'ماقدرتش أتأكد من تسجيل الخصم. راجع سجل التسويات قبل ما تعيد المحاولة.';
 }
 
 function chooseRoute(text: string) {
@@ -141,6 +180,9 @@ export default function YoussefWorkspace() {
   const [draft, setDraft] = useState('');
   const [listening, setListening] = useState(false);
   const [voiceMessage, setVoiceMessage] = useState('');
+  const [payrollDraft, setPayrollDraft] = useState<PayrollDeductionDraft | null>(null);
+  const [payrollSaving, setPayrollSaving] = useState(false);
+  const [payrollNotice, setPayrollNotice] = useState('');
   const [lines, setLines] = useState<ChatLine[]>([
     {
       id: 1,
@@ -150,6 +192,9 @@ export default function YoussefWorkspace() {
   ]);
   const recognitionRef = useRef<RecognitionLike | null>(null);
   const voiceBaseDraft = useRef('');
+  const payrollSubmitLock = useRef(false);
+  const currentCycle = useMemo(() => getCurrentCycle(), []);
+  const currentPayrollMonth = formatCycleDate(currentCycle.end).slice(0, 7);
   const nextId = useRef(2);
 
   useEffect(() => () => recognitionRef.current?.stop(), []);
@@ -170,6 +215,52 @@ export default function YoussefWorkspace() {
     });
 
     let response: ChatLine;
+    if (/خصم/.test(normalized)) {
+      const amount = parsePayrollAmount(text);
+      const reason = parsePayrollReason(text);
+      if (!checkPermission('manage_payroll')) {
+        response = { id: nextId.current++, role: 'youssef', text: 'حسابك الحالي مش ظاهر له إذن إدارة الرواتب.' };
+      } else if (staffLoading || staffError) {
+        response = {
+          id: nextId.current++,
+          role: 'youssef',
+          text: staffError ? 'مش قادر أتحقق من دليل الموظفين دلوقتي. افتحه وجرب تاني.' : 'دليل الموظفين لسه بيحمّل. جرّب تاني بعد لحظة.',
+          href: '/team',
+          linkLabel: 'فتح دليل الموظفين',
+        };
+      } else if (matched.length === 1 && amount) {
+        const person = matched[0];
+        const requestId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now());
+        const nextPayrollDraft: PayrollDeductionDraft = {
+          staffId: person.id,
+          staffName: person.name,
+          branch: person.branch || '',
+          amount,
+          monthCycle: currentPayrollMonth,
+          reason,
+          referenceNote: 'youssef:' + requestId,
+        };
+        setPayrollDraft(nextPayrollDraft);
+        setPayrollNotice('');
+        response = {
+          id: nextId.current++,
+          role: 'youssef',
+          text: 'جهزت معاينة خصم من الراتب. راجع الموظف والمبلغ والدورة والسبب، وبعدها اضغط تأكيد التسجيل. ما اتسجلش أي خصم لسه.',
+        };
+      } else {
+        response = {
+          id: nextId.current++,
+          role: 'youssef',
+          text: 'اكتب الأمر باسم موظف واضح ومبلغ، مثال: خصم ١٥٠ جنيه من أحمد محمد بسبب تأخير. هتظهر معاينة قبل التسجيل.',
+          href: '/staff-payroll',
+          linkLabel: 'فتح إدارة الرواتب',
+        };
+      }
+      setLines((current) => [...current, ownerLine, response]);
+      setDraft('');
+      setVoiceMessage('');
+      return;
+    }
     if (matched.length === 1 && /تابع|ملف|تفاصيل|موظف/.test(normalized)) {
       response = {
         id: nextId.current++,
@@ -219,6 +310,68 @@ export default function YoussefWorkspace() {
     setLines((current) => [...current, ownerLine, response]);
     setDraft('');
     setVoiceMessage('');
+  }
+
+  async function submitPayrollDeduction() {
+    const current = payrollDraft;
+    if (!current || payrollSubmitLock.current) return;
+    if (!checkPermission('manage_payroll')) {
+      setPayrollNotice('حسابك الحالي مش ظاهر له إذن إدارة الرواتب.');
+      return;
+    }
+    if (!Number.isFinite(current.amount) || current.amount <= 0 || current.amount > 100000) {
+      setPayrollNotice('اكتب مبلغًا صحيحًا بين ٠٫٠١ و١٠٠٬٠٠٠ جنيه.');
+      return;
+    }
+    if (current.reason.trim().length < 3) {
+      setPayrollNotice('اكتب سببًا واضحًا من ٣ أحرف على الأقل قبل التسجيل.');
+      return;
+    }
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(current.monthCycle) || current.monthCycle > currentPayrollMonth) {
+      setPayrollNotice('اختار دورة راتب صحيحة ومفتوحة بحد أقصى الدورة الحالية.');
+      return;
+    }
+    payrollSubmitLock.current = true;
+    setPayrollSaving(true);
+    setPayrollNotice('');
+    try {
+      await createPayrollManualEntry({
+        staffId: current.staffId,
+        monthCycle: current.monthCycle,
+        kind: 'deduction',
+        category: 'individual',
+        amount: current.amount,
+        reason: current.reason.trim(),
+        referenceNote: current.referenceNote,
+      });
+      setLines((existing) => [...existing, {
+        id: nextId.current++,
+        role: 'youssef',
+        text: 'تم تسجيل خصم ' + current.amount.toLocaleString('ar-EG') + ' ج.م للموظف ' + current.staffName + ' في دورة ' + current.monthCycle + '. سجل الرواتب هو المرجع النهائي.',
+      }]);
+      setPayrollDraft(null);
+    } catch (error) {
+      let saved = false;
+      try {
+        const entries = await listPayrollManualEntries(current.staffId, current.monthCycle);
+        saved = entries.some((entry) => entry.reference_note === current.referenceNote && entry.entry_kind === 'deduction');
+      } catch {
+        saved = false;
+      }
+      if (saved) {
+        setLines((existing) => [...existing, {
+          id: nextId.current++,
+          role: 'youssef',
+          text: 'اتأكد تسجيل خصم ' + current.amount.toLocaleString('ar-EG') + ' ج.م للموظف ' + current.staffName + ' في دورة ' + current.monthCycle + '. سجل الرواتب هو المرجع النهائي.',
+        }]);
+        setPayrollDraft(null);
+      } else {
+        setPayrollNotice(payrollWriteErrorMessage(error));
+      }
+    } finally {
+      payrollSubmitLock.current = false;
+      setPayrollSaving(false);
+    }
   }
 
   function startVoice() {
@@ -390,6 +543,35 @@ export default function YoussefWorkspace() {
           </Panel>
         </div>
       </div>
+
+      {payrollDraft ? (
+        <Panel className="space-y-4 border border-[var(--dawaa-status-warning-border)] p-5 sm:p-6">
+          <SectionTitle
+            title="معاينة خصم من الراتب"
+            subtitle="مافيش تسجيل قبل ضغط زر التأكيد. النظام هيرفض أي دورة مقفولة أو حساب بدون صلاحية."
+            icon={<WalletCards size={20} />}
+          />
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="dawaa-card dawaa-card--soft p-4"><p className="dawaa-caption text-xs">الموظف</p><p className="dawaa-title mt-2">{payrollDraft.staffName}</p><p className="dawaa-caption mt-1 text-xs">{payrollDraft.branch || 'الفرع حسب ملف الموظف'}</p></div>
+            <div className="dawaa-card dawaa-card--soft p-4"><p className="dawaa-caption text-xs">المبلغ</p><p className="dawaa-title mt-2">{payrollDraft.amount.toLocaleString('ar-EG')} ج.م</p></div>
+            <label className="dawaa-caption block text-xs font-bold">دورة الراتب
+              <input type="month" min="2000-01" max={currentPayrollMonth} value={payrollDraft.monthCycle} onChange={(event) => setPayrollDraft((current) => current ? { ...current, monthCycle: event.target.value } : current)} className="dawaa-input mt-2 w-full rounded-xl px-3 py-2 text-sm" />
+              <span className="mt-1 block">الدورة الحالية: {currentCycle.label}</span>
+            </label>
+            <label className="dawaa-caption block text-xs font-bold">سبب الخصم
+              <textarea value={payrollDraft.reason} onChange={(event) => setPayrollDraft((current) => current ? { ...current, reason: event.target.value } : current)} rows={2} className="dawaa-input mt-2 w-full rounded-xl px-3 py-2 text-sm" placeholder="اكتب السبب" />
+            </label>
+          </div>
+          <div className="dawaa-alert dawaa-alert--warning text-sm leading-6">الخصم هيتسجل كحركة فردية في Ledger الرواتب للدورة المحددة. لو الدورة مقفولة، قاعدة الرواتب هترفض التسجيل.</div>
+          {payrollNotice ? <p role="alert" className="dawaa-alert dawaa-alert--danger text-sm leading-6">{payrollNotice}</p> : null}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => void submitPayrollDeduction()} disabled={payrollSaving || payrollDraft.reason.trim().length < 3} className="dawaa-button dawaa-button--primary min-h-11 rounded-xl px-5">
+              {payrollSaving ? 'جاري التسجيل…' : 'تأكيد الخصم وتسجيله'}
+            </button>
+            <button type="button" onClick={() => { setPayrollDraft(null); setPayrollNotice(''); }} disabled={payrollSaving} className="dawaa-button dawaa-button--secondary min-h-11 rounded-xl px-5">إلغاء</button>
+          </div>
+        </Panel>
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {visibleLinks.slice(0, 4).map((item) => (
