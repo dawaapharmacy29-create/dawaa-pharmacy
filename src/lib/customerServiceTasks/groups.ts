@@ -1,4 +1,5 @@
 import { supabase } from '@/supabaseClient';
+import { isRequestChatNote } from './requestTextQuality';
 import { parseGroupChat } from '@/lib/followupRequests/groupChatRequests';
 import {
   FOLLOWUP_KINDS,
@@ -81,11 +82,12 @@ const NOT_ITEM = /^(?:(?:د|دكتور[هة]?|dr)\s*\/?\s*[؀-ۿ]+(?:\s+[؀-ۿ]+
  */
 export const NOTE_LINE =
   /@\S+|شارع|امتداد|عمار[هة]|(?:^|\s)الدور\s|(?:^|\s)شق[هة]\s|عنوان|تمريض|توصيل|نتواصل|هنتواصل|نكلم|كلم[يو]?ها|كلموه|اتصل|بكر[هة]|الساع[هة]|اجاز[هة]|إجاز[هة]|(?:^|\s)قال(?:ت|وا)?\s|مش متوفر|مش موجود|متوفرش|مش لاقي|نبعت|يا دكاتر|يا جماع[هة]|نرشح|اعتقد|[اإ]ن شاء الله|لو سمحت|منتظر|مستني/;
+const isNoteLine = (value: string) => NOTE_LINE.test(value) || isRequestChatNote(value);
 /** The doctor's name written before the item ("د تسنيم بيبرونه ..."). */
 const DOCTOR_PREFIX = /^(?:د|دكتور[هة]?|dr)\s*[./]?\s*[؀-ۿ]{2,}\s+(?=\S)/i;
 /** A note in brackets next to the item («Systane UD 30 vial ( مش موجود صيدليات )»): dropped, the item stays. */
 const dropBracketNotes = (v: string) =>
-  v.replace(/\(([^)]*)\)/g, (all, inner: string) => (NOTE_LINE.test(inner) ? ' ' : all));
+  v.replace(/\(([^)]*)\)/g, (all, inner: string) => (isNoteLine(inner) ? ' ' : all));
 /** An item name without the doctor who wrote it or a note in brackets. */
 export const cleanItemName = (v: string) =>
   dropBracketNotes(v).replace(/\s+/g, ' ').trim().replace(DOCTOR_PREFIX, '').trim();
@@ -111,7 +113,7 @@ export function parseItems(details: string | null | undefined): RequestItem[] {
       .replace(/\[[^\]]*\]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-    if (!seg || NOT_ITEM.test(seg) || NOTE_LINE.test(seg) || NON_PRODUCT_LINE.test(seg)) continue;
+    if (!seg || NOT_ITEM.test(seg) || isNoteLine(seg) || NON_PRODUCT_LINE.test(seg)) continue;
     seg = seg.replace(DOCTOR_PREFIX, '');
     const found: { qty: number | null } = { qty: null };
     const take = (re: RegExp, pick: (m: RegExpMatchArray) => number) => {
@@ -480,9 +482,9 @@ export async function loadGroupRequests(filter: {
     // الطلبات اللي اتسجلت قبل الأصناف بتتقري من التفاصيل لحد ما حد يعدّلها.
     items:
       Array.isArray(r.items) &&
-      r.items.some((i) => i?.code || !NOTE_LINE.test(String(i?.name ?? '')))
+      r.items.some((i) => i?.code || !isNoteLine(String(i?.name ?? '')))
         ? r.items
-            .filter((i) => i?.code || !NOTE_LINE.test(String(i?.name ?? '')))
+            .filter((i) => i?.code || !isNoteLine(String(i?.name ?? '')))
             .map((i) => ({
               name: i?.code ? String(i.name ?? '') : cleanItemName(String(i?.name ?? '')),
               qty: i?.qty == null || i.qty === ('' as unknown) ? null : num(i.qty),
