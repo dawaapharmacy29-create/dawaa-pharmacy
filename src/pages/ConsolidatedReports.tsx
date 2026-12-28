@@ -6,8 +6,8 @@ import {
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Panel, SectionTitle, EmptyState } from '@/components/dashboard/DashboardPrimitives';
 import TreasuryOverview from '@/components/dashboard/TreasuryOverview';
-import { filtersForView, money, monthLabel, signedClass, summarizeMovements, type LedgerSelection } from '@/lib/treasurySummary';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { filtersForView, money, monthLabel, movementRowId, signedClass, summarizeMovements, type LedgerSelection } from '@/lib/treasurySummary';
+import TreasuryMovementDialog from '@/components/dashboard/TreasuryMovementDialog';
 import {
   accountantExportText,
   accountantFilter,
@@ -434,7 +434,7 @@ function ReportWorkspace({ scope }: { scope: AccountantReportScope }) {
                 <span>الحركة</span><span>الرصيد بعدها</span>
               </div>
               {rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).map(t => (
-                <button key={t.id} className="treasury-entry treasury-item !mt-0"
+                <button key={t.id} id={movementRowId(t.id)} className="treasury-entry treasury-item !mt-0"
                   onClick={() => setDetail(t)} title={'تفاصيل حركة ' + t.id}>
                   <bdi>{t.date}</bdi>
                   <span className="treasury-entry-name">
@@ -574,83 +574,18 @@ function ReportWorkspace({ scope }: { scope: AccountantReportScope }) {
           </div>
         </Panel>
       )}
-      <Dialog
-        open={!!detail}
-        onOpenChange={(open) => {
-          if (!open) setDetail(null);
-        }}
-      >
-        <DialogContent dir="rtl" className="max-w-2xl max-h-[85vh] overflow-y-auto">
-          <DialogTitle>تفاصيل حركة الخزنة</DialogTitle>
-          <DialogDescription>
-            {detail ? name(detail.vault_code) + ' · ' + detail.date : ''}
-          </DialogDescription>
-          {detail && (
-            <div className="space-y-4">
-              <p
-                className={`text-3xl font-black ${detail.direction === 'in' ? 'treasury-positive' : 'treasury-negative'}`}
-              >
-                {detail.direction === 'in' ? '+' : '−'}
-                {money(detail.amount)}
-              </p>
-              <dl className="treasury-detail">
-                {[
-                  ['البيان', detail.description],
-                  ['البند', detail.category_name],
-                  ['التصنيف', detail.classification],
-                  ['المسجل', detail.created_by_name],
-                  ['الرصيد بعد الحركة', money(detail.running_balance)],
-                  ['البيان الأصلي', detail.source_details?.original_description],
-                  [
-                    'مصدر التصنيف',
-                    detail.source_details?.source_classification_override
-                      ? 'معدّل لهذه الحركة'
-                      : detail.source_details?.alias_applied
-                        ? 'الدليل الموحد'
-                        : 'البند الأصلي',
-                  ],
-                  ['ورقة المصدر', detail.source_details?.source_sheet],
-                  ['صف المصدر', detail.source_details?.source_row],
-                  [
-                    'تاريخ المصدر الأصلي',
-                    detail.source_details?.source_date_adjusted
-                      ? detail.source_details?.source_original_date
-                      : null,
-                  ],
-                  [
-                    'آخر تعديل للبيان',
-                    detail.source_details?.description_edited_at
-                      ? timeLabel(detail.source_details.description_edited_at)
-                      : null,
-                  ],
-                  ['عدّل البيان', detail.source_details?.description_edited_by],
-                  ['قيد متعادل', detail.is_offset_pair ? 'نعم' : null],
-                  ['معرّف الحركة', detail.id],
-                ].filter(([, value]) => value != null && value !== '').map(([label, value]) => (
-                  <div key={label}>
-                    <dt>{label}</dt>
-                    <dd>{value ?? '—'}</dd>
-                  </div>
-                ))}
-              </dl>
-              <a
-                className="treasury-button"
-                href={
-                  'https://dawaabill.lovable.app/accountant/' +
-                  encodeURIComponent(detail.vault_code) +
-                  '?movement=' +
-                  encodeURIComponent(detail.id)
-                }
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <ExternalLink size={16} />
-                فتح الحركة في دواء بيلز
-              </a>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      {detail && (
+        <TreasuryMovementDialog
+          entry={detail}
+          vaultName={name(detail.vault_code)}
+          ledger={tab === 'ledger' ? rows : undefined}
+          onMove={(entry, index) => {
+            setPage(Math.floor(index / PAGE_SIZE) + 1);
+            setDetail(entry);
+          }}
+          onDismiss={() => setDetail(null)}
+        />
+      )}
       {!independent && (
         <footer
           className="dawaa-caption text-xs border-t pt-4"
