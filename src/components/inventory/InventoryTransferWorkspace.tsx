@@ -106,18 +106,36 @@ export default function InventoryTransferWorkspace({day,branch,q}:{day:string;br
       const recommended=view==='recommended';
       const safeQty=rows.reduce((sum,r)=>sum+(Number(r.safe_excess)||0),0);
       const transferQty=recommended?rows.reduce((sum,r)=>sum+(Number(r.suggested_qty)||0),0):0;
+      const directionKeys=[...new Set(rows.map(r=>r.source_branch+'|'+r.target_branch))];
+      const singleDirection=directionKeys.length===1;
+      const sourceBranchLabel=singleDirection&&rows[0]?short(rows[0].source_branch):'الفرع من الاتجاه';
+      const targetBranchLabel=singleDirection&&rows[0]?short(rows[0].target_branch):'الفرع إلى الاتجاه';
+      const sourcePharmacyLabel='صيدلية '+sourceBranchLabel;
+      const targetPharmacyLabel='صيدلية '+targetBranchLabel;
+      const sourceWarehouseLabel=singleDirection&&rows[0]?warehouse(rows[0].source_branch):'مخزن الفرع من الاتجاه';
+      const targetWarehouseLabel=singleDirection&&rows[0]?warehouse(rows[0].target_branch):'مخزن الفرع إلى الاتجاه';
+      const sourceMoves=new Map<string,number>();
+      if(recommended)for(const r of rows){
+        const warehouseQty=Number(r.source_doctor_transfer)||0;
+        const pharmacyQty=Number(r.source_main_transfer)||0;
+        if(warehouseQty>0)sourceMoves.set(warehouse(r.source_branch),(sourceMoves.get(warehouse(r.source_branch))||0)+warehouseQty);
+        if(pharmacyQty>0)sourceMoves.set(pharmacy(r.source_branch),(sourceMoves.get(pharmacy(r.source_branch))||0)+pharmacyQty);
+      }
+      const sourceMix=[...sourceMoves].map(([place,qty])=>place+': '+num(qty)+' وحدة').join('؛ ')||'لا توجد كمية مقترحة';
+      const destinationNames=[...new Set(rows.map(r=>pharmacy(r.target_branch)))].join(' و ')||'—';
+      const guideDirection=source?route({source_branch:source,target_branch:source==='فرع شكري'?'فرع الشامي':'فرع شكري'}):'الاتجاهان؛ اتجاه كل صنف موضح في عمود الاتجاه';
       type GuideRow={label:string;value:string|number;note:string};
       const guideRows:GuideRow[]=[
-        {label:'القائمة المصدرة',value:LABEL[view],note:recommended?'الكمية المقترحة تحتاج مراجعة فعلية قبل النقل.':view==='review'?'كل سطر هنا يحتاج مراجعة، والكمية المقترحة للتنفيذ تظل فارغة.':'الفائض لا يعني أن الفرع الآخر يحتاج الصنف؛ لا تستخدم هذه الورقة كأمر نقل.'},
+        {label:'القائمة المصدرة',value:LABEL[view],note:recommended?'الكمية المقترحة تحتاج مراجعة فعلية قبل النقل.':view==='review'?'كل سطر هنا يحتاج مراجعة؛ لا توجد كمية جاهزة للتنفيذ.':'الفائض لا يعني أن الفرع الآخر يحتاج الصنف؛ هذه ليست قائمة تنفيذ.'},
         {label:'تاريخ ملف الرصيد',value:day,note:'الأرصدة محسوبة من أحدث ملف B-Connect بالتشغيلات والصلاحيات.'},
-        {label:'نطاق التصدير',value:source?route({source_branch:source,target_branch:source==='فرع شكري'?'فرع الشامي':'فرع شكري'}):'الاتجاهان',note:q.trim()?'بحث: '+q.trim():'كل الأصناف المطابقة للقائمة المختارة.'},
-        {label:'عدد الأصناف',value:full.total,note:'كل سطر في ورقة الأرصدة يمثل صنفًا واتجاهًا واحدًا.'},
+        {label:'اتجاه التحويل',value:guideDirection,note:q.trim()?'بحث: '+q.trim():'اتجاه كل صنف ظاهر بالاسم في ورقة الأرصدة والتحويل.'},
+        {label:'عدد الأصناف',value:full.total,note:'كل سطر في ورقة الأرصدة يمثل صنفًا واحدًا في اتجاهه الموضح.'},
         {label:'كمية النقل المقترحة',value:recommended?transferQty:'—',note:recommended?'الإجمالي من التشغيلات المؤكدة التي صلاحيتها ٩٠ يومًا فأكثر.':'لا توجد كمية تنفيذ في قائمة المراجعة أو الفائض.'},
-        {label:'الفائض الصالح بعد الاحتياطي',value:safeQty,note:'رصيد صالح للصرف بعد خصم احتياطي المرسل ١٤ يومًا.'},
-        {label:'التحويل من أين؟',value:'مخزن الفرع المرسل أولًا',note:'يُستكمل من صيدلية المرسل فقط إذا لم تكفِ تشغيلات المخزن.'},
-        {label:'الاستلام أين؟',value:'صيدلية الفرع المستلم',note:'رصيد مخزن الفرع المستلم يظل كما هو؛ يظهر قبل التحويل وبعده للتوضيح.'},
-        {label:'طريقة الحساب',value:'احتياج أسبوع واحد مقابل احتياطي ١٤ يومًا',note:'احتياج الفروع مبني على بيع ٣٠ و٩٠ يومًا. الصلاحيات الأقل من ٩٠ يومًا والمنتهية لا تدخل ضمن كمية النقل المقترحة.'},
-        {label:'طريقة الاستخدام',value:'ابدأ بورقة «الأرصدة والتحويل»',note:'ورقة «الحساب والسبب» تشرح الأرقام. ورقة «تشغيلات التنفيذ» موجودة فقط للتحويلات المقترحة، وتحدد المكان والتشغيلة والكمية.'}
+        {label:'الفائض الصالح بعد الاحتياطي',value:safeQty,note:'الرصيد الصالح بعد احتساب احتياطي ١٤ يومًا للفرع الموضح في الاتجاه.'},
+        {label:'مصدر الكمية المقترحة',value:recommended?sourceMix:'—',note:'مصدر كل كمية مكتوب باسم المكان في ورقة تشغيلات التنفيذ؛ السحب يبدأ من المخزن ثم صيدلية الفرع عند الحاجة.'},
+        {label:'مكان وصول التحويل',value:destinationNames,note:'تصل الكمية إلى صيدلية الفرع الموضح في الاتجاه؛ رصيد مخزنه يظل كما هو.'},
+        {label:'طريقة الحساب',value:'احتياج أسبوع واحد مقابل احتياطي ١٤ يومًا',note:'احتياج الفروع مبني على بيع ٣٠ و٩٠ يومًا. التشغيلات المنتهية أو الأقل من ٩٠ يوم صلاحية لا تدخل ضمن كمية النقل المقترحة.'},
+        {label:'طريقة الاستخدام',value:'ابدأ بورقة «الأرصدة والتحويل»',note:'راجع رصيد كل مكان قبل النقل وبعده، ثم سبب القرار ومكان السحب وصلاحية التشغيلة قبل التنفيذ.'}
       ];
       type BalanceRow={route:string;code:string;name:string;unit:string;sourceBranch:string;sourcePharmacy:number;sourceWarehouse:string;sourceWarehouseQty:number;sourceTotal:number;targetBranch:string;targetPharmacy:number;targetWarehouse:string;targetWarehouseQty:number;targetTotal:number;transferQty:number|null;fromWarehouse:number|null;fromPharmacy:number|null;sourcePharmacyAfter:number;sourceWarehouseAfter:number;sourceTotalAfter:number;targetPharmacyAfter:number;targetWarehouseAfter:number;targetTotalAfter:number};
       const balanceRows:BalanceRow[]=rows.map(r=>({
@@ -145,21 +163,21 @@ export default function InventoryTransferWorkspace({day,branch,q}:{day:string;br
         {name:'الأرصدة والتحويل',rows:balanceRows,cols:[
           {header:'الاتجاه',width:24,value:r=>(r as BalanceRow).route},
           {header:'كود الصنف',width:15,value:r=>(r as BalanceRow).code},{header:'اسم الصنف',width:40,value:r=>(r as BalanceRow).name},{header:'الوحدة',width:15,value:r=>(r as BalanceRow).unit},
-          {header:'صيدلية المرسل · حالي',width:18,value:r=>(r as BalanceRow).sourcePharmacy,sum:true},{header:'مخزن المرسل · الاسم',width:22,value:r=>(r as BalanceRow).sourceWarehouse},{header:'مخزن المرسل · حالي',width:18,value:r=>(r as BalanceRow).sourceWarehouseQty,sum:true},{header:'إجمالي المرسل · حالي',width:19,value:r=>(r as BalanceRow).sourceTotal,sum:true},
-          {header:'صيدلية المستلم · حالي',width:18,value:r=>(r as BalanceRow).targetPharmacy,sum:true},{header:'مخزن المستلم · الاسم',width:22,value:r=>(r as BalanceRow).targetWarehouse},{header:'مخزن المستلم · حالي',width:18,value:r=>(r as BalanceRow).targetWarehouseQty,sum:true},{header:'إجمالي المستلم · حالي',width:19,value:r=>(r as BalanceRow).targetTotal,sum:true},
-          {header:'كمية النقل المقترحة',width:18,value:r=>(r as BalanceRow).transferQty,sum:true},{header:'من مخزن المرسل',width:17,value:r=>(r as BalanceRow).fromWarehouse,sum:true},{header:'من صيدلية المرسل',width:17,value:r=>(r as BalanceRow).fromPharmacy,sum:true},
-          {header:'صيدلية المرسل · بعد',width:18,value:r=>(r as BalanceRow).sourcePharmacyAfter,sum:true},{header:'مخزن المرسل · بعد',width:18,value:r=>(r as BalanceRow).sourceWarehouseAfter,sum:true},{header:'إجمالي المرسل · بعد',width:19,value:r=>(r as BalanceRow).sourceTotalAfter,sum:true},
-          {header:'صيدلية المستلم · بعد',width:18,value:r=>(r as BalanceRow).targetPharmacyAfter,sum:true},{header:'مخزن المستلم · بعد',width:18,value:r=>(r as BalanceRow).targetWarehouseAfter,sum:true},{header:'إجمالي المستلم · بعد',width:19,value:r=>(r as BalanceRow).targetTotalAfter,sum:true}
+          {header:'رصيد '+sourcePharmacyLabel+' قبل',width:20,value:r=>(r as BalanceRow).sourcePharmacy,sum:true},{header:'اسم مخزن '+sourceBranchLabel,width:22,value:r=>(r as BalanceRow).sourceWarehouse},{header:'رصيد '+sourceWarehouseLabel+' قبل',width:21,value:r=>(r as BalanceRow).sourceWarehouseQty,sum:true},{header:'إجمالي '+sourceBranchLabel+' قبل',width:19,value:r=>(r as BalanceRow).sourceTotal,sum:true},
+          {header:'رصيد '+targetPharmacyLabel+' قبل',width:20,value:r=>(r as BalanceRow).targetPharmacy,sum:true},{header:'اسم مخزن '+targetBranchLabel,width:22,value:r=>(r as BalanceRow).targetWarehouse},{header:'رصيد '+targetWarehouseLabel+' قبل',width:21,value:r=>(r as BalanceRow).targetWarehouseQty,sum:true},{header:'إجمالي '+targetBranchLabel+' قبل',width:19,value:r=>(r as BalanceRow).targetTotal,sum:true},
+          {header:'كمية النقل المقترحة',width:18,value:r=>(r as BalanceRow).transferQty,sum:true},{header:'كمية من '+sourceWarehouseLabel,width:20,value:r=>(r as BalanceRow).fromWarehouse,sum:true},{header:'كمية من '+sourcePharmacyLabel,width:20,value:r=>(r as BalanceRow).fromPharmacy,sum:true},
+          {header:'رصيد '+sourcePharmacyLabel+' بعد',width:20,value:r=>(r as BalanceRow).sourcePharmacyAfter,sum:true},{header:'رصيد '+sourceWarehouseLabel+' بعد',width:21,value:r=>(r as BalanceRow).sourceWarehouseAfter,sum:true},{header:'إجمالي '+sourceBranchLabel+' بعد',width:19,value:r=>(r as BalanceRow).sourceTotalAfter,sum:true},
+          {header:'رصيد '+targetPharmacyLabel+' بعد',width:20,value:r=>(r as BalanceRow).targetPharmacyAfter,sum:true},{header:'رصيد '+targetWarehouseLabel+' بعد',width:21,value:r=>(r as BalanceRow).targetWarehouseAfter,sum:true},{header:'إجمالي '+targetBranchLabel+' بعد',width:19,value:r=>(r as BalanceRow).targetTotalAfter,sum:true}
         ] as Col<never>[]},
         {name:'الحساب والسبب',rows:calcRows,cols:[
           {header:'الاتجاه',width:24,value:r=>(r as CalcRow).route},{header:'الكود',width:15,value:r=>(r as CalcRow).code},{header:'الصنف',width:40,value:r=>(r as CalcRow).name},{header:'الوحدة',width:15,value:r=>(r as CalcRow).unit},
-          {header:'بيع المرسل · ٧ أيام',width:17,value:r=>(r as CalcRow).sourceSale7,sum:true},{header:'بيع المرسل · ٣٠ يوم',width:18,value:r=>(r as CalcRow).sourceSale30,sum:true},{header:'بيع المرسل · ٩٠ يوم',width:18,value:r=>(r as CalcRow).sourceSale90,sum:true},
-          {header:'رصيد صالح أو بلا تاريخ',width:20,value:r=>(r as CalcRow).sourceUsable,sum:true},{header:'رصيد بصلاحية ٩٠ يوم فأكثر',width:22,value:r=>(r as CalcRow).sourceSafe,sum:true},{header:'احتياطي المرسل · ١٤ يوم',width:21,value:r=>(r as CalcRow).reserve14,sum:true},{header:'فائض نظري',width:15,value:r=>(r as CalcRow).excess,sum:true},{header:'فائض صالح بعد الاحتياطي',width:22,value:r=>(r as CalcRow).safeExcess,sum:true},
-          {header:'بيع المستلم · ٧ أيام',width:17,value:r=>(r as CalcRow).targetSale7,sum:true},{header:'بيع المستلم · ٣٠ يوم',width:18,value:r=>(r as CalcRow).targetSale30,sum:true},{header:'بيع المستلم · ٩٠ يوم',width:18,value:r=>(r as CalcRow).targetSale90,sum:true},{header:'احتياج المستلم · أسبوع',width:20,value:r=>(r as CalcRow).weekNeed,sum:true},{header:'العجز عن الاحتياج',width:17,value:r=>(r as CalcRow).shortage,sum:true},
-          {header:'طلبات المرسل',width:15,value:r=>(r as CalcRow).sourceRequests,sum:true},{header:'طلبات المستلم',width:15,value:r=>(r as CalcRow).targetRequests,sum:true},
-          {header:'قريب الانتهاء · المرسل',width:18,value:r=>(r as CalcRow).sourceNear,sum:true},{header:'بلا تاريخ · المرسل',width:16,value:r=>(r as CalcRow).sourceUndated,sum:true},{header:'منتهي · المرسل',width:16,value:r=>(r as CalcRow).sourceExpired,sum:true},
-          {header:'قريب الانتهاء · المستلم',width:18,value:r=>(r as CalcRow).targetNear,sum:true},{header:'بلا تاريخ · المستلم',width:16,value:r=>(r as CalcRow).targetUndated,sum:true},{header:'منتهي · المستلم',width:16,value:r=>(r as CalcRow).targetExpired,sum:true},
-          {header:'أقرب صلاحية للمرسل',width:18,value:r=>(r as CalcRow).expiry},{header:'سبب القرار أو المراجعة',width:52,value:r=>(r as CalcRow).reason}
+          {header:'بيع '+sourceBranchLabel+' · ٧ أيام',width:18,value:r=>(r as CalcRow).sourceSale7,sum:true},{header:'بيع '+sourceBranchLabel+' · ٣٠ يوم',width:19,value:r=>(r as CalcRow).sourceSale30,sum:true},{header:'بيع '+sourceBranchLabel+' · ٩٠ يوم',width:19,value:r=>(r as CalcRow).sourceSale90,sum:true},
+          {header:'رصيد '+sourceBranchLabel+' صالح أو بلا تاريخ',width:24,value:r=>(r as CalcRow).sourceUsable,sum:true},{header:'رصيد '+sourceBranchLabel+' بصلاحية ٩٠ يوم فأكثر',width:26,value:r=>(r as CalcRow).sourceSafe,sum:true},{header:'احتياطي '+sourceBranchLabel+' · ١٤ يوم',width:23,value:r=>(r as CalcRow).reserve14,sum:true},{header:'فائض '+sourceBranchLabel+' نظري',width:20,value:r=>(r as CalcRow).excess,sum:true},{header:'فائض '+sourceBranchLabel+' بعد الاحتياطي',width:25,value:r=>(r as CalcRow).safeExcess,sum:true},
+          {header:'بيع '+targetBranchLabel+' · ٧ أيام',width:18,value:r=>(r as CalcRow).targetSale7,sum:true},{header:'بيع '+targetBranchLabel+' · ٣٠ يوم',width:19,value:r=>(r as CalcRow).targetSale30,sum:true},{header:'بيع '+targetBranchLabel+' · ٩٠ يوم',width:19,value:r=>(r as CalcRow).targetSale90,sum:true},{header:'احتياج '+targetBranchLabel+' · أسبوع',width:23,value:r=>(r as CalcRow).weekNeed,sum:true},{header:'عجز '+targetBranchLabel+' عن الاحتياج',width:23,value:r=>(r as CalcRow).shortage,sum:true},
+          {header:'طلبات '+sourceBranchLabel,width:18,value:r=>(r as CalcRow).sourceRequests,sum:true},{header:'طلبات '+targetBranchLabel,width:18,value:r=>(r as CalcRow).targetRequests,sum:true},
+          {header:'قريب الانتهاء · '+sourceBranchLabel,width:22,value:r=>(r as CalcRow).sourceNear,sum:true},{header:'بلا تاريخ · '+sourceBranchLabel,width:20,value:r=>(r as CalcRow).sourceUndated,sum:true},{header:'منتهي · '+sourceBranchLabel,width:20,value:r=>(r as CalcRow).sourceExpired,sum:true},
+          {header:'قريب الانتهاء · '+targetBranchLabel,width:22,value:r=>(r as CalcRow).targetNear,sum:true},{header:'بلا تاريخ · '+targetBranchLabel,width:20,value:r=>(r as CalcRow).targetUndated,sum:true},{header:'منتهي · '+targetBranchLabel,width:20,value:r=>(r as CalcRow).targetExpired,sum:true},
+          {header:'أقرب صلاحية في '+sourceBranchLabel,width:22,value:r=>(r as CalcRow).expiry},{header:'سبب القرار أو المراجعة',width:52,value:r=>(r as CalcRow).reason}
         ] as Col<never>[]}
       ];
       type ExportLot={route:string;code:string;name:string;unit:string|null;sourceWarehouse:string;store:string;expiry:string;available:number;qty:number;sourcePharmacy:number;sourceWarehouseQty:number;sourceTotal:number;sourcePharmacyAfter:number;sourceWarehouseAfter:number;sourceTotalAfter:number;targetPharmacy:number;targetWarehouse:string;targetWarehouseQty:number;targetTotal:number;targetPharmacyAfter:number;targetWarehouseAfter:number;targetTotalAfter:number};
@@ -173,11 +191,11 @@ export default function InventoryTransferWorkspace({day,branch,q}:{day:string;br
       }))):[];
       if(recommended&&lots.length)sheets.push({name:'تشغيلات التنفيذ',rows:lots,cols:[
         {header:'الاتجاه',width:24,value:r=>(r as ExportLot).route},{header:'الكود',width:15,value:r=>(r as ExportLot).code},{header:'الصنف',width:40,value:r=>(r as ExportLot).name},{header:'الوحدة',width:14,value:r=>(r as ExportLot).unit},
-        {header:'مكان السحب',width:22,value:r=>(r as ExportLot).sourceWarehouse},{header:'اسم الموقع في B-Connect',width:26,value:r=>(r as ExportLot).store},{header:'صلاحية التشغيلة',width:18,value:r=>(r as ExportLot).expiry},{header:'رصيد التشغيلة',width:16,value:r=>(r as ExportLot).available},{header:'الكمية المقترحة من التشغيلة',width:22,value:r=>(r as ExportLot).qty},{header:'الكمية بعد المراجعة',width:18,value:()=>null},
-        {header:'صيدلية المرسل · حالي',width:18,value:r=>(r as ExportLot).sourcePharmacy},{header:'مخزن المرسل · حالي',width:18,value:r=>(r as ExportLot).sourceWarehouseQty},{header:'إجمالي المرسل · حالي',width:18,value:r=>(r as ExportLot).sourceTotal},
-        {header:'صيدلية المرسل · بعد',width:18,value:r=>(r as ExportLot).sourcePharmacyAfter},{header:'مخزن المرسل · بعد',width:18,value:r=>(r as ExportLot).sourceWarehouseAfter},{header:'إجمالي المرسل · بعد',width:18,value:r=>(r as ExportLot).sourceTotalAfter},
-        {header:'صيدلية المستلم · حالي',width:18,value:r=>(r as ExportLot).targetPharmacy},{header:'مخزن المستلم · الاسم',width:22,value:r=>(r as ExportLot).targetWarehouse},{header:'مخزن المستلم · حالي',width:18,value:r=>(r as ExportLot).targetWarehouseQty},{header:'إجمالي المستلم · حالي',width:18,value:r=>(r as ExportLot).targetTotal},
-        {header:'صيدلية المستلم · بعد',width:18,value:r=>(r as ExportLot).targetPharmacyAfter},{header:'مخزن المستلم · بعد (كما هو)',width:22,value:r=>(r as ExportLot).targetWarehouseAfter},{header:'إجمالي المستلم · بعد',width:18,value:r=>(r as ExportLot).targetTotalAfter}
+        {header:'مكان السحب من '+sourceBranchLabel,width:24,value:r=>(r as ExportLot).sourceWarehouse},{header:'اسم الموقع في B-Connect',width:26,value:r=>(r as ExportLot).store},{header:'صلاحية التشغيلة',width:18,value:r=>(r as ExportLot).expiry},{header:'رصيد التشغيلة قبل النقل',width:20,value:r=>(r as ExportLot).available},{header:'كمية النقل المقترحة من التشغيلة',width:26,value:r=>(r as ExportLot).qty},{header:'الكمية بعد المراجعة',width:18,value:()=>null},
+        {header:'رصيد '+sourcePharmacyLabel+' قبل',width:22,value:r=>(r as ExportLot).sourcePharmacy},{header:'رصيد '+sourceWarehouseLabel+' قبل',width:23,value:r=>(r as ExportLot).sourceWarehouseQty},{header:'إجمالي '+sourceBranchLabel+' قبل',width:20,value:r=>(r as ExportLot).sourceTotal},
+        {header:'رصيد '+sourcePharmacyLabel+' بعد',width:22,value:r=>(r as ExportLot).sourcePharmacyAfter},{header:'رصيد '+sourceWarehouseLabel+' بعد',width:23,value:r=>(r as ExportLot).sourceWarehouseAfter},{header:'إجمالي '+sourceBranchLabel+' بعد',width:20,value:r=>(r as ExportLot).sourceTotalAfter},
+        {header:'رصيد '+targetPharmacyLabel+' قبل',width:22,value:r=>(r as ExportLot).targetPharmacy},{header:'اسم مخزن '+targetBranchLabel,width:22,value:r=>(r as ExportLot).targetWarehouse},{header:'رصيد '+targetWarehouseLabel+' قبل',width:23,value:r=>(r as ExportLot).targetWarehouseQty},{header:'إجمالي '+targetBranchLabel+' قبل',width:20,value:r=>(r as ExportLot).targetTotal},
+        {header:'رصيد '+targetPharmacyLabel+' بعد',width:22,value:r=>(r as ExportLot).targetPharmacyAfter},{header:'رصيد '+targetWarehouseLabel+' بعد (كما هو)',width:26,value:r=>(r as ExportLot).targetWarehouseAfter},{header:'إجمالي '+targetBranchLabel+' بعد',width:20,value:r=>(r as ExportLot).targetTotalAfter}
       ] as Col<never>[]});
       const scopeLabel=source?route({source_branch:source,target_branch:source==='فرع شكري'?'فرع الشامي':'فرع شكري'}):'الاتجاهين';
       const title='تحويلات المخزون · '+LABEL[view]+' · رصيد '+day+' · '+scopeLabel+(q.trim()?' · بحث '+q.trim():'');
