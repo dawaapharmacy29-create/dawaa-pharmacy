@@ -26,6 +26,13 @@ describe('request lines that are not items', () => {
     expect(names('بيتافوس 1 علبة\n@all')).toEqual(['بيتافوس']);
   });
 
+  it('filters group follow-up phrases that were accidentally attached to a request', () => {
+    expect(names('بتسأل عليه · د رمضان')).toEqual([]);
+    expect(names('سألنا عليه أحمد إسماعيل؟')).toEqual([]);
+    expect(names('و طلبتهاله · وده مش عندنا ولا في الشامي؟')).toEqual([]);
+    expect(names('سينا لاكس')).toEqual(['سينا لاكس']);
+  });
+
   it('keeps the item when the doctor signed it first', () => {
     expect(names('د تسنيم بيبرونه بابلز ناتشورال لون بينك')[0]).toBe(
       'بيبرونه بابلز ناتشورال لون بينك'
