@@ -1,11 +1,12 @@
 import { loadSalesAnalyticsSummary } from '@/lib/salesAnalyticsSummaryService';
 import { loadLiberation, libTotals } from '@/lib/inventory/liberation';
 import { loadCampaignAdminState } from '@/lib/campaignStories';
+import { getAttendanceDashboardDailySummary } from '@/lib/attendance/attendanceOperationsService';
 import { formatCycleDate, getCurrentCycle } from '@/lib/pharmacy-cycle';
 import { supabase } from '@/lib/supabase';
 
 export type YoussefReadIntent = {
-  kind: 'sales' | 'customers' | 'doctors' | 'purchases' | 'stock' | 'stories';
+  kind: 'sales' | 'customers' | 'doctors' | 'purchases' | 'stock' | 'stories' | 'attendance';
   permission: string;
 };
 
@@ -119,7 +120,9 @@ function branchIn(text: string) {
 
 export function resolveYoussefReadIntent(text: string): YoussefReadIntent | null {
   const value = normalizeArabic(text);
+  if (/سجل|اعمل|اضف|نفذ/.test(value) && /بصمه|حضور|انصراف/.test(value)) return null;
   if (/عميل|عملاء|زبون|زبائن|متوقف|مهدد/.test(value)) return { kind: 'customers', permission: 'view_customers' };
+  if (/بصمه|حضور|انصراف|تأخير|متأخر/.test(value)) return { kind: 'attendance', permission: 'view_attendance_leaves' };
   if (/دكتور|دكاتره|دكاترة|طبيب|اطباء|أطباء|تقييم/.test(value)) return { kind: 'doctors', permission: 'view_doctor_dashboard' };
   if (/مشتريات|مورد|مرتجع/.test(value)) return { kind: 'purchases', permission: 'view_purchases' };
   if (/راكد|رواكد|اكسبير|صلاحية|انتهاء|مخزون/.test(value)) return { kind: 'stock', permission: 'view_purchases' };
@@ -177,6 +180,22 @@ export async function answerYoussefReadRequest(intent: YoussefReadIntent, text: 
       lines.push(percent == null ? '• المقارنة النسبية غير متاحة لعدم وجود أساس موثوق.' : `• التغير: ${delta >= 0 ? '+' : ''}${money(delta)} (${delta >= 0 ? '+' : ''}${percent.toFixed(1)}٪)`);
     }
     return lines.join('\n');
+  }
+
+  if (intent.kind === 'attendance') {
+    const value = normalizeArabic(text);
+    const dates = explicitDates(text);
+    const date = /امبارح|مبارح|البارحه/.test(value) ? shiftDay(cairoToday(), -1) : dates.at(-1) || cairoToday();
+    const summary = await getAttendanceDashboardDailySummary(date, branch);
+    return [
+      `ملخص الحضور في ${branchLabel} ليوم ${date}:`,
+      `• عدد الموظفين في النطاق: ${count(summary.staff)}`,
+      `• في الموعد أو على رأس العمل: ${count(summary.on_time)}`,
+      `• متأخرون: ${count(summary.late)}`,
+      `• غياب أو بصمة ناقصة: ${count(summary.missing)}`,
+      `• حالات تحتاج مراجعة: ${count(summary.issues)}`,
+      'ده ملخص يومي؛ تسجيل أو تصحيح بصمة يتم من شاشة الحضور الرسمية.',
+    ].join('\\n');
   }
 
   if (intent.kind === 'purchases') {
