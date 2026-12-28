@@ -553,7 +553,9 @@ export default function YoussefWorkspace() {
           />
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <div className="dawaa-card dawaa-card--soft p-4"><p className="dawaa-caption text-xs">الموظف</p><p className="dawaa-title mt-2">{payrollDraft.staffName}</p><p className="dawaa-caption mt-1 text-xs">{payrollDraft.branch || 'الفرع حسب ملف الموظف'}</p></div>
-            <div className="dawaa-card dawaa-card--soft p-4"><p className="dawaa-caption text-xs">المبلغ</p><p className="dawaa-title mt-2">{payrollDraft.amount.toLocaleString('ar-EG')} ج.م</p></div>
+            <label className="dawaa-caption block text-xs font-bold">المبلغ بالجنيه
+              <input type="number" min="0.01" max="100000" step="0.01" inputMode="decimal" value={payrollDraft.amount} onChange={(event) => setPayrollDraft((current) => current ? { ...current, amount: Number(event.target.value) } : current)} className="dawaa-input mt-2 w-full rounded-xl px-3 py-2 text-sm" />
+            </label>
             <label className="dawaa-caption block text-xs font-bold">دورة الراتب
               <input type="month" min="2000-01" max={currentPayrollMonth} value={payrollDraft.monthCycle} onChange={(event) => setPayrollDraft((current) => current ? { ...current, monthCycle: event.target.value } : current)} className="dawaa-input mt-2 w-full rounded-xl px-3 py-2 text-sm" />
               <span className="mt-1 block">الدورة الحالية: {currentCycle.label}</span>
