@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Bike, RefreshCw } from 'lucide-react';
 import { getEmployeePayrollStatementV1, type EmployeePayrollStatementV1 } from '@/lib/payroll/payrollStatementService';
+import { deliveryEvaluationStatus } from '@/lib/payroll/deliveryEvaluationStatus';
 
 const num = (value: unknown) => {
   const parsed = Number(value ?? 0);
@@ -58,6 +59,8 @@ export default function DeliveryPayrollBreakdownPanel({ staffId, monthCycle }: {
   const discipline = (read(classification, 'discipline') || {}) as Record<string, unknown>;
   const evidence = (read(preview, 'delivery_attendance_evidence') || {}) as Record<string, unknown>;
   const evalPct = read(rates, 'monthly_evaluation_multiplier_pct');
+  const ownerApproval = read(preview, 'owner_evaluation_approval');
+  const evaluation = deliveryEvaluationStatus(ownerApproval, evalPct);
   const classLabel = String(read(classInfo, 'display_name') || read(classInfo, 'discipline_band_ar') || 'غير نهائي');
   const tenureLabel = String(read(classInfo, 'tenure_band_ar') || '-');
 
@@ -81,7 +84,7 @@ export default function DeliveryPayrollBreakdownPanel({ staffId, monthCycle }: {
         <Card label="التصنيف" value={classLabel} hint={'الفئة: ' + tenureLabel} />
         <Card label="أيام الحضور المعتمدة" value={num(read(attendance, 'attended_days')).toLocaleString('ar-EG')} hint={'الحد الأدنى: ' + num(read(attendance, 'minimum_attended_days')).toLocaleString('ar-EG')} />
         <Card label="دقائق الانضباط" value={num(read(discipline, 'classification_minutes')).toLocaleString('ar-EG') + ' د'} hint={'كريديت ملتزم ' + num(read(discipline, 'committed_credit_minutes')).toLocaleString('ar-EG') + ' د · عادي ' + num(read(discipline, 'regular_credit_minutes')).toLocaleString('ar-EG') + ' د'} />
-        <Card label="التقييم الشهري" value={evalPct == null ? 'غير معتمد' : num(evalPct).toLocaleString('ar-EG') + '%'} hint={'سقف الحافز: ' + money(read(rates, 'monthly_incentive_cap'))} />
+        <Card label="التقييم الشهري" value={evaluation.status === 'amount_approved' ? 'معتمد بقرار الإدارة' : evaluation.status === 'percent_approved' ? num(evaluation.value).toLocaleString('ar-EG') + '%' : 'غير معتمد'} hint={evaluation.status === 'amount_approved' ? 'الحافز المعتمد: ' + money(evaluation.value) : 'سقف الحافز: ' + money(read(rates, 'monthly_incentive_cap'))} />
       </div>
 
       <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
