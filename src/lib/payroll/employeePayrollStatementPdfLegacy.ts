@@ -5,6 +5,7 @@ import { withPayrollRetry } from './payrollRetry';
 import { ruleCounts, rulesForGroup, workRuleGroupOf, WORK_RULE_GROUP_LABEL, WORK_RULES_APPLICATION, type WorkRule } from './workRulesService';
 import { STAFF_DEBT_CATEGORIES, STAFF_DEBT_LABELS, remainingInstallments, staffDebtSum, staffDebtTotals } from './staffDebts';
 import { statementIncentives } from './statementIncentives';
+import { statementDayLook } from './statementDayLook';
 
 // Employee payroll statement PDF (owner decisions 2026-11-24 and 2026-12-02):
 //   1) the salary (the net in whole pounds) and the month day by day — every day is approved, so no lateness, early
@@ -153,22 +154,6 @@ const STATEMENT_JPEG_QUALITY = 0.8;
 /** The net is paid in whole pounds (owner decision 2026-12-02): 7,000.58 is paid as 7,000. */
 const wholeNet = (value: unknown) => Math.trunc(Math.round(num(value) * 100) / 100);
 
-/**
- * One attendance day: the colour family and a short tag. Every day of the cycle is approved, so the statement
- * never says «under review», lateness or early leave (owner decision 2026-12-02). An absence, a leave or a day off
- * is left blank: only its colour tells it apart.
- */
-function dayLook(d: Day) {
-  const r = String(d.resolution_status || '');
-  const punched = Boolean(d.first_in) || Boolean(d.last_out);
-  if (punched) {
-    if (Boolean(d.first_in) !== Boolean(d.last_out)) return { tone: 'amber', tag: 'بصمة واحدة' };
-    return { tone: 'teal', tag: r === 'worked_on_off' ? 'شغل يوم راحة' : 'حضور' };
-  }
-  if (/absence/.test(r)) return { tone: 'red', tag: '' };
-  if (/time_off|annual_leave|unpaid_leave|sick/.test(r)) return { tone: 'blue', tag: '' };
-  return { tone: 'grey', tag: '' };
-}
 const TONES: Record<string, { bg: string; fg: string; bar: string }> = {
   teal: { bg: '#ffffff', fg: C.teal, bar: C.teal },
   amber: { bg: '#fffaf0', fg: C.amber, bar: '#e3a72f' },
@@ -250,9 +235,9 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   const exactNet = num(f.display_net_salary);
   const net = wholeNet(exactNet);
   const fraction = Math.round((exactNet - net) * 100) / 100;
-  const looks = days.map((d) => dayLook(d));
+  const looks = days.map((d) => statementDayLook(d));
   const count = (tone: string) => looks.filter((l) => l.tone === tone).length;
-  const worked = days.filter((d) => d.first_in || d.last_out).length;
+  const worked = looks.filter((look) => look.tone === 'teal' || look.tone === 'amber').length;
   const scheduled = days.length - count('grey');
 
   const audit = f.frozen
@@ -382,7 +367,7 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
   const approval = evaluation?.approved ? evaluation.approval : null;
   const listItems = evaluation?.list_items || [];
   const kpi = data.kpi;
-  const looks = data.attendance.days.map((d) => dayLook(d));
+  const looks = data.attendance.days.map((d) => statementDayLook(d));
   const advice: Array<{ kind: string; text: string }> = [];
   const me = data.delivery_mode ? null : scorecard?.rows.find((r) => r.id === data.staff.id) || null;
   let top = '';

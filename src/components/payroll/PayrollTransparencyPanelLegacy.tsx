@@ -1,3 +1,4 @@
+import { paidAnnualLeaveCount } from '@/lib/payroll/statementDayLook';
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Download, FileCheck2, RefreshCw } from 'lucide-react';
 import {
@@ -97,6 +98,7 @@ export default function PayrollTransparencyPanel(props: { staffId: string; month
   const financial = statement.financial;
   const kpi = statement.kpi;
   const engine = data.payroll_engine;
+  const paidAnnualDays = paidAnnualLeaveCount(engine.paid_annual_leave_days);
   const attendance = data.attendance.summary;
   const overtime = data.overtime.summary;
   const missing = data.missing_punch.summary;
@@ -166,6 +168,7 @@ export default function PayrollTransparencyPanel(props: { staffId: string; month
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
             <Stat label="أيام حضور" value={num(attendance.worked_days).toLocaleString('ar-EG')} />
             <Stat label="إجازات/أذونات معتمدة" value={approvedTimeOff.toLocaleString('ar-EG')} />
+            <Stat label="أيام الإجازة السنوية في المحرك" value={paidAnnualDays === null ? 'غير متاح' : paidAnnualDays.toLocaleString('ar-EG')} hint="العدد لا يؤكد ساعات كل يوم" />
             <Stat label="تأخير" value={num(attendance.late_minutes).toLocaleString('ar-EG') + ' دقيقة'} />
             <Stat label="خروج مبكر" value={num(attendance.early_leave_minutes).toLocaleString('ar-EG') + ' دقيقة'} />
             <Stat label="نسيان بصمة" value={num(missing.incidents).toLocaleString('ar-EG')} hint={'خصم فعلي: ' + money(missing.deduction_amount)} />
