@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -33,6 +33,9 @@ import { lookupStock, type Outcome } from '@/lib/youssefLookup';
 import { cairoToday, action, clarification, clean, creative, describe, forget, mentionedBranch, planQuestion, lookupTopics, purchaseTopics, referenceCode, recall, subjects, uneven, type Clarification, type Question } from '@/lib/youssefConversation';
 import { activeMemory, readMemory, saveMemory, type Memory } from '@/lib/youssefMemory';
 import { advisorSupport, startAdvisor, type Advisor, type Support } from '@/lib/youssefLocalAdvisor';
+
+import ReplyTools from '@/components/youssef/ReplyTools';
+const Attachment=lazy(()=>import('@/components/youssef/Attachment'));
 
 type RecognitionResultLike = {
   readonly length: number;
@@ -329,6 +332,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
       setPayrollDraft(null);
       setPayrollNotice('');
     }
+    attach(false);
     const empty = erase ? saveMemory(memoryKey, { entries: [] }) : readMemory(memoryKey);
     setMemory(empty);
     setLines([{ id: nextId.current++, role: 'youssef', text: empty.temporary
@@ -426,10 +430,12 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
 
   const [stage,setStage]=useState('');
   const cancelJob=useRef<(()=>void)|undefined>(undefined);
+  const [attachment,attach]=useState(false);
   const [archives,setArchives]=useState<Array<{lines:ChatLine[]; memory:Memory}>>([]);
   function switchThread(index?:number) {
     if (locked || listening) return;
     const target=index==null?null:archives[index];
+    attach(false);
     const saved=lines.length>1?[{lines,memory}]:[];
     setArchives([...saved,...archives.filter((_,i)=>i!==index)].slice(0,10));
     resetChat(false);
@@ -848,8 +854,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
                   ? 'max-w-[88%] rounded-2xl rounded-bl-md bg-[var(--dawaa-theme-accent-soft)] px-4 py-3 text-sm font-bold text-[var(--dawaa-theme-primary-strong)]'
                   : 'max-w-[92%] rounded-2xl rounded-br-md border border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-surface)] px-4 py-3 text-sm leading-7 text-[var(--dawaa-theme-text)]'}>
                   <p className="whitespace-pre-line break-words">{line.text}</p>
-                  {line.table&&<div className="mt-2 max-w-full overflow-auto"><table className="w-full text-right text-xs"><thead><tr>{line.table.headers.map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{line.table.rows.map((r,i)=><tr key={i} className="border-t">{r.map((v,j)=><td className="p-2" key={j}>{v}</td>)}</tr>)}</tbody></table></div>}
-                  {line.source&&<small className="dawaa-muted mt-1 block">{line.source}</small>}
+                  {line.role==='youssef'&&!line.busy&&line.id>0&&<ReplyTools line={line} studio={canUse('view_purchases','/inventory-stock')&&canUse('manage_operations','/campaign-stories')}/>}
                   {line.href ? (
                     <Link
                       className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl bg-[var(--dawaa-theme-primary-strong)] px-4 py-2 text-xs font-black text-[var(--dawaa-theme-on-primary)]"
@@ -863,6 +868,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
               </div>
             ))}
           </div>
+          {attachment&&<Suspense fallback={<p>بفتح المرفقات…</p>}><Attachment close={()=>attach(false)} allowed={canUse('view_purchases','/inventory-stock')}/></Suspense>}
           {waiting&&<div className="flex justify-between gap-3 px-4 py-2 text-sm" role="status"><span>{stage}</span><button type="button" onClick={stopRequest} className="font-bold">إيقاف</button></div>}
           <form
             className="sticky bottom-0 border-t border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-surface)] p-3 sm:p-4"
@@ -872,6 +878,7 @@ function Workspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
             }}
           >
             <div className="mb-3 flex flex-wrap gap-2">
+              <button type="button" className="rounded-full border px-3 text-xs" aria-expanded={attachment} disabled={locked} onClick={()=>attach(!attachment)}>＋ ملف</button>
               {(!latest ? ['مراجعتي اليومية', 'مبيعات الشهر ده', 'مشتريات الشهر ده']
                 : latest.topic === 'sales' || latest.topic === 'buyers'
                   ? ['فهمني أكتر', uneven(latest) ? 'قارن نفس عدد الأيام' : latest.topic === 'sales' ? 'أعلى يوم؟' : 'قارن الفرعين', latest.comparison ? 'أعمل إيه؟' : 'قارن بالفترة السابقة']

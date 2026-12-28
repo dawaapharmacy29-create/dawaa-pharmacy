@@ -1,0 +1,91 @@
+import { describe, it, expect } from 'vitest';
+import { validateBatch, offer, heights, type Settings } from '../../src/lib/youssefDesign';
+import { compareStock, parseStock, inspect } from '../../src/lib/youssefFiles';
+import { branches, cairoToday } from '../../src/lib/youssefConversation';
+import type { InvItemSearch } from '../../src/lib/inventory/stock';
+const p = {
+  code: '0051',
+  day: cairoToday(),
+  name: 'sample 50 ml',
+  branch: branches[1],
+  qty: 2,
+  price: 99.99,
+  expiry: null,
+};
+const data = {
+  day: p.day,
+  rows: [{ code: p.code, name: p.name, shami: 2, shokry: 1, price: p.price }],
+} as InvItemSearch;
+const s: Settings = {
+  format: 'story',
+  discount: 30,
+  show: true,
+  theme: 'auto',
+  headline: 'اختيارات دواء',
+};
+describe('local export preflight', () => {
+  it('requires current exact identity and sufficient quantity in the chosen branch', () => {
+    expect(validateBatch([p], data, 2, true)).toBe(true);
+    for (const edit of [
+      { branch: branches[0] },
+      { code: '51' },
+      { name: 'sample 100 ml' },
+      { price: 9 },
+      { expiry: '2020-01-01' },
+      { day: '2000-01-01' },
+      { qty: 3 },
+    ]) {
+      expect(validateBatch([{ ...p, ...edit }], data, 2, true)).toBe(false);
+    }
+    expect(validateBatch([p], data, 3, true)).toBe(false);
+    expect(validateBatch([p], { ...data, rows: [] }, 2, false)).toBe(false);
+    expect(validateBatch(Array(11).fill(p), data, 2, false)).toBe(false);
+  });
+  it('supports three sizes, hide-price and cents', () => {
+    expect(heights).toEqual({ story: 1920, post: 1350, square: 1080 });
+    expect(offer(p, s).price).toBe('69.99 ج.م');
+    expect(offer(p, { ...s, show: false }).caption).not.toMatch(/99|مجاني|ج\.م/);
+    expect(() => offer({ ...p, price: null }, s)).toThrow();
+    expect(() => offer(p, { ...s, discount: 100 })).toThrow();
+  });
+  it('matches unique codes without coercion and leaves missing data unknown', () => {
+    const t = {
+      headers: ['الكود', 'الكمية'],
+      rows: [
+        ['0051', '0'],
+        ['51', '7'],
+      ],
+    };
+    const list = parseStock(t)!;
+    expect(compareStock(list, data, branches[1]).table?.rows).toEqual([
+      ['0051', 0, 2, -2],
+      ['51', 7, 'غير مؤكد', 'غير محسوب'],
+    ]);
+    expect(() => compareStock(list, { ...data, day: null }, branches[1])).toThrow();
+    for (const row of [
+      ['0051', '5'],
+      ['', '1'],
+      ['2', ''],
+      ['3', '=SUM(1)'],
+    ])
+      expect(parseStock({ ...t, rows: [...t.rows, row] })).toBeNull();
+  });
+  it('opens a local CSV with leading zeros and Arabic headings', async () => {
+    const file = new File(['الكود,الكمية\n0051,3\n0001,0'], 'sample.csv');
+    expect(parseStock((await inspect(file)).table!)?.get('0051')).toBe(3);
+  });
+  it('rejects oversized data and formulas', async () => {
+    await expect(inspect(new File(['a'.repeat(510000)], 'x.csv'))).rejects.toThrow();
+    const x = await import('xlsx');
+    const book = x.utils.book_new(),
+      sheet = x.utils.aoa_to_sheet([
+        ['code', 'qty'],
+        ['0051', 9],
+      ]);
+    sheet.B2.f = '1+8';
+    x.utils.book_append_sheet(book, sheet, 'data');
+    await expect(
+      inspect(new File([x.write(book, { type: 'array', bookType: 'xlsx' })], 'x.xlsx'))
+    ).rejects.toThrow();
+  });
+});
