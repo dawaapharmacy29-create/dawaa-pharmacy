@@ -3,6 +3,7 @@ import { validateBatch, offer, heights, type Settings } from '../../src/lib/yous
 import { compareStock, parseStock, inspect } from '../../src/lib/youssefFiles';
 import { branches, cairoToday } from '../../src/lib/youssefConversation';
 import type { InvItemSearch } from '../../src/lib/inventory/stock';
+import { getVerifiedProductImage, verifiedProductImages } from '../../src/lib/youssefProductImages';
 const p = {
   code: '0051',
   day: cairoToday(),
@@ -24,6 +25,18 @@ const s: Settings = {
   headline: 'اختيارات دواء',
 };
 describe('local export preflight', () => {
+  it('only auto-selects exact SKU photos that were visually approved', () => {
+    expect(verifiedProductImages).toHaveLength(108);
+    expect(new Set(verifiedProductImages.map((item) => item.code)).size).toBe(108);
+    expect(getVerifiedProductImage('71276')).toMatchObject({
+      code: '71276',
+      name: 'Cerave Moisturising Lotion 473 ml',
+      source: 'صيدلية مصرية – عاشور',
+    });
+    expect(getVerifiedProductImage('71256')).toBeUndefined();
+    expect(getVerifiedProductImage('71276 ')).toBeUndefined();
+    expect(verifiedProductImages.every((item) => item.imageUrl.startsWith('https://'))).toBe(true);
+  });
   it('requires current exact identity and sufficient quantity in the chosen branch', () => {
     expect(validateBatch([p], data, 2, true)).toBe(true);
     for (const edit of [
