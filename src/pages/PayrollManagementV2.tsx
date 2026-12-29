@@ -10,6 +10,7 @@ import { getCurrentCycle, formatCycleDate } from '@/lib/pharmacy-cycle';
 import { listPayrollCycleStaffDirectory } from '@/lib/hr/staffDirectoryService';
 import PayrollAttendanceSafetyGate from '@/components/attendance/PayrollAttendanceSafetyGate';
 import PayrollCycleReadinessOverview from '@/components/attendance/PayrollCycleReadinessOverview';
+import PayrollCycleReviewPanel from '@/components/payroll/PayrollCycleReviewPanel';
 import PayrollTransparencyPanel from '@/components/payroll/PayrollTransparencyPanel';
 import PayrollManualEntriesPanel from '@/components/payroll/PayrollManualEntriesPanel';
 import { fetchAttendancePayrollReadiness, type AttendancePayrollReadiness } from '@/lib/payroll/attendancePayrollReadinessService';
@@ -95,6 +96,7 @@ export default function PayrollManagementV2() {
   const [month, setMonth] = useState(currentMonth);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('overview');
   const [showCycleOverview, setShowCycleOverview] = useState(false);
+  const [showCycleReview, setShowCycleReview] = useState(false);
   const [showFinalizationTools, setShowFinalizationTools] = useState(false);
 
   const [attendanceReadiness, setAttendanceReadiness] = useState<AttendancePayrollReadiness | null>(null);
@@ -439,7 +441,11 @@ export default function PayrollManagementV2() {
           <button type="button" className="btn-secondary" onClick={() => setShowCycleOverview((value) => !value)}>
             {showCycleOverview ? 'إخفاء الملخص' : 'تحميل ملخص الدورة'}
           </button>
+          <button type="button" className="btn-secondary" onClick={() => setShowCycleReview((value) => !value)}>
+            {showCycleReview ? 'إخفاء الاعتماد' : 'اعتماد مرتبات الدورة'}
+          </button>
         </div>
+        {showCycleReview ? <PayrollCycleReviewPanel key={`cycle-review:${monthCycle}`} monthCycle={monthCycle} /> : null}
         {showCycleOverview ? (
           <div className="mt-4">
             <PayrollCycleReadinessOverview
