@@ -276,29 +276,35 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     ? '<div style="font-size:8px;color:' + C.muted + ';margin:-6px 0 10px">مرجع الاعتماد: ' + esc(data.finalization.snapshot_id || '-') + ' · Fingerprint ' + esc(shortFingerprint(data.finalization.snapshot_fingerprint || f.snapshot_fingerprint)) + ' · ' + esc(cairoDateTime(data.finalization.finalized_at || f.finalized_at)) + '</div>'
     : '';
 
-  // The equation: every term the net is made of, in one line.
-  const term = (name: string, value: number, sign: string, color: string = C.ink) =>
-    '<div style="text-align:center;min-width:0"><div style="font-size:8.5px;color:' + C.muted + ';white-space:nowrap">' + esc(name) + '</div><div style="font-size:12.5px;font-weight:800;color:' + color + ';white-space:nowrap">' + esc(sign + money(value)) + '</div></div>';
-  const op = (s: string) => '<div style="font-size:15px;color:' + C.faint + ';font-weight:700;padding:0 2px">' + s + '</div>';
-  const terms: string[] = [term('الأساسي', baseShown, '')];
-  if (incentiveShown) terms.push(op('+'), term(data.delivery_mode ? 'أوردرات ومشاوير وحوافز' : 'الحوافز', incentiveShown, '', C.teal));
-  if (num(e.list_incentive)) terms.push(op('+'), term('حافز اللستة', num(e.list_incentive), '', C.teal));
-  if (overtimeShown) terms.push(op('+'), term('أوفر تايم', overtimeShown, '', C.teal));
-  if (additionsShown) terms.push(op('+'), term('إضافات', additionsShown, '', C.teal));
-  if (deductionsShown) terms.push(op('−'), term('الخصومات', deductionsShown, '', C.red));
-  if (settlement) terms.push(op(settlement > 0 ? '+' : '−'), term('تسوية', Math.abs(settlement), '', C.ink));
-  if (fraction) terms.push(op(fraction > 0 ? '−' : '+'), term('كسور', Math.abs(fraction), '', C.muted));
+  // How the pay adds up: what was earned part by part, then earned minus deducted equals the net.
+  const op = (s: string, size = 13) => '<div style="font-size:' + size + 'px;color:' + C.muted + ';font-weight:800">' + s + '</div>';
+  const part = (name: string, value: number) =>
+    '<div style="flex:1 1 0;min-width:0;text-align:center"><div style="font-size:8.5px;color:' + C.muted + ';white-space:nowrap">' + esc(name) + '</div><div style="font-size:11px;font-weight:800;color:' + C.ink + ';white-space:nowrap">' + esc(money(value)) + '</div></div>';
+  const total = (name: string, value: number, color: string, background: string) =>
+    '<div style="flex:1 1 0;min-width:0;text-align:center;border-radius:10px;padding:5px 4px;background:' + background + '"><div style="font-size:9px;font-weight:700;color:' + color + ';white-space:nowrap">' + esc(name) + '</div><div style="font-size:14px;font-weight:900;color:' + color + ';white-space:nowrap">' + esc(money(value)) + '</div></div>';
+  const earnedParts = ([
+    ['الأساسي', baseShown],
+    [data.delivery_mode ? 'أوردرات وحوافز' : 'الحوافز', incentiveShown],
+    ['حافز اللستة', num(e.list_incentive)],
+    ['أوفر تايم', overtimeShown],
+    ['إضافات', additionsShown],
+    ['تسوية', Math.max(0, settlement)],
+  ] as Array<[string, number]>).filter(([, value], i) => i === 0 || value);
+  const earnedTotal = Math.round((earnings + Math.max(0, settlement)) * 100) / 100;
+  const takenTotal = Math.round((deductionsShown + Math.max(0, -settlement)) * 100) / 100;
 
   const hero =
     '<div style="display:flex;gap:10px;margin-bottom:9px">' +
-      '<div style="flex:0 0 205px;border-radius:16px;background:' + C.tealSoft + ';padding:13px 16px">' +
+      '<div style="flex:0 0 205px;border-radius:16px;background:' + C.tealSoft + ';padding:13px 16px;display:flex;flex-direction:column;justify-content:center">' +
         '<div style="font-size:10px;color:' + C.tealDark + ';font-weight:700">' + (settled ? 'صافي الصرف بالجنيه الصحيح' : 'صافي المرتب') + '</div>' +
         '<div style="font-size:30px;font-weight:900;color:' + (net < 0 ? C.red : C.tealDark) + ';line-height:1.25' + (roomy ? ';margin-bottom:10px' : '') + '">' + esc(money(net)) + '</div>' +
         '<div style="font-size:8.5px;color:' + C.muted + '">' + (settled ? 'الصافي قبل استبعاد الكسور ' + esc(money(exactNet)) : (f.frozen ? 'نهائي ومعتمد' : net < 0 ? 'الفرق بيترحل على الشهر الجاي' : 'محسوب لآخر الدورة') + (fraction ? (roomy ? ' · بعد استبعاد الكسور' : ' · مقرّب لأقرب جنيه') : '')) + '</div>' +
       '</div>' +
       '<div style="flex:1;min-width:0;border:1px solid ' + C.line + ';border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;justify-content:center">' +
-        '<div style="font-size:9px;color:' + C.muted + ';margin-bottom:6px">المرتب اتحسب كده</div>' +
-        '<div style="display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:nowrap">' + terms.join('') + op('=') + term('الصافي', net, '', C.tealDark) + '</div>' +
+        '<div style="font-size:9px;color:' + C.muted + ';margin-bottom:5px">المرتب اتحسب كده</div>' +
+        (earnedParts.length > 1 ? '<div style="display:flex;align-items:center;gap:3px;margin-bottom:7px">' + earnedParts.map(([name, value]) => part(name, value)).join(op('+')) + '</div>' : '') +
+        '<div style="display:flex;align-items:center;gap:6px">' + total('إجمالي المستحقات', earnedTotal, C.tealDark, C.tealSoft) + op('−', 16) + total('إجمالي الخصومات', takenTotal, takenTotal ? C.red : C.muted, takenTotal ? '#fdeeee' : '#f4f6f7') + op('=', 16) + total('الصافي', net, '#ffffff', net < 0 ? C.red : C.tealDark) + '</div>' +
+        (fraction ? '<div style="font-size:8px;color:' + C.muted + ';margin-top:4px">الصافي من غير كسور الجنيه (' + esc(money(Math.abs(fraction))) + ')</div>' : '') +
       '</div>' +
     '</div>';
 
