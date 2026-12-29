@@ -6,7 +6,7 @@ import { withPayrollRetry } from './payrollRetry';
 import { ruleCounts, rulesForGroup, workRuleGroupOf, WORK_RULE_GROUP_LABEL, WORK_RULES_APPLICATION, type WorkRule } from './workRulesService';
 import { STAFF_DEBT_CATEGORIES, STAFF_DEBT_LABELS, remainingInstallments, staffDebtSum, staffDebtTotals } from './staffDebts';
 import { statementIncentives } from './statementIncentives';
-import { cancelledAdditions, hasDeliveryWork, statementAdditions, statementDeductions, type StatementLine } from './statementLines';
+import { multipliedLateDays, cancelledAdditions, hasDeliveryWork, statementAdditions, statementDeductions, type StatementLine } from './statementLines';
 import { breakdownFromScheme, getIncentiveBreakdown, type Achievement, type IncentiveBreakdown } from './incentiveBreakdown';
 import { DELIVERY_LEVELS, PROMOTION, deliveryLevelByOrderRate } from './deliveryLevels';
 import { isUnpaidLeave, statementDayLook, statementLeaveName } from './statementDayLook';
@@ -380,18 +380,21 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   const firstCol = days.length ? (new Date(days[0].date + 'T12:00:00Z').getUTCDay() + 1) % 7 : 0;
   const cells: string[] = Array.from({ length: firstCol }, () => '<div></div>');
   const dayHoursOf = (d: Day) => num(actualHours ? d.candidate_hours : d.payroll_eligible_hours ?? d.candidate_hours);
+  const lateDays = multipliedLateDays(entries);
+  const cellHeight = roomy ? 'height:59px;line-height:1.4;' : lateDays.size ? 'height:56px;' : 'height:44px;';
   days.forEach((d, i) => {
     const look = looks[i];
+    const late = look.tag ? lateDays.get(d.date.slice(5)) : undefined;
     const tone = TONES[look.tone];
     const blank = !look.tag;
     const inOut = d.first_in || d.last_out ? (clock(d.first_in) || '؟') + ' ← ' + (clock(d.last_out) || '؟') : '';
     const dayHours = blank ? 0 : dayHoursOf(d);
     cells.push(
-      '<div style="border:1px solid ' + (blank ? tone.bg : C.line) + ';border-top:3px solid ' + tone.bar + ';border-radius:8px;background:' + tone.bg + ';padding:3px 6px;' + (roomy ? 'height:59px;line-height:1.4;' : 'height:44px;') + 'box-sizing:border-box;overflow:hidden">' +
+      '<div style="border:1px solid ' + (blank ? tone.bg : C.line) + ';border-top:3px solid ' + tone.bar + ';border-radius:8px;background:' + tone.bg + ';padding:3px 6px;' + cellHeight + 'box-sizing:border-box;overflow:hidden">' +
         '<div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:12px;color:' + (blank ? tone.fg : C.ink) + '">' + ar(Number(d.date.slice(8, 10))) + '</b>' + (dayHours ? '<b style="font-size:10px;color:' + C.ink + '">' + esc(hm(dayHours)) + '</b>' : '') + '</div>' +
         (blank ? '<div style="margin-top:-2px;line-height:1.5;font-size:9px;font-weight:800;color:' + tone.fg + ';white-space:nowrap">' + (look.tone === 'blue' ? leaveNames[i] : look.tone === 'red' ? 'غياب' : 'راحة') + '</div>' :
           '<div style="font-size:7.5px;color:' + C.muted + ';white-space:nowrap;' + (roomy ? 'height:15px;font-size:8.5px;' : 'height:11px;') + '">' + esc(inOut) + '</div>' +
-          '<div style="font-size:8px;font-weight:700;color:' + tone.fg + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(look.tag) + '</div>') +
+          '<div style="font-size:8px;font-weight:700;color:' + (late ? C.red : tone.fg) + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(late ? 'تأخير ' + ar(late) + ' د' : lateDays.size && look.tag === 'حضور' ? '' : look.tag) + '</div>') +
       '</div>');
   });
   const legend = [['teal', 'حضور'], ['amber', 'بصمة واحدة'], ['red', 'غياب'], ['blue', 'إجازة'], ['grey', 'راحة']]
@@ -408,7 +411,8 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   const timeOff = requests.filter((r) => !isUnpaidLeave(r.kind) || r.status === 'pending').map((r) =>
     esc(r.kind === 'permission' ? r.label || 'إذن' : statementLeaveName(r.kind)) + ' ' + esc(shortDate(r.start_date)) + (r.end_date && r.end_date !== r.start_date ? ' – ' + esc(shortDate(r.end_date)) : '') +
     ' <span style="color:' + C.muted + '">(' + esc(r.duration_minutes ? hm(num(r.duration_minutes) / 60) : r.end_date && r.end_date !== r.start_date ? 'أيام كاملة' : 'يوم كامل') + (String(r.status) === 'pending' ? ' · لسه بتتراجع' : '') + ')</span>');
-  const balance = (data.annual_leave?.balances || []).filter((b) => b.configured && b.balance !== null && b.balance !== undefined).pop();
+  // Balances were not kept before the January 2027 cycle, the first of the year (owner decision 2026-12-29).
+  const balance = data.cycle.month_cycle < '2027-01' ? undefined : (data.annual_leave?.balances || []).filter((b) => b.configured && b.balance !== null && b.balance !== undefined).pop();
   const pendingTx = num(data.transactions.summary.pending_rows) > 0 ? ar(data.transactions.summary.pending_rows) + ' حركة معلقة مش داخلة الصافي لحد ما تتعتمد' : '';
   // No week-by-week hours box (owner decision 2026-12-02): the calendar above already shows every day.
   const leaves =

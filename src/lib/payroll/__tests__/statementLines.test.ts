@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cancelledAdditions,
   hasDeliveryWork,
+  multipliedLateDays,
   statementAdditions,
   statementDeductions,
 } from '../statementLines';
@@ -63,6 +64,23 @@ describe('statementDeductions', () => {
     expect(lines).toEqual([
       { title: 'فاتورة معلقة رقم 123', hint: 'من غير متابعة · فاتورة يوم 5/12', amount: 100 },
     ]);
+  });
+
+  it('leaves the days of the extra lateness deduction to the calendar', () => {
+    const late = row({
+      id: 'a',
+      signed_amount: -50,
+      reason: 'مضاعفة التأخير. الوقت بيتحسب مرتين من 20 دقيقة: 28/11 (36 د)، 7/12 (30 د)',
+    });
+    expect(statementDeductions([late], 50)?.lines).toEqual([
+      { title: 'مضاعفة التأخير', hint: 'أيام التأخير متعلّمة في الحضور يوم بيوم', amount: 50 },
+    ]);
+    expect([...multipliedLateDays([late])]).toEqual([
+      ['11-28', 36],
+      ['12-07', 30],
+    ]);
+    const back = row({ id: 'b', entry_kind: 'adjustment', signed_amount: 50, reversal_of: 'a' });
+    expect(multipliedLateDays([late, back]).size).toBe(0);
   });
 
   it('gives up when the ledger does not explain the payroll total', () => {

@@ -19,6 +19,11 @@ const meta = (row: LedgerRow) =>
 /** «فاتورة 123 يوم 5/12 — …»: the number and the day only; the note also names the customer. */
 const INVOICE = /فاتورة\s+(\d+)\s+يوم\s+([\d/]+)/;
 
+/** The extra lateness deduction; its reason lists every day, which the attendance calendar marks instead. */
+const LATE_MULTIPLIER = 'مضاعفة التأخير';
+const isLateMultiplier = (row: LedgerRow) =>
+  row.entry_kind === 'deduction' && text(row.reason).startsWith(LATE_MULTIPLIER);
+
 function describe(row: LedgerRow): { key: string; title: string; hint: string } {
   const reason = text(row.reason).replace(/\s*—\s*كود بي كونكت\s*\d+/g, '');
   const note = text(row.reference_note);
@@ -35,6 +40,8 @@ function describe(row: LedgerRow): { key: string; title: string; hint: string } 
       title: 'فاتورة معلقة رقم ' + invoice[1],
       hint: 'من غير متابعة · فاتورة يوم ' + invoice[2],
     };
+  if (isLateMultiplier(row))
+    return { key: id, title: LATE_MULTIPLIER, hint: 'أيام التأخير متعلّمة في الحضور يوم بيوم' };
   return { key: id, title: reason || 'خصم', hint: '' };
 }
 
@@ -93,6 +100,19 @@ export function statementDeductions(
   }
   const back = cents([...cancelled.values()].reduce((sum, value) => sum + value, 0));
   return { lines: [...lines.values()], total: cents(gross - back), cancelled: back, settledRows };
+}
+
+/** The late minutes behind the extra lateness deduction, by «month-day» as in an ISO date («12-07»). */
+export function multipliedLateDays(entries: LedgerRow[]): Map<string, number> {
+  const { cancelled } = netted(entries);
+  const days = new Map<string, number>();
+  for (const row of entries) {
+    if (!isLateMultiplier(row)) continue;
+    if (Math.abs(num(row.signed_amount)) - (cancelled.get(row) || 0) < 0.005) continue;
+    for (const [, day, month, minutes] of text(row.reason).matchAll(/(\d+)\/(\d+) \((\d+) د\)/g))
+      days.set(month.padStart(2, '0') + '-' + day.padStart(2, '0'), Number(minutes));
+  }
+  return days;
 }
 
 /** Additions cancelled in full, with the rows that cancelled them, and what they add up to. */
