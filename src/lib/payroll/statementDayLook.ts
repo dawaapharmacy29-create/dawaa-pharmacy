@@ -10,6 +10,18 @@ export function paidAnnualLeaveCount(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+/** A day off by permission, without pay. */
+export const isUnpaidLeave = (kind: string | null | undefined) =>
+  kind === 'approved_absence' || kind === 'unpaid_leave';
+
+/** One name for each kind of leave, however its request was titled. */
+export function statementLeaveName(kind: string | null | undefined) {
+  if (kind === 'annual_leave') return 'إجازة سنوية';
+  if (isUnpaidLeave(kind)) return 'راحة';
+  if (kind === 'sick_leave') return 'إجازة مرضي';
+  return 'إجازة';
+}
+
 /** Preserve complete attendance; show an approved leave instead of an isolated device punch. */
 export function statementDayLook(day: StatementDay) {
   const resolution = String(day.resolution_status || '');

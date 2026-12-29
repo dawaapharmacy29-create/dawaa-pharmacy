@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { hasDeliveryWork, statementAdditions, statementDeductions } from '../statementLines';
+import {
+  cancelledAdditions,
+  hasDeliveryWork,
+  statementAdditions,
+  statementDeductions,
+} from '../statementLines';
 
 const row = (over: Record<string, unknown>) => ({
   entry_kind: 'deduction',
@@ -95,4 +100,20 @@ it('recognises an assistant paid for deliveries', () => {
     ])
   ).toBe(true);
   expect(hasDeliveryWork([row({ reason: 'مستحق نشاط الدليفري' })])).toBe(false);
+});
+
+describe('cancelledAdditions', () => {
+  const bonus = row({ id: 'a', entry_kind: 'earning', signed_amount: 50 });
+  const back = row({ id: 'b', entry_kind: 'adjustment', signed_amount: -50, reversal_of: 'a' });
+
+  it('takes out an addition with the row that cancelled it', () => {
+    const { rows, amount } = cancelledAdditions([bonus, back]);
+    expect([...rows]).toEqual([bonus, back]);
+    expect(amount).toBe(50);
+  });
+
+  it('keeps an addition whose cancellation was itself cancelled', () => {
+    const again = row({ id: 'c', entry_kind: 'adjustment', signed_amount: 50, reversal_of: 'b' });
+    expect(cancelledAdditions([bonus, back, again]).amount).toBe(0);
+  });
 });

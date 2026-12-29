@@ -74,11 +74,27 @@ describe('incentive page', () => {
     expect(page).toContain('بند الحضور');
   });
 
-  it('ranks a doctor without any sales figure', () => {
+  it('shows a doctor without any sales figure', () => {
     const row = { id: 'x', name: 'موظف', branch: 'فرع', branch_target: 1000, branch_sales_total: 98765, sales_total: 43210, sales_share_pct: 44, avg_invoice: 321, score: 80, rank_in_branch: 1, branch_size: 1, followups: 7, customer_requests: 3, sales_rank: 1, avg_invoice_rank: 1, list_rank: 1, followups_rank: 1, requests_rank: 1 } as unknown as DoctorScorecardRow;
     const page = buildStatementPages(statement(false, 0), null, { rows: [row] })[1];
-    expect(page).toContain('ترتيب دكاترة');
+    expect(page).toContain('شغلك الشهر ده');
     for (const gone of ['٩٨٬٧٦٥', '٤٣٬٢١٠', '٣٢١', 'مبيعاتك', 'مبيعات الفرع', 'الأول في الفرع في المبيعات']) expect(page).not.toContain(gone);
+  });
+
+  it('measures a doctor against what was asked, never against a colleague', () => {
+    const rows = [
+      { id: 'x', name: 'موظف', branch: 'فرع', followups: 178, customer_requests: 3 },
+      { id: 'y', name: 'زميل', branch: 'فرع', followups: 355, customer_requests: 48 },
+    ] as unknown as DoctorScorecardRow[];
+    const own = (achievement: IncentiveBreakdown['achievement']) =>
+      buildStatementPages(statement(false, 0), null, { rows }, '', null, { unit: 'egp', cap: 3000, total: 1, items: [], achievement })[1];
+    // 178 of 161 is the full 40, 93 of 100 is 37.2 of 40, 104.8% is the full 20.
+    const page = own({ followups: 178, followups_target: 161, conversations: 93, avg_invoice_pct: 104.8 });
+    expect(page).toContain('٩٧ من ١٠٠');
+    expect(page).not.toContain('زميل');
+    expect(page).not.toContain('ترتيب');
+    // Without evaluated conversations their weight goes to the other two.
+    expect(own({ followups: 80, followups_target: 160, avg_invoice_pct: 100 })).toContain('٦٧ من ١٠٠');
   });
 
   it('counts a reward management recorded in the incentives', () => {
@@ -100,6 +116,20 @@ describe('incentive page', () => {
 
   it('leaves a cancelled leave out of the first page', () => {
     expect(buildStatementPages(statement(false, 0), null, null)[0]).not.toContain('إجازة ملغية');
+  });
+
+  it('counts an unpaid day by permission as a rest day', () => {
+    const data = statement(false, 0);
+    const day = (date: string, resolution_status: string) => ({ date, status: 'approved', resolution_status, first_in: null, last_out: null, candidate_hours: 0, payroll_eligible_hours: 0 });
+    Object.assign(data.attendance, { days: [day('2026-12-06', 'approved_time_off'), day('2026-12-07', 'approved_time_off'), day('2026-12-08', 'off_day')] });
+    const leave = (kind: string, start_date: string) => ({ kind, label: 'إجازة اعتيادية', status: 'approved', start_date, end_date: start_date });
+    Object.assign(data.time_off, { requests: [leave('annual_leave', '2026-12-06'), leave('approved_absence', '2026-12-07')] });
+    const page = buildStatementPages(data, null, null)[0];
+    for (const text of ['يوم مدفوع', 'ساعات مدفوعة الأجر']) expect(page).toContain(text);
+    expect(page).toMatch(/>راحة<\/div><div[^>]*>٢</);
+    expect(page).not.toContain('إجازة بإذن');
+    expect(page).not.toContain('الساعات الفعلية');
+    expect(page).not.toContain('إجازة اعتيادية');
   });
 
   it('leaves out a settlement that was cancelled', () => {

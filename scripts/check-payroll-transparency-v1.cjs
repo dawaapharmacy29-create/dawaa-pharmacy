@@ -131,8 +131,7 @@ assertContains(legacyStatementPdf, 'data.financial.frozen !== true', 'final PDF 
 assertContains(statementPdf, 'تفاصيل راتب الدليفري', 'delivery PDF details page');
 assertContains(statementPdf, 'buildLegacyEmployeePayrollStatementPdf', 'legacy PDF preservation wrapper');
 assertContains(legacyStatementPdf, 'مرجع الاعتماد:', 'employee statement transparency: مرجع الاعتماد:');
-assertContains(legacyStatementPdf, 'ساعات الأساسي المحتسبة', 'employee statement transparency: ساعات الأساسي المحتسبة');
-assertContains(legacyStatementPdf, 'الساعات الفعلية', 'employee statement transparency: الساعات الفعلية');
+assertContains(legacyStatementPdf, 'ساعات مدفوعة الأجر', 'employee statement transparency: ساعات مدفوعة الأجر');
 assertContains(kpiService, 'branch_breakdown', 'employee sales KPI typing');
 if (incentiveTruthService.includes('const automatedTotal = grossAutomatedTotal - performanceIncentive')) {
   console.error('[payroll-transparency] incentive truth must expose the canonical server total without client-side subtraction');

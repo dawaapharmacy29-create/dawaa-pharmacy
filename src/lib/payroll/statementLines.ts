@@ -95,6 +95,26 @@ export function statementDeductions(
   return { lines: [...lines.values()], total: cents(gross - back), cancelled: back, settledRows };
 }
 
+/** Additions cancelled in full, with the rows that cancelled them, and what they add up to. */
+export function cancelledAdditions(entries: LedgerRow[]) {
+  const undone = new Set(entries.map((row) => text(row.reversal_of)).filter(Boolean));
+  const rows = new Set<LedgerRow>();
+  let amount = 0;
+  for (const row of entries) {
+    if (row.entry_kind !== 'earning' || !text(row.id)) continue;
+    const by = entries.filter(
+      (other) =>
+        other.entry_kind === 'adjustment' &&
+        text(other.reversal_of) === text(row.id) &&
+        !undone.has(text(other.id))
+    );
+    if (by.length !== 1 || Math.abs(num(by[0].signed_amount) + num(row.signed_amount)) >= 0.005) continue;
+    rows.add(row).add(by[0]);
+    amount = cents(amount + num(row.signed_amount));
+  }
+  return { rows, amount };
+}
+
 const ADDITION_TITLES: Record<string, string> = {
   incentive: 'مكافأة',
   attendance: 'ساعات وأذونات',
