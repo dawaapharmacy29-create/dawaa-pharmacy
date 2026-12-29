@@ -7,6 +7,7 @@ import InventoryRequestLinks from '@/components/inventory/InventoryRequestLinks'
 import InventoryRequestFulfillment from '@/components/inventory/InventoryRequestFulfillment';
 import InventorySupplierOrders from '@/components/inventory/InventorySupplierOrders';
 import InventoryExpiryControl, { ExpiryAlert,useExpiryControl } from '@/components/inventory/InventoryExpiryControl';
+import CrossBranchAlerts from '@/components/inventory/CrossBranchAlerts';
 import InventoryRiskTrends from '@/components/inventory/InventoryRiskTrends';
 import InventoryExpiryHistory from '@/components/inventory/InventoryExpiryHistory';
 import { readStockFile, type StockFile } from '@/lib/inventory/stockFile';
@@ -167,6 +168,7 @@ export default function InventoryStock() {
     </Panel>
     {!current?<div className="flex justify-center gap-2 p-8 text-sm" role="status"><Loader2 className="animate-spin"/> جاري تحميل ملخص الرصيد</div>:current.error?<Panel><EmptyState label={current.error}/><button className="btn-secondary" onClick={reload}>إعادة المحاولة</button></Panel>:data==null?<Panel><EmptyState label="لا يوجد ملف رصيد معتمد. ارفع أول ملف من B-Connect."/></Panel>:<>
       <SnapshotStatus data={data} branch={branch}/>
+      {tab==='home'&&<CrossBranchAlerts key={'cross'+key} branch={branch} upload={data.upload} onRefresh={reload} onReview={code=>{setTab('transfers');setQ(code);}}/>}
       {tab==='home'&&<InventoryRiskTrends key={key} branch={branch} data={data} onOpen={navigate} onRefresh={reload}/>}
       {tab==='home'?<DecisionHome data={data} onOpen={navigate}/>:<Panel>
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-black">{TABS[tab]}</h2><span className="text-xs opacity-70">{scopedLabel} · {dm(data.upload.day)}</span></div>
