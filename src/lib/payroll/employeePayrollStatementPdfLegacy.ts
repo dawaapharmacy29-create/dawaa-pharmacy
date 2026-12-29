@@ -9,7 +9,7 @@ import { statementIncentives } from './statementIncentives';
 import { hasDeliveryWork, statementAdditions, statementDeductions, type StatementLine } from './statementLines';
 import { breakdownFromScheme, getIncentiveBreakdown, type IncentiveBreakdown } from './incentiveBreakdown';
 import { DELIVERY_LEVELS, PROMOTION, deliveryLevelByOrderRate } from './deliveryLevels';
-import { statementDayLook } from './statementDayLook';
+import { statementDayLook, statementLeaveName } from './statementDayLook';
 
 // Employee payroll statement PDF (owner decisions 2026-11-24 and 2026-12-02):
 //   1) the salary (the net in whole pounds) and the month day by day — every day is approved, so no lateness, early
@@ -345,18 +345,27 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
           : settlement ? row('تسوية', money(settlement)) : '')) +
     '</div>' + audit;
 
+  // A cancelled or refused request was never taken.
+  const requests = data.time_off.requests.filter((r) => !['cancelled', 'rejected'].includes(String(r.status)));
+  // Each blank day says what it is: the weekly day off is not a leave, and a paid leave is not an unpaid one.
+  const leaveNames = days.map((d, i) => looks[i].tone !== 'blue' ? '' : statementLeaveName(
+    requests.find((r) => r.kind !== 'permission' && r.start_date <= d.date && (r.end_date || r.start_date) >= d.date)?.kind));
+  const leaveCount = (name: string) => leaveNames.filter((n) => n === name).length;
+  const leaveStats = [...new Set(leaveNames.filter(Boolean))].map((name) =>
+    stat(name, ar(leaveCount(name)), name === 'إجازة سنوية' ? 'يوم مدفوع' : name === 'إجازة بإذن' ? 'يوم من غير أجر' : 'يوم', C.blue)).join('');
+
+  // One hours figure, the one the base salary is paid on (owner decision 2026-12-29: two figures confused the team).
   const stats =
     '<div style="display:flex;border:1px solid ' + C.line + ';border-radius:14px;padding:7px 2px;margin-bottom:9px">' +
       stat('أيام الحضور', ar(worked), 'من ' + ar(scheduled) + ' يوم شغل') +
-      stat('الساعات الفعلية', hm(hours.actual)) +
-      stat('ساعات الأساسي المحتسبة', hm(hours.paid)) +
+      stat('ساعات مدفوعة الأجر', hm(hours.paid), leaveCount('إجازة سنوية') ? 'شاملة الإجازة السنوية' : 'اللي الأساسي اتحسب عليها') +
       stat('غياب', ar(count('red')), 'يوم', count('red') ? C.red : C.ink) +
-      stat('إجازات', ar(count('blue')), 'يوم', count('blue') ? C.blue : C.ink) +
-      stat('راحة', ar(count('grey')), 'يوم') +
+      (leaveStats || stat('إجازات', ar(0), 'يوم')) +
+      stat('راحة أسبوعية', ar(count('grey')), 'مش من الإجازات') +
       stat('بصمة واحدة', ar(count('amber')), num(data.missing_punch.summary.deduction_amount) ? 'خصم ' + money(data.missing_punch.summary.deduction_amount) : 'بدون خصم', count('amber') ? C.amber : C.ink) +
     '</div>';
 
-  // Attendance calendar: weeks start on Saturday. A day off, a leave and an absence stay blank, coloured only.
+  // Attendance calendar: weeks start on Saturday. A day off, a leave and an absence carry their name only.
   const WEEK = ['السبت', 'الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة'];
   const firstCol = days.length ? (new Date(days[0].date + 'T12:00:00Z').getUTCDay() + 1) % 7 : 0;
   const cells: string[] = Array.from({ length: firstCol }, () => '<div></div>');
@@ -370,26 +379,24 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     cells.push(
       '<div style="border:1px solid ' + (blank ? tone.bg : C.line) + ';border-top:3px solid ' + tone.bar + ';border-radius:8px;background:' + tone.bg + ';padding:3px 6px;' + (roomy ? 'height:59px;line-height:1.4;' : 'height:44px;') + 'box-sizing:border-box;overflow:hidden">' +
         '<div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:12px;color:' + (blank ? tone.fg : C.ink) + '">' + ar(Number(d.date.slice(8, 10))) + '</b>' + (dayHours ? '<b style="font-size:10px;color:' + C.ink + '">' + esc(hm(dayHours)) + '</b>' : '') + '</div>' +
-        (blank ? '' :
+        (blank ? '<div style="margin-top:-2px;line-height:1.5;font-size:9px;font-weight:800;color:' + tone.fg + ';white-space:nowrap">' + (look.tone === 'blue' ? leaveNames[i] : look.tone === 'red' ? 'غياب' : 'راحة') + '</div>' :
           '<div style="font-size:7.5px;color:' + C.muted + ';white-space:nowrap;' + (roomy ? 'height:15px;font-size:8.5px;' : 'height:11px;') + '">' + esc(inOut) + '</div>' +
           '<div style="font-size:8px;font-weight:700;color:' + tone.fg + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(look.tag) + '</div>') +
       '</div>');
   });
-  const legend = [['teal', 'حضور'], ['amber', 'بصمة واحدة'], ['red', 'غياب'], ['blue', 'إجازة / إذن'], ['grey', 'راحة']]
+  const legend = [['teal', 'حضور'], ['amber', 'بصمة واحدة'], ['red', 'غياب'], ['blue', 'إجازة'], ['grey', 'راحة أسبوعية']]
     .map(([t, n]) => '<span style="margin-left:12px"><span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:' + TONES[t].bar + ';vertical-align:-1px;margin-left:4px"></span>' + esc(n) + '</span>').join('');
   const calendar = box(
-    h2('الحضور يوم بيوم', 'الدخول / الخروج والساعات المحتسبة لكل يوم') +
+    h2('الحضور يوم بيوم', 'الدخول / الخروج والمدة بينهم') +
     '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px">' +
       WEEK.map((w) => '<div style="text-align:center;font-size:8.5px;font-weight:700;color:' + C.muted + '">' + w + '</div>').join('') +
       cells.join('') +
     '</div>' +
-    '<div style="font-size:8.5px;color:' + C.muted + ';margin-top:8px">' + legend + '</div>', 'margin-bottom:9px');
+    '<div style="font-size:8.5px;color:' + C.muted + ';margin-top:8px">' + legend + '</div>' +
+    (actualHours || Math.abs(hours.actual - hours.paid) < 0.01 ? '' : '<div style="font-size:8.5px;color:' + C.muted + ';margin-top:4px">مدة اليوم من البصمة للبصمة. الأساسي بيتحسب على وقت الشيفت، والزيادة عنه بتتدفع لو أوفر تايم معتمد.</div>'), 'margin-bottom:9px');
 
-  // A cancelled or refused request was never taken.
-  const requests = data.time_off.requests.filter((r) => !['cancelled', 'rejected'].includes(String(r.status)));
-  const KINDS: Record<string, string> = { permission: 'إذن', annual_leave: 'إجازة سنوية' };
   const timeOff = requests.map((r) =>
-    esc(r.label || KINDS[String(r.kind)] || r.kind) + ' ' + esc(shortDate(r.start_date)) + (r.end_date && r.end_date !== r.start_date ? ' – ' + esc(shortDate(r.end_date)) : '') +
+    esc(r.kind === 'permission' ? r.label || 'إذن' : statementLeaveName(r.kind)) + ' ' + esc(shortDate(r.start_date)) + (r.end_date && r.end_date !== r.start_date ? ' – ' + esc(shortDate(r.end_date)) : '') +
     ' <span style="color:' + C.muted + '">(' + esc(r.duration_minutes ? hm(num(r.duration_minutes) / 60) : r.end_date && r.end_date !== r.start_date ? 'أيام كاملة' : 'يوم كامل') + (String(r.status) === 'pending' ? ' · لسه بتتراجع' : '') + ')</span>');
   const balance = (data.annual_leave?.balances || []).filter((b) => b.configured && b.balance !== null && b.balance !== undefined).pop();
   const pendingTx = num(data.transactions.summary.pending_rows) > 0 ? ar(data.transactions.summary.pending_rows) + ' حركة معلقة مش داخلة الصافي لحد ما تتعتمد' : '';

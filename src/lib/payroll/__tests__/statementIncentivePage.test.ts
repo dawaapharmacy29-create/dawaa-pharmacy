@@ -102,6 +102,18 @@ describe('incentive page', () => {
     expect(buildStatementPages(statement(false, 0), null, null)[0]).not.toContain('إجازة ملغية');
   });
 
+  it('names each leave and the weekly day off', () => {
+    const data = statement(false, 0);
+    const day = (date: string, resolution_status: string) => ({ date, status: 'approved', resolution_status, first_in: null, last_out: null, candidate_hours: 0, payroll_eligible_hours: 0 });
+    Object.assign(data.attendance, { days: [day('2026-12-06', 'approved_time_off'), day('2026-12-07', 'approved_time_off'), day('2026-12-08', 'off_day')] });
+    const leave = (kind: string, start_date: string) => ({ kind, label: 'إجازة اعتيادية', status: 'approved', start_date, end_date: start_date });
+    Object.assign(data.time_off, { requests: [leave('annual_leave', '2026-12-06'), leave('approved_absence', '2026-12-07')] });
+    const page = buildStatementPages(data, null, null)[0];
+    for (const text of ['يوم مدفوع', 'يوم من غير أجر', 'راحة أسبوعية', 'ساعات مدفوعة الأجر']) expect(page).toContain(text);
+    expect(page).not.toContain('الساعات الفعلية');
+    expect(page).not.toContain('إجازة اعتيادية');
+  });
+
   it('leaves out a settlement that was cancelled', () => {
     const data = statement(false, 0);
     const row = (over: object) => ({ entry_kind: 'adjustment', category: 'salary', metadata: {}, ...over });
