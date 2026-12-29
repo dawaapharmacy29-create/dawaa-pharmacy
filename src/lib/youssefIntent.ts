@@ -133,8 +133,16 @@ export function itemTerm(text: string) {
   return /^(?:كاب[كي]?سي|كابيكسي|كابكسي|كابيكسى)$/.test(term) ? 'capixy' : term;
 }
 function choose(input: string, history: Question[], preferred: Branch, lastCode?: string): Step {
-  const s = tidy(input),
-    last = history[0];
+  const cleaned = tidy(input);
+  // Normalize only design instructions. Do not change payroll parsing, literal codes
+  // or a leading «ليه» in a question about a report.
+  const s = artWords.test(cleaned)
+    ? cleaned
+        .replace(/^(اعمل|جهز|صمم|حضر)(?: لي|لي|ي)(?= |$)/, '$1')
+        .replace(/^(اعمل|جهز|صمم|حضر|عاوز|عايز)(?:ل?ه|ل?ها)(?= )/, '$1 عليه')
+        .replace(/ (?:ليه|ليها)(?= |$)/g, ' عليه')
+    : cleaned;
+  const last = history[0];
   const clarify = (message: string): Step => ({ kind: 'clarify', input, message });
   // أسئلة كانت بترجع تقرير تاني. الأفضل نقول مش متاح بدل رقم مش هو المطلوب.
   if (/كاش ?باك/.test(s) && !artWords.test(s))
@@ -305,7 +313,7 @@ function choose(input: string, history: Question[], preferred: Branch, lastCode?
     cosmetics: /كوزمو|تجميل/.test(s),
     limit: Math.min(20, Number(s.match(/(\d+) (?:اصناف|صنف|تصميمات)/)?.[1]) || 10),
   };
-  if (design && !idle && !choice.term && /عليه|عليها|الصنف د[ها]|للصنف د[ها]/.test(s))
+  if (design && !idle && !choice.term && /عليه|عليها|الصنف د[ها]|للصنف د[ها]|لنفس/.test(s))
     return clarify('حدّد كود الصنف أو اسمه وحجمه عشان أراجع الرصيد قبل التصميم.');
   if (design) return { input, kind: 'design', choice };
 

@@ -173,6 +173,70 @@ assert.equal(idle.durationDays, 3);
 const priorStock = [{ ...question, branch: 'فرع شكري' }];
 for (const text of ['اعمل ستوري عليه خصم ٣٠٪', 'اعمل ستوري للصنف ده'])
   assert.equal(designPlan(text, priorStock, '80635').term, '80635');
+// Replay the owner’s follow-up, including a fresh branch choice.
+const follow = planAssistant('طب والشامي؟', priorStock, null, '80635')[0];
+assert.equal(follow.kind, 'stockItem');
+assert.equal(follow.choice.term, '80635');
+assert.equal(follow.choice.branch, 'فرع الشامي');
+const inShami = [{ ...question, branch: follow.choice.branch }];
+for (const phrase of [
+  'اعمللي عليه ستوري',
+  'اعملي عليه ستوري',
+  'اعمل لي عليه ستوري',
+  'إعملى عليها ستورى',
+  'جهز لي عليه ستوري',
+  'اعمل ستوري ليه',
+  'اعمله ستوري',
+  'عاوزله ستوري',
+  'اعملي عليه ستوري لو سمحت',
+  'اعمل لي ستوري للصنف ده',
+]) {
+  const design = designPlan(phrase, inShami, follow.choice.term);
+  assert.equal(design.term, '80635', phrase);
+  assert.equal(design.branch, 'فرع الشامي', phrase);
+  assert.equal(planAssistant(phrase)[0].kind, 'clarify', phrase);
+  assert.equal(
+    planAssistant(phrase, [{ ...question, topic: 'sales' }], null, '80635')[0].kind,
+    'clarify',
+    phrase
+  );
+}
+const hidden = designPlan('اعمللي عليه ستوري خصم ٣٠٪ من غير أسعار', inShami, '80635');
+assert.deepEqual(
+  [hidden.term, hidden.branch, hidden.discount, hidden.show],
+  ['80635', 'فرع الشامي', 30, false]
+);
+assert.equal(designPlan('اعملي ستوري لصنف ١٢٢٨٧', inShami, '80635').term, '12287');
+assert.equal(designPlan('اعمل لي ستوري لكابكسي', inShami, '80635').term, 'capixy');
+assert.equal(planAssistant('اعملي عليه ستوري', inShami)[0].kind, 'clarify');
+assert.equal(
+  planAssistant('اعملي عليه ستوري خصم من راتب الموظف', inShami, null, '80635')[0].kind,
+  'clarify'
+);
+const withBranchStock = { ...row, stock_shokry: { low: 80, high: 80, expiry: null } };
+const blocked = stockResult(
+  { ...hidden, branch: 'فرع شكري' },
+  [withBranchStock],
+  cairoToday(),
+  true
+);
+assert.equal(blocked.code, '80635');
+assert.equal(blocked.products.length, 0);
+assert.match(blocked.text, /80635.*\nفرع شكري.*الرصيد 1.*الحد الأدنى للتصميم 2/);
+const resolved = stockResult(hidden, [withBranchStock], cairoToday(), true);
+assert.match(resolved.text, /كود 80635 · فرع الشامي/);
+assert.equal(resolved.products.length, 1);
+const stale = stockResult(hidden, [withBranchStock], '2026-12-26', true);
+assert.equal(stale.products, undefined);
+assert.match(stale.text, /حدّث الملف/);
+const ambiguous = stockResult(
+  { ...hidden, term: 'Fixture' },
+  [row, { ...row, code: '99999' }],
+  cairoToday(),
+  false
+);
+assert.equal(ambiguous.code, undefined);
+assert.equal(planAssistant('اعمللي عليه ستوري', inShami, null, ambiguous.code)[0].kind, 'clarify');
 const switched = planAssistant('رصيد صنف 12773 في الفرع التاني', priorStock, null, '80635')[0];
 assert.equal(switched.choice.term, '12773');
 assert.equal(switched.choice.branch, 'فرع الشامي');
