@@ -6,6 +6,7 @@ import {
   listTaskTargets,
   newId,
   saveItem,
+  startDecision,
   sendItem,
   setItemStatus,
   type ItemDraft,
@@ -15,6 +16,7 @@ import {
   type TaskTarget,
   type WorkItem,
 } from '@/lib/youssefWorkspaceStore';
+import { baselineText } from '@/lib/youssefDecisions';
 import { button } from './ReplyTools';
 import { normalizeStaffName } from '@/lib/staff/staffIdentityResolver';
 import { cairoTime } from './SavedChats';
@@ -68,10 +70,12 @@ export function ItemForm({
   saved,
   cancel,
   sentTo = '',
+  creatingWatch = false,
 }: {
   start: ItemDraft;
   /** الموظف اللي المهمة عنده دلوقتي. */
   sentTo?: string;
+  creatingWatch?: boolean;
   names: string[];
   /** بتتقري وقت الحفظ: أول رسالة ممكن تكون لسه بتتسجل وقت فتح المعاينة. */
   thread?: () => string | null;
@@ -123,7 +127,8 @@ export function ItemForm({
             owner_name: target?.name ?? d.owner_name,
             thread_id: d.thread_id || thread?.() || null,
           };
-          await saveItem(item);
+          if (d.decision_watch && creatingWatch) await startDecision(item);
+          else await saveItem(item);
           setStored(true);
           if (target) {
             try {
@@ -141,10 +146,18 @@ export function ItemForm({
         }
       }}
     >
+      {d.decision_watch && (
+        <div className="rounded-xl border p-3 text-sm">
+          <p className="font-bold">متابعة القرار · {d.branch || 'الفرعين'}</p>
+          <p>{baselineText(d.decision_watch)}</p>
+          <p>أول مقارنة يوم {d.due_on}، وبعدها مع كل تحديث لحد ما تقفل القرار.</p>
+        </div>
+      )}
       <label className="block text-xs font-bold">
         النوع
         <select
           className={field}
+          disabled={!!d.decision_watch}
           value={d.kind}
           onChange={(e) => set({ ...d, kind: e.target.value as ItemKind })}
         >
@@ -189,6 +202,7 @@ export function ItemForm({
           الفرع
           <select
             className={field}
+            disabled={!!d.decision_watch}
             value={d.branch || ''}
             onChange={(e) => set({ ...d, branch: e.target.value || null })}
           >
@@ -202,6 +216,7 @@ export function ItemForm({
           <input
             type="date"
             className={field}
+            disabled={!!d.decision_watch}
             value={d.due_on || ''}
             onChange={(e) => set({ ...d, due_on: e.target.value || null })}
           />
@@ -246,7 +261,13 @@ export function ItemForm({
           disabled={busy || !!missing}
           className="dawaa-button dawaa-button--primary min-h-10 rounded-xl px-4 text-sm"
         >
-          {busy ? 'لحظة…' : target ? 'حفظ وإرسال لـ ' + target.name : 'حفظ'}
+          {busy
+            ? 'لحظة…'
+            : target
+              ? 'حفظ وإرسال لـ ' + target.name
+              : d.decision_watch && creatingWatch
+                ? 'حفظ ومتابعة النتيجة'
+                : 'حفظ'}
         </button>
         <button
           type="button"
@@ -379,6 +400,9 @@ export default function WorkItems({
               )}
             </p>
             <strong className="dawaa-title mt-1 block break-words">{r.title}</strong>
+            {r.decision_watch && (
+              <p className="mt-2 text-xs">بداية المتابعة · {baselineText(r.decision_watch)}</p>
+            )}
             {r.details && (
               <p className="mt-1 whitespace-pre-line break-words text-xs leading-5">{r.details}</p>
             )}
@@ -479,6 +503,7 @@ export default function WorkItems({
                     onClick={() =>
                       setEdit({
                         id: r.id,
+                        decision_watch: r.decision_watch,
                         kind: r.kind,
                         title: r.title,
                         details: r.details,

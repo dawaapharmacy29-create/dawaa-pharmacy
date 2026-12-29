@@ -41,9 +41,12 @@ import { useSavedChat } from '@/components/youssef/useSavedChat';
 import { ItemForm, emptyItem } from '@/components/youssef/WorkItems';
 import { fromSaved, listItems, listThreads, openThread, type ItemDraft, type ThreadSummary, type WorkItem } from '@/lib/youssefWorkspaceStore';
 import { itemNames } from '@/lib/youssefItems';
+import {reviewRequest,type ReviewContext} from '@/lib/youssefReviewLanguage';
+import {decisionsText, type Proposal} from '@/lib/youssefDecisions';
 import type { FullReview } from '@/lib/youssefFullReview';
 const SavedChats=lazy(()=>import('@/components/youssef/SavedChats'));
 const WorkItems=lazy(()=>import('@/components/youssef/WorkItems'));
+const DecisionMonitor=lazy(()=>import('@/components/youssef/DecisionMonitor'));
 const FullReviewCard=lazy(()=>import('@/components/youssef/FullReviewCard'));
 const Attachment=lazy(()=>import('@/components/youssef/Attachment'));
 
@@ -83,6 +86,7 @@ type ChatLine = Partial<Outcome> & {
   suggestion?:string;
   /** بيتعرض بأزراره في المحادثة المفتوحة بس. المحفوظ هو النص. */
   review?: FullReview;
+  reviewContext?:ReviewContext;
   id: number;
   role: 'owner' | 'youssef';
   text: string;
@@ -270,9 +274,13 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   const [itemDraft, setItemDraft] = useState<ItemDraft | null>(null);
   const [resume, setResume] = useState<ThreadSummary | null>(null);
   const [due, setDue] = useState(0);
+  const [watchFailed,setWatchFailed]=useState(false);
+  const [watchRows,setWatchRows]=useState<WorkItem[]|null>(null);
   const staffNames = useMemo(() => staff.map(p => p.name).filter(Boolean), [staff]);
   const countDue = useCallback((rows: WorkItem[]) => {
     const today = cairoToday();
+    setWatchFailed(false);
+    setWatchRows(rows.some(t=>t.decision_watch)?rows:null);
     setDue(rows.filter(r => (r.due_on && r.due_on <= today) || r.staff_state === 'done' || r.staff_state === 'blocked').length);
   }, []);
   useEffect(() => {
@@ -280,7 +288,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     let active = true;
     // تعذّر القراءة هنا مايوقفش المحادثة. الشاشتين نفسهم بيعرضوا الخطأ.
     void listThreads('', false).then(rows => { if (active) setResume(rows[0] || null); }).catch(() => {});
-    void listItems(false).then(rows => { if (active) countDue(rows); }).catch(() => {});
+    void listItems(false).then(rows => { if (active) countDue(rows); }).catch(() => { if(active)setWatchFailed(true); });
     return () => { active = false; };
   }, [pagePrompt, countDue]);
 
@@ -511,6 +519,9 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     setResume(null);
     setView('chat');
   }
+  function reviewDecision(p:Proposal){
+    setItemDraft(emptyItem({kind:'decision',title:p.title,details:p.details,branch:p.branch,due_on:p.due,decision_watch:p.watch}));
+  }
   function draftItem(line:ChatLine) {
     const asked=line.role==='owner'?line.text:[...lines.slice(0,lines.indexOf(line))].reverse().find(l=>l.role==='owner')?.text||line.text;
     setItemDraft(emptyItem({title:asked.replace(/\s+/g,' ').slice(0,300),details:line.role==='youssef'?line.text.slice(0,3000):''}));
@@ -526,6 +537,12 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   }
   function canUse(perm:string,path:string) {
     return checkPermission(perm)&&canAccessAccountRoute(path,user?.id);
+  }
+  function reviewAccess(){
+    return {
+      sales:canUse('view_sales_reports','/reports'),customers:canUse(subjects.customers[1],'/customers'),
+      purchases:canUse('view_purchases','/purchase-review'),stock:canUse(subjects.dead[1],'/stock-liberation'),
+    };
   }
   async function runSteps(line:ChatLine, steps:Step[], context:Memory) {
     const controller=new AbortController();
@@ -558,13 +575,13 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
             if(normalizeRole(user.role)!=='general_manager'||!checkPermission('view_executive_dashboard')) answer.text='مراجعة الشغل كله لحساب المدير العام بس.';
             else {
               const [{loadFullReview},{reviewText}]=await Promise.all([import('@/lib/youssefFullReviewLoad'),import('@/lib/youssefFullReview')]);
-              const review=await loadFullReview(step.branch,{
-                sales:canUse('view_sales_reports','/reports'),customers:canUse(subjects.customers[1],'/customers'),
-                purchases:canUse('view_purchases','/purchase-review'),stock:canUse(subjects.dead[1],'/stock-liberation'),
-              },controller.signal);
+              const only=step.mode==='results'?await listItems(false):undefined;
+              if(controller.signal.aborted)return;
+              const review=await loadFullReview(step.branch,reviewAccess(),controller.signal,undefined,only);
               if(controller.signal.aborted)return;
               answer.review=review;
-              answer.text=reviewText(review);
+              answer.reviewContext={branch:step.branch,mode:step.mode??'review'};
+              answer.text=step.mode==='results'?['نتيجة قراراتك · '+(step.branch||'الفرعين')+' · '+review.day,decisionsText(review.decisions,true)].join('\n'):reviewText(review);
               answer.source='قراءة '+new Date().toLocaleString('ar-EG',{timeZone:'Africa/Cairo'});
               lastReport.current=null;
             }
@@ -651,6 +668,13 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     if (/^(?:محادثه جديده|ابدا من جديد)$/.test(s)) { switchThread(); return; }
     if (forget.test(s) || s==='انسي كل حاجه') {
       resetChat(true);
+      return;
+    }
+    const priorReview=lines.at(-1)?.reviewContext;
+    const review=reviewRequest(text,priorReview);
+    if(review){
+      lastPick.current=undefined;
+      void runSteps(ownerLine,[{kind:'fullReview',input:text,...review}],activeMemory(memory));
       return;
     }
     const context = memory.temporary ? { ...activeMemory(memory), temporary: true } : readMemory(memoryKey);
@@ -954,6 +978,9 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
                 {label}{k==='work'&&due>0?' ('+due.toLocaleString('ar-EG')+')':''}
               </button>)}
           </div>
+          {watchFailed&&<p className="px-4 text-xs" role="alert">تعذّر تحميل المتابعات. افتح «المهام والقرارات» لإعادة المحاولة.</p>}
+          {watchRows&&!pagePrompt&&normalizeRole(user.role)==='general_manager'&&checkPermission('view_executive_dashboard')&&
+            <Suspense fallback={null}><DecisionMonitor rows={watchRows} access={reviewAccess()}/></Suspense>}
           {view!=='chat'&&<Suspense fallback={<p className="p-4">لحظة…</p>}>
             {view==='saved'?<SavedChats open={openSaved} disabled={locked||listening} removed={id=>{if(chat.current().id===id)resetChat(false)}}/>
               :<WorkItems names={staffNames} openThread={openSaved} changed={countDue}/>}
@@ -978,12 +1005,12 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
                   : 'max-w-[92%] rounded-2xl rounded-br-md border border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-surface)] px-4 py-3 text-sm leading-7 text-[var(--dawaa-theme-text)]'}>
                   {line.review
                     ? <Suspense fallback={<p className="whitespace-pre-line break-words">{line.text}</p>}>
-                        <FullReviewCard review={line.review} disabled={locked||listening} ask={sendMessage} task={f=>setItemDraft(emptyItem({title:f.todo,details:f.title+'\n'+f.detail,branch:f.branch}))}/>
+                        <FullReviewCard review={line.review} mode={line.reviewContext?.mode} choose={reviewDecision} disabled={locked||listening} ask={sendMessage} task={f=>setItemDraft(emptyItem({title:f.todo,details:f.title+'\n'+f.detail,branch:f.branch}))}/>
                       </Suspense>
                     : <p className="whitespace-pre-line break-words">{line.text}</p>}
                   {line.role==='youssef'&&!line.busy&&line.id>1&&lines.length>1&&<ReplyTools line={line} studio={canUse('view_purchases','/inventory-stock')&&canUse('manage_operations','/stories')}/>}
                   {line.savedAt&&<small className="dawaa-muted mt-1 block">{line.role==='youssef'?'رد محفوظ من ':''}{new Date(line.savedAt).toLocaleString('ar-EG',{timeZone:'Africa/Cairo',dateStyle:'medium',timeStyle:'short'})}</small>}
-                  {!line.busy&&lines.length>1&&line!==lines[0]&&<button className="ml-3 mt-2 text-xs underline" type="button" disabled={locked||listening} onClick={()=>draftItem(line)}>سجلها مهمة أو قرار</button>}
+                  {!line.busy&&!line.review&&lines.length>1&&line!==lines[0]&&<button className="ml-3 mt-2 text-xs underline" type="button" disabled={locked||listening} onClick={()=>draftItem(line)}>سجلها مهمة أو قرار</button>}
                   {line.role==='owner'&&<button className="mr-3 text-xs underline" type="button" disabled={locked||listening} onClick={()=>{setDraft(line.text);document.getElementById('youssef-command')?.focus()}}>تعديل الطلب</button>}
                   {line.suggestion&&<button type="button" disabled={locked||listening} className="mt-2 rounded-xl border p-2" onClick={()=>sendMessage(line.suggestion)}>{line.savedAt?'جهّز التصميم بالرصيد الحالي':'راجع التقرير'} · {line.suggestion}</button>}
                   {line.href ? (
@@ -999,10 +1026,10 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
               </div>
             ))}
           </div>
-          {itemDraft&&<div className="p-3" ref={bringIntoView}><ItemForm key={itemDraft.id} start={itemDraft} names={staffNames} thread={chat.storedId} cancel={()=>setItemDraft(null)} saved={(d,sent)=>{
+          {itemDraft&&<div className="p-3" ref={bringIntoView}><ItemForm creatingWatch={!!itemDraft.decision_watch} key={itemDraft.id} start={itemDraft} names={staffNames} thread={chat.storedId} cancel={()=>setItemDraft(null)} saved={(d,sent)=>{
             setItemDraft(null);
-            setLines(rows=>[...rows,{id:nextId.current++,role:'youssef',text:'اتسجل '+itemNames[d.kind]+' · '+d.title+(d.due_on?'\nالموعد '+d.due_on:'')+(sent?'\nاتبعتت لـ '+sent+'. هتشوف الرد في «المهام والقرارات».':'\nهتلاقيه في «المهام والقرارات».')}]);
-            void listItems(false).then(countDue).catch(()=>{});
+            setLines(rows=>[...rows,{id:nextId.current++,role:'youssef',reviewContext:d.decision_watch?{branch:d.branch as ReviewContext['branch'],mode:'results'}:undefined,text:'اتسجل '+itemNames[d.kind]+' · '+d.title+(d.due_on?'\nالموعد '+d.due_on:'')+(d.decision_watch?'\nهتابع الرقم تلقائيًا لما تفتح يوسف. اكتب «نتايج قراراتي» في أي وقت.':sent?'\nاتبعتت لـ '+sent+'. هتشوف الرد في «المهام والقرارات».':'\nهتلاقيه في «المهام والقرارات».')}]);
+            void listItems(false).then(countDue).catch(()=>setWatchFailed(true));
           }}/></div>}
           {attachment&&<Suspense fallback={<p>بفتح المرفقات…</p>}><Attachment close={()=>attach(false)} allowed={canUse('view_purchases','/inventory-stock')}/></Suspense>}
           {waiting&&<div className="flex justify-between gap-3 px-4 py-2 text-sm" role="status"><span>{stage}</span><button type="button" onClick={stopRequest} className="font-bold">إيقاف</button></div>}

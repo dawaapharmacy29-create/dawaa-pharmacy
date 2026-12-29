@@ -16,6 +16,7 @@ import {
 } from './youssefConversation';
 import { getPharmacyCycleRange } from './pharmacy-cycle';
 import { offerWords, parsePick, type ItemPick } from './youssefOfferItems';
+import { reviewRequest, type ReviewMode } from './youssefReviewLanguage';
 import { asksForItems, parseItem, type ItemRequest } from './youssefItems';
 
 export const sections = {
@@ -58,7 +59,7 @@ export type Step = { input: string } & (
   | { kind: 'stockItem' | 'design' | 'pick'; choice: Choice }
   | { kind: 'item'; item: ItemRequest }
   | { kind: 'payroll'; reward?: boolean }
-  | { kind: 'fullReview'; branch: Branch }
+  | { kind: 'fullReview'; branch: Branch; mode?:ReviewMode }
   | { kind: 'advice' | 'fallback' | 'items' }
 );
 
@@ -164,6 +165,8 @@ function choose(input: string, history: Question[], preferred: Branch, lastCode?
   if (/(?:اصناف|ادويه|حاجات).*(?:هتنتهي|هينتهي|قربت تنتهي|تنتهي قريب)/.test(s))
     return choose('الاكسبير ' + (mentionedBranch(s) || ''), history, preferred, lastCode);
   const picked = mentionedBranch(s);
+  const review=reviewRequest(input);
+  if(review)return {input,kind:'fullReview',...review};
   if (fullReview.test(s)) return { input, kind: 'fullReview', branch: picked ?? null };
   if (/الفرع التاني/.test(s) && !last?.branch && picked === undefined)
     return clarify('تقصد شكري ولا الشامي؟');
