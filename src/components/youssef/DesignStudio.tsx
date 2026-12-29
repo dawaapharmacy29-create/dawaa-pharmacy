@@ -58,7 +58,9 @@ function Proof({
   picked,
   settings,
   art,
+  onReady,
 }: {
+  onReady: () => void;
   item: Candidate;
   picked: Selected;
   settings: Settings;
@@ -95,7 +97,13 @@ function Proof({
   return src === 'error' ? (
     <p role="alert">تعذّر تجهيز الصورة. راجع الملف والسعر والخصم.</p>
   ) : src ? (
-    <img className="mx-auto mt-2 w-56 rounded-xl" src={src} alt={'معاينة ' + item.code} />
+    <img
+      className="mx-auto max-h-[35dvh] w-auto max-w-full rounded-xl shadow-sm sm:max-h-[54dvh]"
+      src={src}
+      alt={'معاينة ' + item.code + ' · ' + item.branch}
+      onLoad={onReady}
+      onError={() => setSrc('error')}
+    />
   ) : (
     <p>بجهز المعاينة…</p>
   );
@@ -103,7 +111,9 @@ function Proof({
 export default function DesignStudio({
   products,
   choice,
+  onDismiss,
 }: {
+  onDismiss: () => void;
   products: Candidate[];
   choice: Choice;
 }) {
@@ -126,10 +136,19 @@ export default function DesignStudio({
   const [imageStatus, setImageStatus] = useState<
     Record<number, 'loading' | 'ready' | 'failed' | 'missing' | 'manual'>
   >({});
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [index, select] = useState(0);
+  const [gallery, showAll] = useState(false);
+  const [loaded, setLoaded] = useState<Record<number, boolean>>({});
+  const [revision, redraw] = useState(0);
+  const [photoVersion, bumpPhoto] = useState<Record<number, number>>({});
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
+    const modal = dialog.current;
+    modal?.showModal();
     return () => {
+      modal?.close();
       mounted.current = false;
     };
   }, []);
@@ -189,12 +208,42 @@ export default function DesignStudio({
   function edit(changes: Partial<Settings>) {
     set({ ...s, ...changes });
     note('');
-    setPicked(Object.fromEntries(selected.map((i) => [i, { ...picked[i], reviewed: false }])));
+    setLoaded({});
+    redraw((n) => n + 1);
+    review(selected, false);
+  }
+  function review(ids: number[], checked: boolean) {
+    setPicked((current) => {
+      const next = { ...current };
+      for (const i of ids) {
+        if (current[i] && (!checked || loaded[i])) next[i] = { ...current[i], reviewed: checked };
+      }
+      return next;
+    });
+  }
+  function replacePhoto(i: number, file?: File) {
+    if (file && (file.size > 5 * 1024 * 1024 || !/^image\/(jpeg|png|webp)$/.test(file.type))) {
+      note('اختار JPG أو PNG أو WebP لحد ٥ ميجا.');
+      return;
+    }
+    note('');
+    // Drop the old image node before it can acknowledge a replacement file.
+    bumpPhoto((prev) => ({ ...prev, [i]: (prev[i] || 0) + 1 }));
+    setLoaded((prev) => ({ ...prev, [i]: false }));
+    setImageStatus((current) => ({ ...current, [i]: file ? 'manual' : 'missing' }));
+    setPicked((prev) => {
+      const next = { ...prev };
+      if (file) next[i] = { file, reviewed: false, source: 'manual' };
+      else delete next[i];
+      return next;
+    });
+  }
+  function confirmed(i: number) {
+    return loaded[i] && picked[i]?.reviewed && !problemOf(products[i], s, arts?.[products[i].code]);
   }
   async function save(ids: number[], zip: boolean) {
-    if (!valid || busy || !ids.length || ids.some((i) => !picked[i]?.reviewed)) return;
+    if (!valid || busy || !ids.length || !ids.every(confirmed)) return;
     const batch = ids.map((i) => products[i]);
-    if (batch.some((p) => problemOf(p, s, arts?.[p.code]))) return;
     lock(true);
     note('براجع أحدث رصيد والأسعار…');
     try {
@@ -248,10 +297,20 @@ export default function DesignStudio({
       lock(false);
     }
   }
-  return (
-    <fieldset disabled={busy} className="mt-3 min-w-0 space-y-3 text-sm">
-      <legend className="font-bold">استوديو دواء · مسودة فقط</legend>
-      <div className="flex flex-wrap gap-2">
+  const many = products.length > 1;
+  const reviewed = selected.filter(confirmed).length;
+  const canZip = valid && selected.length > 0 && reviewed === selected.length;
+  const archive = (
+    <button type="button" className={btn} disabled={!canZip} onClick={() => save(selected, true)}>
+      {many ? 'تحميل المجموعة' : 'تحميل الصورة والكابشن'} ZIP {many && '(' + selected.length + ')'}
+    </button>
+  );
+  const settings = (
+    <details className="rounded-xl border bg-slate-50 p-3">
+      <summary className="cursor-pointer font-bold text-teal-800">
+        {many ? 'تعديل العرض والشكل للكل' : 'تعديل العرض والشكل'}
+      </summary>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
         <select
           className={field}
           aria-label="القالب"
@@ -357,164 +416,259 @@ export default function DesignStudio({
           </label>
         )}
       </div>
-      <p className="text-xs">
-        يوسف بيجلب تلقائيًا صورًا مطابقة للكود من مكتبة دواء المراجَعة، ويطبّق اللوجو والألوان. راجع
-        لحد ٥٠ صورة قبل التحميل. التصميم مسودة فقط ومفيش نشر أو تعديل للأسعار.
-      </p>
-      {!valid && <p role="alert">راجع نسبة الخصم وعدد المنتجات.</p>}
-      {selected.length > 1 && (
-        <label className="block font-bold">
-          <input
-            type="checkbox"
-            checked={selected.every((i) => picked[i].reviewed)}
-            onChange={(e) =>
-              setPicked(
-                Object.fromEntries(
-                  selected.map((i) => [i, { ...picked[i], reviewed: e.target.checked }])
-                )
-              )
-            }
-          />{' '}
-          راجعت الـ{selected.length} تصميم كلهم: الصور والأسعار والصلاحية
-        </label>
-      )}
-      {products.map((p, i) => {
-        const selection = picked[i];
-        const art = arts?.[p.code];
-        const problem = problemOf(p, s, art);
-        const used = offerSettings(s, art, p.percent);
-        const ready = valid && !problem;
-        const preview = ready ? offer(p, used) : null;
-        return (
-          <div className="space-y-2 rounded-xl border p-3" key={i}>
-            <b dir="auto">
-              {p.code} · {p.name}
-            </b>
-            <p>
-              {p.branch} · {p.qty} علبة · {p.day} · الصلاحية {p.expiry || 'تحتاج تأكيد يدوي'}
-            </p>
-            {!p.price && <p>مفيش سعر موحّد مؤكّد للفرع. متاح تصميم من غير سعر بعد مراجعة الصنف.</p>}
-            {preview && used.show && (
-              <p>{[preview.price, preview.before, preview.duration].filter(Boolean).join(' · ')}</p>
-            )}
-            {problem && <p role="alert">{problem}</p>}
-            {selection?.source === 'catalog' && getVerifiedProductImage(p.code) && (
-              <p className="text-xs" hidden={!!art}>
-                الصورة المعتمدة: {getVerifiedProductImage(p.code)?.source}
-                {' · '}
-                {getVerifiedProductImage(p.code)?.productUrl && (
-                  <a
-                    href={getVerifiedProductImage(p.code)!.productUrl!}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline"
-                  >
-                    صفحة المنتج
-                  </a>
-                )}
-              </p>
-            )}
-            {!selection && imageStatus[i] === 'loading' && (
-              <p role="status">بجلب الصورة المطابقة للكود تلقائيًا…</p>
-            )}
-            {!selection && imageStatus[i] === 'missing' && (
-              <p>مفيش صورة معتمدة لهذا الكود في المكتبة الحالية. استخدم صورة بديلة لو متاحة.</p>
-            )}
-            {!selection && imageStatus[i] === 'failed' && (
-              <p role="status">المصدر تعذّر تحميله من المتصفح. تقدر تختار صورة بديلة.</p>
-            )}
-            <input
-              aria-label={'صورة بديلة ' + p.code + ' ' + p.branch}
-              className="block max-w-full text-xs"
-              type="file"
-              disabled={!ready || (!selection && selected.length >= MAX_DESIGNS)}
-              accept="image/png,image/jpeg,image/webp"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                e.target.value = '';
-                const next = { ...picked };
-                delete next[i];
-                if (file.size > 5 * 1024 * 1024 || !/^image\/(jpeg|png|webp)$/.test(file.type)) {
-                  setPicked(next);
-                  note('اختار JPG أو PNG أو WebP لحد ٥ ميجا.');
-                  return;
-                }
-                note('');
-                setImageStatus((current) => ({ ...current, [i]: 'manual' }));
-                setPicked({ ...next, [i]: { file, reviewed: false, source: 'manual' } });
-              }}
-            />
-            {selection && (
-              <button
-                className={btn}
-                onClick={() => {
-                  const next = { ...picked };
-                  delete next[i];
-                  setPicked(next);
-                  note('');
-                }}
-                type="button"
-              >
-                {products.length > 1 ? 'شيله من العروض' : 'إزالة الصورة'}
-              </button>
-            )}
-            {ready && selection && (
-              <>
-                <Proof settings={s} picked={selection} item={p} art={art} />
-                <p className="whitespace-pre-line">{preview?.caption}</p>
-                <label className="block">
-                  <input
-                    type="checkbox"
-                    checked={selection.reviewed}
-                    onChange={(e) =>
-                      setPicked({ ...picked, [i]: { ...selection, reviewed: e.target.checked } })
-                    }
-                  />{' '}
-                  راجعت الصورة والكود والنوع والحجم والصلاحية وتفاصيل العرض
-                </label>
-                <button
-                  className={btn}
-                  type="button"
-                  disabled={!selection.reviewed}
-                  onClick={() => save([i], false)}
-                >
-                  تحميل PNG
-                </button>
-                <button
-                  className={btn}
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(offer(p, used).caption);
-                      note('اتنسخ الكابشن.');
-                    } catch {
-                      note('حدد الكابشن وانسخه يدويًا.');
-                    }
+    </details>
+  );
+  return (
+    <dialog
+      ref={dialog}
+      aria-label="استوديو دواء"
+      dir="rtl"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) onDismiss();
+      }}
+      className="fixed inset-0 m-auto max-h-[94dvh] w-[96vw] max-w-2xl overflow-y-auto overscroll-contain whitespace-normal rounded-2xl bg-white p-0 text-right text-sm leading-relaxed text-slate-900 shadow-xl backdrop:bg-slate-950/60"
+    >
+      <header className="sticky top-0 z-10 flex items-center justify-between border-b bg-white px-4 py-3">
+        <h2 className="font-bold">
+          استوديو دواء <span className="mr-2 text-xs font-normal text-slate-600">مسودة</span>
+        </h2>
+        <button type="button" disabled={busy} className={btn} onClick={onDismiss}>
+          إغلاق
+        </button>
+      </header>
+      <fieldset disabled={busy} className="min-w-0 space-y-3 p-4">
+        {many && (
+          <>
+            <div className="flex items-center gap-2">
+              {!gallery && (
+                <select
+                  aria-label="اختيار التصميم"
+                  className={field + ' min-w-0 flex-1'}
+                  value={index}
+                  onChange={(e) => {
+                    select(Number(e.target.value));
+                    note('');
                   }}
                 >
-                  نسخ الكابشن
-                </button>
-              </>
+                  {products.map((p, i) => (
+                    <option key={i} value={i}>
+                      {confirmed(i) ? '✓ ' : ''}
+                      {i + 1} من {products.length} · {p.branch} · {p.code} · {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button type="button" className={btn} onClick={() => showAll(!gallery)}>
+                {gallery ? 'تصميم واحد' : 'عرض الكل'}
+              </button>
+            </div>
+            {settings}
+          </>
+        )}
+        {products.map((p, i) => {
+          if (!gallery && i !== index) return null;
+          const selection = picked[i],
+            art = arts?.[p.code];
+          const problem = problemOf(p, s, art);
+          const used = offerSettings(s, art, p.percent);
+          const preview = valid && !problem ? offer(p, used) : null;
+          const source =
+            selection?.source === 'catalog' && !art ? getVerifiedProductImage(p.code) : null;
+          const loading = !arts || imageStatus[i] === 'loading';
+          const upload = (
+            <label
+              className={
+                btn + ' inline-block cursor-pointer bg-white text-teal-800 focus-within:ring-2'
+              }
+            >
+              {selection ? 'تغيير الصورة' : 'اختار صورة المنتج'}
+              <input
+                className="sr-only"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                aria-label={'صورة المنتج ' + p.code + ' ' + p.branch}
+                disabled={loading || (!selection && selected.length >= MAX_DESIGNS)}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) replacePhoto(i, file);
+                }}
+              />
+            </label>
+          );
+          return (
+            <section
+              key={i}
+              className="grid items-center gap-3 border-b pb-4 last-of-type:border-0 last-of-type:pb-0 sm:grid-cols-2 sm:gap-5"
+            >
+              <div className="min-w-0 space-y-1 sm:self-end">
+                <p className="text-xs font-bold text-teal-800">
+                  {p.branch} · كود {p.code}
+                </p>
+                <h3 className="break-words text-base font-bold">
+                  <bdi dir={/[ء-ي]/.test(p.name) ? 'rtl' : 'auto'}>{p.name}</bdi>
+                </h3>
+                <p className="text-xs text-slate-600">
+                  الرصيد {p.qty} · الصلاحية <bdi>{p.expiry || 'تحتاج تأكيد يدوي'}</bdi>
+                </p>
+                {preview && (
+                  <p className="font-bold text-teal-800">
+                    {[
+                      { story: 'ستوري', post: 'بوست', square: 'مربع' }[used.format],
+                      preview.discount,
+                      preview.price || 'من غير سعر',
+                      preview.before,
+                      preview.duration,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                )}
+                {!p.price && <p>سعر الفرع مش مؤكّد. اختار تصميم بسيط من غير سعر.</p>}
+                {problem && (
+                  <p role="alert" className="text-red-700">
+                    {problem}
+                  </p>
+                )}
+              </div>
+              <div className="flex min-h-28 flex-col items-center justify-center gap-2 rounded-2xl bg-slate-100 p-2 text-center sm:col-start-2 sm:row-start-1 sm:row-span-2">
+                {selection && preview ? (
+                  <Proof
+                    key={revision + '-' + (photoVersion[i] || 0)}
+                    settings={s}
+                    picked={selection}
+                    item={p}
+                    art={art}
+                    onReady={() => setLoaded((prev) => (prev[i] ? prev : { ...prev, [i]: true }))}
+                  />
+                ) : loading ? (
+                  <p role="status">بجهز صورة الصنف…</p>
+                ) : !selection ? (
+                  <>
+                    <p>
+                      {imageStatus[i] === 'failed'
+                        ? 'تعذّر تحميل الصورة. اختار صورة من جهازك.'
+                        : 'محتاجين صورة للصنف ده.'}
+                    </p>
+                    {upload}
+                  </>
+                ) : (
+                  <p>راجع إعدادات العرض عشان تظهر المعاينة.</p>
+                )}
+              </div>
+              <div className="min-w-0 space-y-3 sm:self-start">
+                {!many && settings}
+                {selection && (
+                  <>
+                    <details className="text-xs">
+                      <summary className="cursor-pointer font-bold text-slate-700">
+                        الصورة والكابشن
+                      </summary>
+                      <div className="mt-2 space-y-2">
+                        <p>
+                          {selection.source === 'manual'
+                            ? 'صورة من جهازك'
+                            : source?.source || 'صورة من مكتبة دواء'}{' '}
+                          · ملف الرصيد {p.day}
+                          {source?.productUrl && (
+                            <a
+                              href={source.productUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mr-2 underline"
+                            >
+                              صفحة المنتج
+                            </a>
+                          )}
+                        </p>
+                        {upload}
+                        <button
+                          type="button"
+                          className={btn + ' mr-1'}
+                          onClick={() => replacePhoto(i)}
+                        >
+                          {many ? 'شيله من المجموعة' : 'إزالة الصورة'}
+                        </button>
+                        {preview && (
+                          <>
+                            <p className="whitespace-pre-line">{preview.caption}</p>
+                            <button
+                              type="button"
+                              className={btn}
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(preview.caption);
+                                  note('اتنسخ الكابشن.');
+                                } catch {
+                                  note('حدد الكابشن وانسخه يدويًا.');
+                                }
+                              }}
+                            >
+                              نسخ الكابشن
+                            </button>
+                            {!many && archive}
+                          </>
+                        )}
+                      </div>
+                    </details>
+                    {preview && (
+                      <>
+                        <label className="flex items-center gap-2 text-xs font-bold">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 shrink-0 accent-teal-700"
+                            disabled={!loaded[i]}
+                            checked={!!confirmed(i)}
+                            onChange={(e) => review([i], e.target.checked)}
+                          />
+                          راجعت الصورة والصنف والحجم والصلاحية والعرض
+                        </label>
+                        <button
+                          className={btn + ' w-full bg-teal-700 py-3 text-sm text-white'}
+                          type="button"
+                          disabled={!confirmed(i)}
+                          onClick={() => save([i], false)}
+                        >
+                          تحميل التصميم PNG
+                        </button>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+            </section>
+          );
+        })}
+        {many && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+            {gallery && selected.length > 1 && (
+              <label className="flex items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={canZip}
+                  disabled={selected.some((i) => !loaded[i])}
+                  onChange={(e) => review(selected, e.target.checked)}
+                />
+                راجعت كل الصور والأصناف والصلاحية والعروض
+              </label>
             )}
+            <span className="text-xs">
+              راجعت {reviewed} من {selected.length} · من غير صورة{' '}
+              {products.length - selected.length}
+            </span>
+            {archive}
           </div>
-        );
-      })}
-      <button
-        className={btn}
-        type="button"
-        disabled={
-          !valid ||
-          !selected.length ||
-          selected.some(
-            (i) => !picked[i].reviewed || !!problemOf(products[i], s, arts?.[products[i].code])
-          )
-        }
-        onClick={() => save(selected, true)}
-      >
-        تحميل الصور والكابشن ZIP ({selected.length})
-      </button>
-      <p role="status">{status}</p>
-    </fieldset>
+        )}
+      </fieldset>
+      {status && (
+        <p
+          role="status"
+          className="sticky bottom-0 border-t bg-teal-50 p-3 text-center text-teal-950"
+        >
+          {status}
+        </p>
+      )}
+    </dialog>
   );
 }

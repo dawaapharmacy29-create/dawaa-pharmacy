@@ -51,11 +51,31 @@ export default function ReplyTools({ line, studio = false }: { line: Outcome; st
       lock(false);
     }
   }
+  const tools = (
+    <div className="flex flex-wrap gap-1">
+      {[
+        'copy',
+        'pdf',
+        ...(t ? ['xlsx'] : []),
+        ...('speechSynthesis' in window ? ['speak'] : []),
+      ].map((action) => (
+        <button
+          type="button"
+          disabled={busy}
+          key={action}
+          className={button}
+          onClick={() => perform(action)}
+        >
+          {{ copy: 'نسخ', pdf: 'PDF', xlsx: 'Excel', speak: 'استمع' }[action]}
+        </button>
+      ))}
+    </div>
+  );
   return (
     <>
       {line.source && <small className="dawaa-muted mt-1 block">{line.source}</small>}
       {t && (
-        <details open={t.rows.length <= 6} className="mt-2">
+        <details open={t.rows.length <= 6 && !line.products?.length} className="mt-2">
           <summary className="cursor-pointer font-bold">التفاصيل ({t.rows.length})</summary>
           <div className="max-h-72 max-w-full overflow-auto">
             <table className="w-full text-right text-xs">
@@ -105,36 +125,29 @@ export default function ReplyTools({ line, studio = false }: { line: Outcome; st
         </details>
       )}
       <div className="mt-2 flex flex-wrap gap-1">
-        {[
-          'copy',
-          'pdf',
-          ...(t ? ['xlsx'] : []),
-          ...('speechSynthesis' in window ? ['speak'] : []),
-        ].map((action) => (
-          <button
-            type="button"
-            disabled={busy}
-            key={action}
-            className={button}
-            onClick={() => perform(action)}
-          >
-            {{ copy: 'نسخ', pdf: 'PDF', xlsx: 'Excel', speak: 'استمع' }[action]}
-          </button>
-        ))}
         {studio && !!line.products?.length && line.choice && (
           <button
             type="button"
-            className={button + ' bg-teal-700 text-white'}
-            onClick={() => open(!show)}
+            className={button + ' bg-teal-700 py-2 text-sm text-white'}
+            aria-haspopup="dialog"
+            onClick={() => open(true)}
           >
-            {show ? 'إغلاق الاستوديو' : 'راجع وجهّز التصميمات'}
+            {line.products.length === 1 ? 'افتح التصميم' : 'راجع التصميمات'}
           </button>
+        )}
+        {studio && line.products?.length && line.choice ? (
+          <details className="text-xs">
+            <summary className="cursor-pointer p-2">خيارات الرد</summary>
+            {tools}
+          </details>
+        ) : (
+          tools
         )}
       </div>
       <small role="status">{busy ? 'لحظة…' : status}</small>
       {studio && show && (
         <Suspense fallback={<p>فتح الاستوديو…</p>}>
-          <Studio products={line.products} choice={line.choice} />
+          <Studio products={line.products} choice={line.choice} onDismiss={() => open(false)} />
         </Suspense>
       )}
     </>

@@ -64,6 +64,7 @@ export function stockResult(
     rows: [],
     metric: 3,
   };
+  const unavailable: string[] = [];
   let conflicting = false;
   let incomplete = false;
   for (const item of selected) {
@@ -79,14 +80,17 @@ export function stockResult(
         price ?? (range || 'غير متاح'),
         expiry || 'غير متاح',
       ]);
-      if (
-        !item.name ||
-        !Number.isFinite(qty) ||
-        qty < choice.minimum ||
-        !verified ||
-        (expiry && expiry <= cairoToday())
-      )
+      let issue = '';
+      if (!item.name) issue = 'اسم الصنف ناقص في ملف الرصيد.';
+      else if (!verified || !Number.isFinite(qty)) issue = 'بيانات رصيد الفرع مش مؤكّدة.';
+      else if (expiry && expiry <= cairoToday())
+        issue = 'أقرب صلاحية ' + expiry + '، راجع التشغيلة الأول.';
+      else if (qty < choice.minimum)
+        issue = 'الرصيد ' + qty + '، والحد الأدنى للتصميم ' + choice.minimum + '.';
+      if (issue) {
+        if (design && selected.length === 1) unavailable.push(branch + ' · ' + issue);
         continue;
+      }
       products.push({
         code: item.code,
         name: item.name,
@@ -103,12 +107,19 @@ export function stockResult(
   ];
   if (conflicting)
     lines.push('فيه أكتر من سعر لنفس الصنف داخل الفرع. عرضت النطاق ومش هستخدم سعر تلقائي للتصميم.');
-  if (incomplete)
+  if (incomplete && !unavailable.length)
     lines.push('تفاصيل السعر والصلاحية لكل فرع غير متاحة. حدّث بيانات البحث قبل التصميم.');
   if (rows.length > 20 && !exact) lines.push('عرضت أول ٢٠ نتيجة. حدّد الكود للتأكيد.');
   if (day !== cairoToday())
     lines.push('ملف الرصيد مش بتاع النهارده. حدّث الملف قبل تجهيز التصميم.');
-  if (design)
+  if (design && selected.length === 1 && day === cairoToday()) {
+    const item = selected[0];
+    // Show the resolved SKU even when the requested branch cannot supply a design.
+    lines[0] = [item.name, 'كود ' + item.code, ...products.map((p) => p.branch)]
+      .filter(Boolean)
+      .join(' · ');
+    lines.push(...unavailable);
+  } else if (design && day === cairoToday())
     lines.push(
       products.length
         ? 'راجع الصنف والفرع والصلاحية قبل تجهيز أي صورة.'
