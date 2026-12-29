@@ -9,7 +9,7 @@ import { statementIncentives } from './statementIncentives';
 import { hasDeliveryWork, statementAdditions, statementDeductions, type StatementLine } from './statementLines';
 import { breakdownFromScheme, getIncentiveBreakdown, type IncentiveBreakdown } from './incentiveBreakdown';
 import { DELIVERY_LEVELS, PROMOTION, deliveryLevelByOrderRate } from './deliveryLevels';
-import { statementDayLook, statementLeaveName } from './statementDayLook';
+import { isUnpaidLeave, statementDayLook, statementLeaveName } from './statementDayLook';
 
 // Employee payroll statement PDF (owner decisions 2026-11-24 and 2026-12-02):
 //   1) the salary (the net in whole pounds) and the month day by day — every day is approved, so no lateness, early
@@ -260,7 +260,14 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   const exactNet = num(f.display_net_salary);
   const net = wholeNet(exactNet);
   const fraction = Math.round((exactNet - net) * 100) / 100;
-  const looks = days.map((d) => statementDayLook(d));
+  // A cancelled or refused request was never taken.
+  const requests = data.time_off.requests.filter((r) => !['cancelled', 'rejected'].includes(String(r.status)));
+  const leaveKinds = days.map((d) => requests.find((r) => r.kind !== 'permission' && r.start_date <= d.date && (r.end_date || r.start_date) >= d.date)?.kind);
+  // An unpaid day by permission is a rest day like the weekly one: both are unpaid (owner decision 2026-12-29).
+  const looks = days.map((d, i) => {
+    const look = statementDayLook(d);
+    return look.tone === 'blue' && isUnpaidLeave(leaveKinds[i]) ? { tone: 'grey', tag: '' } : look;
+  });
   const count = (tone: string) => looks.filter((l) => l.tone === tone).length;
   const worked = looks.filter((look) => look.tone === 'teal' || look.tone === 'amber').length;
   const scheduled = days.length - count('grey');
@@ -345,14 +352,11 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
           : settlement ? row('تسوية', money(settlement)) : '')) +
     '</div>' + audit;
 
-  // A cancelled or refused request was never taken.
-  const requests = data.time_off.requests.filter((r) => !['cancelled', 'rejected'].includes(String(r.status)));
-  // Each blank day says what it is: the weekly day off is not a leave, and a paid leave is not an unpaid one.
-  const leaveNames = days.map((d, i) => looks[i].tone !== 'blue' ? '' : statementLeaveName(
-    requests.find((r) => r.kind !== 'permission' && r.start_date <= d.date && (r.end_date || r.start_date) >= d.date)?.kind));
+  // Each blank day says what it is.
+  const leaveNames = leaveKinds.map((kind, i) => (looks[i].tone === 'blue' ? statementLeaveName(kind) : ''));
   const leaveCount = (name: string) => leaveNames.filter((n) => n === name).length;
   const leaveStats = [...new Set(leaveNames.filter(Boolean))].map((name) =>
-    stat(name, ar(leaveCount(name)), name === 'إجازة سنوية' ? 'يوم مدفوع' : name === 'إجازة بإذن' ? 'يوم من غير أجر' : 'يوم', C.blue)).join('');
+    stat(name, ar(leaveCount(name)), name === 'إجازة سنوية' ? 'يوم مدفوع' : 'يوم', C.blue)).join('');
 
   // One hours figure, the one the base salary is paid on (owner decision 2026-12-29: two figures confused the team).
   const stats =
@@ -361,7 +365,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
       stat('ساعات مدفوعة الأجر', hm(hours.paid), leaveCount('إجازة سنوية') ? 'شاملة الإجازة السنوية' : 'اللي الأساسي اتحسب عليها') +
       stat('غياب', ar(count('red')), 'يوم', count('red') ? C.red : C.ink) +
       (leaveStats || stat('إجازات', ar(0), 'يوم')) +
-      stat('راحة أسبوعية', ar(count('grey')), 'مش من الإجازات') +
+      stat('راحة', ar(count('grey')), 'يوم من غير أجر') +
       stat('بصمة واحدة', ar(count('amber')), num(data.missing_punch.summary.deduction_amount) ? 'خصم ' + money(data.missing_punch.summary.deduction_amount) : 'بدون خصم', count('amber') ? C.amber : C.ink) +
     '</div>';
 
@@ -384,7 +388,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
           '<div style="font-size:8px;font-weight:700;color:' + tone.fg + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(look.tag) + '</div>') +
       '</div>');
   });
-  const legend = [['teal', 'حضور'], ['amber', 'بصمة واحدة'], ['red', 'غياب'], ['blue', 'إجازة'], ['grey', 'راحة أسبوعية']]
+  const legend = [['teal', 'حضور'], ['amber', 'بصمة واحدة'], ['red', 'غياب'], ['blue', 'إجازة'], ['grey', 'راحة']]
     .map(([t, n]) => '<span style="margin-left:12px"><span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:' + TONES[t].bar + ';vertical-align:-1px;margin-left:4px"></span>' + esc(n) + '</span>').join('');
   const calendar = box(
     h2('الحضور يوم بيوم', 'الدخول / الخروج والمدة بينهم') +
@@ -395,7 +399,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     '<div style="font-size:8.5px;color:' + C.muted + ';margin-top:8px">' + legend + '</div>' +
     (actualHours || Math.abs(hours.actual - hours.paid) < 0.01 ? '' : '<div style="font-size:8.5px;color:' + C.muted + ';margin-top:4px">مدة اليوم من البصمة للبصمة. الأساسي بيتحسب على وقت الشيفت، والزيادة عنه بتتدفع لو أوفر تايم معتمد.</div>'), 'margin-bottom:9px');
 
-  const timeOff = requests.map((r) =>
+  const timeOff = requests.filter((r) => !isUnpaidLeave(r.kind) || r.status === 'pending').map((r) =>
     esc(r.kind === 'permission' ? r.label || 'إذن' : statementLeaveName(r.kind)) + ' ' + esc(shortDate(r.start_date)) + (r.end_date && r.end_date !== r.start_date ? ' – ' + esc(shortDate(r.end_date)) : '') +
     ' <span style="color:' + C.muted + '">(' + esc(r.duration_minutes ? hm(num(r.duration_minutes) / 60) : r.end_date && r.end_date !== r.start_date ? 'أيام كاملة' : 'يوم كامل') + (String(r.status) === 'pending' ? ' · لسه بتتراجع' : '') + ')</span>');
   const balance = (data.annual_leave?.balances || []).filter((b) => b.configured && b.balance !== null && b.balance !== undefined).pop();
