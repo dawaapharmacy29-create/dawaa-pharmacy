@@ -23,13 +23,13 @@ import { Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives'
 import { createPayrollManualEntry, listPayrollManualEntries } from '@/lib/payroll/payrollManualLedgerService';
 import { formatCycleDate, getCycleForDate } from '@/lib/pharmacy-cycle';
 import { useAuth } from '@/hooks/useAuth';
-import { canAccessAccountRoute } from '@/lib/core/permissionSystem';
+import { canAccessAccountRoute, normalizeRole } from '@/lib/core/permissionSystem';
 import { useStaffDirectory } from '@/hooks/useStaffDirectory';
 import { answerYoussefReadRequest, type Explanation } from '@/lib/youssefReadTools';
 import { authorizationCacheScopeKey } from '@/lib/auth/authorizationCacheScope';
-import { parsePayrollAmount } from '@/lib/youssefAmounts';
+import { parsePayrollAmount, parseRewardAmount } from '@/lib/youssefAmounts';
 import { planAssistant, sections, type Step } from '@/lib/youssefIntent';
-import { namedStaff } from '@/lib/youssefIdentity';
+import { namedStaff, rewardedStaff, withStaffName } from '@/lib/youssefIdentity';
 import { lookupStock, type Outcome } from '@/lib/youssefLookup';
 import { cairoToday, action, clarification, clean, creative, describe, forget, mentionedBranch, planQuestion, lookupTopics, purchaseTopics, referenceCode, recall, subjects, uneven, type Clarification, type Question } from '@/lib/youssefConversation';
 import { activeMemory, readMemory, saveMemory, type Memory } from '@/lib/youssefMemory';
@@ -41,8 +41,10 @@ import { useSavedChat } from '@/components/youssef/useSavedChat';
 import { ItemForm, emptyItem } from '@/components/youssef/WorkItems';
 import { fromSaved, listItems, listThreads, openThread, type ItemDraft, type ThreadSummary, type WorkItem } from '@/lib/youssefWorkspaceStore';
 import { itemNames } from '@/lib/youssefItems';
+import type { FullReview } from '@/lib/youssefFullReview';
 const SavedChats=lazy(()=>import('@/components/youssef/SavedChats'));
 const WorkItems=lazy(()=>import('@/components/youssef/WorkItems'));
+const FullReviewCard=lazy(()=>import('@/components/youssef/FullReviewCard'));
 const Attachment=lazy(()=>import('@/components/youssef/Attachment'));
 
 type RecognitionResultLike = {
@@ -79,6 +81,8 @@ type SpeechWindow = Window & {
 type ChatLine = Partial<Outcome> & {
   busy?: boolean;
   suggestion?:string;
+  /** بيتعرض بأزراره في المحادثة المفتوحة بس. المحفوظ هو النص. */
+  review?: FullReview;
   id: number;
   role: 'owner' | 'youssef';
   text: string;
@@ -87,7 +91,8 @@ type ChatLine = Partial<Outcome> & {
   savedAt?: string;
 };
 
-type PayrollDeductionDraft = {
+type PayrollDraft = {
+  kind: 'deduction' | 'earning';
   staffId: string;
   staffName: string;
   branch: string;
@@ -118,6 +123,9 @@ const QUICK_LINKS: QuickLink[] = [
   { label: 'الاستوريز والعروض', permission: 'manage_operations', detail: 'خطة محتوى الاستوريز والعروض', href: '/stories', icon: PackageSearch },
 ];
 
+/** المعاينة بتفتح تحت المحادثة، وعلى الموبايل كانت ممكن تفضل برّه الشاشة. */
+const bringIntoView = (element: HTMLElement | null) => element?.scrollIntoView({ block: 'start' });
+
 function normalizeArabic(value: string) {
   return value
     .toLocaleLowerCase('ar-EG')
@@ -130,16 +138,16 @@ function normalizeArabic(value: string) {
 }
 
 function parsePayrollReason(text: string) {
-  const match = text.match(/(?:بسبب|عشان|علشان)\s+(.+)$/i);
+  const match = text.match(/(?:بسبب|عشان|علشان)\s+([\s\S]+)$/i);
   return match?.[1]?.trim() || '';
 }
 
 function payrollWriteErrorMessage(error: unknown) {
   const message = error instanceof Error ? error.message : '';
   if (/finalized_payroll_cycle_is_immutable/.test(message)) return 'دورة الراتب مقفولة أو معتمدة، فالنظام رفض تعديلها.';
-  if (/not_authorized|permission|42501/i.test(message)) return 'حسابك غير مصرح له بتسجيل خصم لهذا الموظف أو الدورة.';
+  if (/not_authorized|permission|42501/i.test(message)) return 'حسابك غير مصرح له بالتسجيل للموظف ده أو الدورة دي.';
   if (/invalid_payroll_manual_entry|reason_required/i.test(message)) return 'راجع المبلغ والسبب ودورة الراتب.';
-  return 'ماقدرتش أتأكد من تسجيل الخصم. راجع سجل التسويات قبل ما تعيد المحاولة.';
+  return 'ماقدرتش أتأكد من التسجيل. اضغط تأكيد تاني، وهراجع السجل الأول عشان مايتسجلش مرتين.';
 }
 
 function chooseRoute(text: string) {
@@ -207,19 +215,20 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   const [draft, setDraft] = useState('');
   const [listening, setListening] = useState(false);
   const [voiceMessage, setVoiceMessage] = useState('');
-  const [payrollDraft, setPayrollDraft] = useState<PayrollDeductionDraft | null>(null);
+  const [payrollDraft, setPayrollDraft] = useState<PayrollDraft | null>(null);
   const [payrollSaving, setPayrollSaving] = useState(false);
   const [payrollNotice, setPayrollNotice] = useState('');
   const [lines, setLines] = useState<ChatLine[]>([
     {
       id: 1,
       role: 'youssef',
-      text: greeting() + ' يا دكتور. اسألني عن الفرعين أو قول «مراجعتي اليومية». تقدر تكمّل السؤال من غير ما تكرر تفاصيله.',
+      text: greeting() + ' يا دكتور. قول «راجعلي الشغل» وأنا أعدّي على كل الأقسام وأطلعلك المهم، أو اسألني عن أي حاجة في الفرعين. تقدر تكمّل السؤال من غير ما تكرر تفاصيله.',
     },
   ]);
   const recognitionRef = useRef<RecognitionLike | null>(null);
   const voiceBaseDraft = useRef('');
   const payrollSubmitLock = useRef(false);
+  const payrollTried = useRef<{ note: string; months: string[] }>({ note: '', months: [] });
   const currentCycle = getCycleForDate(new Date(cairoToday()+'T12:00:00'));
   const currentPayrollMonth = formatCycleDate(currentCycle.end).slice(0, 7);
   const nextId = useRef(2);
@@ -263,7 +272,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   const staffNames = useMemo(() => staff.map(p => p.name).filter(Boolean), [staff]);
   const countDue = useCallback((rows: WorkItem[]) => {
     const today = cairoToday();
-    setDue(rows.filter(r => r.due_on && r.due_on <= today).length);
+    setDue(rows.filter(r => (r.due_on && r.due_on <= today) || r.staff_state === 'done' || r.staff_state === 'blocked').length);
   }, []);
   useEffect(() => {
     if (pagePrompt) return;
@@ -289,7 +298,11 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
 
   useEffect(() => {
     const element = transcript.current;
-    if (element) element.scrollTop = element.scrollHeight;
+    if (!element) return;
+    const last = element.lastElementChild as HTMLElement | null;
+    // تقرير الشغل طويل، فبيتفتح من أوله عشان أهم ملاحظة تبان الأول.
+    if (last && lines[lines.length - 1]?.review) element.scrollTop += last.getBoundingClientRect().top - element.getBoundingClientRect().top - 8;
+    else element.scrollTop = element.scrollHeight;
   }, [lines]);
 
   useEffect(() => {
@@ -535,9 +548,24 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
       for(const [i,step] of steps.entries()){
         if(controller.signal.aborted)return;
         const answer:ChatLine={id:nextId.current++,role:'youssef',text:''};
-        setStage('طلب '+(i+1)+' من '+steps.length+' · '+(step.kind==='report'?describe(step.q):step.kind==='section'?sections[step.key][0]:'مراجعة البيانات'));
+        setStage('طلب '+(i+1)+' من '+steps.length+' · '+(step.kind==='report'?describe(step.q):step.kind==='section'?sections[step.key][0]:step.kind==='fullReview'?'بقرا كل الأقسام':'مراجعة البيانات'));
         try{
           if ('message' in step) answer.text=step.message;
+          else if(step.kind==='fullReview'){
+            if(normalizeRole(user.role)!=='general_manager'||!checkPermission('view_executive_dashboard')) answer.text='مراجعة الشغل كله لحساب المدير العام بس.';
+            else {
+              const [{loadFullReview},{reviewText}]=await Promise.all([import('@/lib/youssefFullReviewLoad'),import('@/lib/youssefFullReview')]);
+              const review=await loadFullReview(step.branch,{
+                sales:canUse('view_sales_reports','/reports'),customers:canUse(subjects.customers[1],'/customers'),
+                purchases:canUse('view_purchases','/purchase-review'),stock:canUse(subjects.dead[1],'/stock-liberation'),
+              },controller.signal);
+              if(controller.signal.aborted)return;
+              answer.review=review;
+              answer.text=reviewText(review);
+              answer.source='قراءة '+new Date().toLocaleString('ar-EG',{timeZone:'Africa/Cairo'});
+              lastReport.current=null;
+            }
+          }
           else if(step.kind==='report'){
             if(!canRead(step.q)||(step.q.topic==='buyIssues'&&/صغير/.test(step.input)&&!canUse('view_procurement_workspace','/procurement'))){answer.text='القسم ده مش متاح لحسابك.';}
             else if(lookupTopics.includes(step.q.topic)&&!referenceCode(step.input)){answer.text='حدّد كود الصنف أو المورد في نفس الطلب.';}
@@ -598,7 +626,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     // قبل أي تفسير تاني: كلام القرار نفسه ممكن يكون فيه «خصم» أو «فرع شكري».
     const [request0]=planAssistant(text);
     if(request0.kind==='item'){
-      setItemDraft(emptyItem({...request0.item}));
+      setItemDraft(emptyItem(withStaffName(request0.item,staffNames)));
       reply(ownerLine,'جهزت '+itemNames[request0.item.kind]+' للمراجعة. راجع البيانات تحت واضغط حفظ. لسه ماتسجلش حاجة.');
       return;
     }
@@ -644,24 +672,25 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
       return;
     }
     if (/^(?:اهلا|ازيك|صباح الخير|مساء الخير|سلام|يا يوسف|مساعده|بتعمل ايه|تقدر تعمل ايه|السلام عليكم|يوسف)$/.test(s)) {
-      reply(ownerLine, 'أهلًا يا دكتور. جرّب تسألني كده\n• مبيعات شكري الشهر ده، ثم «أعلى يوم؟»\n• مشتريات الشامي آخر ٧ أيام، ثم «أكبر الموردين؟»\n• نسبة المشتريات للمبيعات الشهر اللي فات\n• علينا كام للموردين؟\n• مراجعة فواتير الشراء امبارح\n• مرتجعات الشهر ده\nبعد التقرير تقدر تقول «فهمني أكتر» أو «أعمل إيه؟».');
+      reply(ownerLine, 'أهلًا يا دكتور. جرّب تسألني كده\n• راجعلي الشغل (كل الأقسام مرة واحدة)\n• مبيعات شكري الشهر ده، ثم «أعلى يوم؟»\n• مشتريات الشامي آخر ٧ أيام، ثم «أكبر الموردين؟»\n• نسبة المشتريات للمبيعات الشهر اللي فات\n• علينا كام للموردين؟\n• مراجعة فواتير الشراء امبارح\n• مرتجعات الشهر ده\nبعد التقرير تقدر تقول «فهمني أكتر» أو «أعمل إيه؟».');
       return;
     }
     const steps=planAssistant(text,context.entries,context.preference?.branch,prior?.topic==='stock'?context.itemCode:undefined);
     const first=steps[0];
-    if(steps.length>1 || ['section','design','stockItem','chat','arrival','clarify'].includes(first.kind)){
+    if(steps.length>1 || ['section','design','stockItem','chat','arrival','clarify','fullReview'].includes(first.kind)){
       void runSteps(ownerLine,steps,context);
       return;
     }
     const normalized = normalizeArabic(text);
     if(first.kind==='payroll')setDetached(true);
-    const matched = first.kind==='payroll'||/ملف|موظف|تابع|تفاصيل/.test(normalized) ? namedStaff(text,staff):[];
+    const matched = first.kind==='payroll'||/ملف|موظف|تابع|تفاصيل/.test(normalized) ? (first.kind==='payroll'&&first.reward?rewardedStaff:namedStaff)(text,staff):[];
 
     let response: ChatLine;
     if (first.kind==='payroll') {
       setPayrollDraft(null);
       setPayrollNotice('');
-      const amount = parsePayrollAmount(text);
+      const reward = !!first.reward;
+      const amount = reward ? parseRewardAmount(text) : parsePayrollAmount(text);
       const reason = parsePayrollReason(text);
       if (!canUse('manage_payroll','/staff-payroll')) {
         response = { id: nextId.current++, role: 'youssef', text: 'حسابك الحالي مش ظاهر له إذن إدارة الرواتب.' };
@@ -676,7 +705,8 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
       } else if (matched.length === 1 && amount) {
         const person = matched[0];
         const requestId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now());
-        const nextPayrollDraft: PayrollDeductionDraft = {
+        const nextPayrollDraft: PayrollDraft = {
+          kind: reward ? 'earning' : 'deduction',
           staffId: person.id,
           staffName: person.name,
           branch: person.branch || '',
@@ -690,13 +720,13 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
         response = {
           id: nextId.current++,
           role: 'youssef',
-          text: 'جهزت معاينة خصم من الراتب. راجع الموظف والمبلغ والدورة والسبب، وبعدها اضغط تأكيد التسجيل. ما اتسجلش أي خصم لسه.',
+          text: 'جهزت معاينة ' + (reward ? 'مكافأة على الراتب' : 'خصم من الراتب') + '. راجع الموظف والمبلغ والدورة والسبب، وبعدها اضغط تأكيد التسجيل. لسه ماتسجلش حاجة.',
         };
       } else {
         response = {
           id: nextId.current++,
           role: 'youssef',
-          text: 'اكتب الاسم الكامل ومبلغ واحد بالجنيه قبل السبب، زي «خصم ١٥٠ جنيه من أحمد محمد بسبب تأخير ١٥ دقيقة». هتراجع المعاينة قبل التسجيل.',
+          text: reward ? 'اكتب الاسم الكامل زي ما هو في دليل الموظفين، ومبلغ واحد بالجنيه قبل السبب، زي «كافئ هاجر ٢٠٠ جنيه عشان المتابعات». هتراجع المعاينة قبل التسجيل.' : 'اكتب الاسم الكامل ومبلغ واحد بالجنيه قبل السبب، زي «خصم ١٥٠ جنيه من أحمد محمد بسبب تأخير ١٥ دقيقة». هتراجع المعاينة قبل التسجيل.',
           href: '/staff-payroll',
           linkLabel: 'فتح إدارة الرواتب',
         };
@@ -776,7 +806,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     setVoiceMessage('');
   }
 
-  async function submitPayrollDeduction() {
+  async function submitPayrollEntry() {
     const current = payrollDraft;
     if (!current || payrollSubmitLock.current) return;
     if (!canUse('manage_payroll','/staff-payroll')) {
@@ -798,42 +828,46 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     payrollSubmitLock.current = true;
     setPayrollSaving(true);
     setPayrollNotice('');
+    const what = current.kind === 'earning' ? 'مكافأة' : 'خصم';
+    const announce = (amount: number, month: string) => {
+      setLines((existing) => [...existing, {
+        id: nextId.current++,
+        role: 'youssef',
+        text: 'اتسجل ' + what + ' ' + amount.toLocaleString('ar-EG') + ' ج.م للموظف ' + current.staffName + ' في دورة ' + month + '. سجل الرواتب هو المرجع النهائي.',
+      }]);
+      setPayrollDraft(null);
+    };
+    // المرجع بيتغير مع كل معاينة، فوجوده في السجل معناه إن المحاولة دي نفسها وصلت.
+    const alreadySaved = async () => {
+      for (const month of payrollTried.current.months) {
+        const entries = await listPayrollManualEntries(current.staffId, month);
+        const row = entries.find((entry) => entry.reference_note === current.referenceNote && entry.entry_kind === current.kind);
+        if (row) {
+          announce(Number(row.amount), row.month_cycle);
+          return true;
+        }
+      }
+      return false;
+    };
     try {
+      // بعد محاولة مش مؤكدة لازم نقرا السجل الأول. لو القراءة نفسها فشلت مانسجلش.
+      if (payrollTried.current.note !== current.referenceNote) payrollTried.current = { note: current.referenceNote, months: [] };
+      if (await alreadySaved()) return;
+      if (!payrollTried.current.months.includes(current.monthCycle)) payrollTried.current.months.push(current.monthCycle);
       const record=await createPayrollManualEntry({
         staffId: current.staffId,
         monthCycle: current.monthCycle,
-        kind: 'deduction',
-        category: 'individual',
+        kind: current.kind,
+        category: current.kind === 'earning' ? 'incentive' : 'individual',
         amount: current.amount,
         reason: current.reason.trim(),
         referenceNote: current.referenceNote,
       });
       if (!record?.id || record.reference_note!==current.referenceNote || record.staff_id!==current.staffId ||
-          record.entry_kind!=='deduction'||record.month_cycle!==current.monthCycle||Number(record.amount)!==current.amount) throw Error('unverified');
-      setLines((existing) => [...existing, {
-        id: nextId.current++,
-        role: 'youssef',
-        text: 'تم تسجيل خصم ' + current.amount.toLocaleString('ar-EG') + ' ج.م للموظف ' + current.staffName + ' في دورة ' + current.monthCycle + '. سجل الرواتب هو المرجع النهائي.',
-      }]);
-      setPayrollDraft(null);
+          record.entry_kind!==current.kind||record.month_cycle!==current.monthCycle||Number(record.amount)!==current.amount) throw Error('unverified');
+      announce(current.amount, current.monthCycle);
     } catch (error) {
-      let saved = false;
-      try {
-        const entries = await listPayrollManualEntries(current.staffId, current.monthCycle);
-        saved = entries.some((entry) => entry.reference_note===current.referenceNote && entry.entry_kind==='deduction' && entry.staff_id===current.staffId && entry.month_cycle===current.monthCycle && Number(entry.amount)===current.amount);
-      } catch {
-        saved = false;
-      }
-      if (saved) {
-        setLines((existing) => [...existing, {
-          id: nextId.current++,
-          role: 'youssef',
-          text: 'اتأكد تسجيل خصم ' + current.amount.toLocaleString('ar-EG') + ' ج.م للموظف ' + current.staffName + ' في دورة ' + current.monthCycle + '. سجل الرواتب هو المرجع النهائي.',
-        }]);
-        setPayrollDraft(null);
-      } else {
-        setPayrollNotice(payrollWriteErrorMessage(error));
-      }
+      if (!(await alreadySaved().catch(() => false))) setPayrollNotice(payrollWriteErrorMessage(error));
     } finally {
       payrollSubmitLock.current = false;
       setPayrollSaving(false);
@@ -915,7 +949,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
             {chat.state==='failed'&&<span role="alert" className="text-xs text-red-700">الرسايل دي لسه ماتحفظتش. <button type="button" className="underline" onClick={chat.retry}>جرّب تاني</button></span>}
             {chat.state==='saved'&&<span className="dawaa-caption text-xs">محفوظة</span>}
             {resume&&lines.length===1&&<button type="button" className="max-w-full truncate rounded-lg border px-3 py-2 text-xs" disabled={locked||listening} onClick={()=>void openSaved(resume.id).catch(()=>setView('saved'))}>كمّل: {resume.title}</button>}
-            {due>0&&lines.length===1&&<button type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>setView('work')}>عندك {due.toLocaleString('ar-EG')} بند موعده جه</button>}
+            {due>0&&lines.length===1&&<button type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>setView('work')}>عندك {due.toLocaleString('ar-EG')} بند محتاجك</button>}
             {chat.state==='failed'&&archives.length>0&&<select aria-label="محادثات سابقة" className="max-w-full rounded-lg border bg-transparent p-2" disabled={locked||listening} value="" onChange={e=>switchThread(Number(e.target.value))}>
               <option value="" disabled>محادثات سابقة ({archives.length})</option>
               {archives.map((t,i)=><option key={i} value={i}>{i+1} · {t.memory.entries[0]?describe(t.memory.entries[0]):'محادثة'}</option>)}
@@ -927,7 +961,11 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
                 <div className={line.role === 'owner'
                   ? 'max-w-[88%] rounded-2xl rounded-bl-md bg-[var(--dawaa-theme-accent-soft)] px-4 py-3 text-sm font-bold text-[var(--dawaa-theme-primary-strong)]'
                   : 'max-w-[92%] rounded-2xl rounded-br-md border border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-surface)] px-4 py-3 text-sm leading-7 text-[var(--dawaa-theme-text)]'}>
-                  <p className="whitespace-pre-line break-words">{line.text}</p>
+                  {line.review
+                    ? <Suspense fallback={<p className="whitespace-pre-line break-words">{line.text}</p>}>
+                        <FullReviewCard review={line.review} disabled={locked||listening} ask={sendMessage} task={f=>setItemDraft(emptyItem({title:f.todo,details:f.title+'\n'+f.detail,branch:f.branch}))}/>
+                      </Suspense>
+                    : <p className="whitespace-pre-line break-words">{line.text}</p>}
                   {line.role==='youssef'&&!line.busy&&line.id>1&&lines.length>1&&<ReplyTools line={line} studio={canUse('view_purchases','/inventory-stock')&&canUse('manage_operations','/stories')}/>}
                   {line.savedAt&&<small className="dawaa-muted mt-1 block">{line.role==='youssef'?'رد محفوظ من ':''}{new Date(line.savedAt).toLocaleString('ar-EG',{timeZone:'Africa/Cairo',dateStyle:'medium',timeStyle:'short'})}</small>}
                   {!line.busy&&lines.length>1&&line!==lines[0]&&<button className="ml-3 mt-2 text-xs underline" type="button" disabled={locked||listening} onClick={()=>draftItem(line)}>سجلها مهمة أو قرار</button>}
@@ -946,9 +984,9 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
               </div>
             ))}
           </div>
-          {itemDraft&&<div className="p-3"><ItemForm key={itemDraft.id} start={itemDraft} names={staffNames} thread={chat.storedId} cancel={()=>setItemDraft(null)} saved={d=>{
+          {itemDraft&&<div className="p-3" ref={bringIntoView}><ItemForm key={itemDraft.id} start={itemDraft} names={staffNames} thread={chat.storedId} cancel={()=>setItemDraft(null)} saved={(d,sent)=>{
             setItemDraft(null);
-            setLines(rows=>[...rows,{id:nextId.current++,role:'youssef',text:'اتسجل '+itemNames[d.kind]+' · '+d.title+(d.due_on?'\nالموعد '+d.due_on:'')+'\nهتلاقيه في «المهام والقرارات».'}]);
+            setLines(rows=>[...rows,{id:nextId.current++,role:'youssef',text:'اتسجل '+itemNames[d.kind]+' · '+d.title+(d.due_on?'\nالموعد '+d.due_on:'')+(sent?'\nاتبعتت لـ '+sent+'. هتشوف الرد في «المهام والقرارات».':'\nهتلاقيه في «المهام والقرارات».')}]);
             void listItems(false).then(countDue).catch(()=>{});
           }}/></div>}
           {attachment&&<Suspense fallback={<p>بفتح المرفقات…</p>}><Attachment close={()=>attach(false)} allowed={canUse('view_purchases','/inventory-stock')}/></Suspense>}
@@ -963,7 +1001,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
             <div className="mb-3 flex flex-wrap gap-2">
               <button type="button" className="rounded-full border px-3 text-xs" aria-expanded={attachment} disabled={locked} onClick={()=>attach(!attachment)}>＋ ملف</button>
               {pagePrompt&&<button type="button" className="rounded-full border px-3 text-xs" disabled={locked||listening} onClick={()=>sendMessage(pagePrompt)}>{pagePrompt}</button>}
-              {(!latest ? ['مراجعتي اليومية', 'مبيعات الشهر ده', 'مين اتأخر النهارده؟']
+              {(!latest ? ['راجعلي الشغل', 'مراجعتي اليومية', 'مبيعات الشهر ده', 'مين اتأخر النهارده؟']
                 : latest.topic === 'sales' || latest.topic === 'buyers'
                   ? ['فهمني أكتر', uneven(latest) ? 'قارن نفس عدد الأيام' : latest.topic === 'sales' ? 'أعلى يوم؟' : 'قارن الفرعين', latest.comparison ? 'أعمل إيه؟' : 'قارن بالفترة السابقة']
                   : ['reviewBuys', 'vendors', 'vendor'].includes(latest.topic)
@@ -1094,7 +1132,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
       {payrollDraft ? (
         <Panel className="space-y-4 border border-[var(--dawaa-status-warning-border)] p-5 sm:p-6">
           <SectionTitle
-            title="معاينة خصم من الراتب"
+            title={payrollDraft.kind === 'earning' ? 'معاينة مكافأة على الراتب' : 'معاينة خصم من الراتب'}
             subtitle="مافيش تسجيل قبل ضغط زر التأكيد. النظام هيرفض أي دورة مقفولة أو حساب بدون صلاحية."
             icon={<WalletCards size={20} />}
           />
@@ -1107,15 +1145,15 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
               <input type="month" min="2000-01" max={currentPayrollMonth} value={payrollDraft.monthCycle} onChange={(event) => setPayrollDraft((current) => current ? { ...current, monthCycle: event.target.value } : current)} className="dawaa-input mt-2 w-full rounded-xl px-3 py-2 text-sm" />
               <span className="mt-1 block">الدورة الحالية: {currentCycle.label}</span>
             </label>
-            <label className="dawaa-caption block text-xs font-bold">سبب الخصم
+            <label className="dawaa-caption block text-xs font-bold">{payrollDraft.kind === 'earning' ? 'سبب المكافأة' : 'سبب الخصم'}
               <textarea value={payrollDraft.reason} onChange={(event) => setPayrollDraft((current) => current ? { ...current, reason: event.target.value } : current)} rows={2} className="dawaa-input mt-2 w-full rounded-xl px-3 py-2 text-sm" placeholder="اكتب السبب" />
             </label>
           </div>
-          <div className="dawaa-alert dawaa-alert--warning text-sm leading-6">الخصم هيتسجل كحركة فردية في Ledger الرواتب للدورة المحددة. لو الدورة مقفولة، قاعدة الرواتب هترفض التسجيل.</div>
+          <div className="dawaa-alert dawaa-alert--warning text-sm leading-6">{payrollDraft.kind === 'earning' ? 'المكافأة هتتضاف على راتب الدورة دي، والسبب هيظهر للموظف في كشف المرتب. الحافز التلقائي مش بيتغير.' : 'الخصم هيتشال من راتب الدورة دي، والسبب هيظهر للموظف في كشف المرتب.'} لو الدورة مقفولة، التسجيل هيترفض.</div>
           {payrollNotice ? <p role="alert" className="dawaa-alert dawaa-alert--danger text-sm leading-6">{payrollNotice}</p> : null}
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => void submitPayrollDeduction()} disabled={locked || payrollDraft.reason.trim().length < 3} className="dawaa-button dawaa-button--primary min-h-11 rounded-xl px-5">
-              {payrollSaving ? 'جاري التسجيل…' : 'تأكيد الخصم وتسجيله'}
+            <button type="button" onClick={() => void submitPayrollEntry()} disabled={locked || payrollDraft.reason.trim().length < 3} className="dawaa-button dawaa-button--primary min-h-11 rounded-xl px-5">
+              {payrollSaving ? 'جاري التسجيل…' : payrollDraft.kind === 'earning' ? 'تأكيد المكافأة وتسجيلها' : 'تأكيد الخصم وتسجيله'}
             </button>
             <button type="button" onClick={() => { setPayrollDraft(null); setPayrollNotice(''); }} disabled={payrollSaving} className="dawaa-button dawaa-button--secondary min-h-11 rounded-xl px-5">إلغاء</button>
           </div>

@@ -63,6 +63,8 @@ const task = new RegExp(
   `^(?:${verb}\\s+مهم[ةه](?=[\\s:])|مهم[ةه](?:\\s+جديد[ةه])?\\s*:)\\s*:?\\s*([\\s\\S]+)$`
 );
 const reminder = /^(?:فكرني|فكّرني|ذكرني|ذكّرني)\s+([\s\S]+)$/;
+const send =
+  /^(?:ابعت(?:ي)?|[أا]رسل)\s+مهم[ةه]\s+(?:لل|لـ?\s*)((?:د[./]?\s+|دكتور[ةه]?\s+)?\S+)\s+([\s\S]+)$/;
 const assign = /^(?:كلف|كلّف)\s+((?:د[./]?\s+|دكتور[ةه]?\s+)?\S+)\s+([\s\S]+)$/;
 
 export function parseItem(input: string, today = cairoToday()): ItemRequest | null {
@@ -74,10 +76,12 @@ export function parseItem(input: string, today = cairoToday()): ItemRequest | nu
   if (found) [kind, title] = ['decision', found[1]];
   else if ((found = text.match(reminder))) [kind, title] = ['reminder', found[1]];
   else if ((found = text.match(task))) title = found[1];
-  else if ((found = text.match(assign))) [, owner, title] = found;
+  else if ((found = text.match(send)) || (found = text.match(assign))) [, owner, title] = found;
   title = title.replace(/\s+/g, ' ').trim();
   // «بكرة» جوه العنوان بتبقى غلط تاني يوم، والتاريخ متسجل لوحده.
   if (kind === 'reminder') title = title.replace(/^(?:(?:بعد )?بكر[ةها]|النهارد[ةها])\s+/, '');
+  if (kind !== 'decision' && dueDate(text, today))
+    title = title.replace(/\s+(?:(?:بعد )?بكر[ةها]|النهارد[ةها])[.!]?$/, '');
   if (title.length < 2) return null;
   return {
     kind,

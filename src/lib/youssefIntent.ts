@@ -55,7 +55,9 @@ export type Step = { input: string } & (
   | { kind: 'section'; key: Section; choice: Choice }
   | { kind: 'stockItem' | 'design'; choice: Choice }
   | { kind: 'item'; item: ItemRequest }
-  | { kind: 'payroll' | 'advice' | 'fallback' | 'items' }
+  | { kind: 'payroll'; reward?: boolean }
+  | { kind: 'fullReview'; branch: Branch }
+  | { kind: 'advice' | 'fallback' | 'items' }
 );
 
 const nextDate = (s: string, days: number) =>
@@ -76,6 +78,10 @@ export function completedCycles(today: string) {
 const stockWords = /رصيد|مخزون|متوفر|عند(?:نا|ها)|باقي منه|موجود|كام علب|فاضل من/;
 const artWords = /ستوري|ستوريات|ستوريز|تصميم|بوست|منشور|اعلان|صمم/;
 const prepare = /اعمل|عمللي|جهز|حضر|صمم|عايز|عاوز|تصميم|خصم|عرض/;
+const rewardAction =
+  /^(?:(?:عايز|عاوز) )?(?:(?:ا|ن)?كاف[ئي] |(?:اصرف|سجل|اضف|ضيف|ادي|اعمل|جهز) (?:.* )?مكافا[هة](?: |$)|مكافا[هة] (?:.* )?\d)/;
+const fullReview =
+  /^(?:(?:اعمل|اعملي|اعمللي|هات|هاتلي|عايز|عاوز) )?(?:(?:ال)?تقرير (?:ال)?(?:شامل|كامل)|(?:ال)?مراجعه (?:ال)?(?:شامله|كامله)|راجع(?:لي)? (?:كل )?(?:الشغل|حاجه|الاقسام|الصيدليه|التقارير)(?: كله| كلها)?|(?:ايه )?(?:وضع|اخبار|حال) (?:الشغل|الصيدليه)(?: ايه)?)(?: (?:النهارده|كله|كلها))?(?: (?:في |ف |بتاع )?(?:فرع )?(?:شكري|الشامي|شامي|الفرعين))?$/;
 const moneyAction = /(?:^| )(?:اخصم|خصم|نخصم|خصملي)(?: |$)/;
 const sectionPatterns: [Section, RegExp][] = [
   ['overtime', /اوفر ?تايم|ساعات اضافي|وقت اضافي|ساعات .*الاضافي|الساعات الاضافيه/],
@@ -136,8 +142,11 @@ function choose(input: string, history: Question[], preferred: Branch, lastCode?
     /بيع|بيتباع|اتباع|مبيعات|باع/.test(s)
   )
     return clarify('ترتيب الأصناف بالبيع لسه مش متوصل بيوسف هنا. أقدر أطلع إجمالي المبيعات أو الأصناف الراكدة.');
-  if (/^(?:(?:عايز|عاوز) )?(?:كافئ|كافي)(?: |$)/.test(s) || /^(?:اصرف|سجل|اضف|ضيف|ادي|اعمل) .*مكافا/.test(s))
-    return clarify('تسجيل المكافآت من يوسف لسه مش متاح، وماسجلتش حاجة. سجلها من صفحة الخصومات والمكافآت.');
+  if (rewardAction.test(s)) {
+    if (/هل |كام |ليه |ينفع |ازاي|بلاش|الغ[يا]|امسح|نقط|نقاط/.test(s))
+      return clarify('عشان أجهز مكافأة، اكتب الاسم الكامل والمبلغ بالجنيه والسبب، زي «كافئ هاجر ٢٠٠ جنيه عشان المتابعات». ماسجلتش حاجة.');
+    return { input, kind: 'payroll', reward: true };
+  }
   if (/مين .*(?:ماجاش|ما جاش|مجاش|غايب|غاب)/.test(s))
     return choose('الغياب ' + s.replace(/مين|ماجاش|ما جاش|مجاش|غايب|غاب/g, ' '), history, preferred, lastCode);
   if (/(?:اهم|اول) حاجه (?:اعملها|محتاجه|مطلوبه)/.test(s))
@@ -145,6 +154,7 @@ function choose(input: string, history: Question[], preferred: Branch, lastCode?
   if (/(?:اصناف|ادويه|حاجات).*(?:هتنتهي|هينتهي|قربت تنتهي|تنتهي قريب)/.test(s))
     return choose('الاكسبير ' + (mentionedBranch(s) || ''), history, preferred, lastCode);
   const picked = mentionedBranch(s);
+  if (fullReview.test(s)) return { input, kind: 'fullReview', branch: picked ?? null };
   if (/الفرع التاني/.test(s) && !last?.branch && picked === undefined)
     return clarify('تقصد شكري ولا الشامي؟');
   if (/مخزن/.test(clean(input)) && /لوحده|فقط|بس(?: |$)|منفصل|من غير الفرع/.test(s) && stockWords.test(s))
@@ -378,7 +388,7 @@ export function planAssistant(
   }
   if (
     parts.length > 3 ||
-    (parts.length > 1 && parts.some((x) => moneyAction.test(clean(x)) && !artWords.test(clean(x))))
+    (parts.length > 1 && parts.some((x) => (moneyAction.test(clean(x)) || rewardAction.test(clean(x))) && !artWords.test(clean(x))))
   )
     return [
       {

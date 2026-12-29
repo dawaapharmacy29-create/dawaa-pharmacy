@@ -727,7 +727,7 @@ export function buildPackMessage(pack: DesignPack): string {
 }
 
 /** Only the running cycle has a saved target, so any other period gets none. */
-async function loadTargetPaces(
+export async function loadTargetPaces(
   period: PackWindow,
   lastSaleDate: string | null,
   branch: string | null
