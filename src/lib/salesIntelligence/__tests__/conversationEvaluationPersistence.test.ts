@@ -48,7 +48,7 @@ function view(): CaseIntelligenceView {
 
 function evaluation(): ConversationEvaluationResult {
   const keys = [
-    'first_response_speed','greeting','doctor_name','customer_name','tone','understanding',
+    'first_response_speed','greeting','doctor_name','tone','understanding',
     'followup_after_wait','consultation_quality','dosage_explanation','unavailable_items',
     'sales_closing','cross_sell_upsell','angry_customer','order_confirmation','order_delay_handling',
     'customer_request_registration','exceptional_followup_recognition','purchase_history_usage','closing_message',
@@ -61,19 +61,19 @@ function evaluation(): ConversationEvaluationResult {
       label:key,
       status: key === 'consultation_quality' || key === 'dosage_explanation'
         ? 'manual_review_required'
-        : index < 4 ? 'assessed' : 'not_applicable',
+        : index < 3 ? 'assessed' : 'not_applicable',
       source: key === 'consultation_quality' || key === 'dosage_explanation'
         ? 'manual_clinical'
         : 'automatic',
-      selectedOption: index < 4 ? 'x' : null,
-      selectedLabel:index < 4 ? 'تم التقييم' : 'غير منطبق',
-      pointsEarned:index < 4 ? 5 : null,
+      selectedOption: index < 3 ? 'x' : null,
+      selectedLabel:index < 3 ? 'تم التقييم' : 'غير منطبق',
+      pointsEarned:index < 3 ? 5 : null,
       maxPoints:10,
-      normalizedScore10:index < 4 ? 5 : null,
-      performanceBand:index < 4 ? 'needs_development' : null,
+      normalizedScore10:index < 3 ? 5 : null,
+      performanceBand:index < 3 ? 'needs_development' : null,
       confidence:90,
       reason:`reason-${key}`,
-      evidenceMessageIds:index < 4 ? ['c1','s1'] : [],
+      evidenceMessageIds:index < 3 ? ['c1','s1'] : [],
       systemRecordIds:[],
     })),
     summary:{
@@ -262,7 +262,7 @@ describe('case-level conversation evaluation persistence 9N-B', () => {
     expect(payload.sales_intelligence_case_id).toBe('source-1:interaction:2');
     expect(payload.submission_fingerprint).toBe('auto-case:source-1:source-1:interaction:2');
     expect(payload.automatic_evaluation_version).toBe('conversation-evaluation-v2');
-    expect(payload.automatic_evaluation_json.items).toHaveLength(19);
+    expect(payload.automatic_evaluation_json.items).toHaveLength(18);
     expect(payload.evidence_coverage_percent).toBe(100);
   });
 

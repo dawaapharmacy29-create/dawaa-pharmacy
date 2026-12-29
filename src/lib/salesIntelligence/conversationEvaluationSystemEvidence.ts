@@ -22,6 +22,18 @@ export interface CustomerRequestSystemRow {
   status: string | null;
 }
 
+/** A request the branch posted in its customer-requests WhatsApp group, as exported to the app. */
+export interface GroupRequestSystemRow {
+  fingerprint: string;
+  staff_id: string | null;
+  branch: string | null;
+  sent_at: string | null;
+  customer_id: string | null;
+  customer_code: string | null;
+  customer_phone: string | null;
+  items: unknown;
+}
+
 export interface ExceptionalFollowupSystemRow {
   id: string;
   customer_id: string | null;
@@ -63,6 +75,15 @@ export interface ConversationEvaluationSystemEvidenceSnapshot {
   version: 'conversation-evaluation-system-evidence-v1';
   caseId: string;
   customerRequests: MatchedSystemRow<CustomerRequestSystemRow>[];
+  /** Requests of this customer in the branch group, from the interaction start until a day after it. */
+  groupRequests: MatchedSystemRow<GroupRequestSystemRow>[];
+  /**
+   * True only when the uploaded group export runs past that day. Before that, a missing request may
+   * simply not be exported yet, so it is never a deduction.
+   */
+  groupLogCoversInteraction: boolean;
+  /** The customer already had a request in the group in the month before: the chat may be about that one. */
+  earlierGroupRequest: boolean;
   exceptionalFollowups: MatchedSystemRow<ExceptionalFollowupSystemRow>[];
   purchaseHistory: {
     invoices: PurchaseHistoryInvoiceRow[];
@@ -71,12 +92,17 @@ export interface ConversationEvaluationSystemEvidenceSnapshot {
   };
 }
 
+/** Doctors post to the group by the end of the shift, so a request counts for a day after the chat. */
+export const GROUP_REQUEST_WINDOW_MINUTES = 24 * 60;
+const GROUP_REQUEST_LOOKBACK_MS = 30 * 24 * 60 * 60_000;
+
 function clean(value: unknown): string {
   return String(value ?? '').trim();
 }
 
 function normalizePhone(value: unknown): string {
-  return clean(value).replace(/\D/g, '');
+  // The group writes 010…, an export may write +20 10….
+  return clean(value).replace(/\D/g, '').replace(/^(?:00)?20(?=1\d{9}$)/, '0');
 }
 
 function toMs(value: string | null | undefined): number | null {
@@ -134,6 +160,9 @@ export function buildConversationEvaluationSystemEvidenceSnapshot(
   view: CaseIntelligenceView,
   input: {
     customerRequests?: CustomerRequestSystemRow[];
+    groupRequests?: GroupRequestSystemRow[];
+    /** Latest message time of the uploaded group export for this branch. */
+    groupLogUntil?: string | null;
     exceptionalFollowups?: ExceptionalFollowupSystemRow[];
     purchaseHistory?: PurchaseHistoryInvoiceRow[];
   }
@@ -147,6 +176,30 @@ export function buildConversationEvaluationSystemEvidenceSnapshot(
       minutesFromInteractionEnd: minutesFromInteractionEnd(view, row.requested_at || row.created_at),
     }))
     .filter((match) => match.minutesFromInteractionEnd == null || (match.minutesFromInteractionEnd >= -15 && match.minutesFromInteractionEnd <= 120));
+
+  const interactionStart = toMs(view.interaction.startedAt);
+  const interactionEnd = toMs(view.interaction.endedAt || view.interaction.startedAt);
+  const groupRequests = (input.groupRequests ?? [])
+    .filter((row) => systemIdentityMatches(view, row))
+    .map((row) => ({
+      row,
+      identityMatched: true,
+      staffMatched: systemStaffMatches(view, [row.staff_id]),
+      minutesFromInteractionEnd: minutesFromInteractionEnd(view, row.sent_at),
+    }))
+    .filter((match) => {
+      const at = toMs(match.row.sent_at);
+      return at != null && interactionStart != null && at >= interactionStart - 15 * 60_000 &&
+        match.minutesFromInteractionEnd != null && match.minutesFromInteractionEnd <= GROUP_REQUEST_WINDOW_MINUTES;
+    });
+  const earlierGroupRequest = (input.groupRequests ?? []).some((row) => {
+    const at = toMs(row.sent_at);
+    return systemIdentityMatches(view, row) && at != null && interactionStart != null &&
+      at < interactionStart - 15 * 60_000 && at >= interactionStart - GROUP_REQUEST_LOOKBACK_MS;
+  });
+  const groupUntil = toMs(input.groupLogUntil);
+  const groupLogCoversInteraction =
+    groupUntil != null && interactionEnd != null && groupUntil >= interactionEnd + GROUP_REQUEST_WINDOW_MINUTES * 60_000;
 
   const exceptionalFollowups = (input.exceptionalFollowups ?? [])
     .filter((row) => systemIdentityMatches(view, row))
@@ -176,6 +229,9 @@ export function buildConversationEvaluationSystemEvidenceSnapshot(
     version: 'conversation-evaluation-system-evidence-v1',
     caseId: view.caseId,
     customerRequests,
+    groupRequests,
+    groupLogCoversInteraction,
+    earlierGroupRequest,
     exceptionalFollowups,
     purchaseHistory: {
       invoices,
@@ -191,6 +247,42 @@ function identityOrFilter(view: CaseIntelligenceView): string | null {
   if (view.customer.customerCode) parts.push(`customer_code.eq.${view.customer.customerCode}`);
   if (view.customer.customerPhone) parts.push(`customer_phone.eq.${view.customer.customerPhone}`);
   return parts.length ? parts.join(',') : null;
+}
+
+/**
+ * The group log is readable by the server only. In a browser the read is refused, and the criterion
+ * then says the evidence is missing instead of deducting.
+ */
+async function loadGroupRequests(
+  client: any,
+  view: CaseIntelligenceView,
+  identityFilter: string,
+  startMs: number,
+  endMs: number
+): Promise<{ rows: GroupRequestSystemRow[]; until: string | null }> {
+  const branch = clean(view.branch.branchNameRaw);
+  if (!branch) return { rows: [], until: null };
+  const [rows, latest] = await Promise.all([
+    client
+      .from('customer_request_group_log_v1')
+      .select('fingerprint,staff_id,branch,sent_at,customer_id,customer_code,customer_phone,items')
+      .or(identityFilter)
+      .gte('sent_at', new Date(startMs - GROUP_REQUEST_LOOKBACK_MS).toISOString())
+      .lte('sent_at', new Date(endMs + GROUP_REQUEST_WINDOW_MINUTES * 60_000).toISOString())
+      .order('sent_at', { ascending: false })
+      .limit(50),
+    client
+      .from('customer_request_group_log_v1')
+      .select('sent_at')
+      .eq('branch', branch)
+      .order('sent_at', { ascending: false })
+      .limit(1),
+  ]);
+  if (rows.error || latest.error) return { rows: [], until: null };
+  return {
+    rows: (rows.data ?? []) as GroupRequestSystemRow[],
+    until: clean(latest.data?.[0]?.sent_at) || null,
+  };
 }
 
 /**
@@ -210,7 +302,7 @@ export async function loadConversationEvaluationSystemEvidenceWithClient(
   const from = new Date(startMs - 15 * 60_000).toISOString();
   const to = new Date(endMs + 120 * 60_000).toISOString();
 
-  const [requestResult, followupResult, historyResult] = await Promise.all([
+  const [requestResult, followupResult, historyResult, group] = await Promise.all([
     client
       .from('customer_requests')
       .select('id,customer_id,customer_code,customer_phone,branch,medicine_name,quantity,doctor_id,doctor_name,source_recorded_staff_id,created_by,created_by_name,requested_at,created_at,due_date,next_action_at,status')
@@ -268,11 +360,14 @@ export async function loadConversationEvaluationSystemEvidenceWithClient(
         .sort((a, b) => (toMs(b.invoice_datetime) ?? 0) - (toMs(a.invoice_datetime) ?? 0))
         .slice(0, 30);
     })(),
+    loadGroupRequests(client, view, identityFilter, startMs, endMs),
   ]);
 
   if (requestResult.error) throw new Error(`customer_requests: ${requestResult.error.message}`);
   if (followupResult.error) throw new Error(`daily_followups: ${followupResult.error.message}`);
-    return buildConversationEvaluationSystemEvidenceSnapshot(view, {
+  return buildConversationEvaluationSystemEvidenceSnapshot(view, {
+    groupRequests: group.rows,
+    groupLogUntil: group.until,
     customerRequests: (requestResult.data ?? []) as CustomerRequestSystemRow[],
     exceptionalFollowups: (followupResult.data ?? []) as ExceptionalFollowupSystemRow[],
     purchaseHistory: historyResult,

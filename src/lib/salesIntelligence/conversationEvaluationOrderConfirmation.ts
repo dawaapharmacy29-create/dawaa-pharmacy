@@ -59,6 +59,20 @@ const STEP_LABELS:Record<string,string>={
   staff_final_confirmation:'التأكيد النهائي المرتبط بالسلة الملخصة',
 };
 
+const TOTAL_RX=/(?:الحساب|الاجمالي|الإجمالي|المجموع)[^\n\d]{0,25}\d{2,5}|(?:^|\s)\d{2,5}\s*(?:ج(?:نيه)?(?=\s|$)|يا?\s*فندم|ان\s*شاء|إن\s*شاء|باذن|بإذن)/u;
+const AGREES_RX=/(?:^|\s)(?:تمام|ماشي|اوك|أوك|اوكي|اه|أه|ايوه|أيوه|ابعت(?:ه|ها|هم|لي)?|تسلم(?:ي)?|شكرا)(?=\s|$|[.!،])/u;
+
+/** The pharmacist wrote the price and the customer agreed after it: the order was confirmed, only not summarised. */
+function priceAgreedIds(view:CaseIntelligenceView):string[]{
+  const messages=view.interaction.messages.filter((m)=>m.meaningful);
+  for(let i=messages.length-1;i>=0;i-=1){
+    if(messages[i].role!=='staff'||!TOTAL_RX.test(messages[i].text)) continue;
+    const agreed=messages.slice(i+1).find((m)=>m.role==='customer'&&AGREES_RX.test(m.text));
+    if(agreed) return [messages[i].id,agreed.id];
+  }
+  return [];
+}
+
 function labels(steps:string[]):string{
   return steps.map((step)=>STEP_LABELS[step]||step).join('، ');
 }
@@ -133,6 +147,24 @@ export function analyzeConversationEvaluationOrderConfirmation(
   }
 
   const importantMissing=missing.includes('final_basket_summary')||missing.includes('customer_final_confirmation');
+  const agreed=importantMissing?priceAgreedIds(view):[];
+  if(agreed.length){
+    const oneLine=view.basket.activeItems.length<=1;
+    return{
+      version:'conversation-evaluation-order-confirmation-v1',
+      caseId:view.caseId,
+      item:make(
+        oneLine?'minor_missing':'many_missing',
+        'assessed',
+        90,
+        oneLine
+          ?'السعر اتقال والعميل وافق عليه، والناقص بس تأكيد أخير للطلب.'
+          :'السعر اتقال والعميل وافق عليه، لكن الطلب فيه أكتر من صنف ومااتلخصش قبل التنفيذ.',
+        [...evidence,...agreed],
+        missing
+      ),
+    };
+  }
   if(importantMissing){
     return{
       version:'conversation-evaluation-order-confirmation-v1',

@@ -126,32 +126,8 @@ describe('conversation evaluation foundation 9B', () => {
       selectedOption: 'start',
       pointsEarned: 10,
     });
-    expect(byKey.get('customer_name')).toMatchObject({
-      status: 'assessed',
-      selectedOption: 'not_used_good',
-      pointsEarned: 5,
-    });
+    expect(byKey.has('customer_name' as never)).toBe(false);
     expect(byKey.get('greeting')?.evidenceMessageIds).toEqual(['m3', 'm4']);
-  });
-
-  it('uses canonical customer identity, never the inbound sender label, for name-use scoring', () => {
-    const messages = [
-      { id: 'c1', role: 'customer' as const, sender: 'Random Sender 999', at: '2026-09-28T09:00:00.000Z', text: 'محتاج دواء', meaningful: true },
-      { id: 's1', role: 'staff' as const, sender: 'You', at: '2026-09-28T09:00:10.000Z', text: 'أهلا يا محمود، تحت أمر حضرتك', meaningful: true },
-    ];
-    const result = analyzeConversationEvaluationFoundation(viewWith(messages, 'الحاج محمود صالح'));
-    expect(result.items.find((item) => item.key === 'customer_name')).toMatchObject({
-      selectedOption: 'used',
-      pointsEarned: 10,
-    });
-  });
-
-  it('does not grade customer-name usage when identity is unresolved', () => {
-    const result = analyzeConversationEvaluationFoundation(viewWith(MAHMOUD_CASE, null));
-    expect(result.items.find((item) => item.key === 'customer_name')).toMatchObject({
-      status: 'not_applicable',
-      pointsEarned: null,
-    });
   });
 
   it.each(['<image omitted>', '<voice message omitted>', '<video omitted>'])(
@@ -169,20 +145,18 @@ describe('conversation evaluation foundation 9B', () => {
     }
   );
 
-  it.each([
-    ['د علي عميل', 'مع حضرتك د تجريبي\nخدمة التوصيل متاحة على مدار ٢٤ ساعة', 'not_used_good'],
-    ['د علي عميل', 'أهلا يا علي، تحت أمر حضرتك', 'used'],
-    ['د علي عميل', 'أهلا يا أستاذ علي، تحت أمر حضرتك', 'used'],
-    ['محمد عميل', 'أهلا بحضرتك\nمع حضرتك د محمد\nخدمة التوصيل متاحة', 'not_used_good'],
-    ['محمد عميل', 'أهلا يا محمد\nمع حضرتك د تجريبي', 'used'],
-  ])('requires customer-directed evidence for %s in %s', (name, text, option) => {
-    const messages = [
-      { id: 'customer', role: 'customer' as const, sender: 'Customer', at: '2026-09-28T09:00:00.000Z', text: 'لو سمحت محتاج دواء', meaningful: true },
-      { id: 'reply', role: 'staff' as const, sender: 'You', at: '2026-09-28T09:00:10.000Z', text, meaningful: true },
-    ];
-    const item = analyzeConversationEvaluationFoundation(viewWith(messages, name)).items.find(item => item.key === 'customer_name');
-    expect(item?.selectedOption).toBe(option);
-    expect(item?.evidenceMessageIds).toEqual(['reply']);
+  it('reads the greeting the pharmacy sent first instead of scoring no greeting', () => {
+    const at = (second: number) => `2026-12-20T09:00:${String(second).padStart(2, '0')}.000Z`;
+    const checkIn = { id: 's1', role: 'staff' as const, sender: 'You', at: at(0), text: 'السلام عليكم، مع حضرتك د تجريبي من صيدليات دواء بنطمن على حضرتك', meaningful: true };
+    const greeting = (messages: Parameters<typeof viewWith>[0]) =>
+      analyzeConversationEvaluationFoundation(viewWith(messages)).items.find((i) => i.key === 'greeting');
+    expect(greeting([checkIn])?.pointsEarned).toBeGreaterThan(0);
+    expect(greeting([checkIn,
+      { id: 'c1', role: 'customer' as const, sender: 'Customer', at: at(20), text: 'الحمد لله', meaningful: true },
+      { id: 's2', role: 'staff' as const, sender: 'You', at: at(30), text: 'تمام يا فندم', meaningful: true },
+    ])?.pointsEarned).toBeGreaterThan(2);
+    expect(greeting([{ ...checkIn, text: 'الاوردر خرج لحضرتك' }])).toMatchObject({ status: 'not_applicable', pointsEarned: null });
+    expect(greeting([{ id: 'c1', role: 'customer' as const, sender: 'Customer', at: at(0), text: 'محتاج دواء', meaningful: true }])).toMatchObject({ selectedOption: 'none', pointsEarned: 0 });
   });
 
   it.each([

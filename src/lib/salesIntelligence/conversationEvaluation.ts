@@ -1,5 +1,5 @@
 import {
-  REVIEW_CRITERIA,
+  ACTIVE_REVIEW_CRITERIA,
   conversationLevel,
   type ReviewCriterionKey,
 } from '@/lib/conversationReviews';
@@ -82,11 +82,11 @@ interface RawAssessment {
   systemRecordIds?: string[];
 }
 
-const criterionByKey = new Map(REVIEW_CRITERIA.map((criterion) => [criterion.key, criterion]));
+const criterionByKey = new Map(ACTIVE_REVIEW_CRITERIA.map((criterion) => [criterion.key, criterion]));
 
 /** Criteria that judge what the pharmacy said or did inside the interaction. */
 const STAFF_BEHAVIOUR_CRITERIA = new Set<ReviewCriterionKey>([
-  'first_response_speed', 'greeting', 'doctor_name', 'customer_name', 'tone', 'understanding',
+  'first_response_speed', 'greeting', 'doctor_name', 'tone', 'understanding',
   'followup_after_wait', 'unavailable_items', 'sales_closing', 'cross_sell_upsell', 'angry_customer',
   'order_confirmation', 'order_delay_handling', 'closing_message',
 ]);
@@ -218,7 +218,7 @@ export function analyzeConversationEvaluation(
   // end before the reply, or the reply happened by phone/in person. Absence is never a deduction;
   // these criteria become insufficient evidence (visible for human review), not zero.
   const staffSpoke=view.interaction.messages.some((message)=>message.role==='staff'&&message.meaningful);
-  const items=REVIEW_CRITERIA.map((criterion)=>{
+  const items=ACTIVE_REVIEW_CRITERIA.map((criterion)=>{
     const item=byKey.get(criterion.key);
     if(!item) throw new Error(`Missing conversation evaluation criterion: ${criterion.key}`);
     if(!staffSpoke&&item.source==='automatic'&&item.status==='assessed'&&STAFF_BEHAVIOUR_CRITERIA.has(item.key)){
@@ -235,7 +235,6 @@ export function analyzeConversationEvaluation(
     }
     return item;
   });
-  if(items.length!==19) throw new Error(`Conversation evaluation must contain exactly 19 criteria, got ${items.length}`);
 
   const autoItems=items.filter((item)=>item.source==='automatic');
   const applicableAuto=autoItems.filter((item)=>item.status!=='not_applicable');

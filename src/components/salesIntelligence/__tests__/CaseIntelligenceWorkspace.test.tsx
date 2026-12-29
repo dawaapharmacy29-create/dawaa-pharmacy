@@ -186,7 +186,7 @@ describe('Case Intelligence Workspace (display only)', () => {
     expect(render(ordinary)).not.toContain('الاستشارة والاستخدام');
   });
 
-  it('A3e. renders the unified 19-criterion conversation analysis with score, coverage and evidence reasons', () => {
+  it('A3e. renders the unified 18-criterion conversation analysis with score, coverage and evidence reasons', () => {
     const view = persisted(analyze(SALE).caseIntelligence)!;
     const evaluation = analyzeConversationEvaluation(view, null);
     const html = renderToStaticMarkup(createElement(CaseIntelligenceWorkspace, {
@@ -199,7 +199,7 @@ describe('Case Intelligence Workspace (display only)', () => {
     expect(html).toContain('تغطية الأدلة');
     expect(html).toContain('ثقة الأحكام');
     expect(html).toContain('conversation-evaluation-items');
-    expect((html.match(/data-evaluation-key=/g) || []).length).toBe(19);
+    expect((html.match(/data-evaluation-key=/g) || []).length).toBe(18);
     expect(html).toContain('الاستشارة الطبية');
     expect(html).toContain('خارج الدرجة');
   });

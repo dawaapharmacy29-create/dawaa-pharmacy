@@ -141,7 +141,11 @@
 // introduces himself as «د وليد مع حضرتك» is no longer scored as never giving his name.
 // v65: the Shami branch greeting («صيدليات دواء ترحب بكم … مع حضرتك د …») is a greeting, so it is
 // no longer scored as a direct reply with no greeting. No proof, credit or payroll rule changes.
-export const PIPELINE_VERSION = 'sales-intelligence-v65-shami-branch-greeting';
+// v66: evaluation only. The customer-name criterion is retired; request registration is read from the
+// branch's customer-requests group and applies only to a real promise to provide the item; a greeting
+// the pharmacy sent first counts; an ignored «is there an alternative?» is scored; an agreed price is
+// a partial order confirmation. No sale proof, staff credit or payroll rule changes.
+export const PIPELINE_VERSION = 'sales-intelligence-v66-group-requests-evaluation';
 
 export const ENGINE_VERSIONS = {
   caseSegmentation: 'case-segmentation-v15-caption-priced-offer-continuity',

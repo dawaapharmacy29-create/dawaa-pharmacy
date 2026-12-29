@@ -68,6 +68,25 @@ function staffEvidenceMessages(view: CaseIntelligenceView, demand: UnavailableDe
   );
 }
 
+const ASKS_ALTERNATIVE_RX = /(?:بديل|مثيل|حاجه?\s*(?:زيه|شبه)|حاجة\s*(?:زيه|شبه))/u;
+// Anything that can be an answer to «is there an alternative?», a plain «no» included.
+const ANSWERS_ALTERNATIVE_RX = /(?:بديل|مثيل|زيه|شبه|نفس|متاح|موجود|متوفر|نوع|اسمه|يوجد|(?:^|\s)(?:في|فيه|لا|للاسف|للأسف)(?=\s|$))/u;
+const UNAVAILABLE_TEMPLATE_RX = /(?:الصنف\s*)?غير\s*متوفر\s*حالي[^\n]*/gu;
+
+/** The customer asked for an alternative and no later staff message answers it (the «unavailable» template is no answer). */
+function ignoredAlternativeRequest(view: CaseIntelligenceView): string[] {
+  const messages = view.interaction.messages;
+  const asked = messages.findIndex((m) => m.role === 'customer' && m.meaningful && ASKS_ALTERNATIVE_RX.test(m.text));
+  if (asked < 0) return [];
+  const later = messages.slice(asked + 1).filter((m) => m.role === 'staff');
+  if (!later.some((m) => m.meaningful && /غير\s*(?:متوفر|متاح|موجود)|مش\s*(?:متوفر|متاح|موجود)/u.test(m.text))) return [];
+  // An omitted image or voice note may hold the answer.
+  if (later.some((m) => /<[^<>]*omitted>/i.test(m.text))) return [];
+  return later.some((m) => ANSWERS_ALTERNATIVE_RX.test(m.text.replace(UNAVAILABLE_TEMPLATE_RX, ' ').replace(/نورتنا[^\n]*|اقدر[^\n]*|أهل[^\n]*|خدم[ةه]\s*التوصيل[^\n]*/gu, ' ')))
+    ? []
+    : [messages[asked].id, ...later.filter((m) => m.meaningful).map((m) => m.id)];
+}
+
 function hasOperationalHelp(view: CaseIntelligenceView, demand: UnavailableDemand): boolean {
   if (demand.availabilityState === 'check_pending') return true;
   if (demand.followUpCandidate) return true;
@@ -123,6 +142,16 @@ export function analyzeConversationEvaluationAvailability(
 ): ConversationEvaluationAvailability {
   const contract = buildConversationEvaluationEvidence(view);
   const gate = contract.criteria.find((item) => item.key === 'unavailable_items');
+
+  const ignored = ignoredAlternativeRequest(view);
+  if (ignored.length && !view.unavailableDemand.some((demand) => demand.alternativeOffered)) {
+    return {
+      version: 'conversation-evaluation-availability-v1', caseId: view.caseId,
+      item: make('unavailable_only', 'assessed', 92,
+        'العميل سأل عن بديل، والرد كان إن الصنف غير متوفر من غير ما يترد على سؤال البديل.',
+        ignored, view.unavailableDemand.map((demand) => demand.demandKey)),
+    };
+  }
 
   const unlinked = view.need.unlinkedAvailability.filter(item => item.state === 'unavailable');
   if (view.unavailableDemand.length === 0 && unlinked.length) {
