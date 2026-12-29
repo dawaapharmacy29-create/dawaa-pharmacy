@@ -23,7 +23,7 @@ import { Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives'
 import { createPayrollManualEntry, listPayrollManualEntries } from '@/lib/payroll/payrollManualLedgerService';
 import { formatCycleDate, getCycleForDate } from '@/lib/pharmacy-cycle';
 import { useAuth } from '@/hooks/useAuth';
-import { canAccessAccountRoute } from '@/lib/core/permissionSystem';
+import { canAccessAccountRoute, normalizeRole } from '@/lib/core/permissionSystem';
 import { useStaffDirectory } from '@/hooks/useStaffDirectory';
 import { answerYoussefReadRequest, type Explanation } from '@/lib/youssefReadTools';
 import { authorizationCacheScopeKey } from '@/lib/auth/authorizationCacheScope';
@@ -41,8 +41,10 @@ import { useSavedChat } from '@/components/youssef/useSavedChat';
 import { ItemForm, emptyItem } from '@/components/youssef/WorkItems';
 import { fromSaved, listItems, listThreads, openThread, type ItemDraft, type ThreadSummary, type WorkItem } from '@/lib/youssefWorkspaceStore';
 import { itemNames } from '@/lib/youssefItems';
+import type { FullReview } from '@/lib/youssefFullReview';
 const SavedChats=lazy(()=>import('@/components/youssef/SavedChats'));
 const WorkItems=lazy(()=>import('@/components/youssef/WorkItems'));
+const FullReviewCard=lazy(()=>import('@/components/youssef/FullReviewCard'));
 const Attachment=lazy(()=>import('@/components/youssef/Attachment'));
 
 type RecognitionResultLike = {
@@ -79,6 +81,8 @@ type SpeechWindow = Window & {
 type ChatLine = Partial<Outcome> & {
   busy?: boolean;
   suggestion?:string;
+  /** بيتعرض بأزراره في المحادثة المفتوحة بس. المحفوظ هو النص. */
+  review?: FullReview;
   id: number;
   role: 'owner' | 'youssef';
   text: string;
@@ -118,6 +122,9 @@ const QUICK_LINKS: QuickLink[] = [
   { label: 'الرواكد والإكسبير', permission: 'view_purchases', detail: 'تحرير المخزون ومراجعة الأصناف', href: '/stock-liberation', icon: PackageSearch },
   { label: 'الاستوريز والعروض', permission: 'manage_operations', detail: 'خطة محتوى الاستوريز والعروض', href: '/stories', icon: PackageSearch },
 ];
+
+/** المعاينة بتفتح تحت المحادثة، وعلى الموبايل كانت ممكن تفضل برّه الشاشة. */
+const bringIntoView = (element: HTMLElement | null) => element?.scrollIntoView({ block: 'start' });
 
 function normalizeArabic(value: string) {
   return value
@@ -215,7 +222,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     {
       id: 1,
       role: 'youssef',
-      text: greeting() + ' يا دكتور. اسألني عن الفرعين أو قول «مراجعتي اليومية». تقدر تكمّل السؤال من غير ما تكرر تفاصيله.',
+      text: greeting() + ' يا دكتور. قول «راجعلي الشغل» وأنا أعدّي على كل الأقسام وأطلعلك المهم، أو اسألني عن أي حاجة في الفرعين. تقدر تكمّل السؤال من غير ما تكرر تفاصيله.',
     },
   ]);
   const recognitionRef = useRef<RecognitionLike | null>(null);
@@ -291,7 +298,11 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
 
   useEffect(() => {
     const element = transcript.current;
-    if (element) element.scrollTop = element.scrollHeight;
+    if (!element) return;
+    const last = element.lastElementChild as HTMLElement | null;
+    // تقرير الشغل طويل، فبيتفتح من أوله عشان أهم ملاحظة تبان الأول.
+    if (last && lines[lines.length - 1]?.review) element.scrollTop += last.getBoundingClientRect().top - element.getBoundingClientRect().top - 8;
+    else element.scrollTop = element.scrollHeight;
   }, [lines]);
 
   useEffect(() => {
@@ -537,9 +548,24 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
       for(const [i,step] of steps.entries()){
         if(controller.signal.aborted)return;
         const answer:ChatLine={id:nextId.current++,role:'youssef',text:''};
-        setStage('طلب '+(i+1)+' من '+steps.length+' · '+(step.kind==='report'?describe(step.q):step.kind==='section'?sections[step.key][0]:'مراجعة البيانات'));
+        setStage('طلب '+(i+1)+' من '+steps.length+' · '+(step.kind==='report'?describe(step.q):step.kind==='section'?sections[step.key][0]:step.kind==='fullReview'?'بقرا كل الأقسام':'مراجعة البيانات'));
         try{
           if ('message' in step) answer.text=step.message;
+          else if(step.kind==='fullReview'){
+            if(normalizeRole(user.role)!=='general_manager'||!checkPermission('view_executive_dashboard')) answer.text='مراجعة الشغل كله لحساب المدير العام بس.';
+            else {
+              const [{loadFullReview},{reviewText}]=await Promise.all([import('@/lib/youssefFullReviewLoad'),import('@/lib/youssefFullReview')]);
+              const review=await loadFullReview(step.branch,{
+                sales:canUse('view_sales_reports','/reports'),customers:canUse(subjects.customers[1],'/customers'),
+                purchases:canUse('view_purchases','/purchase-review'),stock:canUse(subjects.dead[1],'/stock-liberation'),
+              },controller.signal);
+              if(controller.signal.aborted)return;
+              answer.review=review;
+              answer.text=reviewText(review);
+              answer.source='قراءة '+new Date().toLocaleString('ar-EG',{timeZone:'Africa/Cairo'});
+              lastReport.current=null;
+            }
+          }
           else if(step.kind==='report'){
             if(!canRead(step.q)||(step.q.topic==='buyIssues'&&/صغير/.test(step.input)&&!canUse('view_procurement_workspace','/procurement'))){answer.text='القسم ده مش متاح لحسابك.';}
             else if(lookupTopics.includes(step.q.topic)&&!referenceCode(step.input)){answer.text='حدّد كود الصنف أو المورد في نفس الطلب.';}
@@ -646,12 +672,12 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
       return;
     }
     if (/^(?:اهلا|ازيك|صباح الخير|مساء الخير|سلام|يا يوسف|مساعده|بتعمل ايه|تقدر تعمل ايه|السلام عليكم|يوسف)$/.test(s)) {
-      reply(ownerLine, 'أهلًا يا دكتور. جرّب تسألني كده\n• مبيعات شكري الشهر ده، ثم «أعلى يوم؟»\n• مشتريات الشامي آخر ٧ أيام، ثم «أكبر الموردين؟»\n• نسبة المشتريات للمبيعات الشهر اللي فات\n• علينا كام للموردين؟\n• مراجعة فواتير الشراء امبارح\n• مرتجعات الشهر ده\nبعد التقرير تقدر تقول «فهمني أكتر» أو «أعمل إيه؟».');
+      reply(ownerLine, 'أهلًا يا دكتور. جرّب تسألني كده\n• راجعلي الشغل (كل الأقسام مرة واحدة)\n• مبيعات شكري الشهر ده، ثم «أعلى يوم؟»\n• مشتريات الشامي آخر ٧ أيام، ثم «أكبر الموردين؟»\n• نسبة المشتريات للمبيعات الشهر اللي فات\n• علينا كام للموردين؟\n• مراجعة فواتير الشراء امبارح\n• مرتجعات الشهر ده\nبعد التقرير تقدر تقول «فهمني أكتر» أو «أعمل إيه؟».');
       return;
     }
     const steps=planAssistant(text,context.entries,context.preference?.branch,prior?.topic==='stock'?context.itemCode:undefined);
     const first=steps[0];
-    if(steps.length>1 || ['section','design','stockItem','chat','arrival','clarify'].includes(first.kind)){
+    if(steps.length>1 || ['section','design','stockItem','chat','arrival','clarify','fullReview'].includes(first.kind)){
       void runSteps(ownerLine,steps,context);
       return;
     }
@@ -935,7 +961,11 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
                 <div className={line.role === 'owner'
                   ? 'max-w-[88%] rounded-2xl rounded-bl-md bg-[var(--dawaa-theme-accent-soft)] px-4 py-3 text-sm font-bold text-[var(--dawaa-theme-primary-strong)]'
                   : 'max-w-[92%] rounded-2xl rounded-br-md border border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-surface)] px-4 py-3 text-sm leading-7 text-[var(--dawaa-theme-text)]'}>
-                  <p className="whitespace-pre-line break-words">{line.text}</p>
+                  {line.review
+                    ? <Suspense fallback={<p className="whitespace-pre-line break-words">{line.text}</p>}>
+                        <FullReviewCard review={line.review} disabled={locked||listening} ask={sendMessage} task={f=>setItemDraft(emptyItem({title:f.todo,details:f.title+'\n'+f.detail,branch:f.branch}))}/>
+                      </Suspense>
+                    : <p className="whitespace-pre-line break-words">{line.text}</p>}
                   {line.role==='youssef'&&!line.busy&&line.id>1&&lines.length>1&&<ReplyTools line={line} studio={canUse('view_purchases','/inventory-stock')&&canUse('manage_operations','/stories')}/>}
                   {line.savedAt&&<small className="dawaa-muted mt-1 block">{line.role==='youssef'?'رد محفوظ من ':''}{new Date(line.savedAt).toLocaleString('ar-EG',{timeZone:'Africa/Cairo',dateStyle:'medium',timeStyle:'short'})}</small>}
                   {!line.busy&&lines.length>1&&line!==lines[0]&&<button className="ml-3 mt-2 text-xs underline" type="button" disabled={locked||listening} onClick={()=>draftItem(line)}>سجلها مهمة أو قرار</button>}
@@ -954,7 +984,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
               </div>
             ))}
           </div>
-          {itemDraft&&<div className="p-3"><ItemForm key={itemDraft.id} start={itemDraft} names={staffNames} thread={chat.storedId} cancel={()=>setItemDraft(null)} saved={(d,sent)=>{
+          {itemDraft&&<div className="p-3" ref={bringIntoView}><ItemForm key={itemDraft.id} start={itemDraft} names={staffNames} thread={chat.storedId} cancel={()=>setItemDraft(null)} saved={(d,sent)=>{
             setItemDraft(null);
             setLines(rows=>[...rows,{id:nextId.current++,role:'youssef',text:'اتسجل '+itemNames[d.kind]+' · '+d.title+(d.due_on?'\nالموعد '+d.due_on:'')+(sent?'\nاتبعتت لـ '+sent+'. هتشوف الرد في «المهام والقرارات».':'\nهتلاقيه في «المهام والقرارات».')}]);
             void listItems(false).then(countDue).catch(()=>{});
@@ -971,7 +1001,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
             <div className="mb-3 flex flex-wrap gap-2">
               <button type="button" className="rounded-full border px-3 text-xs" aria-expanded={attachment} disabled={locked} onClick={()=>attach(!attachment)}>＋ ملف</button>
               {pagePrompt&&<button type="button" className="rounded-full border px-3 text-xs" disabled={locked||listening} onClick={()=>sendMessage(pagePrompt)}>{pagePrompt}</button>}
-              {(!latest ? ['مراجعتي اليومية', 'مبيعات الشهر ده', 'مين اتأخر النهارده؟']
+              {(!latest ? ['راجعلي الشغل', 'مراجعتي اليومية', 'مبيعات الشهر ده', 'مين اتأخر النهارده؟']
                 : latest.topic === 'sales' || latest.topic === 'buyers'
                   ? ['فهمني أكتر', uneven(latest) ? 'قارن نفس عدد الأيام' : latest.topic === 'sales' ? 'أعلى يوم؟' : 'قارن الفرعين', latest.comparison ? 'أعمل إيه؟' : 'قارن بالفترة السابقة']
                   : ['reviewBuys', 'vendors', 'vendor'].includes(latest.topic)

@@ -21,7 +21,7 @@ const pages: Record<string, [string, string]> = {
   '/customer-requests': ['طلبات العملاء', 'طلبات العملاء'],
   '/inventory-counts': ['الجرد', 'نتيجة الجرد'],
   '/delivery': ['الدليفري', 'الدليفري امبارح'],
-  '/stories': ['الاستوريز', 'خطة الاستوريز'],
+  '/stories': ['الاستوريز', 'استوريز النهارده'],
   '/staff-payroll': ['الرواتب', 'كام ساعة أوفر تايم معتمدة؟'],
 };
 function Drawer({ context, close }: { context: [string, string]; close: () => void }) {

@@ -56,6 +56,7 @@ export type Step = { input: string } & (
   | { kind: 'stockItem' | 'design'; choice: Choice }
   | { kind: 'item'; item: ItemRequest }
   | { kind: 'payroll'; reward?: boolean }
+  | { kind: 'fullReview'; branch: Branch }
   | { kind: 'advice' | 'fallback' | 'items' }
 );
 
@@ -79,6 +80,8 @@ const artWords = /ستوري|ستوريات|ستوريز|تصميم|بوست|م�
 const prepare = /اعمل|عمللي|جهز|حضر|صمم|عايز|عاوز|تصميم|خصم|عرض/;
 const rewardAction =
   /^(?:(?:عايز|عاوز) )?(?:(?:ا|ن)?كاف[ئي] |(?:اصرف|سجل|اضف|ضيف|ادي|اعمل|جهز) (?:.* )?مكافا[هة](?: |$)|مكافا[هة] (?:.* )?\d)/;
+const fullReview =
+  /^(?:(?:اعمل|اعملي|اعمللي|هات|هاتلي|عايز|عاوز) )?(?:(?:ال)?تقرير (?:ال)?(?:شامل|كامل)|(?:ال)?مراجعه (?:ال)?(?:شامله|كامله)|راجع(?:لي)? (?:كل )?(?:الشغل|حاجه|الاقسام|الصيدليه|التقارير)(?: كله| كلها)?|(?:ايه )?(?:وضع|اخبار|حال) (?:الشغل|الصيدليه)(?: ايه)?)(?: (?:النهارده|كله|كلها))?(?: (?:في |ف |بتاع )?(?:فرع )?(?:شكري|الشامي|شامي|الفرعين))?$/;
 const moneyAction = /(?:^| )(?:اخصم|خصم|نخصم|خصملي)(?: |$)/;
 const sectionPatterns: [Section, RegExp][] = [
   ['overtime', /اوفر ?تايم|ساعات اضافي|وقت اضافي|ساعات .*الاضافي|الساعات الاضافيه/],
@@ -151,6 +154,7 @@ function choose(input: string, history: Question[], preferred: Branch, lastCode?
   if (/(?:اصناف|ادويه|حاجات).*(?:هتنتهي|هينتهي|قربت تنتهي|تنتهي قريب)/.test(s))
     return choose('الاكسبير ' + (mentionedBranch(s) || ''), history, preferred, lastCode);
   const picked = mentionedBranch(s);
+  if (fullReview.test(s)) return { input, kind: 'fullReview', branch: picked ?? null };
   if (/الفرع التاني/.test(s) && !last?.branch && picked === undefined)
     return clarify('تقصد شكري ولا الشامي؟');
   if (/مخزن/.test(clean(input)) && /لوحده|فقط|بس(?: |$)|منفصل|من غير الفرع/.test(s) && stockWords.test(s))
