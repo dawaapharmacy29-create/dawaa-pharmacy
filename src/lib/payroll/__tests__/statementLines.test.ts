@@ -3,6 +3,7 @@ import {
   cancelledAdditions,
   hasDeliveryWork,
   multipliedLateDays,
+  ratedIncentive,
   statementAdditions,
   statementDeductions,
 } from '../statementLines';
@@ -49,6 +50,15 @@ describe('statementDeductions', () => {
       lines: [{ title: 'سلف كاش', hint: '', amount: 3000 }],
     });
     expect(result?.settledRows.has(entries[5])).toBe(false);
+  });
+
+  it('shows several cash advances as one line', () => {
+    const advance = (id: string, amount: number, reason: string) =>
+      row({ id, category: 'cash_advance', signed_amount: amount, reason });
+    const entries = [advance('a', -3000, 'سلف كاش'), advance('b', -500, 'سلفة كاش إضافية')];
+    expect(statementDeductions(entries, 3500)?.lines).toEqual([
+      { title: 'سلف كاش', hint: 'مجموع سلف الشهر', amount: 3500 },
+    ]);
   });
 
   it('joins the days of one held invoice and leaves the customer out', () => {
@@ -133,5 +143,33 @@ describe('cancelledAdditions', () => {
   it('keeps an addition whose cancellation was itself cancelled', () => {
     const again = row({ id: 'c', entry_kind: 'adjustment', signed_amount: 50, reversal_of: 'b' });
     expect(cancelledAdditions([bonus, back, again]).amount).toBe(0);
+  });
+});
+
+describe('ratedIncentive', () => {
+  const incentive = (reason: string, amount: number, note = '') =>
+    row({
+      entry_kind: 'earning',
+      category: 'incentive',
+      signed_amount: amount,
+      reason,
+      reference_note: note,
+    });
+
+  it('reads what was earned out of the most, only when it is the amount paid', () => {
+    const reason = 'حافز الالتزام بالمواعيد 400 من 500 جنيه';
+    expect(ratedIncentive([incentive(reason, 400)])).toEqual({
+      title: 'حافز الالتزام بالمواعيد',
+      got: 400,
+      max: 500,
+    });
+    expect(ratedIncentive([incentive(reason, 300)])).toBeNull();
+    expect(ratedIncentive([incentive('حافز الشهر', 700)])).toBeNull();
+  });
+
+  it('leaves absence wording out of the reason of an incentive', () => {
+    const note = 'قرار الإدارة للدورة 26/11–25/12/2026: 25 يوم حضور، وغياب مسجل 3 و4 ديسمبر، والعمل يوم راحة';
+    const [line] = statementAdditions([incentive('حافز', 200, note)], new Set());
+    expect(line.hint).toBe('حافز · 25 يوم حضور، والعمل يوم راحة');
   });
 });
