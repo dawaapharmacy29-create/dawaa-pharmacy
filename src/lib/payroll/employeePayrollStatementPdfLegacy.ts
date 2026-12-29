@@ -710,7 +710,7 @@ function deliveryLevelsBox(mine: number | null, reached: IncentiveBreakdown['pro
       condition('أكتر من ' + ar(PROMOTION.moves) + ' حركة (أوردرات ومشاوير)', reached?.moves, (v) => v > PROMOTION.moves) +
       condition(ar(PROMOTION.violations) + ' مخالفات بالكتير', null, () => true) +
     '</div>' +
-    '<div style="font-size:8.5px;color:' + C.muted + ';line-height:1.6;margin-top:5px">التأخير بإذن معتمد مابيتحسبش من الدقايق، والإجازة السنوية بتتحسب حضور. الأوردر بمرة ونص بيتحسب حركة ونص.<br>اللي في المستوى التاني بينزل للتالت لو متوسط تأخيره وخروجه بدري ' + ar(30) + ' دقيقة أو أكتر في اليوم.</div>', 'margin-bottom:8px');
+    '<div style="font-size:8.5px;color:' + C.muted + ';line-height:1.6;margin-top:5px">التأخير بإذن معتمد مابيتحسبش من الدقايق، والـ' + ar(24) + ' يوم حضور فعلي، فالإجازة السنوية مابتتحسبش منهم. الأوردر بمرة ونص بيتحسب حركة ونص.<br>اللي في المستوى التاني بينزل للتالت لو متوسط تأخيره وخروجه بدري ' + ar(30) + ' دقيقة أو أكتر في اليوم.</div>', 'margin-bottom:8px');
 }
 
 // ---------- page 2 (doctors): what was asked of the doctor and what was reached ----------

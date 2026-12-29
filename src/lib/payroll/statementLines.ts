@@ -170,7 +170,10 @@ export function statementAdditions(
           ? /^قرار الإدارة للدورة[^:]*:\s*(.+)$/.exec(text(row.reference_note))?.[1]
           : '';
       return {
-        title: ADDITION_TITLES[text(row.category)] || 'إضافة',
+        title:
+          text((row.metadata as LedgerRow | null)?.source) === 'extra_days_over_26'
+            ? 'أيام زيادة عن 26'
+            : ADDITION_TITLES[text(row.category)] || 'إضافة',
         hint: [text(row.reason), withoutAbsence(why || '')].filter(Boolean).join(' · '),
         amount: num(row.signed_amount),
       };
