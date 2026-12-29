@@ -64,7 +64,7 @@ describe('local export preflight', () => {
     }
     expect(validateBatch([p], data, 3, true)).toBe(false);
     expect(validateBatch([p], { ...data, rows: [] }, 2, false)).toBe(false);
-    expect(validateBatch(Array(11).fill(p), data, 2, false)).toBe(false);
+    expect(validateBatch(Array(51).fill(p), data, 2, false)).toBe(false);
   });
   it('requires a single positive price in the chosen branch and rechecks its expiry', () => {
     for (const evidence of [undefined, {low: 95, high: p.price, expiry: null},

@@ -28,7 +28,7 @@ import { useStaffDirectory } from '@/hooks/useStaffDirectory';
 import { answerYoussefReadRequest, type Explanation } from '@/lib/youssefReadTools';
 import { authorizationCacheScopeKey } from '@/lib/auth/authorizationCacheScope';
 import { parsePayrollAmount, parseRewardAmount } from '@/lib/youssefAmounts';
-import { planAssistant, sections, type Step } from '@/lib/youssefIntent';
+import { planAssistant, sections, type Choice, type Step } from '@/lib/youssefIntent';
 import { namedStaff, rewardedStaff, withStaffName } from '@/lib/youssefIdentity';
 import { lookupStock, type Outcome } from '@/lib/youssefLookup';
 import { cairoToday, action, clarification, clean, creative, describe, forget, mentionedBranch, planQuestion, lookupTopics, purchaseTopics, referenceCode, recall, subjects, uneven, type Clarification, type Question } from '@/lib/youssefConversation';
@@ -262,6 +262,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   const [support, setSupport] = useState<Support | null>(null);
   const [localState, setLocalState] = useState<'off' | 'starting' | 'on' | 'failed'>('off');
   const transcript = useRef<HTMLDivElement>(null);
+  const lastPick = useRef<Choice | undefined>(undefined);
   const lastReport = useRef<{ key: string; text: string; at: number; code: string; details: Explanation } | null>(null);
   const locked = waiting || payrollSaving;
   const chat = useSavedChat(lines, memory);
@@ -349,6 +350,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   }
 
   function resetChat(erase: boolean) {
+    lastPick.current=undefined;
     if (erase) setArchives([]);
     window.speechSynthesis?.cancel();
     setDetached(false);
@@ -481,6 +483,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     }))
   );
   function switchThread(index?:number) {
+    lastPick.current=undefined;
     if (locked || listening) return;
     const target=index==null?null:archives[index];
     attach(false);
@@ -589,6 +592,16 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
               lastReport.current=null;
               context=remember({...context,itemCode:result.code,entries:[{topic:'stock',branch:choice.branch,at:Date.now(),period:null,comparison:null},...context.entries]});
             }
+          } else if(step.kind==='pick'){
+            const design=step.choice.pick.design;
+            if(!canUse('view_purchases','/inventory-stock')||design&&!canUse('manage_operations','/stories')||step.choice.pick.mode==='top'&&!canUse('view_sales_reports','/reports')) answer.text='مش متاح لحسابك استخدام الأداة دي.';
+            else {
+              const result=await (await import('@/lib/youssefOfferItems')).loadPick(step.choice);
+              if(controller.signal.aborted)return;
+              Object.assign(answer,result);
+              lastPick.current=result.choice;
+              lastReport.current=null;
+            }
           } else if(step.kind==='section'){
             const [label,permission,path]=sections[step.key];
             if(!canUse(permission,path)) answer.text='القسم ده مش متاح لحسابك.';
@@ -675,9 +688,11 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
       reply(ownerLine, 'أهلًا يا دكتور. جرّب تسألني كده\n• راجعلي الشغل (كل الأقسام مرة واحدة)\n• مبيعات شكري الشهر ده، ثم «أعلى يوم؟»\n• مشتريات الشامي آخر ٧ أيام، ثم «أكبر الموردين؟»\n• نسبة المشتريات للمبيعات الشهر اللي فات\n• علينا كام للموردين؟\n• مراجعة فواتير الشراء امبارح\n• مرتجعات الشهر ده\nبعد التقرير تقدر تقول «فهمني أكتر» أو «أعمل إيه؟».');
       return;
     }
-    const steps=planAssistant(text,context.entries,context.preference?.branch,prior?.topic==='stock'?context.itemCode:undefined);
+    const steps=planAssistant(text,context.entries,context.preference?.branch,prior?.topic==='stock'?context.itemCode:undefined,lastPick.current);
     const first=steps[0];
-    if(steps.length>1 || ['section','design','stockItem','chat','arrival','clarify','fullReview'].includes(first.kind)){
+    // المتابعة زي «اعمل عليهم عروض» للقايمة الأخيرة بس.
+    if(!steps.some(x=>x.kind==='pick'||x.kind==='clarify'||x.kind==='fallback'))lastPick.current=undefined;
+    if(steps.length>1 || ['section','design','pick','stockItem','chat','arrival','clarify','fullReview'].includes(first.kind)){
       void runSteps(ownerLine,steps,context);
       return;
     }
@@ -1001,7 +1016,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
             <div className="mb-3 flex flex-wrap gap-2">
               <button type="button" className="rounded-full border px-3 text-xs" aria-expanded={attachment} disabled={locked} onClick={()=>attach(!attachment)}>＋ ملف</button>
               {pagePrompt&&<button type="button" className="rounded-full border px-3 text-xs" disabled={locked||listening} onClick={()=>sendMessage(pagePrompt)}>{pagePrompt}</button>}
-              {(!latest ? ['راجعلي الشغل', 'مراجعتي اليومية', 'مبيعات الشهر ده', 'مين اتأخر النهارده؟']
+              {(!latest ? ['راجعلي الشغل', 'مراجعتي اليومية', 'مبيعات الشهر ده', 'مين اتأخر النهارده؟', 'عروض على أهم ٥٠ صنف كوزمو']
                 : latest.topic === 'sales' || latest.topic === 'buyers'
                   ? ['فهمني أكتر', uneven(latest) ? 'قارن نفس عدد الأيام' : latest.topic === 'sales' ? 'أعلى يوم؟' : 'قارن الفرعين', latest.comparison ? 'أعمل إيه؟' : 'قارن بالفترة السابقة']
                   : ['reviewBuys', 'vendors', 'vendor'].includes(latest.topic)

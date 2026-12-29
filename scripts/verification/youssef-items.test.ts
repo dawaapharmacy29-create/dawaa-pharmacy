@@ -55,7 +55,7 @@ describe('tasks, decisions and reminders', () => {
   });
   it.each([
     'كام كاش باك اتصرف',
-    'أكتر صنف بيتباع',
+    'أقل صنف بيتباع',
     'مبيعات امبارح وكمان كافئ هاجر 200 جنيه',
   ])('says it is unavailable instead of answering something else: %s', (text) =>
     expect(kind(text)).toBe('clarify')
