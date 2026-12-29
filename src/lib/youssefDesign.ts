@@ -12,6 +12,8 @@ export type Settings = {
   show: boolean;
   theme: 'auto' | 'navy' | 'mint';
   headline: string;
+  /** «عرض الـ3 أيام» = القالب المعتمد، في youssefOfferTemplate. */
+  template?: 'plain' | 'threeDays';
 };
 export const heights = { story: 1920, post: 1350, square: 1080 };
 export function validateBatch(
@@ -20,7 +22,7 @@ export function validateBatch(
   minimum: number,
   show: boolean
 ) {
-  if (!rows.length || rows.length > 10 || current.day !== cairoToday()) return false;
+  if (!rows.length || rows.length > 50 || current.day !== cairoToday()) return false;
   return rows.every((p) => {
     const hits = current.rows.filter((r) => r.code === p.code);
     if (hits.length !== 1 || p.day !== current.day || !branches.includes(p.branch)) return false;
@@ -46,7 +48,12 @@ export function offerProblem(p: Candidate, s: Settings): string {
   if (s.cash) {
     if (s.cash.expected !== undefined && s.cash.expected !== p.price)
       return 'السعر الأصلي في الطلب مختلف عن سعر الملف. راجع السعر قبل التصميم.';
-    if (s.discount || !Number.isFinite(s.cash.value) || s.cash.value <= 0 || s.cash.value >= p.price)
+    if (
+      s.discount ||
+      !Number.isFinite(s.cash.value) ||
+      s.cash.value <= 0 ||
+      s.cash.value >= p.price
+    )
       return 'قيمة العرض بالجنيه لازم تكون موجبة وأقل من سعر الملف.';
   } else if (s.show && Math.round(p.price * (100 - s.discount)) < 1) {
     return 'السعر بعد الخصم أقل من قرش. راجع العرض.';
@@ -65,15 +72,33 @@ export function offer(p: Candidate, s: Settings) {
     : Math.round(p.price * (100 - s.discount));
   const price = s.show ? (cents / 100).toFixed(2) + ' ج.م' : '';
   const discount = s.cash
-    ? s.show && s.cash.kind === 'amount' ? 'خصم ' + s.cash.value + ' ج.م' : ''
-    : s.discount ? 'خصم ' + s.discount + '٪' : '';
+    ? s.show && s.cash.kind === 'amount'
+      ? 'خصم ' + s.cash.value + ' ج.م'
+      : ''
+    : s.discount
+      ? 'خصم ' + s.discount + '٪'
+      : '';
   const before = s.show && (s.discount || s.cash) ? 'بدل ' + p.price.toFixed(2) + ' ج.م' : '';
-  const duration = s.durationDays === 1 ? 'لمدة يوم واحد' : s.durationDays === 2 ? 'لمدة يومين'
-    : s.durationDays ? 'لمدة ' + s.durationDays + (s.durationDays <= 10 ? ' أيام' : ' يوم') : '';
+  const duration =
+    s.durationDays === 1
+      ? 'لمدة يوم واحد'
+      : s.durationDays === 2
+        ? 'لمدة يومين'
+        : s.durationDays
+          ? 'لمدة ' + s.durationDays + (s.durationDays <= 10 ? ' أيام' : ' يوم')
+          : '';
   const caption = [
-    s.headline, p.name, discount, [price, before].filter(Boolean).join(' '), duration,
+    s.headline,
+    p.name,
+    discount,
+    [price, before].filter(Boolean).join(' '),
+    duration,
+    // عرض على صلاحية قريبة: العميل لازم يعرف الشهر.
+    p.near && p.expiry ? 'الصلاحية لحد ' + Number(p.expiry.slice(5, 7)) + '/' + p.expiry.slice(0, 4) : '',
     'صيدليات دواء • ابعتلنا رسالة عشان نأكدلك التوفر ونجهّز طلبك.',
-  ].filter(Boolean).join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
   return { price, before, discount, caption, duration };
 }
 export async function localPhoto(file: File) {
@@ -169,7 +194,13 @@ export async function drawDesign(product: Candidate, file: File, s: Settings) {
       if (before) label(before, end + 174, 41, ink, 382, 292);
     }
     box(75, bottom - 92, 930, 92, 45, dark ? mint : navy);
-    label([duration, 'ابعتلنا رسالة للطلب'].filter(Boolean).join('  •  '), bottom - 46, 42, dark ? navy : 'white', 830);
+    label(
+      [duration, 'ابعتلنا رسالة للطلب'].filter(Boolean).join('  •  '),
+      bottom - 46,
+      42,
+      dark ? navy : 'white',
+      830
+    );
     return await new Promise<Blob>((resolve, reject) =>
       c.toBlob((b) => (b ? resolve(b) : reject(Error('No PNG'))), 'image/png')
     );

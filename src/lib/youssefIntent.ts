@@ -15,6 +15,7 @@ import {
   type Question,
 } from './youssefConversation';
 import { getPharmacyCycleRange } from './pharmacy-cycle';
+import { offerWords, parsePick, type ItemPick } from './youssefOfferItems';
 import { asksForItems, parseItem, type ItemRequest } from './youssefItems';
 
 export const sections = {
@@ -48,12 +49,13 @@ export type Choice = {
   days?: number;
   limit: number;
   cosmetics: boolean;
+  pick?: ItemPick;
 };
 export type Step = { input: string } & (
   | { kind: 'report'; q: Question; aligned?: boolean }
   | { kind: 'clarify' | 'chat' | 'arrival'; message: string }
   | { kind: 'section'; key: Section; choice: Choice }
-  | { kind: 'stockItem' | 'design'; choice: Choice }
+  | { kind: 'stockItem' | 'design' | 'pick'; choice: Choice }
   | { kind: 'item'; item: ItemRequest }
   | { kind: 'payroll'; reward?: boolean }
   | { kind: 'fullReview'; branch: Branch }
@@ -362,7 +364,8 @@ export function planAssistant(
   input: string,
   history: Question[] = [],
   preferred: Branch = null,
-  lastCode?: string
+  lastCode?: string,
+  lastPick?: Choice
 ): Step[] {
   // القرار أو المهمة بتتاخد كلها زي ما اتقالت، من غير تقسيم ولا تنفيذ لأي حاجة جواها.
   const item = parseItem(input);
@@ -375,6 +378,25 @@ export function planAssistant(
     )
     .map((x) => x.trim())
     .filter(Boolean);
+  // «هات الأصناف اللي هتنتهي في شهر ٢ واعمل عليها عروض» طلب واحد، مش اتنين.
+  for (let i = 0; i < split.length; i++) {
+    const joined = split[i + 1] && /علي(?:ها|هم)|ليهم/.test(tidy(split[i + 1])) ? split[i] + ' و' + split[i + 1] : '';
+    const found =
+      parsePick(tidy(split[i]), split[i], preferred, i ? undefined : lastPick, lastCode) ||
+      (joined && parsePick(tidy(joined), joined, preferred));
+    if (!found) continue;
+    let raw = split[i];
+    while (split[i + 1] && offerWords.test(tidy(split[i + 1])) && !/مرتب|راتب|موظف|(?:^| )\d{4,}(?= |$)/.test(tidy(split[i + 1])) && !parsePick(tidy(split[i + 1]), split[i + 1], preferred))
+      raw += ' و' + split.splice(i + 1, 1)[0];
+    const whole = parsePick(tidy(raw), raw, preferred, i ? undefined : lastPick, lastCode) || found;
+    const step: Step = 'message' in whole ? { input: raw, kind: 'clarify', message: whole.message } : { input: raw, kind: 'pick', choice: whole.choice };
+    if (split.length === 1) return [step];
+    if (split.length > 3) break;
+    const rest = split.filter((_, j) => j !== i);
+    if (rest.some((x) => moneyAction.test(clean(x)) || rewardAction.test(clean(x)))) break;
+    const others = rest.map((x) => choose(x, [], preferred));
+    return [...others.slice(0, i), step, ...others.slice(i)];
+  }
   const conditional = artWords.test(s) && /لو |بشرط|اذا |في حاله/.test(s) && stockWords.test(s);
   const single = conditional || (artWords.test(s)&&/راكد|رواكد/.test(s)&&!/موظف|راتب|مرتب/.test(s)) || /نسبه|مقابل|قارن|مين محتاج يتحسن|^اكتب|رساله/.test(s);
   const parts = single ? [input] : split;

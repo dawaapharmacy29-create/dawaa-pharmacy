@@ -10,6 +10,9 @@ export type Candidate = {
   price: number | null;
   day: string;
   expiry: string | null;
+  /** نسبة البراند المعتمدة، ولو near الصلاحية بتتكتب في الكابشن. */
+  percent?: number;
+  near?: boolean;
 };
 export type Outcome = {
   text: string;
@@ -24,8 +27,13 @@ export function branchStock(item: InvItem, branch: Branch) {
   const first = branch === branches[0];
   const evidence = first ? item.stock_shokry : item.stock_shami;
   const { low, high, expiry } = evidence || {};
-  const priced = typeof low === 'number' && Number.isFinite(low) && low > 0 &&
-    typeof high === 'number' && Number.isFinite(high) && high >= low;
+  const priced =
+    typeof low === 'number' &&
+    Number.isFinite(low) &&
+    low > 0 &&
+    typeof high === 'number' &&
+    Number.isFinite(high) &&
+    high >= low;
   return {
     verified: !!branch && !!evidence,
     qty: first ? item.shokry : item.shami,
@@ -93,8 +101,10 @@ export function stockResult(
   const lines = [
     'الرصيد يشمل الرئيسي ومخزن الدكتور في كل فرع، من غير مخزن الإكسبير. شكري مع د. وائل والشامي مع د. معاذ.',
   ];
-  if (conflicting) lines.push('فيه أكتر من سعر لنفس الصنف داخل الفرع. عرضت النطاق ومش هستخدم سعر تلقائي للتصميم.');
-  if (incomplete) lines.push('تفاصيل السعر والصلاحية لكل فرع غير متاحة. حدّث بيانات البحث قبل التصميم.');
+  if (conflicting)
+    lines.push('فيه أكتر من سعر لنفس الصنف داخل الفرع. عرضت النطاق ومش هستخدم سعر تلقائي للتصميم.');
+  if (incomplete)
+    lines.push('تفاصيل السعر والصلاحية لكل فرع غير متاحة. حدّث بيانات البحث قبل التصميم.');
   if (rows.length > 20 && !exact) lines.push('عرضت أول ٢٠ نتيجة. حدّد الكود للتأكيد.');
   if (day !== cairoToday())
     lines.push('ملف الرصيد مش بتاع النهارده. حدّث الملف قبل تجهيز التصميم.');
@@ -121,9 +131,22 @@ export async function lookupStock(choice: Choice, design: boolean): Promise<Outc
   )
     return { text: 'ابعت كود الصنف أو الاسم والحجم عشان أراجع رصيده الأول.' };
   const { searchInventoryItems } = await import('./inventory/stock');
+  // ملف الرصيد أسماؤه إنجليزي. لو الاسم عربي، كتالوج القالب بيوصلنا للكود.
+  const known =
+    design && !/^\d+$/.test(choice.term)
+      ? await import('./youssefOfferTemplate')
+          .then((m) => m.codesForArabic(choice.term))
+          .catch(() => [])
+      : [];
+  const codes = known.slice(0, 20);
   const data = await searchInventoryItems(
-    choice.term === 'capixy' ? ['capixy', 'كابكسي', 'كابيكسي'] : [choice.term]
+    codes.length
+      ? codes
+      : choice.term === 'capixy'
+        ? ['capixy', 'كابكسي', 'كابيكسي']
+        : [choice.term]
   );
+  if (codes.length) data.rows = data.rows.filter((r) => codes.includes(r.code));
   if (!data.day) throw new Error('Missing inventory date');
   return stockResult(choice, data.rows, data.day, design);
 }
