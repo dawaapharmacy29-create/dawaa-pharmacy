@@ -74,6 +74,24 @@ describe('incentive page', () => {
     expect(page).toContain('بند الحضور');
   });
 
+  it('ranks a doctor without any sales figure', () => {
+    const row = { id: 'x', name: 'موظف', branch: 'فرع', branch_target: 1000, branch_sales_total: 98765, sales_total: 43210, sales_share_pct: 44, avg_invoice: 321, score: 80, rank_in_branch: 1, branch_size: 1, followups: 7, customer_requests: 3, sales_rank: 1, avg_invoice_rank: 1, list_rank: 1, followups_rank: 1, requests_rank: 1 } as unknown as DoctorScorecardRow;
+    const page = buildStatementPages(statement(false, 0), null, { rows: [row] })[1];
+    expect(page).toContain('ترتيب دكاترة');
+    for (const gone of ['٩٨٬٧٦٥', '٤٣٬٢١٠', '٣٢١', 'مبيعاتك', 'مبيعات الفرع', 'الأول في الفرع في المبيعات']) expect(page).not.toContain(gone);
+  });
+
+  it('counts a reward management recorded in the incentives', () => {
+    const data = statement(false, 0);
+    (data.financial.manual_ledger as unknown as { entries: object[] }).entries = [
+      { id: 'a', entry_kind: 'earning', category: 'incentive', signed_amount: 400, reason: 'حافز الالتزام بالمواعيد', metadata: {} },
+    ];
+    const page = buildStatementPages(data, null, scorecard)[1];
+    expect(page).toContain('حافز الالتزام بالمواعيد');
+    expect(page).toMatch(/إجمالي حوافزك<\/div><div[^>]*>٤٠٠/);
+    expect(page).not.toContain('مبيعات');
+  });
+
   it('does not explain an amount the payroll did not pay', () => {
     expect(
       buildStatementPages(statement(true, 700), null, null, '', null, breakdown)[1]
