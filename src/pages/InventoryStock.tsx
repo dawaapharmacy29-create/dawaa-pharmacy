@@ -7,6 +7,7 @@ import InventoryRequestLinks from '@/components/inventory/InventoryRequestLinks'
 import InventoryRequestFulfillment from '@/components/inventory/InventoryRequestFulfillment';
 import InventorySupplierOrders from '@/components/inventory/InventorySupplierOrders';
 import InventoryExpiryControl, { ExpiryAlert,useExpiryControl } from '@/components/inventory/InventoryExpiryControl';
+import InventoryRiskTrends from '@/components/inventory/InventoryRiskTrends';
 import InventoryExpiryHistory from '@/components/inventory/InventoryExpiryHistory';
 import { readStockFile, type StockFile } from '@/lib/inventory/stockFile';
 import {
@@ -166,6 +167,7 @@ export default function InventoryStock() {
     </Panel>
     {!current?<div className="flex justify-center gap-2 p-8 text-sm" role="status"><Loader2 className="animate-spin"/> جاري تحميل ملخص الرصيد</div>:current.error?<Panel><EmptyState label={current.error}/><button className="btn-secondary" onClick={reload}>إعادة المحاولة</button></Panel>:data==null?<Panel><EmptyState label="لا يوجد ملف رصيد معتمد. ارفع أول ملف من B-Connect."/></Panel>:<>
       <SnapshotStatus data={data} branch={branch}/>
+      {tab==='home'&&<InventoryRiskTrends key={key} branch={branch} data={data} onOpen={navigate} onRefresh={reload}/>}
       {tab==='home'?<DecisionHome data={data} onOpen={navigate}/>:<Panel>
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-black">{TABS[tab]}</h2><span className="text-xs opacity-70">{scopedLabel} · {dm(data.upload.day)}</span></div>
         {tab==='orders'&&<div className="mt-3 rounded-lg border p-3 text-xs space-y-2"><div className="flex flex-wrap gap-3 items-center"><label className="flex items-center gap-1 font-bold">ميزانية كل فرع<input className="input-field !w-32" inputMode="numeric" placeholder="بدون سقف" value={budgetText} onChange={e=>setBudgetText(e.target.value)}/> ج</label><button type="button" className="btn-secondary text-xs" onClick={applyBudget}>تطبيق الميزانية</button><span className="text-xs opacity-75">السقف الحالي: {budget==null?'بدون سقف':money(budget)}</span></div><details><summary className="cursor-pointer font-bold">إعداد متقدم: نافذة الاحتياج النظري</summary><label className="mt-2 flex items-center gap-2">الاحتياج النظري<select className="input-field !w-auto" value={cover} onChange={e=>setCover(Number(e.target.value))}>{[7,14,21,30,45].map(d=><option key={d} value={d}>{d} يوم</option>)}</select></label><p className="opacity-75">هذا ليس أمر شراء. الشراء الفعلي المقترح له مدة أقصر مستقلة في الجدول.</p></details></div>}
