@@ -6,7 +6,7 @@ import { withPayrollRetry } from './payrollRetry';
 import { ruleCounts, rulesForGroup, workRuleGroupOf, WORK_RULE_GROUP_LABEL, WORK_RULES_APPLICATION, type WorkRule } from './workRulesService';
 import { STAFF_DEBT_CATEGORIES, STAFF_DEBT_LABELS, remainingInstallments, staffDebtSum, staffDebtTotals } from './staffDebts';
 import { statementIncentives } from './statementIncentives';
-import { hasDeliveryWork, statementAdditions, statementDeductions, type StatementLine } from './statementLines';
+import { cancelledAdditions, hasDeliveryWork, statementAdditions, statementDeductions, type StatementLine } from './statementLines';
 import { breakdownFromScheme, getIncentiveBreakdown, type IncentiveBreakdown } from './incentiveBreakdown';
 import { DELIVERY_LEVELS, PROMOTION, deliveryLevelByOrderRate } from './deliveryLevels';
 import { isUnpaidLeave, statementDayLook, statementLeaveName } from './statementDayLook';
@@ -27,6 +27,8 @@ export type DoctorScorecardRow = {
   id: string; name: string; branch: string | null;
   sales_total: number; invoices: number; avg_invoice: number;
   followups: number; customer_requests: number;
+  /** Average of the doctor's evaluated conversations; null when none was evaluated in the cycle. */
+  chat_score?: number | null;
   list_units: number; list_incentive: number; list_items: number;
   worked_days: number; hours: number; late_minutes: number; late_days: number; early_minutes: number;
   absence_days: number; missing_punch_days: number;
@@ -647,6 +649,18 @@ function deliveryLevelsBox(mine: number | null, reached: IncentiveBreakdown['pro
 }
 
 // ---------- page 2 (doctors): the branch's doctors ranked, the doctor's own row highlighted ----------
+const SCORE_ITEMS: Array<[string, string]> = [
+  ['followups', 'المتابعات'], ['conversations', 'تقييم المحادثات'], ['sales', 'المبيعات'],
+  ['customer_requests', 'الطلبات'], ['avg_invoice', 'متوسط الفاتورة'], ['list_units', 'اللستة'],
+];
+function scoreNote(weights: Record<string, number>) {
+  const parts = SCORE_ITEMS.filter(([key]) => num(weights[key]) > 0).map(([key, label]) => label + ' ' + ar(weights[key]));
+  if (!parts.length) return '';
+  return 'الدرجة = ' + parts.join(' + ') + (num(weights.conversations) > 0
+    ? '. المحادثات بدرجتها من ١٠٠، وباقي البنود كنسبة من أحسن دكتور في نفس الفرع. اللي محادثاته ما اتقيّمتش وزنها بيتوزع على باقي بنوده.'
+    : '، كل بند كنسبة من أحسن دكتور في نفس الفرع.');
+}
+
 function branchRankingBox(data: EmployeePayrollStatementV1, scorecard: Scorecard) {
   const mine = scorecard.rows.find((r) => r.id === data.staff.id);
   if (!mine) return '';
@@ -656,10 +670,14 @@ function branchRankingBox(data: EmployeePayrollStatementV1, scorecard: Scorecard
     const color = rank === 1 ? '#c9971c' : rank === 2 ? '#8d9aa0' : rank === 3 ? '#b0703a' : C.faint;
     return '<span style="display:inline-block;min-width:18px;height:18px;line-height:18px;border-radius:99px;text-align:center;font-weight:900;color:#fff;background:' + color + '">' + ar(rank) + '</span>';
   };
+  // The score's items and weights come with the scorecard, so the note always says how it was really worked out.
+  const weights = scorecard.weights || {};
+  const chats = num(weights.conversations) > 0;
   const body = rows.map((r) => [
     medal(r.rank_in_branch),
     '<b>' + esc(r.name) + '</b>',
     '<div style="display:flex;align-items:center;gap:5px"><b style="min-width:22px">' + ar(r.score) + '</b><div style="flex:1">' + bar(num(r.score), r.score >= 70 ? C.teal : r.score >= 40 ? '#e3a72f' : C.red, 6) + '</div></div>',
+    ...(chats ? [r.chat_score === null || r.chat_score === undefined ? '—' : ar(r.chat_score, 1)] : []),
     ar(r.followups),
     ar(r.customer_requests),
   ]);
@@ -667,9 +685,9 @@ function branchRankingBox(data: EmployeePayrollStatementV1, scorecard: Scorecard
   return box(
     h2('ترتيب دكاترة ' + (mine.branch || 'الفرع'),
       'ترتيبك <b style="color:' + C.tealDark + ';font-size:11px">' + ar(mine.rank_in_branch) + ' من ' + ar(mine.branch_size) + '</b> · درجتك <b style="color:' + scoreColor + ';font-size:11px">' + ar(mine.score) + ' من ١٠٠</b>') +
-    table(body, ['#', 'الدكتور', 'الدرجة', 'المتابعات', 'طلبات العملاء'],
-      ['6%', '28%', '34%', '16%', '16%'], rows.findIndex((r) => r.id === data.staff.id)) +
-    '<div style="font-size:7.5px;color:' + C.faint + ';margin-top:4px">الدرجة = المتابعات ٣٥ + المبيعات ٢٥ + الطلبات ١٥ + متوسط الفاتورة ١٥ + اللستة ١٠، كل بند كنسبة من أحسن دكتور في نفس الفرع.</div>',
+    table(body, ['#', 'الدكتور', 'الدرجة', ...(chats ? ['تقييم المحادثات'] : []), 'المتابعات', 'طلبات العملاء'],
+      chats ? ['6%', '24%', '27%', '15%', '13%', '15%'] : ['6%', '28%', '34%', '16%', '16%'], rows.findIndex((r) => r.id === data.staff.id)) +
+    '<div style="font-size:7.5px;color:' + C.faint + ';margin-top:4px">' + scoreNote(weights) + '</div>',
     'margin-bottom:8px');
 }
 
@@ -759,7 +777,26 @@ function workRulesParts(data: EmployeePayrollStatementV1, rules: WorkRulesStatem
 }
 
 /** Two pages for everyone (owner decision 2026-12-04): the salary and the month; then the evaluation, the incentives and the rules. */
-export function buildStatementPages(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval, scorecard: Scorecard | null, page2Extra = '', workRules: WorkRulesStatement | null = null, breakdown: IncentiveBreakdown | null = null) {
+/** An addition management cancelled is not on the statement at all: neither as an addition nor as a settlement. */
+function withoutCancelledAdditions(data: EmployeePayrollStatementV1): EmployeePayrollStatementV1 {
+  const entries = ledgerRows(data);
+  const { rows, amount } = cancelledAdditions(entries);
+  if (!rows.size) return data;
+  const f = data.financial;
+  const cents = (value: number) => Math.round(value * 100) / 100;
+  return {
+    ...data,
+    financial: {
+      ...f,
+      earnings: { ...f.earnings, manual_other_incentives: cents(num(f.earnings.manual_other_incentives) - amount) },
+      adjustments: { ...f.adjustments, manual_adjustment: cents(num(f.adjustments.manual_adjustment) + amount) },
+      manual_ledger: { ...f.manual_ledger, entries: entries.filter((row) => !rows.has(row)) },
+    },
+  } as EmployeePayrollStatementV1;
+}
+
+export function buildStatementPages(source: EmployeePayrollStatementV1, evaluation: EvaluationApproval, scorecard: Scorecard | null, page2Extra = '', workRules: WorkRulesStatement | null = null, breakdown: IncentiveBreakdown | null = null) {
+  const data = withoutCancelledAdditions(source);
   const status = data.financial.frozen ? 'نهائي ومعتمد' : data.finalization.ready ? 'جاهز للاعتماد' : 'معاينة';
   const rules = workRulesParts(data, workRules);
   return [

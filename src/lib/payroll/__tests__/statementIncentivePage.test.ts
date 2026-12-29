@@ -81,6 +81,15 @@ describe('incentive page', () => {
     for (const gone of ['٩٨٬٧٦٥', '٤٣٬٢١٠', '٣٢١', 'مبيعاتك', 'مبيعات الفرع', 'الأول في الفرع في المبيعات']) expect(page).not.toContain(gone);
   });
 
+  it('shows the conversation score and says it counts in the ranking', () => {
+    const row = { id: 'x', name: 'موظف', branch: 'فرع', score: 80, rank_in_branch: 1, branch_size: 1, followups: 7, customer_requests: 3, chat_score: 94.3, followups_rank: 1, requests_rank: 1 } as unknown as DoctorScorecardRow;
+    const weights = { followups: 35, conversations: 25, customer_requests: 15, avg_invoice: 15, list_units: 10 };
+    const page = buildStatementPages(statement(false, 0), null, { rows: [row], weights })[1];
+    expect(page).toContain('٩٤٫٣');
+    expect(page).toContain('تقييم المحادثات ٢٥');
+    expect(page).not.toContain('المبيعات ٢٥');
+  });
+
   it('counts a reward management recorded in the incentives', () => {
     const data = statement(false, 0);
     (data.financial.manual_ledger as unknown as { entries: object[] }).entries = [
