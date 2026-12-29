@@ -14,9 +14,9 @@ import { statementDayLook } from './statementDayLook';
 // Employee payroll statement PDF (owner decisions 2026-11-24 and 2026-12-02):
 //   1) the salary (the net in whole pounds) and the month day by day — every day is approved, so no lateness, early
 //      leave or «under review» is printed, and an absence, a leave or a day off is a blank coloured day;
-//   2) the month's performance — for a doctor: sales, average invoice, follow-ups, customer requests, the branch
-//      against its target, every list item sold — and how the incentives add up; for delivery staff the delivery pay;
-//   3) doctors only: every doctor's rank, score, sales and share of the branch.
+//   2) the evaluation and the incentives: for a doctor the rank and score in the branch, then how the incentives add
+//      up; for delivery staff the delivery pay. No sales figures for anyone (owner decision 2026-12-29);
+//   3) doctors only: every doctor's rank, score, follow-ups and customer requests.
 // Drawn as HTML in the app's Cairo font, rendered with html2canvas and saved as compressed JPEG pages.
 
 type EvaluationApproval = Awaited<ReturnType<typeof getEvaluationApproval>> | null;
@@ -448,7 +448,6 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
   const report = purchaseServiceReport(data, evaluation);
   if (report) return workReportPage(data, report, status, pageNo);
   const listItems = evaluation?.list_items || [];
-  const kpi = data.kpi;
   const looks = data.attendance.days.map((d) => statementDayLook(d));
   const advice: Array<{ kind: string; text: string }> = [];
   const me = data.delivery_mode ? null : scorecard?.rows.find((r) => r.id === data.staff.id) || null;
@@ -464,12 +463,12 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
   if (data.delivery_mode) {
     top = extra;
   } else if (me && scorecard) {
-    // The branch, then every doctor of the branch ranked with this doctor highlighted (owner decision 2026-12-04:
-    // the ranking, sales and follow-ups sit on the same page as the incentives and the rules).
-    top = branchBox(data, scorecard) + branchRankingBox(data, scorecard);
+    // Every doctor of the branch ranked with this doctor highlighted: the evaluation, without the sales behind it
+    // (owner decision 2026-12-29).
+    top = branchRankingBox(data, scorecard);
 
     // What to keep and what to work on, from the ranks.
-    const ranked: Array<[string, number]> = [['المتابعات', me.followups_rank], ['المبيعات', me.sales_rank], ['طلبات العملاء', me.requests_rank], ['متوسط الفاتورة', me.avg_invoice_rank], ['اللستة', me.list_rank]];
+    const ranked: Array<[string, number]> = [['المتابعات', me.followups_rank], ['طلبات العملاء', me.requests_rank]];
     ranked.filter(([, r]) => r === 1).forEach(([n]) => advice.push({ kind: 'strength', text: 'الأول في الفرع في ' + n + '. حافظ على المستوى ده.' }));
     ranked.filter(([, r]) => r > Math.ceil(me.branch_size / 2)).slice(0, 3)
       .forEach(([n, r]) => advice.push({ kind: 'improve', text: n + ': ترتيبك ' + ar(r) + ' من ' + ar(me.branch_size) + ' في الفرع. ده أسرع بند يرفع درجتك.' }));
@@ -483,38 +482,31 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
         card('ترتيبك في الصيدليات', approval.rank_overall ? of(approval.rank_overall, num(approval.rank_overall_of)) : '—', 'الكل') +
       '</div>';
     advice.push(...((approval.recommendations || []) as Array<{ kind: string; text: string }>));
-  } else {
-    const sales = kpi?.employee_sales_kpi;
-    if (sales && num(sales.invoices_count)) {
-      top = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:9px">' +
-        card('مبيعاتك', esc(money(sales.sales_total)), '', 'teal') +
-        card('فواتيرك', ar(sales.invoices_count), '') +
-        card('متوسط فاتورتك', esc(money(sales.avg_invoice)), '') +
-      '</div>';
-    }
   }
 
-  // The branch's sales are a doctor's item only: delivery staff see their own work and pay (owner decision 2026-12-29).
   const deliveryWork = data.delivery_mode === true || hasDeliveryWork(ledgerRows(data));
-  if (!me && !deliveryWork) top = branchBox(data, scorecard) + top;
 
   // The incentives exactly as they are paid (the payroll's own numbers, never a formula re-run here).
   const followups = num(e.followup_bonus_included_in_automated_total) + num(e.customer_request_bonus_included_in_automated_total);
   const incentive = statementIncentives(ledgerRows(data));
   const monthIncentive = Math.round((num(e.automated_incentives_total) + incentive.total) * 100) / 100;
-  const incentiveTotal = monthIncentive + num(e.list_incentive);
+  // A reward management recorded on its own (an assistant's punctuality) is part of the month's incentives too.
+  const rewards = statementAdditions(ledgerRows(data).filter((row) => row.category === 'incentive'), incentive.lines);
+  const rewardsTotal = rewards.reduce((s, line) => s + line.amount, 0);
+  const incentiveTotal = monthIncentive + num(e.list_incentive) + rewardsTotal;
   const targetBonus = num(e.target_bonus_included_in_automated_total) + incentive.targetCancelled;
   const tierHint = approval && approval.tier_percent !== null && approval.tier_percent !== undefined ? 'شريحة ' + ar(approval.tier_percent) + '٪' + (approval.tier_label ? ' · ' + approval.tier_label : '') : 'بقرار الإدارة';
   // One strip, so the list below it always has room: each incentive as it is paid, then the total.
   // A month whose incentive management set as one total is shown as that total, never split into its recording steps.
   const calcCells: Array<[string, unknown, string, string?]> = [
     ...(incentive.monthly ? [['حافز الشهر', monthIncentive, 'حسب نظام الحافز الجديد'] as [string, unknown, string]] : [
-      ['حافز التقييم الشهري', e.performance_incentive_included_in_automated_total, tierHint],
+      ...(num(e.performance_incentive_included_in_automated_total) || !rewardsTotal ? [['حافز التقييم الشهري', e.performance_incentive_included_in_automated_total, tierHint] as [string, unknown, string]] : []),
       ...(targetBonus ? [['حافز التارجت', targetBonus, ''] as [string, unknown, string]] : []),
       ...(followups ? [['المتابعات وطلبات العملاء', followups, ''] as [string, unknown, string]] : []),
       ...(num(e.branch_star_bonus_included_in_automated_total) ? [['نجم الفرع', e.branch_star_bonus_included_in_automated_total, '', C.amber] as [string, unknown, string, string]] : []),
     ] as Array<[string, unknown, string, string?]>),
-    ['حافز اللستة', e.list_incentive, listItems.length ? ar(listItems.length) + ' صنف' : ''],
+    ...(rewardsTotal ? [['مكافآت', rewardsTotal, 'بقرار الإدارة'] as [string, unknown, string]] : []),
+    ...(me || num(e.list_incentive) ? [['حافز اللستة', e.list_incentive, listItems.length ? ar(listItems.length) + ' صنف' : ''] as [string, unknown, string]] : []),
   ];
   const strip =
     '<div style="display:grid;grid-template-columns:repeat(' + (calcCells.length + 1) + ',minmax(0,1fr))">' +
@@ -541,10 +533,12 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
     : '<div style="display:grid;grid-template-columns:repeat(' + listCols + ',minmax(0,1fr));gap:0 14px">' +
         Array.from({ length: listCols }, (_, c) => '<div>' + listItems.slice(c * perCol, (c + 1) * perCol).map(itemLine).join('') + '</div>').join('') +
       '</div>';
-  const calc = data.delivery_mode ? '' : box(h2('حوافزك الشهر ده') + strip +
-    '<div style="margin:8px 0 3px;font-size:9.5px;font-weight:800;color:' + C.ink + '">أصناف اللستة ومبيعاتها' +
+  const rewardsHtml = rewards.map((line) =>
+    '<div style="display:flex;justify-content:space-between;gap:10px;margin-top:6px;font-size:9.5px;line-height:1.6"><span>' + esc(line.hint) + '</span><b style="white-space:nowrap">' + esc(money(line.amount)) + '</b></div>').join('');
+  const calc = data.delivery_mode ? '' : box(h2('حوافزك الشهر ده') + strip + rewardsHtml + (!me && !num(e.list_incentive) ? '' :
+    '<div style="margin:8px 0 3px;font-size:9.5px;font-weight:800;color:' + C.ink + '">أصناف حافز اللستة' +
       (listItems.length ? ' <span style="font-weight:400;color:' + C.muted + ';font-size:8.5px">' + ar(listItems.length) + ' صنف · ' + ar(listUnits, 1) + ' علبة · ' + esc(money(e.list_incentive)) + '</span>' : '') + '</div>' +
-    listHtml, 'margin-bottom:8px');
+    listHtml), 'margin-bottom:8px');
 
   // No points box («الحوافز والخصومات والنقاط»): the attendance-streak points confused the team and are not
   // salary; every amount that is paid is already in the incentives above (owner decision 2026-12-02).
@@ -583,7 +577,7 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
   const levels = deliveryWork ? deliveryLevelsBox(explained?.level ?? deliveryLevelByOrderRate(orderRate), explained?.promotion ?? null) : '';
   const middle = data.delivery_mode ? itemsBox + levels : itemsBox + calc + levels;
   const body = top + middle + (!data.delivery_mode && extra ? '<div style="margin-bottom:8px">' + extra + '</div>' : '') + rulesBook + adviceBox + blockerNote + signed;
-  return pageShell(data, data.delivery_mode ? 'كشف المرتب · حساب الدليفري والقواعد' : 'كشف المرتب · الأداء والفرع والقواعد', body, pageNo, status);
+  return pageShell(data, data.delivery_mode ? 'كشف المرتب · حساب الدليفري والقواعد' : 'كشف المرتب · التقييم والحافز والقواعد', body, pageNo, status);
 }
 
 /** The month's incentive item by item: what was reached, what it gave and the most it could give. */
@@ -649,64 +643,17 @@ function branchRankingBox(data: EmployeePayrollStatementV1, scorecard: Scorecard
     medal(r.rank_in_branch),
     '<b>' + esc(r.name) + '</b>',
     '<div style="display:flex;align-items:center;gap:5px"><b style="min-width:22px">' + ar(r.score) + '</b><div style="flex:1">' + bar(num(r.score), r.score >= 70 ? C.teal : r.score >= 40 ? '#e3a72f' : C.red, 6) + '</div></div>',
-    esc(money(r.sales_total)) + ' <span style="color:' + C.faint + '">' + ar(num(r.sales_share_pct), 1) + '٪</span>',
-    esc(money(r.avg_invoice)),
     ar(r.followups),
     ar(r.customer_requests),
-    ar(r.list_units, 1),
   ]);
   const scoreColor = mine.score >= 70 ? C.teal : mine.score >= 40 ? C.amber : C.red;
   return box(
     h2('ترتيب دكاترة ' + (mine.branch || 'الفرع'),
       'ترتيبك <b style="color:' + C.tealDark + ';font-size:11px">' + ar(mine.rank_in_branch) + ' من ' + ar(mine.branch_size) + '</b> · درجتك <b style="color:' + scoreColor + ';font-size:11px">' + ar(mine.score) + ' من ١٠٠</b>') +
-    table(body, ['#', 'الدكتور', 'الدرجة', 'المبيعات · من الفرع', 'متوسط الفاتورة', 'المتابعات', 'الطلبات', 'اللستة'],
-      ['5%', '19%', '17%', '20%', '12%', '9%', '8%', '10%'], rows.findIndex((r) => r.id === data.staff.id)) +
+    table(body, ['#', 'الدكتور', 'الدرجة', 'المتابعات', 'طلبات العملاء'],
+      ['6%', '28%', '34%', '16%', '16%'], rows.findIndex((r) => r.id === data.staff.id)) +
     '<div style="font-size:7.5px;color:' + C.faint + ';margin-top:4px">الدرجة = المتابعات ٣٥ + المبيعات ٢٥ + الطلبات ١٥ + متوسط الفاتورة ١٥ + اللستة ١٠، كل بند كنسبة من أحسن دكتور في نفس الفرع.</div>',
     'margin-bottom:8px');
-}
-
-/** The branch's month against its target, the target of the next cycle, and (doctors) the doctor's part of it. */
-function branchBox(data: EmployeePayrollStatementV1, scorecard: Scorecard | null) {
-  const me = scorecard?.rows.find((r) => r.id === data.staff.id) || null;
-  const anyRow = me || scorecard?.rows.find((r) => (r.branch || '') === (data.staff.branch || '')) || null;
-  if (!anyRow) return '';
-  const target = num(anyRow.branch_target);
-  const sales = num(anyRow.branch_sales_total);
-  const pct = target ? (sales / target) * 100 : 0;
-  // The next cycle runs from the 26th of this cycle's month to the 25th of the next.
-  const [y, m] = data.cycle.month_cycle.split('-').map(Number);
-  const nextEnd = new Date(Date.UTC(y, m, 25));
-  const nextStart = new Date(Date.UTC(y, m - 1, 26));
-  const nextDays = Math.round((nextEnd.getTime() - nextStart.getTime()) / 86400000) + 1;
-  const nextLabel = monthTitle(nextEnd.getUTCFullYear() + '-' + String(nextEnd.getUTCMonth() + 1).padStart(2, '0'));
-  const cell = (name: string, value: string, hint: string, extraHtml = '', bg = '') =>
-    '<div style="padding:4px 9px;border-left:1px solid ' + C.line + (bg ? ';background:' + bg + ';border-radius:10px' : '') + '"><div style="font-size:8.5px;color:' + C.muted + '">' + esc(name) + '</div>' +
-    '<div style="font-size:12.5px;font-weight:900;line-height:1.5">' + value + '</div>' + extraHtml +
-    '<div style="font-size:7.5px;color:' + C.faint + ';margin-top:2px">' + esc(hint) + '</div></div>';
-  const small = (s: string) => ' <span style="font-size:9.5px;color:' + C.muted + ';font-weight:700">' + s + '</span>';
-  const cells = [
-    cell('مبيعات الفرع الشهر ده', esc(money(sales)) + (target ? small('من ' + esc(money(target))) : ''),
-      target ? 'اتحقق ' + ar(pct, 1) + '٪ من التارجت' : 'مفيش تارجت متسجل للفرع',
-      target ? '<div style="margin-top:3px">' + bar(pct, pct >= 100 ? C.teal : pct >= 85 ? C.amber : C.red, 7) + '</div>' : ''),
-    cell('تارجت ' + nextLabel, target ? esc(money(target)) : '—', target ? 'يعني ' + money(target / nextDays) + ' في اليوم · ' + ar(nextDays) + ' يوم' : '', '', C.tealSoft),
-  ];
-  if (me) {
-    const peers = (scorecard?.rows || []).filter((r) => r.branch === me.branch);
-    const share = (mine: number, all: number) => (all > 0 ? (mine / all) * 100 : 0);
-    const peerInvoices = peers.reduce((s, p) => s + num(p.invoices), 0);
-    const branchAvg = peerInvoices ? peers.reduce((s, p) => s + num(p.sales_total), 0) / peerInvoices : 0;
-    const partBar = (p: number) => '<div style="margin-top:3px">' + bar(p, C.teal, 5) + '</div>';
-    const followPct = share(num(me.followups), num(me.branch_followups));
-    const reqPct = share(num(me.customer_requests), num(me.branch_requests));
-    cells.push(
-      cell('مبيعاتك', esc(money(me.sales_total)), ar(num(me.sales_share_pct), 1) + '٪ من الفرع · ' + ar(me.invoices) + ' فاتورة', partBar(num(me.sales_share_pct))),
-      cell('متابعاتك', ar(me.followups) + small('من ' + ar(me.branch_followups)), ar(followPct, 1) + '٪ من متابعات الفرع', partBar(followPct)),
-      cell('طلبات العملاء', ar(me.customer_requests) + small('من ' + ar(me.branch_requests)), ar(reqPct, 1) + '٪ من طلبات الفرع', partBar(reqPct)),
-      cell('متوسط فاتورتك', esc(money(me.avg_invoice)), branchAvg ? 'متوسط الفرع ' + money(branchAvg) : '', partBar(branchAvg ? Math.min(100, (num(me.avg_invoice) / branchAvg) * 100) : 0)),
-    );
-  }
-  return box(h2('فرعك الشهر ده والشهر الجاي', esc(anyRow.branch || '')) +
-    '<div style="display:grid;grid-template-columns:' + (me ? '1.45fr 1.15fr 1fr 1fr 1fr 1fr' : '1fr 1fr') + '">' + cells.join('') + '</div>', 'margin-bottom:8px');
 }
 
 // ---------- the work rules: what was recorded (page 1) and the rules themselves (page 2) ----------
@@ -794,7 +741,7 @@ function workRulesParts(data: EmployeePayrollStatementV1, rules: WorkRulesStatem
   return { strip, book };
 }
 
-/** Two pages for everyone (owner decision 2026-12-04): the salary and the month; then performance, the branch and the rules. */
+/** Two pages for everyone (owner decision 2026-12-04): the salary and the month; then the evaluation, the incentives and the rules. */
 export function buildStatementPages(data: EmployeePayrollStatementV1, evaluation: EvaluationApproval, scorecard: Scorecard | null, page2Extra = '', workRules: WorkRulesStatement | null = null, breakdown: IncentiveBreakdown | null = null) {
   const status = data.financial.frozen ? 'نهائي ومعتمد' : data.finalization.ready ? 'جاهز للاعتماد' : 'معاينة';
   const rules = workRulesParts(data, workRules);
