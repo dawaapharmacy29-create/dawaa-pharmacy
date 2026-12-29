@@ -7,16 +7,16 @@ import { ruleCounts, rulesForGroup, workRuleGroupOf, WORK_RULE_GROUP_LABEL, WORK
 import { STAFF_DEBT_CATEGORIES, STAFF_DEBT_LABELS, remainingInstallments, staffDebtSum, staffDebtTotals } from './staffDebts';
 import { statementIncentives } from './statementIncentives';
 import { cancelledAdditions, hasDeliveryWork, statementAdditions, statementDeductions, type StatementLine } from './statementLines';
-import { breakdownFromScheme, getIncentiveBreakdown, type IncentiveBreakdown } from './incentiveBreakdown';
+import { breakdownFromScheme, getIncentiveBreakdown, type Achievement, type IncentiveBreakdown } from './incentiveBreakdown';
 import { DELIVERY_LEVELS, PROMOTION, deliveryLevelByOrderRate } from './deliveryLevels';
 import { isUnpaidLeave, statementDayLook, statementLeaveName } from './statementDayLook';
 
 // Employee payroll statement PDF (owner decisions 2026-11-24 and 2026-12-02):
 //   1) the salary (the net in whole pounds) and the month day by day — every day is approved, so no lateness, early
 //      leave or «under review» is printed, and an absence, a leave or a day off is a blank coloured day;
-//   2) the evaluation and the incentives: for a doctor the rank and score in the branch, then how the incentives add
+//   2) the evaluation and the incentives: for a doctor what was asked and what was reached, then how the incentives add
 //      up; for delivery staff the delivery pay. No sales figures for anyone (owner decision 2026-12-29);
-//   3) doctors only: every doctor's rank, score, follow-ups and customer requests.
+//      No doctor is compared with a colleague (owner decision 2026-12-29).
 // Drawn as HTML in the app's Cairo font, rendered with html2canvas and saved as compressed JPEG pages.
 
 type EvaluationApproval = Awaited<ReturnType<typeof getEvaluationApproval>> | null;
@@ -27,8 +27,6 @@ export type DoctorScorecardRow = {
   id: string; name: string; branch: string | null;
   sales_total: number; invoices: number; avg_invoice: number;
   followups: number; customer_requests: number;
-  /** Average of the doctor's evaluated conversations; null when none was evaluated in the cycle. */
-  chat_score?: number | null;
   list_units: number; list_incentive: number; list_items: number;
   worked_days: number; hours: number; late_minutes: number; late_days: number; early_minutes: number;
   absence_days: number; missing_punch_days: number;
@@ -470,6 +468,8 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
   const looks = data.attendance.days.map((d) => statementDayLook(d));
   const advice: Array<{ kind: string; text: string }> = [];
   const me = data.delivery_mode ? null : scorecard?.rows.find((r) => r.id === data.staff.id) || null;
+  const breakdown = saved ?? breakdownFromScheme(obj(approval?.details).scheme3000);
+  const achievement = breakdown?.achievement ?? null;
   let top = '';
 
   const card = (name: string, value: string, hint: string, tone: 'teal' | 'plain' = 'plain') =>
@@ -481,16 +481,10 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
 
   if (data.delivery_mode) {
     top = extra;
-  } else if (me && scorecard) {
-    // Every doctor of the branch ranked with this doctor highlighted: the evaluation, without the sales behind it
-    // (owner decision 2026-12-29).
-    top = branchRankingBox(data, scorecard);
-
-    // What to keep and what to work on, from the ranks.
-    const ranked: Array<[string, number]> = [['المتابعات', me.followups_rank], ['طلبات العملاء', me.requests_rank]];
-    ranked.filter(([, r]) => r === 1).forEach(([n]) => advice.push({ kind: 'strength', text: 'الأول في الفرع في ' + n + '. حافظ على المستوى ده.' }));
-    ranked.filter(([, r]) => r > Math.ceil(me.branch_size / 2)).slice(0, 3)
-      .forEach(([n, r]) => advice.push({ kind: 'improve', text: n + ': ترتيبك ' + ar(r) + ' من ' + ar(me.branch_size) + ' في الفرع. ده أسرع بند يرفع درجتك.' }));
+  } else if (me) {
+    // What was asked of the doctor and what was reached, never against a colleague (owner decision 2026-12-29).
+    top = achievementBox(achievement, me);
+    advice.push(...achievementAdvice(achievement));
   } else if (approval && approval.score !== null && approval.score !== undefined) {
     const score = num(approval.score);
     const scoreColor = score >= 85 ? C.teal : score >= 60 ? C.amber : C.red;
@@ -588,7 +582,6 @@ function incentivePage(data: EmployeePayrollStatementV1, evaluation: EvaluationA
     : '';
   const signed = approval ? '<div style="font-size:8px;color:' + C.faint + ';margin-top:8px">اعتمد الحوافز: ' + esc(approval.approved_by_name || '-') + ' · ' + esc(cairoDateTime(approval.approved_at)) + '</div>' : '';
   // The items are printed only beside the amount they explain.
-  const breakdown = saved ?? breakdownFromScheme(obj(approval?.details).scheme3000);
   const paidIncentive = data.delivery_mode ? num(f.delivery_breakdown?.monthly_incentive) : monthIncentive;
   const explained = breakdown && Math.abs(breakdown.total - paidIncentive) < 0.01 ? breakdown : null;
   const itemsBox = explained ? incentiveItemsBox(explained) : '';
@@ -648,47 +641,55 @@ function deliveryLevelsBox(mine: number | null, reached: IncentiveBreakdown['pro
     '<div style="font-size:8.5px;color:' + C.muted + ';line-height:1.6;margin-top:5px">التأخير بإذن معتمد مابيتحسبش من الدقايق، والإجازة السنوية بتتحسب حضور.</div>', 'margin-bottom:8px');
 }
 
-// ---------- page 2 (doctors): the branch's doctors ranked, the doctor's own row highlighted ----------
-const SCORE_ITEMS: Array<[string, string]> = [
-  ['followups', 'المتابعات'], ['conversations', 'تقييم المحادثات'], ['sales', 'المبيعات'],
-  ['customer_requests', 'الطلبات'], ['avg_invoice', 'متوسط الفاتورة'], ['list_units', 'اللستة'],
-];
-function scoreNote(weights: Record<string, number>) {
-  const parts = SCORE_ITEMS.filter(([key]) => num(weights[key]) > 0).map(([key, label]) => label + ' ' + ar(weights[key]));
-  if (!parts.length) return '';
-  return 'الدرجة = ' + parts.join(' + ') + (num(weights.conversations) > 0
-    ? '. المحادثات بدرجتها من ١٠٠، وباقي البنود كنسبة من أحسن دكتور في نفس الفرع. اللي محادثاته ما اتقيّمتش وزنها بيتوزع على باقي بنوده.'
-    : '، كل بند كنسبة من أحسن دكتور في نفس الفرع.');
+// ---------- page 2 (doctors): what was asked of the doctor and what was reached ----------
+function achievementBox(a: Achievement | null, me: DoctorScorecardRow) {
+  const requests = 'طلبات العملاء اللي سجلتها: ' + ar(me.customer_requests);
+  const items = a ? achievementItems(a) : [];
+  const score = achievementScore(items);
+  if (score === null)
+    return box(h2('شغلك الشهر ده') + '<div style="font-size:10px;line-height:1.8">المتابعات اللي سجلتها: ' + ar(me.followups) + ' · ' + requests + '</div>', 'margin-bottom:8px');
+  const tone = (value: number) => (value >= 90 ? C.teal : value >= 60 ? '#e3a72f' : C.red);
+  const body = items.map((i) => [
+    '<b>' + i.label + '</b>', i.required, '<b>' + i.reached + '</b>',
+    '<div style="display:flex;align-items:center;gap:7px"><b style="min-width:32px">' + ar(i.percent) + '٪</b><div style="flex:1">' + bar(i.percent, tone(i.percent), 6) + '</div></div>',
+    ar(i.points, 1) + ' من ' + ar(i.weight),
+  ]);
+  return box(
+    h2('المطلوب منك وعملت كام', 'درجتك <b style="color:' + (score >= 90 ? C.teal : score >= 60 ? C.amber : C.red) + ';font-size:13px">' + ar(score) + ' من ١٠٠</b>') +
+    table(body, ['البند', 'المطلوب', 'عملت', 'حققت من المطلوب', 'الدرجة'], ['19%', '25%', '14%', '28%', '14%']) +
+    '<div style="font-size:8px;color:' + C.muted + ';margin-top:5px">الدرجة على المطلوب منك إنت، واللي بيعدّي المطلوب بياخد درجة البند كاملة. · ' + requests + ' (للعلم، مش داخلة في الدرجة)</div>',
+    'margin-bottom:8px');
 }
 
-function branchRankingBox(data: EmployeePayrollStatementV1, scorecard: Scorecard) {
-  const mine = scorecard.rows.find((r) => r.id === data.staff.id);
-  if (!mine) return '';
-  // Only the doctor's own branch (owner decision 2026-12-02).
-  const rows = scorecard.rows.filter((r) => (r.branch || '') === (mine.branch || '')).sort((x, y) => x.rank_in_branch - y.rank_in_branch);
-  const medal = (rank: number) => {
-    const color = rank === 1 ? '#c9971c' : rank === 2 ? '#8d9aa0' : rank === 3 ? '#b0703a' : C.faint;
-    return '<span style="display:inline-block;min-width:18px;height:18px;line-height:18px;border-radius:99px;text-align:center;font-weight:900;color:#fff;background:' + color + '">' + ar(rank) + '</span>';
-  };
-  // The score's items and weights come with the scorecard, so the note always says how it was really worked out.
-  const weights = scorecard.weights || {};
-  const chats = num(weights.conversations) > 0;
-  const body = rows.map((r) => [
-    medal(r.rank_in_branch),
-    '<b>' + esc(r.name) + '</b>',
-    '<div style="display:flex;align-items:center;gap:5px"><b style="min-width:22px">' + ar(r.score) + '</b><div style="flex:1">' + bar(num(r.score), r.score >= 70 ? C.teal : r.score >= 40 ? '#e3a72f' : C.red, 6) + '</div></div>',
-    ...(chats ? [r.chat_score === null || r.chat_score === undefined ? '—' : ar(r.chat_score, 1)] : []),
-    ar(r.followups),
-    ar(r.customer_requests),
-  ]);
-  const scoreColor = mine.score >= 70 ? C.teal : mine.score >= 40 ? C.amber : C.red;
-  return box(
-    h2('ترتيب دكاترة ' + (mine.branch || 'الفرع'),
-      'ترتيبك <b style="color:' + C.tealDark + ';font-size:11px">' + ar(mine.rank_in_branch) + ' من ' + ar(mine.branch_size) + '</b> · درجتك <b style="color:' + scoreColor + ';font-size:11px">' + ar(mine.score) + ' من ١٠٠</b>') +
-    table(body, ['#', 'الدكتور', 'الدرجة', ...(chats ? ['تقييم المحادثات'] : []), 'المتابعات', 'طلبات العملاء'],
-      chats ? ['6%', '24%', '27%', '15%', '13%', '15%'] : ['6%', '28%', '34%', '16%', '16%'], rows.findIndex((r) => r.id === data.staff.id)) +
-    '<div style="font-size:7.5px;color:' + C.faint + ';margin-top:4px">' + scoreNote(weights) + '</div>',
-    'margin-bottom:8px');
+type AchievementItem = { label: string; required: string; reached: string; percent: number; weight: number; points: number };
+/** Each measured item against its own target: past the target is the full mark, never more. */
+function achievementItems(a: Achievement): AchievementItem[] {
+  const rows: Array<[string, string, string, number, number]> = [];
+  if (a.followups_target) rows.push(['المتابعات', ar(a.followups_target) + ' متابعة', ar(a.followups), (num(a.followups) / a.followups_target) * 100, 40]);
+  if (typeof a.conversations === 'number') rows.push(['تقييم المحادثات', '١٠٠ درجة', ar(a.conversations, 1), a.conversations, 40]);
+  if (typeof a.avg_invoice_pct === 'number') rows.push(['متوسط الفاتورة', 'متوسط الفرع في ساعاتك', ar(a.avg_invoice_pct, 1) + '٪ منه', a.avg_invoice_pct, 20]);
+  // An item that was not measured gives its weight to the rest.
+  const measured = rows.reduce((sum, row) => sum + row[4], 0);
+  return rows.map(([label, required, reached, percent, weight]) => {
+    const share = (weight / measured) * 100;
+    const capped = Math.max(0, Math.min(100, percent));
+    return { label, required, reached, percent: capped, weight: share, points: (capped / 100) * share };
+  });
+}
+const achievementScore = (items: AchievementItem[]) => (items.length ? items.reduce((sum, i) => sum + i.points, 0) : null);
+
+function achievementAdvice(a: Achievement | null): Array<{ kind: string; text: string }> {
+  if (!a) return [];
+  const out: Array<{ kind: string; text: string }> = [];
+  if (a.followups_target) {
+    const left = a.followups_target - num(a.followups);
+    out.push(left > 0
+      ? { kind: 'improve', text: 'المتابعات: ناقصك ' + ar(left) + ' متابعة عن المطلوب منك.' }
+      : { kind: 'strength', text: 'المتابعات: عملت المطلوب منك كله. حافظ على المستوى ده.' });
+  }
+  if (typeof a.avg_invoice_pct === 'number' && a.avg_invoice_pct < 100)
+    out.push({ kind: 'improve', text: 'متوسط فاتورتك ' + ar(a.avg_invoice_pct, 1) + '٪ من متوسط الفرع. رشّح للعميل المكمّل المناسب لحالته.' });
+  return out;
 }
 
 // ---------- the work rules: what was recorded (page 1) and the rules themselves (page 2) ----------
