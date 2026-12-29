@@ -234,6 +234,17 @@ function purchaseServiceReport(data: EmployeePayrollStatementV1, evaluation: Eva
   return details.focus === 'purchases_customer_service' ? details : null;
 }
 
+/** Shifts paid beside the day's own row, by date (the attendance summary keeps one row per date). */
+export function extraShifts(data: EmployeePayrollStatementV1) {
+  const rows = obj(obj(data.delivery_preview).attendance_hours).extra_hours;
+  const shifts = new Map<string, { hours: number; first_in: string | null; last_out: string | null }>();
+  for (const row of Array.isArray(rows) ? rows.map(obj) : []) {
+    if (row.counts_as_day !== true) continue;
+    shifts.set(String(row.date), { hours: num(row.hours), first_in: (row.first_in as string) || null, last_out: (row.last_out as string) || null });
+  }
+  return shifts;
+}
+
 function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: string, rulesStrip = '', serviceReport = false) {
   const f = data.financial;
   const e = f.earnings;
@@ -269,8 +280,10 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
     return look.tone === 'blue' && isUnpaidLeave(leaveKinds[i]) ? { tone: 'grey', tag: '' } : look;
   });
   const count = (tone: string) => looks.filter((l) => l.tone === tone).length;
-  const worked = looks.filter((look) => look.tone === 'teal' || look.tone === 'amber').length;
-  const scheduled = days.length - count('grey');
+  // A second shift on a date that already has one: paid in the base and shown in the same calendar cell.
+  const secondShifts = extraShifts(data);
+  const worked = looks.filter((look) => look.tone === 'teal' || look.tone === 'amber').length + secondShifts.size;
+  const scheduled = days.length - count('grey') + secondShifts.size;
 
   const audit = f.frozen
     ? '<div style="font-size:8px;color:' + C.muted + ';margin:-6px 0 10px">مرجع الاعتماد: ' + esc(data.finalization.snapshot_id || '-') + ' · Fingerprint ' + esc(shortFingerprint(data.finalization.snapshot_fingerprint || f.snapshot_fingerprint)) + ' · ' + esc(cairoDateTime(data.finalization.finalized_at || f.finalized_at)) + '</div>'
@@ -380,20 +393,21 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   const cells: string[] = Array.from({ length: firstCol }, () => '<div></div>');
   const dayHoursOf = (d: Day) => num(actualHours ? d.candidate_hours : d.payroll_eligible_hours ?? d.candidate_hours);
   const lateDays = multipliedLateDays(entries);
-  const cellHeight = roomy ? 'height:59px;line-height:1.4;' : lateDays.size ? 'height:56px;' : 'height:44px;';
+  const cellHeight = roomy ? 'height:59px;line-height:1.4;' : lateDays.size || secondShifts.size ? 'height:56px;' : 'height:44px;';
   days.forEach((d, i) => {
     const look = looks[i];
     const late = look.tag ? lateDays.get(d.date.slice(5)) : undefined;
     const tone = TONES[look.tone];
     const blank = !look.tag;
     const inOut = d.first_in || d.last_out ? (clock(d.first_in) || '؟') + ' ← ' + (clock(d.last_out) || '؟') : '';
-    const dayHours = blank ? 0 : dayHoursOf(d);
+    const second = blank ? undefined : secondShifts.get(d.date);
+    const dayHours = blank ? 0 : dayHoursOf(d) + (second?.hours ?? 0);
     cells.push(
       '<div style="border:1px solid ' + (blank ? tone.bg : C.line) + ';border-top:3px solid ' + tone.bar + ';border-radius:8px;background:' + tone.bg + ';padding:3px 6px;' + cellHeight + 'box-sizing:border-box;overflow:hidden">' +
         '<div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:12px;color:' + (blank ? tone.fg : C.ink) + '">' + ar(Number(d.date.slice(8, 10))) + '</b>' + (dayHours ? '<b style="font-size:10px;color:' + C.ink + '">' + esc(hm(dayHours)) + '</b>' : '') + '</div>' +
         (blank ? '<div style="margin-top:-2px;line-height:1.5;font-size:9px;font-weight:800;color:' + tone.fg + ';white-space:nowrap">' + (look.tone === 'blue' ? leaveNames[i] : 'راحة') + '</div>' :
           '<div style="font-size:7.5px;color:' + C.muted + ';white-space:nowrap;' + (roomy ? 'height:15px;font-size:8.5px;' : 'height:11px;') + '">' + esc(inOut) + '</div>' +
-          '<div style="font-size:8px;font-weight:700;color:' + (late ? C.red : tone.fg) + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(late ? 'تأخير ' + ar(late) + ' د' : lateDays.size && look.tag === 'حضور' ? '' : look.tag) + '</div>') +
+          '<div style="font-size:8px;font-weight:700;color:' + (late ? C.red : tone.fg) + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(late ? 'تأخير ' + ar(late) + ' د' : second ? (clock(second.first_in) || '؟') + ' ← ' + (clock(second.last_out) || '؟') : lateDays.size && look.tag === 'حضور' ? '' : look.tag) + '</div>') +
       '</div>');
   });
   const legend = [['teal', 'حضور'], ['amber', 'بصمة واحدة'], ['blue', 'إجازة'], ['grey', 'راحة']]

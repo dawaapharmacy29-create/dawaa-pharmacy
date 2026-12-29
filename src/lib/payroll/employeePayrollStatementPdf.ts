@@ -1,3 +1,4 @@
+import { cancelledAdditions } from './statementLines';
 import { buildEmployeePayrollStatementPdf as buildLegacyEmployeePayrollStatementPdf } from './employeePayrollStatementPdfLegacy';
 export { createStatementRenderer, fetchEmployeePayrollStatementData, type StatementRenderer } from './employeePayrollStatementPdfLegacy';
 
@@ -39,12 +40,17 @@ export function deliveryPageHtml(statement: Awaited<ReturnType<typeof buildLegac
   const excluded = Math.max(0, num(get(activity, 'orders_total')) - num(get(activity, 'orders_counted')));
   const pending = num(get(activity, 'orders_pending')) + num(get(activity, 'trips_pending'));
   const baseHours = num(get(earnings, 'base_hours'));
+  const extra = get(get(preview, 'attendance_hours'), 'extra_hours');
+  const secondShifts = Array.isArray(extra) ? extra.filter((row) => get(row, 'counts_as_day') === true).length : 0;
+  const attended = num(get(attendance, 'attended_days'));
+  const attendedDays = attended ? attended + secondShifts : 0;
   const terms = (get(classification, 'cycle_terms') || {}) as Record<string, unknown>;
   const byFingerprint = get(terms, 'hours_mode') === 'fingerprint';
   // Orders and trips the owner added by hand (no delivery-app account, or counted outside it) and other additions.
-  const manual = (financial.manual_ledger?.entries || [])
-    .map((entry) => entry as Record<string, unknown>)
-    .filter((entry) => entry.entry_kind === 'earning');
+  const ledger = (financial.manual_ledger?.entries || []).map((entry) => entry as Record<string, unknown>);
+  // An addition that was cancelled is not part of the pay.
+  const cancelled = cancelledAdditions(ledger).rows;
+  const manual = ledger.filter((entry) => entry.entry_kind === 'earning' && !cancelled.has(entry));
   const manualTotal = manual.reduce((sum, entry) => sum + num(entry.signed_amount), 0);
   const total =
     num(breakdown.base_salary) + num(breakdown.approved_overtime) + num(breakdown.order_pay) + num(breakdown.trip_pay) +
@@ -85,7 +91,7 @@ export function deliveryPageHtml(statement: Awaited<ReturnType<typeof buildLegac
       '<div style="font-size:13px;font-weight:900">تفاصيل راتب الدليفري</div>' +
       '<div style="font-size:9px;color:#6b7f86">' +
         esc(String(get(classInfo, 'display_name') || '')) +
-        (num(get(attendance, 'attended_days')) ? ' · ' + esc(plain(num(get(attendance, 'attended_days')))) + ' يوم حضور' : '') +
+        (attendedDays ? ' · ' + esc(plain(attendedDays)) + ' يوم حضور' : '') +
       '</div>' +
     '</div>' +
     '<table style="width:100%;border-collapse:collapse;border:1px solid #d9e4e5;border-radius:10px;overflow:hidden">' +
