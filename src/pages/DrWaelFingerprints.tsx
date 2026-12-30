@@ -181,6 +181,7 @@ import {
   refreshDrWaelPayrollRow,
   type CachedPayrollRow,
 } from '@/lib/payroll/drWaelPayrollPreviewCache';
+import PayrollCycleReviewPanel from '@/components/payroll/PayrollCycleReviewPanel';
 import PayrollTransparencyPanel from '@/components/payroll/PayrollTransparencyPanel';
 import {
   createPayrollManualEntry,
@@ -993,6 +994,8 @@ export default function DrWaelFingerprints() {
           </div>
         ) : null}
         {tab === 'leaves' ? <LeavesTab data={scoped} employees={employees} /> : null}
+        {/* The reviewer's account opens only this page, so the cycle is approved from here. */}
+        {tab === 'salaries' ? <PayrollCycleReviewPanel key={`cycle-review:${current}`} monthCycle={current} hideWhenEmpty /> : null}
         {tab === 'salaries' ? (
           <SalariesTab
             key={JSON.stringify([current, branch])}

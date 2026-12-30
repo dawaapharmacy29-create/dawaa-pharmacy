@@ -24,7 +24,7 @@ const pounds = (value: number) => `${value.toLocaleString('en-US')} ج`;
 const muted = { color: 'var(--dawaa-theme-muted)' };
 const border = { borderColor: 'var(--dawaa-theme-border)' };
 
-export default function PayrollCycleReviewPanel({ monthCycle }: { monthCycle: string }) {
+export default function PayrollCycleReviewPanel({ monthCycle, hideWhenEmpty = false }: { monthCycle: string; hideWhenEmpty?: boolean }) {
   const [rows, setRows] = useState<PayrollReviewRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -67,6 +67,8 @@ export default function PayrollCycleReviewPanel({ monthCycle }: { monthCycle: st
       setProgress(null);
     }
   }
+
+  if (hideWhenEmpty && !rows.length && !error) return null;
 
   return (
     <div className="mt-4 rounded-2xl border p-4" style={border}>
