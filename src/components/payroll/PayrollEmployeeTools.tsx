@@ -37,7 +37,7 @@ const RATE_LABELS: Record<string, string> = {
 const ERRORS: Array<[string, string]> = [
   ['future_compensation_not_yet_effective', 'تاريخ السريان لسه ماجاش؛ اعتمده في يومه.'],
   ['compensation_profile_changed_since_request', 'السعر اتغير بعد الطلب؛ ارفضه واطلب واحد جديد.'],
-  ['invalid_compensation_decision', 'الطلب ده اتاخد فيه قرار، أو إنت اللي قدمته.'],
+  ['invalid_compensation_decision', 'الطلب ده اتاخد فيه قرار خلاص.'],
   ['invalid_compensation_request', 'راجع الأرقام والسبب وتاريخ السريان (من النهارده ورايح).'],
   ['not_authorized', 'الحساب ده مالوش صلاحية.'],
 ];
@@ -60,7 +60,7 @@ function ChangeCard({ change, name, onDone }: { change: CompensationChange; name
   const { user } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const mayDecide = change.state === 'pending' && user?.role === 'general_manager' && change.requested_by !== user.id;
+  const mayDecide = change.state === 'pending' && user?.role === 'general_manager';
   const decide = async (approve: boolean) => {
     if (!window.confirm(approve ? 'اعتماد السعر الجديد وتطبيقه؟' : 'رفض الطلب؟')) return;
     setBusy(true);
@@ -96,11 +96,11 @@ function ChangeCard({ change, name, onDone }: { change: CompensationChange; name
 export function PendingCompensationRequests({ names, onChanged }: { names: ReadonlyMap<string, string>; onChanged: (staffId: string) => void }) {
   const { user } = useAuth();
   const [rows, setRows] = useState<CompensationChange[]>([]);
-  const approver = user?.role === 'general_manager' ? user.id : null;
+  const approver = user?.role === 'general_manager';
   const load = useCallback(() => {
     if (!approver) return;
     void listCompensationChanges()
-      .then((all) => setRows(all.filter((row) => row.state === 'pending' && row.requested_by !== approver)))
+      .then((all) => setRows(all.filter((row) => row.state === 'pending')))
       .catch(() => setRows([]));
   }, [approver]);
   useEffect(load, [load]);
@@ -126,8 +126,7 @@ function CompensationPanel({ staffId, staffName, branch, onChanged }: { staffId:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  // The approver is the general manager and never the requester, so a request from that account could not be approved.
-  const mayRequest = user?.role !== 'general_manager';
+  const approver = user?.role === 'general_manager';
 
   const load = useCallback(async () => {
     setError('');
@@ -161,7 +160,7 @@ function CompensationPanel({ staffId, staffName, branch, onChanged }: { staffId:
       await saveCompensationProfile({ staffId, staffName, branch, ...form, effectiveFrom: effective, reason: reason.trim() });
       setReason('');
       await load();
-      setNotice('الطلب اتبعت لاعتماد المدير العام. السعر الحالي ماتغيرش.');
+      setNotice(approver ? 'اتسجل. دوس «اعتماد وتطبيق» تحت عشان يتطبق.' : 'الطلب اتبعت لاعتماد المدير العام. السعر الحالي ماتغيرش.');
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -171,7 +170,7 @@ function CompensationPanel({ staffId, staffName, branch, onChanged }: { staffId:
 
   const field = (key: Exclude<keyof Form, 'salaryCalculationMode'>, label: string) => (
     <label key={key} className="font-bold">{label}
-      <input type="number" min={0} className={INPUT} disabled={!mayRequest} value={form?.[key] ?? 0}
+      <input type="number" min={0} className={INPUT} value={form?.[key] ?? 0}
         onChange={(event) => setForm((current) => current && { ...current, [key]: Number(event.target.value) || 0 })} />
     </label>
   );
@@ -181,7 +180,7 @@ function CompensationPanel({ staffId, staffName, branch, onChanged }: { staffId:
         <>
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="font-bold">طريقة حساب الأساسي
-              <select className={INPUT} disabled={!mayRequest} value={form.salaryCalculationMode}
+              <select className={INPUT} value={form.salaryCalculationMode}
                 onChange={(event) => setForm({ ...form, salaryCalculationMode: event.target.value as Mode })}>
                 {MODES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
@@ -191,18 +190,10 @@ function CompensationPanel({ staffId, staffName, branch, onChanged }: { staffId:
             {form.salaryCalculationMode === 'legacy_fixed' ? field('monthlyBaseSalary', RATE_LABELS.monthly_base_salary) : null}
             {field('overtimeHourRate', RATE_LABELS.overtime_hour_rate)}
             {field('monthlyIncentiveBase', RATE_LABELS.monthly_incentive_base)}
-            {mayRequest ? (
-              <>
-                <label className="font-bold">يسري من<input type="date" className={INPUT} min={cairoToday()} value={effective} onChange={(event) => setEffective(event.target.value)} /></label>
-                <label className="font-bold">سبب التغيير<input className={INPUT} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
-              </>
-            ) : null}
+            <label className="font-bold">يسري من<input type="date" className={INPUT} min={cairoToday()} value={effective} onChange={(event) => setEffective(event.target.value)} /></label>
+            <label className="font-bold">سبب التغيير<input className={INPUT} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
           </div>
-          {mayRequest ? (
-            <button type="button" className={`mt-3 ${PRIMARY}`} disabled={busy} onClick={() => void save()}>ابعت الطلب للاعتماد</button>
-          ) : (
-            <p className={`mt-2 ${MUTED}`}>طلب تغيير السعر بيتقدم من حساب المدير التنفيذي، وإنت بتعتمده من هنا.</p>
-          )}
+          <button type="button" className={`mt-3 ${PRIMARY}`} disabled={busy} onClick={() => void save()}>{approver ? 'سجّل السعر الجديد' : 'ابعت الطلب للاعتماد'}</button>
         </>
       ) : error ? null : <p className={MUTED}>بيحمّل…</p>}
       {notice ? <p role="status" className="mt-2 font-bold text-emerald-600">{notice}</p> : null}

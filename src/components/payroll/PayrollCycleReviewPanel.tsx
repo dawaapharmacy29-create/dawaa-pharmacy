@@ -37,6 +37,8 @@ export default function PayrollCycleReviewPanel({ monthCycle, hideWhenEmpty = fa
   onClosed?: () => void;
 }) {
   const { user } = useAuth();
+  // The general manager may do every step, his own saved versions included; everyone else keeps the two-person rule.
+  const manager = user?.role === 'general_manager';
   const [rows, setRows] = useState<PayrollReviewRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -49,20 +51,19 @@ export default function PayrollCycleReviewPanel({ monthCycle, hideWhenEmpty = fa
     setLoading(true);
     setError('');
     try {
-      setRows(await listPayrollCycleReview(monthCycle));
+      const saved = await listPayrollCycleReview(monthCycle);
+      setRows(manager ? saved.map((row) => ({ ...row, saved_by_me: false })) : saved);
     } catch (cause) {
       setRows([]);
       setError(payrollReviewErrorText(cause));
     } finally {
       setLoading(false);
     }
-  }, [monthCycle]);
+  }, [monthCycle, manager]);
   useEffect(() => { void load(); }, [load]);
 
   const totals = payrollReviewTotals(rows);
   const waiting = totals.waiting;
-  // One side saves and closes (the general manager), the other reviews: whoever saved a version can never approve it.
-  const manager = user?.role === 'general_manager';
   const allClosed = rows.length > 0 && rows.every((row) => row.finalized);
   const mayStage = manager && !!loadStaff && !allClosed && cairoToday() > `${monthCycle}-25`;
 
