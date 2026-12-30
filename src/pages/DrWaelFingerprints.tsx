@@ -182,6 +182,7 @@ import {
   type CachedPayrollRow,
 } from '@/lib/payroll/drWaelPayrollPreviewCache';
 import PayrollCycleReviewPanel from '@/components/payroll/PayrollCycleReviewPanel';
+import PayrollEmployeeTools, { PendingCompensationRequests } from '@/components/payroll/PayrollEmployeeTools';
 import PayrollTransparencyPanel from '@/components/payroll/PayrollTransparencyPanel';
 import {
   createPayrollManualEntry,
@@ -510,7 +511,8 @@ export default function DrWaelFingerprints() {
   const decisionPanel = useRef<HTMLElement>(null);
   const [linkError, setLinkError] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [tab, setTab] = useState<Tab>(canDecide ? 'quick' : 'dashboard');
+  // ?tab=salaries: where the retired payroll page forwards to.
+  const [tab, setTab] = useState<Tab>(params.get('tab') === 'salaries' ? 'salaries' : canDecide ? 'quick' : 'dashboard');
   const [cycle, setCycle] = useState<string | null>(null);
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
@@ -994,8 +996,6 @@ export default function DrWaelFingerprints() {
           </div>
         ) : null}
         {tab === 'leaves' ? <LeavesTab data={scoped} employees={employees} /> : null}
-        {/* The reviewer's account opens only this page, so the cycle is approved from here. */}
-        {tab === 'salaries' ? <PayrollCycleReviewPanel key={`cycle-review:${current}`} monthCycle={current} hideWhenEmpty /> : null}
         {tab === 'salaries' ? (
           <SalariesTab
             key={JSON.stringify([current, branch])}
@@ -7042,8 +7042,12 @@ function SalariesTab({
   const cairoClock = (value: string | number) =>
     new Date(value).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' });
   const done = Math.max(0, staff.length - pending);
+  // Every branch, whatever the branch filter shows: a cycle is saved and closed whole.
+  const loadCycleStaff = async () => payrollStaff(cycleEmployees, await fetchDrWaelPayrollExtra(), worked, payrollExcluded);
   return (
     <div className="space-y-3">
+      <PayrollCycleReviewPanel key={cycle} monthCycle={cycle} hideWhenEmpty loadStaff={loadCycleStaff} onClosed={() => void load(true)} />
+      <PendingCompensationRequests names={new Map(cycleEmployees.map((e) => [e.staff_id, e.name]))} onChanged={refreshEmployee} />
       <div className={`${CARD} flex flex-wrap items-center justify-between gap-2 p-3`}>
         <div className="flex items-center gap-2">
           <span className={`rounded-xl p-2 ${TONES.violet}`}>
@@ -7353,6 +7357,15 @@ function SalariesTab({
                   onChanged={() => refreshEmployee(selected)}
                 />
               )}
+              <PayrollEmployeeTools
+                key={`tools:${selected}`}
+                staffId={selected}
+                staffName={byId.get(selected)?.name || ''}
+                branch={byId.get(selected)?.branch || ''}
+                monthCycle={cycle}
+                locked={Boolean(picked.frozen)}
+                onChanged={() => refreshEmployee(selected)}
+              />
               <button
                 type="button"
                 disabled={exportProgress !== null}
@@ -7381,7 +7394,7 @@ function SalariesTab({
                 </h3>
                 <p className={`mb-2 text-[11px] ${MUTED}`}>
                   سعر الساعة والأوفر تايم، رصيد الإجازة السنوية، رصيد البصمة المنسية، الأذونات،
-                  وللدليفري: دقايق الانضباط والأوردرات والمشاوير — نفس اللي في صفحة المرتبات.
+                  وللدليفري: دقايق الانضباط والأوردرات والمشاوير.
                 </p>
                 <PayrollTransparencyPanel staffId={selected} monthCycle={cycle} />
               </div>

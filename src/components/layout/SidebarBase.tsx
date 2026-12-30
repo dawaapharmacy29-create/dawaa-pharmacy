@@ -66,7 +66,6 @@ export const GROUPS: NavGroup[] = [
   ]},
 
   { title: 'الرواتب والنقاط والحوافز', icon: WalletCards, items: [
-    { path: '/staff-payroll', icon: WalletCards, label: 'الرواتب والجاهزية', permission: 'manage_payroll' },
     { path: '/monthly-incentive-report', icon: Wallet, label: 'ملخص الحوافز الشهري' },
     { path: '/points', icon: Star, label: 'نقاط الأداء', permission: 'view_points' },
     { path: '/penalty-incentive', icon: AlertTriangle, label: 'الجزاءات والمكافآت', permission: 'view_penalty_management' },
@@ -228,7 +227,7 @@ export const MANAGEMENT_GROUPS: NavGroup[] = [
   // The monthly evaluation and the branch comparison are the pages the boards are made from. Appeals, shift
   // performance and the pillars index are under "كل الصفحات" (hidden, not deleted).
   { title: 'التقييم والمسابقة', icon: ClipboardCheck, items: managerItems('/evaluation-lab', '/branch-comparison', '/penalty-incentive') },
-  { title: 'الفريق', icon: Users, items: managerItems('/team', '/schedule', '/time-off', '/staff-payroll', '/attendance-report') },
+  { title: 'الفريق', icon: Users, items: managerItems('/team', '/schedule', '/time-off', '/attendance-report') },
   { title: 'العملاء', icon: HeadphonesIcon, items: managerItems('/customer-service', '/customers', '/reviews') },
   // /consolidated-reports, /uncoded-invoices and /inventory-counts are under "كل الصفحات" to keep the menu at 27 pages (hidden, not deleted).
   { title: 'المبيعات', icon: BarChart3, items: managerItems('/analytics', '/reports', DR_WAEL_SHOKRY_REPORTS_PATH) },
