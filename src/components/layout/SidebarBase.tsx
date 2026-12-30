@@ -129,6 +129,7 @@ export const GROUPS: NavGroup[] = [
     { path: '/stock-liberation', icon: AlertTriangle, label: 'تحرير المخزون: الرواكد والإكسبير', allowedRoles: ['general_manager', 'executive_manager', 'admin'] },
     { path: '/purchase-cycle-report', icon: PackageSearch, label: 'تقرير دورة المشتريات', permission: 'view_purchases' },
     { path: '/shift-handovers', icon: Clock, label: 'تسليم الشيفتات', excludeRoles: ['branch_manager'] },
+    { path: '/branch-shift', icon: Clock, label: 'صفحة تسليم الفرع', allowedRoles: ['general_manager'] },
   ]},
 
   { title: 'المخزون وتشغيل الصيدلية', icon: Store, items: [

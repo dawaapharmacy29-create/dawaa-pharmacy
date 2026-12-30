@@ -111,7 +111,7 @@ async function fetchAllShiftRows(): Promise<{ rows: ShiftRow[]; error: boolean }
 
 function Glossary() {
   const items: [string, string][] = [
-    ['المبيعات', 'إجمالي مبيعات الشيفت زي ما الدكتور كتبه في دواء وائل.'],
+    ['المبيعات', 'إجمالي مبيعات الشيفت زي ما الدكتور كتبه في التسليم.'],
     [
       'تحويلات',
       'فيزا + إنستا باي + فودافون كاش + تحويلات أخرى. الفلوس دي مش في الدرج، بتروح الحسابات.',
@@ -677,7 +677,7 @@ export default function ShiftHandovers() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="dawaa-title text-2xl">تسليم الشيفتات</h1>
-            <p className="dawaa-caption mt-1 font-bold">من دواء وائل · بيتحدث كل ساعة من ٩ الصبح لـ ١ بالليل</p>
+            <p className="dawaa-caption mt-1 font-bold">من صفحة تسليم الفرع في البرنامج، والقديم من دواء وائل</p>
             <p
               className="mt-1 text-xs font-bold"
               style={{

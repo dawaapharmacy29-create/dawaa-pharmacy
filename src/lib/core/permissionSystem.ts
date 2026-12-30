@@ -1164,7 +1164,19 @@ export const DR_WAEL_FINGERPRINTS_PATH = '/dr-wael-fingerprints';
 // «تقارير شكري»: the consolidated reports limited to فرع شكري (get_dr_wael_shokry_report_v1), same two accounts.
 export const DR_WAEL_SHOKRY_REPORTS_PATH = '/dr-wael-shokry-reports';
 const DR_WAEL_ACCOUNT = 'e1454077-98eb-4f54-8fa8-2e4094991435';
+// «تسليم الشيفت»: one shared account per branch, plus the general manager. Mirrors branch_shift_scope_v1
+// (migration 20261231100000); the database gives each shared account its own branch whatever the page asks for.
+export const BRANCH_SHIFT_PATH = '/branch-shift';
+const BRANCH_SHIFT_ACCOUNTS: Record<string, string> = {
+  'b5a1f0c2-1d7e-4c3a-9a51-5b0c7e2d1a01': 'فرع شكري',
+  'b5a1f0c2-1d7e-4c3a-9a51-5b0c7e2d1a02': 'فرع الشامي',
+};
+export const BRANCH_SHIFT_ROLE = 'branch_shift';
+export function branchShiftAccountBranch(accountId: unknown): string | null {
+  return BRANCH_SHIFT_ACCOUNTS[String(accountId || '').trim().toLowerCase()] ?? null;
+}
 const ACCOUNT_ROUTE_ACCOUNTS: Record<string, string[]> = {
+  [BRANCH_SHIFT_PATH]: ['748fad73-5aab-4e61-bfd6-8be299af8aa9', ...Object.keys(BRANCH_SHIFT_ACCOUNTS)],
   [DR_WAEL_FINGERPRINTS_PATH]: ['748fad73-5aab-4e61-bfd6-8be299af8aa9', DR_WAEL_ACCOUNT],
   [DR_WAEL_SHOKRY_REPORTS_PATH]: ['748fad73-5aab-4e61-bfd6-8be299af8aa9', DR_WAEL_ACCOUNT],
 };
@@ -1178,6 +1190,7 @@ const ACCOUNT_ROUTE_EXCLUDED: Record<string, string[]> = {
 // dashboard locked to فرع شكري, «بصمات د وائل» and «تقارير شكري».
 const ACCOUNT_ROUTE_ONLY: Record<string, string[]> = {
   '3ce8b0bd-6bc2-4d33-948d-9bb55933e650': ['/procurement'],
+  ...Object.fromEntries(Object.keys(BRANCH_SHIFT_ACCOUNTS).map((id) => [id, [BRANCH_SHIFT_PATH]])),
   [DR_WAEL_ACCOUNT]: ['/', DR_WAEL_FINGERPRINTS_PATH, DR_WAEL_SHOKRY_REPORTS_PATH],
 };
 // The dashboard branch an account is locked to, ignoring its staff account's own branch.
