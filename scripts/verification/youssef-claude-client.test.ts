@@ -1,0 +1,59 @@
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('@/supabaseClient', () => ({ supabase: { functions: { invoke: vi.fn() } } }));
+import { hideStaff, keepLocal, needsThinking, usableCommand } from '../../src/lib/youssefClaude';
+import type { StaffDirectoryIdentity } from '../../src/lib/readModels/staffDirectoryReadModel';
+
+const staff = ['هاجر محمود', 'د/ وليد سامي', 'علي حسن', 'نور احمد'].map((name, i) => ({
+  id: String(i),
+  name,
+})) as StaffDirectoryIdentity[];
+describe('يوسف وClaude في الشاشة', () => {
+  it('الأرقام المباشرة تفضل مجانية، والنقاش يروح لـ Claude', () => {
+    for (const s of [
+      'مبيعات شكري امبارح',
+      'رواكد الشامي',
+      'مشتريات الشامي الشهر ده',
+      'صباح الخير',
+      'مين اتأخر النهارده؟',
+    ])
+      expect(needsThinking(s)).toBe(false);
+    for (const s of [
+      'الشامي ماله الأسبوع ده؟',
+      'ليه المبيعات قلت',
+      'حلل مبيعات شكري امبارح',
+      'إيه رأيك في الرواكد',
+      'ازاي أزود المبيعات',
+    ])
+      expect(needsThinking(s)).toBe(true);
+  });
+  it('الفلوس والحضور والبيانات الشخصية تفضل جوه التطبيق', () => {
+    for (const s of [
+      'ليه مرتب هاجر قل',
+      'اخصم 100 من وليد',
+      'مين اتأخر',
+      'العميل ٠١٠١٢٣٤٥٦٧٨',
+      'جرعة الدواء',
+    ])
+      expect(keepLocal(s)).toBe(true);
+    expect(keepLocal('ليه المبيعات قلت')).toBe(false);
+  });
+  it('يخفي أسماء الموظفين من غير ما يبوظ الكلام', () => {
+    expect(hideStaff('تنصحني أكلف هاجر ولا وليد؟', staff)).toBe('تنصحني أكلف موظف ولا موظف');
+    expect(hideStaff('قول لهاجر تتابع', staff)).toBe('قول موظف تتابع');
+    expect(hideStaff('ركز على شكري', staff)).toBe('ركز على شكري');
+    expect(hideStaff('ليه هاجر محمود مابتبعتش', staff)).toBeNull();
+  });
+  it('الزرار يظهر لأمر مفهوم بس', () => {
+    for (const s of [
+      'راجعلي الشغل',
+      'رواكد الشامي',
+      'اكسبير شكري',
+      'مشتريات شكري امبارح',
+      'اعمل عرض على أهم أصناف الكوزمو',
+      'اعمل عرض على أصناف صلاحية شهر 3',
+    ])
+      expect(usableCommand(s), s).toBe(s);
+    for (const s of ['اخصم ١٠٠ جنيه من هاجر', 'كافئ هاجر 200 جنيه', 'كلام مش مفهوم خالص', '', null])
+      expect(usableCommand(s)).toBeUndefined();
+  });
+});
