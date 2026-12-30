@@ -1,3 +1,6 @@
+import type { Proposal } from '@/lib/youssefDecisions';
+import type { ReviewMode } from '@/lib/youssefReviewLanguage';
+import DecisionPanel, { Results } from './DecisionPanel';
 import { Link } from 'react-router-dom';
 import {
   reviewIntro,
@@ -11,11 +14,15 @@ import { button } from './ReplyTools';
 
 export default function FullReviewCard({
   review,
+  choose,
+  mode = 'review',
   disabled,
   ask,
   task,
 }: {
   review: FullReview;
+  choose: (p: Proposal) => void;
+  mode?: ReviewMode;
   disabled: boolean;
   ask: (text: string) => void;
   task: (f: Finding) => void;
@@ -58,21 +65,46 @@ export default function FullReviewCard({
       </div>
     </li>
   );
+  if (mode === 'results')
+    return (
+      <div className="space-y-2">
+        <strong>
+          نتيجة قراراتك · {review.branch || 'الفرعين'} · {review.day}
+        </strong>
+        <Results board={review.decisions} empty />
+      </div>
+    );
   const rest = review.findings.slice(TOP);
   return (
     <div className="space-y-3">
       <p className="whitespace-pre-line break-words">{reviewIntro(review)}</p>
-      <ol className="space-y-2">{review.findings.slice(0, TOP).map(row)}</ol>
-      {rest.length > 0 && (
-        <details>
-          <summary className="cursor-pointer font-bold">
-            باقي الملاحظات ({rest.length.toLocaleString('ar-EG')})
-          </summary>
-          <ol className="mt-2 space-y-2">{rest.map((f, i) => row(f, i + TOP))}</ol>
+      <DecisionPanel
+        board={review.decisions}
+        disabled={disabled}
+        choose={choose}
+        ideas={mode === 'ideas'}
+      />
+      {!!review.findings.length && (
+        <details
+          open={
+            !review.decisions.proposals.length ||
+            review.findings[0].score > review.decisions.proposals[0].score
+          }
+        >
+          <summary className="cursor-pointer font-bold">الملاحظات حسب الأولوية</summary>
+          <ol className="space-y-2">{review.findings.slice(0, TOP).map(row)}</ol>
+          {rest.length > 0 && (
+            <details>
+              <summary className="cursor-pointer font-bold">
+                باقي الملاحظات ({rest.length.toLocaleString('ar-EG')})
+              </summary>
+              <ol className="mt-2 space-y-2">{rest.map((f, i) => row(f, i + TOP))}</ol>
+            </details>
+          )}
         </details>
       )}
-      <div>
-        <p className="font-bold">حالة الأقسام</p>
+      <details>
+        <summary className="cursor-pointer font-bold">حالة الأقسام</summary>
         <ul className="text-xs leading-6">
           {review.sections.map((s) => (
             <li key={s.section}>
@@ -83,7 +115,7 @@ export default function FullReviewCard({
         <p className="dawaa-caption mt-1 text-xs">
           ✅ مفيش ملاحظات · ⚠️ محتاج متابعة · ❔ بياناته ناقصة
         </p>
-      </div>
+      </details>
     </div>
   );
 }

@@ -1,4 +1,6 @@
 import { supabase } from '@/supabaseClient';
+import type { DecisionWatch } from './youssefDecisions';
+import { branches } from './youssefConversation';
 import type { Memory } from './youssefMemory';
 
 // المحادثات والمهام المحفوظة ليوسف. القاعدة بتسمح للمدير العام بس، وكل حساب بيشوف حاجته.
@@ -30,6 +32,7 @@ export type SavedThread = {
 export type ItemKind = 'task' | 'decision' | 'reminder';
 export type ItemStatus = 'open' | 'doing' | 'done' | 'cancelled';
 export type ItemDraft = {
+  decision_watch?: DecisionWatch | null;
   id: string;
   kind: ItemKind;
   title: string;
@@ -103,6 +106,20 @@ export const updateThread = (id: string, change: { title?: string; archived?: bo
 export const deleteThread = (id: string) => call<void>('youssef_thread_delete_v1', { p_id: id });
 export const listItems = (closed: boolean) =>
   call<WorkItem[]>('youssef_items_list_v1', { p_closed: closed });
+export const startDecision = (d: ItemDraft) => {
+  if (d.kind !== 'decision' || !d.decision_watch) throw Error('راجع بيانات المتابعة.');
+  return call<void>('youssef_decision_start_v1', {
+    p_id: d.id,
+    p_title: d.title,
+    p_details: d.details,
+    p_owner_name: d.owner_name,
+    p_branch: d.branch,
+    p_thread_id: d.thread_id,
+    p_day: d.decision_watch.day,
+    p_baseline: d.decision_watch.baseline,
+    p_metric: d.decision_watch.metric,
+  });
+};
 export const saveItem = (d: ItemDraft) =>
   call<void>('youssef_item_save_v1', {
     p_id: d.id,
@@ -138,6 +155,7 @@ type Line = {
   linkLabel?: string;
   suggestion?: string;
   savedAt?: string;
+  reviewContext?: import('./youssefReviewLanguage').ReviewContext;
 };
 
 /** بيحفظ النص والجدول والمصدر. الأصناف المرشحة للتصميم مابتتحفظش عشان رصيدها وسعرها بيتغيروا. */
@@ -149,6 +167,7 @@ export function toSaved(line: Line, id: string): SavedMessage {
       rows: line.table.rows.slice(0, 100),
       metric: line.table.metric,
     };
+  if (line.reviewContext) extra.reviewContext = line.reviewContext;
   if (line.source) extra.source = line.source;
   if (line.href?.startsWith('/')) {
     extra.href = line.href;
@@ -164,12 +183,20 @@ export function fromSaved(messages: SavedMessage[], first: number): Line[] {
   return messages.map((m, i) => {
     if (m.role === 'owner') asked = m.body;
     const e = m.extra || {};
+    const ctx = e.reviewContext as Line['reviewContext'];
     const table = e.table as Line['table'];
     return {
       id: first + i,
       role: m.role,
       text: m.body,
       savedAt: m.created_at,
+      reviewContext:
+        m.role === 'youssef' &&
+        ctx &&
+        ['ideas', 'review', 'results'].includes(ctx.mode) &&
+        (ctx.branch === null || branches.includes(ctx.branch))
+          ? { mode: ctx.mode, branch: ctx.branch }
+          : undefined,
       table: table && Array.isArray(table.headers) && Array.isArray(table.rows) ? table : undefined,
       source: typeof e.source === 'string' ? e.source : undefined,
       href: typeof e.href === 'string' && /^\/(?!\/)/.test(e.href) ? e.href : undefined,

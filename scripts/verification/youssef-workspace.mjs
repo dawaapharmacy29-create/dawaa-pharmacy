@@ -20,7 +20,10 @@ const migration = readFileSync(
   'utf8'
 );
 await db.exec(migration);
-const staffTasks = readFileSync('supabase/migrations/20261229120000_youssef_staff_tasks_v1.sql', 'utf8');
+const staffTasks = readFileSync(
+  'supabase/migrations/20261229120000_youssef_staff_tasks_v1.sql',
+  'utf8'
+);
 await db.exec(staffTasks);
 await db.exec(migration + staffTasks); // إعادة التشغيل آمنة
 const as = (who) => db.query("select set_config('t.me', $1, false)", [who]);
@@ -123,7 +126,13 @@ const send = (n, to) => call('youssef_item_send_v1($1,$2)', [id(n), to]);
 const mine = async (n) => (await call('youssef_items_list_v1()')).find((x) => x.id === id(n));
 await item(40, 'task', 'راجعي الشيت', '2026-12-31');
 await item(41, 'decision', 'قرار داخلي');
-assert.deepEqual((await call('youssef_task_targets_v1()')).map((x) => [x.name, !!x.last_seen]), [['هاجر', true], ['دنيا', false]]);
+assert.deepEqual(
+  (await call('youssef_task_targets_v1()')).map((x) => [x.name, !!x.last_seen]),
+  [
+    ['هاجر', true],
+    ['دنيا', false],
+  ]
+);
 await refuses(send(41, 'st-hagar'), /المهام بس/);
 await refuses(send(40, 'st-gone'), /مالوش حساب/);
 await as(hagar);
@@ -133,7 +142,16 @@ await send(40, 'st-hagar');
 await as(hagar);
 let [got] = await reads();
 assert.equal(got.title, 'راجعي الشيت');
-assert.deepEqual(Object.keys(got).sort(), ['details', 'due_on', 'id', 'note', 'seen_at', 'sent_at', 'state', 'title']);
+assert.deepEqual(Object.keys(got).sort(), [
+  'details',
+  'due_on',
+  'id',
+  'note',
+  'seen_at',
+  'sent_at',
+  'state',
+  'title',
+]);
 await refuses(call('youssef_items_list_v1()'), /المدير العام/);
 await refuses(send(40, 'st-donia'), /المدير العام/);
 await refuses(call('youssef_task_targets_v1()'), /المدير العام/);
@@ -176,5 +194,72 @@ await send(40, 'st-donia');
 await call('youssef_item_status_v1($1,$2)', [id(40), 'done']);
 await as(donia);
 assert.deepEqual(await reads(), []);
+await db.exec('reset role');
+const watchMigration = readFileSync(
+  'supabase/migrations/20261229153000_youssef_decision_watch.sql',
+  'utf8'
+);
+await db.exec(watchMigration);
+await db.exec(watchMigration);
+await db.exec('set role anon');
+const today = await call("((now() at time zone 'Africa/Cairo')::date)::text");
+const watch = (
+  n,
+  metric = 'sales7',
+  amount = 1200,
+  branch = 'فرع شكري',
+  day = today,
+  thread = null
+) =>
+  call('youssef_decision_start_v1($1,$2,$3,$4,$5,$6,$7,$8,$9)', [
+    id(n),
+    'تحسين',
+    'تفاصيل',
+    '',
+    branch,
+    thread,
+    day,
+    metric,
+    amount,
+  ]);
+for (const account of ['', manager, hagar, gone]) {
+  await as(account);
+  await refuses(watch(101), /المدير العام/);
+}
+await as(boss);
+await refuses(watch(101, 'madeup'), /المؤشر/);
+await refuses(watch(101, 'sales7', -2), /المؤشر/);
+await refuses(watch(101, 'sales7', 10, null), /المؤشر/);
+await refuses(watch(101, 'uncoded', 101), /المؤشر/);
+await refuses(watch(101, 'expired', 1, null, '2000-01-01'), /قديمة/);
+await watch(101);
+await watch(101); // safe retry
+await refuses(watch(102), /المتابعة المفتوحة/);
+await refuses(item(101, 'task', 'تعديل النوع'), /نطاق المتابعة/);
+await refuses(send(101, 'st-donia'), /مهمة|المهام/);
+await watch(102, 'sales7', 100, 'فرع الشامي');
+await watch(103, 'expired', 50, null);
+const openWatches = async () =>
+  (await call('youssef_items_list_v1()')).filter((t) => t.decision_watch);
+const watched = await openWatches();
+assert.equal(watched.length, 3);
+assert.deepEqual(watched.find((t) => t.id === id(101)).decision_watch, {
+  day: today,
+  metric: 'sales7',
+  baseline: 1200,
+});
+for (const r of watched)
+  assert.equal((Date.parse(r.due_on) - Date.parse(today)) / 86400000, r.branch ? 8 : 1);
+await as(other);
+assert.equal((await openWatches()).length, 0);
+await refuses(watch(101), /المتابعة المفتوحة/);
+await watch(104);
+await as(boss);
+await call('youssef_item_status_v1($1,$2)', [id(101), 'done']);
+await watch(105);
+assert.equal((await openWatches()).length, 3);
+console.log(
+  'PASS — manager approval, immutable scope, account isolation, dates and duplicate protection'
+);
 await db.close();
 console.log('PASS — saved chats, items, staff tasks, account isolation and upload state');

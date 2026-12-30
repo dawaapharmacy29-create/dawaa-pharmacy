@@ -1,3 +1,9 @@
+import {
+  decisionBoard,
+  decisionsText,
+  type DecisionBoard,
+  type Observation,
+} from './youssefDecisions';
 import { normalizeBranchName } from './branch';
 import type { GmReviewItem } from './gmDailyReview';
 import type { PackTargetPace } from './doctorCompetitionDesignPack';
@@ -52,6 +58,7 @@ export type FullReview = {
   branch: Branch;
   findings: Finding[];
   sections: SectionLine[];
+  decisions: DecisionBoard;
 };
 
 export type SalesDay = { date: string; branch: string; net: number; invoices: number };
@@ -80,11 +87,14 @@ export type ReviewInput = {
     soonRows: number;
     dead: number;
     top: string[];
+    totalsVerified?: boolean;
   } | null;
+  extraStock?: { scope: Branch; stock: ReviewInput['stock'] }[];
   tasks: WorkItem[] | null;
 };
 
-const n = (v: number, digits = 0) => v.toLocaleString('ar-EG', { maximumFractionDigits: digits });
+const n = (v: number, digits = 0) =>
+  Number.isFinite(v) ? v.toLocaleString('ar-EG', { maximumFractionDigits: digits }) : 'غير متاح';
 const egp = (v: number) => n(v) + ' ج';
 const short = (b: string) => b.replace(/^فرع\s*/, '');
 export const addDays = (iso: string, days: number) =>
@@ -113,6 +123,8 @@ function because(
 
 export function buildFullReview(input: ReviewInput): FullReview {
   const findings: Finding[] = [];
+  const observations: Observation[] = [];
+  const weekly = new Map<string, number>();
   const sections: SectionLine[] = [];
   const scope: string[] = input.branch ? [input.branch] : [...branches];
   const inScope = (b: unknown) => scope.includes(normalizeBranchName(b));
@@ -156,7 +168,13 @@ export function buildFullReview(input: ReviewInput): FullReview {
         });
       const end = uploaded?.complete === false ? addDays(yesterday, -1) : yesterday;
       const at = (day: string) =>
-        input.sales.find((r) => r.date === day && normalizeBranchName(r.branch) === branch);
+        input.sales.find(
+          (r) =>
+            r.date === day &&
+            normalizeBranchName(r.branch) === branch &&
+            Number.isFinite(r.net) &&
+            Number.isFinite(r.invoices)
+        );
       const window = (from: number) => {
         const list = Array.from({ length: 7 }, (_, i) => at(addDays(end, -from - i)));
         return list.every((r) => r && r.invoices > 0)
@@ -164,6 +182,61 @@ export function buildFullReview(input: ReviewInput): FullReview {
           : null;
       };
       const [now, before] = [window(0), window(7)];
+      const complete =
+        uploaded?.complete === true &&
+        now &&
+        Number.isFinite(now.net) &&
+        now.net > 0 &&
+        input.sales.filter(
+          (r) =>
+            normalizeBranchName(r.branch) === branch &&
+            r.date <= yesterday &&
+            r.date > addDays(yesterday, -7)
+        ).length === 7;
+      if (complete) {
+        weekly.set(branch, now.net);
+        const drop =
+          before?.net > 0 &&
+          Number.isFinite(before.net) &&
+          now.net / before.net <= 0.9 &&
+          input.sales.filter(
+            (r) =>
+              normalizeBranchName(r.branch) === branch &&
+              r.date <= addDays(yesterday, -7) &&
+              r.date > addDays(yesterday, -14)
+          ).length === 7;
+        const fewer =
+          drop &&
+          now.invoices / before.invoices < now.net / now.invoices / (before.net / before.invoices);
+        const target = input.targets?.find((t) => normalizeBranchName(t.branch) === branch)?.pace;
+        const pace =
+          target?.through === yesterday &&
+          target.elapsed_days >= 5 &&
+          target.projected_percent < 95 &&
+          target.required_daily > 0
+            ? 'وفي الدورة الحالية محتاج ' + egp(target.required_daily) + ' في اليوم للتارجت.'
+            : '';
+        observations.push({
+          metric: 'sales7',
+          branch: only(branch),
+          value: now.net,
+          alert: drop
+            ? {
+                score: now.net / before.net <= 0.8 ? 86 : 76,
+                action: fewer
+                  ? 'راجع الطلبات اللي ماكملتش وحدد إيه اللي منع إتمام البيع.'
+                  : 'قارن الأصناف الناقصة ومزيج البيع في الفواتير الأقل قيمة.',
+                evidence: [
+                  'صافي الأسبوع ' + egp(now.net) + ' مقابل ' + egp(before.net) + ' الأسبوع السابق.',
+                  because(now, before),
+                  pace,
+                ]
+                  .filter(Boolean)
+                  .join(' '),
+              }
+            : undefined,
+        });
+      }
       if (!now || !before || before.net <= 0) {
         said.push(short(branch) + ': أيام ناقصة، مش هقارن');
         continue;
@@ -267,7 +340,39 @@ export function buildFullReview(input: ReviewInput): FullReview {
   );
   for (const r of coded) {
     const share = num(r.coded_invoices_yesterday) / num(r.invoices_yesterday);
-    if (share < 0.6)
+    const branch = only(normalizeBranchName(r.branch));
+    if (
+      branch &&
+      r.coded_invoices_yesterday != null &&
+      Number.isInteger(Number(r.coded_invoices_yesterday)) &&
+      Number.isInteger(Number(r.invoices_yesterday)) &&
+      share >= 0 &&
+      share <= 1 &&
+      input.uploads?.some((u) => normalizeBranchName(u.branch) === branch && u.complete === true)
+    )
+      observations.push({
+        metric: 'uncoded',
+        branch,
+        value: (1 - share) * 100,
+        alert:
+          share < 0.6
+            ? {
+                score: 44,
+                action: 'راجع مع فريق الكاشير سبب نقص أكواد العملاء وسهّل تسجيلها.',
+                evidence:
+                  n(num(r.invoices_yesterday) - num(r.coded_invoices_yesterday)) +
+                  ' من ' +
+                  n(num(r.invoices_yesterday)) +
+                  ' فاتورة امبارح من غير كود عميل.',
+              }
+            : undefined,
+      });
+    if (
+      share < 0.6 &&
+      r.coded_invoices_yesterday != null &&
+      Number.isInteger(Number(r.coded_invoices_yesterday)) &&
+      share >= 0
+    )
       flag({
         section: 'customers',
         score: 44,
@@ -352,22 +457,32 @@ export function buildFullReview(input: ReviewInput): FullReview {
       todo: 'رفع ملفات المشتريات الناقصة',
     });
   // شراء أكتر من البيع في نفس الأيام معناه فلوس بتتحول لبضاعة. مانقولهاش لو الملفات ناقصة.
-  if (input.ledger && input.sales && !behind.length)
+  if (input.ledger && input.sales)
     for (const branch of scope) {
-      const days = input.sales.filter(
-        (r) =>
-          normalizeBranchName(r.branch) === branch &&
-          r.date <= yesterday &&
-          r.date > addDays(yesterday, -7)
-      );
-      const sold = sum(days, (r) => r.net);
-      const spent =
-        input.ledger.week.find((w) => normalizeBranchName(w.branch) === branch)?.net ?? 0;
-      if (
-        days.length === 7 &&
-        input.uploads?.find((u) => normalizeBranchName(u.branch) === branch)?.complete &&
-        spent > sold
-      )
+      if (behind.some((s) => normalizeBranchName(s.branch) === branch)) continue;
+      const sold = weekly.get(branch);
+      const buys = input.ledger.week.filter((w) => normalizeBranchName(w.branch) === branch);
+      if (!sold || buys.length !== 1 || !Number.isFinite(buys[0].net)) continue;
+      const spent = buys[0].net;
+      observations.push({
+        metric: 'gap7',
+        branch: only(branch),
+        value: spent - sold,
+        alert:
+          spent > sold
+            ? {
+                score: 64,
+                action: 'راجع أكبر طلبيات الأسبوع مع الرصيد وحركة كل صنف قبل إعادة الطلب.',
+                evidence:
+                  'الشراء ' +
+                  egp(spent) +
+                  ' والبيع ' +
+                  egp(sold) +
+                  ' في نفس الـ٧ أيام. الفرق بين الفواتير مش عجز نقدي.',
+              }
+            : undefined,
+      });
+      if (spent > sold)
         flag({
           section: 'purchases',
           score: 64,
@@ -407,6 +522,33 @@ export function buildFullReview(input: ReviewInput): FullReview {
   if (!input.ledger) unread('suppliers');
   else {
     const accounts = input.ledger.balances.filter((b) => inScope(b.branch));
+    for (const branch of scope) {
+      const scopedAccounts = accounts.filter((a) => normalizeBranchName(a.branch) === branch);
+      if (
+        !scopedAccounts.length ||
+        scopedAccounts.some((a) => !Number.isFinite(a.overdue) || a.overdue < 0) ||
+        behind.some((s) => normalizeBranchName(s.branch) === branch)
+      )
+        continue;
+      const owed = sum(scopedAccounts, (a) => a.overdue);
+      observations.push({
+        metric: 'overdue',
+        branch: only(branch),
+        value: owed,
+        alert:
+          owed > 0
+            ? {
+                score: 84,
+                action: 'طابق أقدم مستحقات الموردين مع آخر دفعات ومرتجعات قبل السداد.',
+                evidence:
+                  egp(owed) +
+                  ' متأخر في حسابات ' +
+                  n(scopedAccounts.filter((a) => a.overdue > 0).length) +
+                  ' مورد. راجع القيود قبل تأكيد المتبقي.',
+              }
+            : undefined,
+      });
+    }
     const late = accounts.filter((a) => a.overdue > 0).sort((a, b) => b.overdue - a.overdue);
     const overdue = sum(late, (a) => a.overdue);
     const soon = sum(accounts, (a) => a.dueSoon);
@@ -436,9 +578,49 @@ export function buildFullReview(input: ReviewInput): FullReview {
   }
 
   // المخزون
+  for (const { scope: branch, stock } of input.extraStock ?? []) {
+    if (stock?.totalsVerified && stock.day === input.day) {
+      if (stock.expired >= 0)
+        observations.push({ branch, metric: 'expired', value: stock.expired });
+      if (stock.soonRisk >= 0)
+        observations.push({ branch, metric: 'near60', value: stock.soonRisk });
+    }
+  }
   const s = input.stock;
   if (!s) unread('stock');
   else {
+    if (s.day === input.day && s.totalsVerified) {
+      if (s.expired >= 0)
+        observations.push({
+          metric: 'expired',
+          branch: input.branch,
+          value: s.expired,
+          alert:
+            s.expired > 0
+              ? {
+                  score: 90,
+                  action: 'راجع سحب المنتهي فورًا وطابق التشغيلة مع مخزن الإكسبير.',
+                  evidence: 'قيمة المنتهي على الرف ' + egp(s.expired) + ' حسب ملف النهارده.',
+                }
+              : undefined,
+        });
+      if (s.soonRisk >= 0)
+        observations.push({
+          metric: 'near60',
+          branch: input.branch,
+          value: s.soonRisk,
+          alert:
+            s.soonRisk > 0
+              ? {
+                  score: 58,
+                  action: 'ابدأ بأعلى تشغيلات معرضة للخسارة وراجع مواعيد مرتجع المورد.',
+                  evidence:
+                    egp(s.soonRisk) +
+                    ' معرضة للانتهاء خلال شهرين. راجع انتقال أي تشغيلة للمنتهي قبل اعتبار التراجع تحسّن.',
+                }
+              : undefined,
+        });
+    }
     if (s.expired > 0)
       flag({
         section: 'stock',
@@ -648,7 +830,7 @@ export function buildFullReview(input: ReviewInput): FullReview {
   );
   const blocked = mine.filter((t) => t.staff_state === 'blocked');
   const lateTasks = mine.filter(
-    (t) => t.due_on && t.due_on < input.day && t.staff_state !== 'blocked'
+    (t) => !t.decision_watch && t.due_on && t.due_on < input.day && t.staff_state !== 'blocked'
   );
   for (const [list, score, title] of [
     [blocked, 88, ' مهمة الموظف محتاج فيها رد منك'],
@@ -683,6 +865,7 @@ export function buildFullReview(input: ReviewInput): FullReview {
   return {
     day: input.day,
     branch: input.branch,
+    decisions: decisionBoard(input.day, input.branch, observations, input.tasks),
     findings: findings.sort((a, b) => b.score - a.score),
     sections,
   };
@@ -715,6 +898,7 @@ export function reviewIntro(r: FullReview) {
 export function reviewText(r: FullReview) {
   return [
     reviewIntro(r),
+    decisionsText(r.decisions),
     ...r.findings.map((f, i) => '\n' + n(i + 1) + '. ' + f.title + '\n' + f.detail),
     '\nحالة الأقسام',
     ...r.sections.map((s) => sectionMark(s) + ' ' + sectionNames[s.section] + ': ' + s.text),

@@ -334,3 +334,148 @@ describe('loading it', () => {
     await expect(loadFullReview(null, access, stop.signal, 5)).rejects.toThrow();
   });
 });
+
+describe('linked decisions and their results', () => {
+  const fixture = () => {
+    const b = base();
+    return {
+      ...b,
+      sales: [...sales(shokry, 500, 1000), ...sales(shamy, 900, 900)],
+      targets: [
+        {
+          branch: shokry,
+          pace: {
+            elapsed_days: 8,
+            projected_percent: 68,
+            achieved_percent: 25,
+            remaining_days: 19,
+            through: '2026-12-28',
+            required_daily: 3910,
+          } as never,
+        },
+      ],
+      ledger: {
+        ...b.ledger,
+        balances: [
+          { ...b.ledger.balances[0], overdue: 800 },
+          { ...b.ledger.balances[0], branch: shamy, overdue: 9999 },
+        ],
+        week: [{ branch: shokry, net: 4000 }],
+      },
+    };
+  };
+  const saved = (metric: string, baseline: number, branch: string | null = shokry, age = 8) =>
+    ({
+      id: metric,
+      branch,
+      kind: 'decision',
+      title: 'تجربة',
+      status: 'open',
+      due_on: addDays(
+        day,
+        (metric === 'sales7' || metric === 'gap7' ? 8 : metric === 'uncoded' ? 2 : 1) - age
+      ),
+      decision_watch: { day: addDays(day, -age), metric, baseline },
+    }) as never;
+  const board = (x: Partial<ReviewInput> = {}) => buildFullReview({ ...fixture(), ...x }).decisions;
+  it('links only corroborated indicators for the same branch', () => {
+    const p = board().proposals.find((x) => x.watch.metric === 'sales7')!;
+    expect(p.branch).toBe(shokry);
+    expect(p.watch.baseline).toBe(3500);
+    expect(p.details).toContain('٣٬٩١٠ ج في اليوم للتارجت');
+    expect(p.details).toContain('الشراء');
+    expect(p.details).toContain('٨٠٠');
+    expect(p.details).not.toContain('٩٬٩٩٩');
+    expect(p.due).toBe('2027-01-06');
+    expect(board({ branch: shamy }).proposals.every((x) => x.branch === shamy)).toBe(true);
+    expect(board({ uploads: null }).proposals.map((p) => p.watch.metric)).toEqual([
+      'overdue',
+      'overdue',
+    ]);
+  });
+  it('distinguishes lower basket values from fewer sales', () => {
+    const p = board({
+      sales: sales(shokry, 500, 1000).map((r, i) => ({ ...r, invoices: i < 7 ? 50 : 100 })),
+    }).proposals.find((x) => x.watch.metric === 'sales7')!;
+    expect(p.title).toContain('الطلبات');
+    expect(p.details).toContain('عدد الفواتير');
+  });
+  it('does not mistake an elapsed date for resolution, nor mix branch baselines', () => {
+    const tasks = [
+      saved('sales7', 3000),
+      saved('gap7', 400),
+      saved('overdue', 800),
+      saved('expired', 90, null, 0),
+    ];
+    const b = board({ tasks });
+    expect(b.results.map((r) => r.state)).toEqual(['worse', 'same', 'better', 'waiting']);
+    expect(b.results[0].id).toBe('gap7');
+    expect(b.proposals.some((p) => p.branch === shokry)).toBe(false);
+    expect(board({ tasks, branch: shamy }).results).toEqual([]);
+    expect(board({ tasks: [saved('sales7', 3000, shokry, 7)] }).results[0].state).toBe('waiting');
+    expect(
+      board({ tasks, ledger: null }).results.filter((r) => r.state === 'missing')
+    ).toHaveLength(2);
+    expect(
+      board({ tasks, uploads: null }).results.filter((r) => r.state === 'missing')
+    ).toHaveLength(2);
+    expect(
+      board({ tasks, sales: fixture().sales.slice(1) }).results.filter((r) => r.state === 'missing')
+    ).toHaveLength(2);
+    expect(board({ tasks: null }).unavailable).toBe(true);
+  });
+  it('still follows an issue when the alert disappears, but stops on closure', () => {
+    const tasks = [saved('sales7', 1000)];
+    const b = board({ tasks, sales: sales(shokry, 800, 800) });
+    expect(b.results[0].state).toBe('better');
+    expect(b.results[0].message).toContain('٥٬٦٠٠');
+    for (const status of ['done', 'cancelled'])
+      expect(board({ tasks: [{ ...(tasks[0] as object), status } as never] }).results).toEqual([]);
+  });
+  it('prevents stale or aggregated inventory from resolving branch decisions', () => {
+    const stock = { ...base().stock, totalsVerified: true, expired: 5, soonRisk: 70 };
+    const tasks = [saved('expired', 300), saved('near60', 50, null)];
+    expect(board({ tasks, stock }).results.map((r) => r.state)).toEqual(['worse', 'missing']);
+    expect(
+      board({
+        tasks,
+        stock,
+        extraStock: [{ scope: shokry, stock: { ...stock, expired: 0 } }],
+      }).results.map((r) => r.state)
+    ).toEqual(['worse', 'better']);
+    expect(
+      board({ tasks, stock: { ...stock, day: '2026-12-28' } }).results.every(
+        (r) => r.state === 'missing'
+      )
+    ).toBe(true);
+    expect(board({ tasks, stock: base().stock }).results.every((r) => r.state === 'missing')).toBe(
+      true
+    );
+  });
+  it('compares missing customer codes in percentage points only with counted invoices', () => {
+    const inputs = (coded: unknown) => ({
+      items: [
+        item('customers', {
+          branches: [{ branch: shokry, invoices_yesterday: 50, coded_invoices_yesterday: coded }],
+        }),
+      ],
+      tasks: [saved('uncoded', 60)],
+    });
+    expect(board(inputs(35)).results[0].message).toContain('٣٠ نقطة مئوية');
+    for (const v of [undefined, null, 'bad', 55, -2])
+      expect(board(inputs(v)).results[0].state).toBe('missing');
+  });
+  it('only loads the due sources, and does not convert an inaccessible reading to zero', async () => {
+    const { loadFullReview } = await import('../../src/lib/youssefFullReviewLoad');
+    vi.clearAllMocks();
+    const access = { sales: false, customers: false, purchases: false, stock: false };
+    const r = await loadFullReview(null, access, new AbortController().signal, 20, [
+      saved('sales7', 99, shokry, 500),
+    ]);
+    expect(r.decisions.results[0].state).toBe('missing');
+    expect(mocks.daily).not.toHaveBeenCalled();
+    expect(mocks.uploads).not.toHaveBeenCalled();
+    expect(mocks.items).not.toHaveBeenCalled();
+    expect(mocks.sales).not.toHaveBeenCalled();
+  });
+});
