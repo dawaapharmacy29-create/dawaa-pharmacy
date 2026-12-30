@@ -181,8 +181,6 @@ import {
   refreshDrWaelPayrollRow,
   type CachedPayrollRow,
 } from '@/lib/payroll/drWaelPayrollPreviewCache';
-import PayrollCycleReviewPanel from '@/components/payroll/PayrollCycleReviewPanel';
-import PayrollEmployeeTools, { PendingCompensationRequests } from '@/components/payroll/PayrollEmployeeTools';
 import PayrollTransparencyPanel from '@/components/payroll/PayrollTransparencyPanel';
 import {
   createPayrollManualEntry,
@@ -208,6 +206,11 @@ import {
   type PendingStaffLifecycleChangeV2,
 } from '@/lib/hr/staffLifecycleService';
 
+const PayrollCycleReviewPanel = lazy(() => import('@/components/payroll/PayrollCycleReviewPanel'));
+const PayrollEmployeeTools = lazy(() => import('@/components/payroll/PayrollEmployeeTools'));
+const PendingCompensationRequests = lazy(() =>
+  import('@/components/payroll/PayrollEmployeeTools').then((module) => ({ default: module.PendingCompensationRequests }))
+);
 const WorkRulesTab = lazy(() => import('@/components/payroll/WorkRulesTab'));
 const AttendanceResolutionCenter = lazy(
   () => import('@/components/attendance/AttendanceResolutionCenter')
@@ -7046,8 +7049,10 @@ function SalariesTab({
   const loadCycleStaff = async () => payrollStaff(cycleEmployees, await fetchDrWaelPayrollExtra(), worked, payrollExcluded);
   return (
     <div className="space-y-3">
-      <PayrollCycleReviewPanel key={cycle} monthCycle={cycle} hideWhenEmpty loadStaff={loadCycleStaff} onClosed={() => void load(true)} />
-      <PendingCompensationRequests names={new Map(cycleEmployees.map((e) => [e.staff_id, e.name]))} onChanged={refreshEmployee} />
+      <Suspense fallback={null}>
+        <PayrollCycleReviewPanel key={cycle} monthCycle={cycle} hideWhenEmpty loadStaff={loadCycleStaff} onClosed={() => void load(true)} />
+        <PendingCompensationRequests names={new Map(cycleEmployees.map((e) => [e.staff_id, e.name]))} onChanged={refreshEmployee} />
+      </Suspense>
       <div className={`${CARD} flex flex-wrap items-center justify-between gap-2 p-3`}>
         <div className="flex items-center gap-2">
           <span className={`rounded-xl p-2 ${TONES.violet}`}>
@@ -7357,15 +7362,17 @@ function SalariesTab({
                   onChanged={() => refreshEmployee(selected)}
                 />
               )}
-              <PayrollEmployeeTools
-                key={`tools:${selected}`}
-                staffId={selected}
-                staffName={byId.get(selected)?.name || ''}
-                branch={byId.get(selected)?.branch || ''}
-                monthCycle={cycle}
-                locked={Boolean(picked.frozen)}
-                onChanged={() => refreshEmployee(selected)}
-              />
+              <Suspense fallback={null}>
+                <PayrollEmployeeTools
+                  key={`tools:${selected}`}
+                  staffId={selected}
+                  staffName={byId.get(selected)?.name || ''}
+                  branch={byId.get(selected)?.branch || ''}
+                  monthCycle={cycle}
+                  locked={Boolean(picked.frozen)}
+                  onChanged={() => refreshEmployee(selected)}
+                />
+              </Suspense>
               <button
                 type="button"
                 disabled={exportProgress !== null}
