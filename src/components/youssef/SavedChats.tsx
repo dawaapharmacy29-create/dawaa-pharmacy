@@ -20,10 +20,13 @@ export default function SavedChats({
   open,
   removed,
   disabled,
+  canErase = true,
 }: {
   open: (id: string) => Promise<void>;
   removed: (id: string) => void;
   disabled: boolean;
+  /** المسح النهائي للمدير بس. غيره بيأرشف. */
+  canErase?: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [archived, setArchived] = useState(false);
@@ -159,7 +162,8 @@ export default function SavedChats({
             >
               {t.archived ? 'رجّعها من الأرشيف' : 'أرشفة'}
             </button>
-            {t.archived &&
+            {canErase &&
+              t.archived &&
               (erase === t.id ? (
                 <button
                   type="button"

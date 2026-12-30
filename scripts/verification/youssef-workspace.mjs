@@ -176,5 +176,62 @@ await send(40, 'st-donia');
 await call('youssef_item_status_v1($1,$2)', [id(40), 'done']);
 await as(donia);
 assert.deepEqual(await reads(), []);
+
+// مسئولة خدمة العملاء: محادثاتها هي بس، والمدير بيقراها، والعكس مقفول.
+await db.exec(`reset role;
+  alter table staff_accounts add column name text, add column permissions jsonb default '{}';
+  update staff_accounts set name = 'مسئولة تجربة', permissions = '{"customer_service_daily_tasks_manage":true}' where id = '${donia}';
+  update staff_accounts set permissions = '{"customer_service_daily_tasks_manage":true}' where id = '${manager}';
+  create table customer_service_daily_task_settings(id int, lead_staff_account_id text);
+  insert into customer_service_daily_task_settings values (1, '${donia}');
+  create function get_user_permissions(p uuid) returns jsonb language sql stable as $$select permissions from staff_accounts where id = p$$;
+  create function dawaa_jsonb_has_true_any(p jsonb, k text[]) returns boolean language sql immutable as $$select coalesce(bool_or((p->>x)::boolean), false) from unnest(k) x where p ? x$$;
+  create function youssef_ai_manager_v1() returns boolean language sql stable security definer as $$select youssef_actor_v1() is not null$$;`);
+const scope = readFileSync('supabase/migrations/20261230220000_youssef_customer_service_v1.sql', 'utf8').replace(/\r\n/g, '\n');
+await db.exec(scope.slice(0, scope.indexOf('-- عداد Claude: نفس الدفتر')));
+await db.exec('set role anon');
+for (const f of ['youssef_is_cs_lead_v1()', 'youssef_chat_actor_v1()']) await refuses(call(f), /permission denied/);
+const thread = (n) => [message(n, 'owner', 'سؤال ' + n), message(n + 1, 'youssef', 'رد ' + n)];
+await as(boss);
+await save(id(60), thread(600));
+assert.equal(await call('youssef_ai_scope_v1()'), 'manager');
+await as(donia);
+assert.equal(await call('youssef_ai_scope_v1()'), 'customer_service');
+assert.deepEqual(await call('youssef_threads_list_v1()'), []);
+assert.deepEqual(await call("youssef_threads_list_v1('سؤال 600')"), []);
+await refuses(call('youssef_thread_open_v1($1)', [id(60)]), /مش موجودة/);
+await refuses(save(id(60), thread(610)), /مش موجودة/);
+await refuses(call('youssef_thread_update_v1($1,$2)', [id(60), 'x']), /مش موجودة/);
+await save(id(61), thread(620));
+await save(id(62), thread(630));
+await call('youssef_thread_update_v1($1,null,true)', [id(62)]);
+assert.deepEqual((await call('youssef_threads_list_v1()')).map((t) => t.id), [id(61)]);
+// كل حاجة تانية في يوسف مقفولة عليها، ومعاها المسح النهائي.
+for (const f of ['youssef_items_list_v1()', 'youssef_task_targets_v1()', "youssef_sales_upload_state_v1('2026-12-28')", 'youssef_team_threads_v1()'])
+  await refuses(call(f), /المدير العام/);
+await refuses(call('youssef_team_thread_v1($1)', [id(60)]), /المدير العام/);
+await refuses(call('youssef_thread_delete_v1($1)', [id(61)]), /المدير العام/);
+await refuses(item(70, 'task', 'مهمة'), /المدير العام/);
+// المدير بيشوف محادثاتها حتى المؤرشفة، ومحادثات المدير نفسها مابتظهرش في الخانة دي.
+await as(boss);
+const team = await call('youssef_team_threads_v1()');
+assert.deepEqual(team.map((t) => [t.id, t.person, t.archived]).sort(), [[id(61), 'مسئولة تجربة', false], [id(62), 'مسئولة تجربة', true]]);
+assert.equal((await call("youssef_team_threads_v1('سؤال 620')")).length, 1);
+assert.deepEqual((await call('youssef_team_thread_v1($1)', [id(61)])).messages.map((m) => m.body), ['سؤال 620', 'رد 620']);
+await refuses(call('youssef_team_thread_v1($1)', [id(60)]), /مش موجودة/);
+await refuses(call('youssef_thread_open_v1($1)', [id(61)]), /مش موجودة/);
+await as(other);
+assert.ok(!(await call('youssef_team_threads_v1()')).some((t) => t.id === id(60)));
+// معاه الصلاحية بس مش هو المسئول المسجل، أو من غير جلسة: مفيش.
+for (const who of [manager, hagar, '']) {
+  await as(who);
+  await refuses(call('youssef_threads_list_v1()'), /المدير العام/);
+  await refuses(call('youssef_team_threads_v1()'), /المدير العام/);
+  await refuses(call('youssef_ai_scope_v1()'), /المدير العام/);
+}
+// الصلاحية اتشالت أو الحساب وقف: الباب بيتقفل على طول.
+await db.exec("reset role; update staff_accounts set permissions = '{}' where id = '" + donia + "'; set role anon");
+await as(donia);
+await refuses(call('youssef_threads_list_v1()'), /المدير العام/);
 await db.close();
-console.log('PASS — saved chats, items, staff tasks, account isolation and upload state');
+console.log('PASS — saved chats, customer-service isolation, items, staff tasks, account isolation and upload state');

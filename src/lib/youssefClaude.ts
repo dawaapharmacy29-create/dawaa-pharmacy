@@ -84,25 +84,56 @@ export function usableCommand(value: unknown) {
 }
 
 /** الرد اللي بيرجع لـ Claude مع السؤال اللي بعده: من غير المصدر، وتواريخه مابتتحسبش رقم تليفون. */
-export function turnText(reply: string) {
+export function turnText(reply: string, local = keepLocal) {
   const text = reply
     .replace(/\n+المصدر: [^\n]*$/, '')
     .trim()
     .slice(0, 1200);
-  return text && !keepLocal(text.replace(/\d{4}-\d{2}-\d{2}/g, ' ')) ? text : null;
+  return text && !local(text.replace(/\d{4}-\d{2}-\d{2}/g, ' ')) ? text : null;
 }
 
-async function call(body: Record<string, unknown>, signal: AbortSignal): Promise<ClaudeReply> {
+/**
+ * المحادثة المحفوظة لما تتفتح: آخر كلام مع Claude بيرجعله، عشان يكمّل منه.
+ * `safe` بترجع السؤال من غير أسماء، أو null لو ماينفعش يخرج.
+ */
+export function savedTurns(
+  lines: { role: 'owner' | 'youssef'; text: string; ai?: boolean }[],
+  safe: (question: string) => string | null,
+  local = keepLocal
+): ClaudeTurn[] {
+  const pairs: ClaudeTurn[] = [];
+  lines.forEach((line, i) => {
+    const asked = lines[i - 1];
+    if (!line.ai || line.role !== 'youssef' || asked?.role !== 'owner' || local(asked.text)) return;
+    const question = safe(asked.text);
+    const said = turnText(line.text, local);
+    if (question && question.length <= 1200 && said)
+      pairs.push({ role: 'user', text: question }, { role: 'assistant', text: said });
+  });
+  return pairs.slice(-6);
+}
+
+async function call(
+  body: Record<string, unknown>,
+  signal: AbortSignal,
+  usable: (command: unknown) => string | undefined = usableCommand,
+  local = keepLocal
+): Promise<ClaudeReply> {
   const { data, error } = await supabase.functions.invoke('youssef-claude', { body, signal });
   if (error || typeof data?.text !== 'string' || !data.text.trim())
     throw Error('claude unavailable');
   const followups = (Array.isArray(data.followups) ? data.followups : [])
-    .filter((x: unknown) => typeof x === 'string' && x.trim() && x.length <= 70 && !keepLocal(x))
+    .filter((x: unknown) => typeof x === 'string' && x.trim() && x.length <= 70 && !local(x))
     .slice(0, 3) as string[];
-  return { text: data.text, suggestion: usableCommand(data.suggestion), followups };
+  return { text: data.text, suggestion: usable(data.suggestion), followups };
 }
-export const askClaude = (message: string, history: ClaudeTurn[], signal: AbortSignal) =>
-  call({ message, history, nonce: crypto.randomUUID() }, signal);
+export const askClaude = (
+  message: string,
+  history: ClaudeTurn[],
+  signal: AbortSignal,
+  usable?: (command: unknown) => string | undefined,
+  local?: (text: string) => boolean
+) => call({ message, history, nonce: crypto.randomUUID() }, signal, usable, local);
 export function claudeControl(text: string, signal: AbortSignal) {
   const s = clean(text);
   return call(

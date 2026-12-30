@@ -29,6 +29,7 @@ const queryClient = new QueryClient({
 
 const Login = lazy(() => import('@/pages/Login'));
 const YoussefWorkspace = lazy(() => import('@/pages/YoussefWorkspace'));
+const YoussefCustomerService = lazy(() => import('@/pages/YoussefCustomerService'));
 const BranchComparison = lazy(() => import('@/pages/BranchComparison'));
 const EvaluationRules2027 = lazy(() => import('@/pages/EvaluationRules2027'));
 const EvaluationLab = lazy(() => import('@/pages/EvaluationLab'));
@@ -267,6 +268,17 @@ function GeneralManagerRoute({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+// صفحتين منفصلتين: كود صفحة المدير وتقاريره مابيتحمّلش أصلًا عند مسئولة خدمة العملاء.
+function YoussefRoute() {
+  const { user, checkPermission } = useAuth();
+  if (
+    normalizeRole(user?.role) !== 'general_manager' &&
+    checkPermission('customer_service_daily_tasks_manage')
+  )
+    return routeSuspense(<YoussefCustomerService />, 'يوسف');
+  return <GeneralManagerRoute>{routeSuspense(<YoussefWorkspace />, 'يوسف')}</GeneralManagerRoute>;
+}
+
 function isStaleChunkError(error: Error | undefined) {
   const message = String(error?.message || '');
   return /Failed to fetch dynamically imported module|Loading chunk|dynamically imported module|error loading dynamically imported module/i.test(
@@ -325,9 +337,7 @@ function AppRoutes() {
         path="/youssef"
         element={
           <ProtectedRoute>
-            <GeneralManagerRoute>
-              {routeSuspense(<YoussefWorkspace />, 'يوسف')}
-            </GeneralManagerRoute>
+            <YoussefRoute />
           </ProtectedRoute>
         }
       />
