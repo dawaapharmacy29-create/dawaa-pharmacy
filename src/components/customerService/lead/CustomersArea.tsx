@@ -345,6 +345,20 @@ function Requests({ s, act }: P) {
       <p className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
         لو العميل اشترى الصنف، الطلب بيتقفل لوحده.
       </p>
+      {s.looseRequests.length ? (
+        <details className="dawaa-card p-3">
+          <summary className="cursor-pointer text-sm font-black">
+            رسايل من غير عميل ({n(s.looseRequests.length)}) · مش محسوبة عليكي
+          </summary>
+          <ul className="mt-2 space-y-2">
+            {s.looseRequests.map((r) => (
+              <li key={r.id} className="whitespace-pre-line text-sm font-bold">
+                {short(r.branch)}: {r.body}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
     </div>
   );
 }

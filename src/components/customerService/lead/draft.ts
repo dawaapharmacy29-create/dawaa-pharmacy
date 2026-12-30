@@ -24,9 +24,11 @@ import type {
 export type LeadRaw = {
   elapsed: number;
   periodLabel: string;
+  early?: boolean;
   complaints: Complaint[];
   opinions: Opinion[];
   requests: LeadRequest[];
+  looseRequests?: LeadState['looseRequests'];
   vips: Vip[];
   groups: GroupMessage[];
   quality: QualityItem[];
@@ -99,6 +101,8 @@ function base(r: LeadRaw): LeadState {
     last: null,
     elapsed,
     periodLabel: r.periodLabel,
+    early: !!r.early,
+    looseRequests: r.looseRequests ?? [],
     tasks: [
       {
         key: 'complaints',
