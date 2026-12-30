@@ -236,7 +236,7 @@ export function ItemForm({
             : 'بتتسجل عندك إنت بس، ومابتوصلش للموظف. مابتعملش خصم أو مكافأة.'}
       </p>
       {(error || missing) && (
-        <p role="alert" className="text-xs text-red-700">
+        <p role="alert" className="text-xs text-[var(--dawaa-status-danger-text)]">
           {error || missing}
         </p>
       )}
@@ -313,7 +313,7 @@ export default function WorkItems({
   }
   const shown = rows?.filter((r) => !kind || r.kind === kind);
   return (
-    <div className="space-y-3 p-4">
+    <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -328,7 +328,7 @@ export default function WorkItems({
             key={k}
             type="button"
             aria-pressed={kind === k}
-            className={button + (kind === k ? ' bg-teal-700 text-white' : '')}
+            className={button + (kind === k ? ' yw-btn--on' : '')}
             onClick={() => setKind(k)}
           >
             {k ? { task: 'المهام', decision: 'القرارات', reminder: 'التذكيرات' }[k] : 'الكل'}
@@ -371,7 +371,7 @@ export default function WorkItems({
             <p className="dawaa-caption text-xs">
               {itemNames[r.kind]} · {statuses[r.status]}
               {r.due_on && (
-                <span className={late ? 'font-bold text-red-700' : ''}>
+                <span className={late ? 'font-bold text-[var(--dawaa-status-danger-text)]' : ''}>
                   {' · '}
                   {late ? 'متأخرة من ' : r.due_on === today ? 'النهارده ' : 'الموعد '}
                   {r.due_on}
@@ -389,7 +389,11 @@ export default function WorkItems({
             </p>
             {r.sent && (
               <div className="mt-2 rounded-xl border p-2 text-xs leading-5">
-                <strong className={r.staff_state === 'blocked' ? 'text-red-700' : ''}>
+                <strong
+                  className={
+                    r.staff_state === 'blocked' ? 'text-[var(--dawaa-status-danger-text)]' : ''
+                  }
+                >
                   {r.sent.name} · {replies[r.staff_state || 'new']}
                 </strong>
                 <p className="dawaa-caption">
@@ -456,7 +460,7 @@ export default function WorkItems({
                 <>
                   <button
                     type="button"
-                    className={button + ' bg-teal-700 text-white'}
+                    className={button + ' yw-btn--on'}
                     disabled={busy}
                     onClick={() => void run(() => setItemStatus(r.id, 'done'))}
                   >

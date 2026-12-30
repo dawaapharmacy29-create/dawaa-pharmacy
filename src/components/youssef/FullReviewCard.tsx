@@ -31,27 +31,17 @@ export default function FullReviewCard({
       <p className="dawaa-caption whitespace-pre-line break-words text-xs leading-6">{f.detail}</p>
       <div className="mt-2 flex flex-wrap gap-2">
         {f.ask && (
-          <button
-            type="button"
-            className={button + ' min-h-10'}
-            disabled={disabled}
-            onClick={() => ask(f.ask)}
-          >
+          <button type="button" className={button} disabled={disabled} onClick={() => ask(f.ask)}>
             التفاصيل
           </button>
         )}
         {f.href && (
-          <Link className={button + ' inline-flex min-h-10 items-center'} to={f.href}>
+          <Link className={button} to={f.href}>
             {f.ask ? 'افتح الصفحة' : 'التفاصيل'}
           </Link>
         )}
         {f.todo && (
-          <button
-            type="button"
-            className={button + ' min-h-10'}
-            disabled={disabled}
-            onClick={() => task(f)}
-          >
+          <button type="button" className={button} disabled={disabled} onClick={() => task(f)}>
             اعملها مهمة
           </button>
         )}

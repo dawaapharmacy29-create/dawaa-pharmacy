@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/supabaseClient', () => ({ supabase: { functions: { invoke: vi.fn() } } }));
-import { hideStaff, keepLocal, needsThinking, usableCommand } from '../../src/lib/youssefClaude';
+import {
+  continues,
+  hideStaff,
+  keepLocal,
+  needsThinking,
+  turnText,
+  usableCommand,
+} from '../../src/lib/youssefClaude';
 import type { StaffDirectoryIdentity } from '../../src/lib/readModels/staffDirectoryReadModel';
 
 const staff = ['هاجر محمود', 'د/ وليد سامي', 'علي حسن', 'نور احمد'].map((name, i) => ({
@@ -25,6 +32,20 @@ describe('يوسف وClaude في الشاشة', () => {
       'ازاي أزود المبيعات',
     ])
       expect(needsThinking(s)).toBe(true);
+  });
+  it('المتابعة تكمل مع Claude، والسؤال الجديد لأ', () => {
+    for (const s of ['طب والشامي؟', 'بس ليه؟', 'ادخل في التفاصيل', 'والشامي؟'])
+      expect(continues(s), s).toBe(true);
+    for (const s of ['مبيعات شكري امبارح', 'رواكد الشامي', 'راجعلي الشغل'])
+      expect(continues(s), s).toBe(false);
+  });
+  it('الرد اللي فيه تواريخ يفضل فاكره في السؤال اللي بعده', () => {
+    expect(
+      turnText(
+        'الشامي نزل من 2026-12-26 لحد 2026-12-29.\n\nالمصدر: المبيعات 2026-12-26 ← 2026-12-29'
+      )
+    ).toBe('الشامي نزل من 2026-12-26 لحد 2026-12-29.');
+    expect(turnText('كلم العميل 01012345678')).toBeNull();
   });
   it('الفلوس والحضور والبيانات الشخصية تفضل جوه التطبيق', () => {
     for (const s of [
