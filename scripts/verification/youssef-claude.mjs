@@ -227,6 +227,72 @@ for (const stop of ['refusal', 'max_tokens'])
   assert.equal(r.text, 'الخلاصة.\n• نقطة كاملة\n\nالرد طلع طويل واتقطع هنا.');
 }
 {
+  // يوم مرفوع منه فاتورتين بس: بيتشال من الفترتين، ومايبانش إن الفرع وقع.
+  const add = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+  const asks = [];
+  const make = (low) => async (_, a) => {
+    asks.push([a.p_from, a.p_to]);
+    const series = [];
+    for (let x = a.p_from; x <= a.p_to; x = add(x, 1)) {
+      series.push([x, 'sh', 1000, x === low ? 2 : 100, 0, 0, 0]);
+      series.push([x, 'sa', 1000, 100, 0, 0, 0]);
+    }
+    const total = (c) => series.filter((s) => s[1] === c).reduce((t, s) => t + s[3], 0);
+    return {
+      from: a.p_from,
+      to: a.p_to,
+      series,
+      sales: [
+        {
+          branch: 'فرع شكري',
+          net: total('sh') * 10,
+          n: total('sh'),
+          days: series.length / 2,
+          last_day: a.p_to,
+        },
+        {
+          branch: 'فرع الشامي',
+          net: total('sa') * 10,
+          n: total('sa'),
+          days: series.length / 2,
+          last_day: a.p_to,
+        },
+      ],
+    };
+  };
+  const ask = async (extra, low) => {
+    asks.length = 0;
+    const input = { topic: 'sales', branch: 'both', ...extra };
+    const { log, deps } = setup([use(['figures', input]), say('تمام')], { read: make(low) });
+    await brain.answer('حلل', [], deps);
+    return JSON.parse(log.bodies[1].messages[2].content[0].content);
+  };
+  const day = add(setup([]).deps.today, -1);
+  const four = {
+    from: add(day, -3),
+    to: day,
+    compare_from: add(day, -10),
+    compare_to: add(day, -7),
+  };
+  const cut = await ask(four, day);
+  assert.deepEqual(cut.incomplete_day, { day, branches: ['فرع شكري'], removed: true });
+  assert.equal(cut.to, add(day, -1));
+  assert.equal(cut.compare_to, add(day, -8));
+  assert.equal(cut.change[0].n_pct, 0);
+  assert.equal(asks.length, 4);
+  // يوم واحد ناقص: من غير مقارنة.
+  const alone = await ask(
+    { from: day, to: day, compare_from: add(day, -1), compare_to: add(day, -1) },
+    day
+  );
+  assert.deepEqual(alone.incomplete_day, { day, branches: ['فرع شكري'], removed: false });
+  assert.equal(alone.change, undefined);
+  // كل الأيام كاملة: مفيش قراءة زيادة.
+  const full = await ask(four, null);
+  assert.equal(full.incomplete_day, undefined);
+  assert.equal(asks.length, 2);
+}
+{
   // فرع ناقص مابيبقاش صفر ومفيش إجمالي مضلل
   const s = setup(
     [
