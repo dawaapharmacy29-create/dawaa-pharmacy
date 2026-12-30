@@ -1,7 +1,8 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0';
 import { answer, expense, type Turn } from './brain.ts';
+import { CS_READS, customerService } from './cs.ts';
 
-// المدير العام بس، من جلسة التطبيق نفسها. المفتاح في أسرار السيرفر ومابيظهرش في أي رد.
+// المدير العام، ومسئولة خدمة العملاء بأدواتها هي بس. الاتنين من جلسة التطبيق نفسها. المفتاح في أسرار السيرفر ومابيظهرش في أي رد.
 const PROJECT = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
 const ORIGINS = [
   'https://dawaa-pharmacy.vercel.app',
@@ -75,18 +76,16 @@ Deno.serve(async (req: Request) => {
     const anon = named('SUPABASE_PUBLISHABLE_KEYS', 'SUPABASE_ANON_KEY');
     const server = named('SUPABASE_SECRET_KEYS', 'SUPABASE_SERVICE_ROLE_KEY');
     if (!anon || !server) return out({}, 503);
-    const allowed = await rpc(
-      'youssef_ai_manager_v1',
-      {},
-      anon,
-      { 'x-dawaa-session-token': session },
-      4500
-    ).catch(() => false);
-    if (allowed !== true) return out({}, 403);
+    const mine = { 'x-dawaa-session-token': session };
+    const scope = await rpc('youssef_ai_scope_v1', {}, anon, mine, 4500).catch(() => null);
+    if (scope !== 'manager' && scope !== 'customer_service') return out({}, 403);
+    const lead = scope === 'customer_service';
 
     const { op, message, history = [], nonce } = JSON.parse(raw);
     const key = (Deno.env.get('YOUSSEF_ANTHROPIC_API_KEY') || '').trim();
     if (op !== undefined) {
+      // المصاريف والإيقاف للمدير بس.
+      if (lead) return out({}, 403);
       if (!['status', 'pause', 'resume'].includes(op)) return out({}, 400);
       return out({
         text: expense(await rpc('youssef_claude_meter_v1', { p_op: op }, server), !!key),
@@ -107,20 +106,30 @@ Deno.serve(async (req: Request) => {
     // إعادة المحاولة التلقائية مقفولة عشان كل سؤال يتحسب مرة واحدة.
     const client = key ? new Anthropic({ apiKey: key, maxRetries: 0, timeout: 20000 }) : null;
     return out(
-      await answer(message.trim(), history, {
-        ready: !!client,
-        today: cairo(),
-        create: (body) => client!.messages.create(body as any) as Promise<Bag>,
-        read: (name, args) => rpc(name, args, server),
-        meter: (step, args = {}) =>
-          rpc(
-            'youssef_claude_meter_v1',
-            { p_op: step, p_key: requestKey, ...args },
-            server,
-            {},
-            5000
-          ),
-      })
+      await answer(
+        message.trim(),
+        history,
+        {
+          ready: !!client,
+          today: cairo(),
+          create: (body) => client!.messages.create(body as any) as Promise<Bag>,
+          // خدمة العملاء بتقرا بجلستها وبالمفتاح العام، يعني بنفس صلاحيتها في التطبيق بالظبط.
+          read: (name, args) => {
+            if (!lead) return rpc(name, args, server);
+            if (!CS_READS.includes(name)) throw Error('not allowed');
+            return rpc(name, args, anon, mine);
+          },
+          meter: (step, args = {}) =>
+            rpc(
+              'youssef_claude_meter_v1',
+              { p_op: step, p_key: requestKey, p_scope: scope, ...args },
+              server,
+              {},
+              5000
+            ),
+        },
+        lead ? customerService : undefined
+      )
     );
   } catch {
     return out({}, 503);

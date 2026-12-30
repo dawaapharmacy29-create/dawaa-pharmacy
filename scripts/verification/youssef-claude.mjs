@@ -15,6 +15,9 @@ const file = (name) =>
 const brain = await import(
   'data:text/javascript;base64,' + Buffer.from(file('brain.ts')).toString('base64')
 );
+const cs = await import(
+  'data:text/javascript;base64,' + Buffer.from(file('cs.ts')).toString('base64')
+);
 const usage = { input_tokens: 3000, output_tokens: 200 };
 const say = (text, stop = 'end_turn') => ({
   stop_reason: stop,
@@ -289,6 +292,66 @@ assert.deepEqual(brain.dates('2026-12-30').current_cycle, ['2026-12-26', '2026-1
 assert.deepEqual(brain.dates('2027-01-10').current_cycle, ['2026-12-26', '2027-01-10']);
 assert.deepEqual(brain.dates('2027-01-10').previous_cycle, ['2026-11-26', '2026-12-25']);
 
+const leadData = (() => {
+  const secret = {
+    name: 'سري',
+    phone: '01099999999',
+    code: '77123',
+    spend_365: 98765,
+    spend_90: 98765,
+  };
+  return {
+    dawaa_cs_lead_customers_v1: {
+      customers: [{ ...secret, state: 'complaint', complaint: 'سري' }],
+      loose: [],
+      month: { called: 3, answered: 2, returned: 1, returned_value: 98765 },
+      recent: [secret],
+    },
+    dawaa_cs_lead_due_v1: [secret],
+    dawaa_cs_lead_inbox_v1: {
+      members: [secret],
+      followups: [{ kind: 'complaint', body: 'سري', doctor: 'سري', invoices: [{ net: 98765 }] }],
+      requests: [{ branch: 'فرع شكري', total: 4, stuck: 1, note: 'سري' }],
+      stuck: [secret],
+    },
+    dawaa_cs_lead_dashboard_v1: {
+      people: [
+        { ...secret, tasks: 10, done: 7, reached: 4, quality: 80, quality_n: 2, bought_after: 1 },
+        { ...secret, is_lead: true, tasks: 99, done: 99 },
+      ],
+      days: [{ branch: 'فرع شكري', tasks: 10, done: 7 }],
+      doctor_codes: [{ doctor: 'سري' }],
+      incubation: [secret],
+    },
+    dawaa_cs_incubation_v1: {
+      cohorts: [
+        {
+          branch: 'فرع شكري',
+          arm: 'control',
+          cohort_month: '2026-12-01',
+          members: 25,
+          returned: 5,
+          ...secret,
+        },
+      ],
+      members: [secret],
+    },
+  };
+})();
+{
+  const n = cs.teamNumbers(leadData.dawaa_cs_lead_dashboard_v1);
+  assert.deepEqual([n.team.tasks, n.team.done_pct, n.team.quality_average], [10, 70, 80]); // من غيرها هي
+  // كل قراية في الأدوات لازم تكون في القايمة المسموحة، ومفيهاش غير خدمة العملاء
+  const named = [...file('cs.ts').matchAll(/d\.read\('([^']+)'/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(named)].sort(), [...cs.CS_READS].sort());
+  assert.ok(cs.CS_READS.every((x) => x.startsWith('dawaa_cs_')));
+  // أسوأ حجم للتعليمات والأدوات بيسيب مكان للبيانات
+  assert.ok(
+    new TextEncoder().encode(cs.customerService.system + JSON.stringify(cs.customerService.tools))
+      .length < 14000
+  );
+}
+
 // ---- الباب: الجلسة والمصدر والمفتاح
 {
   const env = {
@@ -298,13 +361,21 @@ assert.deepEqual(brain.dates('2027-01-10').previous_cycle, ['2026-11-26', '2026-
     YOUSSEF_ANTHROPIC_API_KEY: 'fake-claude-key',
   };
   let handler,
-    owner = true,
-    options;
+    owner = 'manager',
+    options,
+    leadReplies = null;
   const calls = [];
+  const sent = [];
+  const scopes = [];
   class Fake {
     constructor(o) {
       options = o;
-      this.messages = { create: async () => say('تمام يا دكتور') };
+      this.messages = {
+        create: async (b) => {
+          sent.push(b);
+          return leadReplies?.shift() || say('تمام يا دكتور');
+        },
+      };
     }
   }
   const ctx = {
@@ -316,16 +387,26 @@ assert.deepEqual(brain.dates('2027-01-10').previous_cycle, ['2026-11-26', '2026-
     },
     Anthropic: Fake,
     answer: brain.answer,
+    customerService: cs.customerService,
+    CS_READS: cs.CS_READS,
     expense: brain.expense,
     fetch: async (url, o) => {
       const name = String(url).split('/').pop();
       calls.push(name);
-      if (name === 'youssef_ai_manager_v1') {
+      if (name.startsWith('dawaa_cs_')) {
+        // بيانات خدمة العملاء بتتقرا بجلستها والمفتاح العام، مش بمفتاح السيرفر.
+        assert.equal(o.headers.apikey, 'anon-key');
+        assert.equal(o.headers['x-dawaa-session-token'], 's'.repeat(40));
+        assert.doesNotMatch(JSON.stringify(o.headers), /srv-secret/);
+        return Response.json(leadData[name]);
+      }
+      if (name === 'youssef_ai_scope_v1') {
         assert.equal(o.headers.apikey, 'anon-key');
         return Response.json(owner);
       }
       assert.equal(o.headers.apikey, 'srv-secret');
-      const { p_op } = JSON.parse(o.body);
+      const { p_op, p_scope } = JSON.parse(o.body);
+      if (p_op === 'reserve' || p_op === 'settle') scopes.push(p_scope);
       return Response.json(
         p_op === 'reserve'
           ? { result: 'reserved' }
@@ -367,11 +448,13 @@ assert.deepEqual(brain.dates('2027-01-10').previous_cycle, ['2026-11-26', '2026-
   const good = { message: 'حلل المبيعات', nonce: crypto.randomUUID() };
   assert.equal((await ask(good, { origin: 'https://evil.example' })).status, 403);
   assert.equal((await ask(good, { session: 'short' })).status, 403);
-  owner = false;
-  calls.length = 0;
-  assert.equal((await ask(good)).status, 403);
-  assert.deepEqual(calls, ['youssef_ai_manager_v1']);
-  owner = true;
+  for (const nobody of [null, false, true, 'pharmacist']) {
+    owner = nobody;
+    calls.length = 0;
+    assert.equal((await ask(good)).status, 403);
+    assert.deepEqual(calls, ['youssef_ai_scope_v1']);
+  }
+  owner = 'manager';
   for (const bad of [
     { ...good, message: 'x'.repeat(601) },
     { ...good, nonce: '1' },
@@ -394,9 +477,46 @@ assert.deepEqual(brain.dates('2027-01-10').previous_cycle, ['2026-11-26', '2026-
   env.YOUSSEF_ANTHROPIC_API_KEY = '';
   calls.length = 0;
   assert.equal((await ask(good)).status, 503);
-  assert.deepEqual(calls, ['youssef_ai_manager_v1']);
+  assert.deepEqual(calls, ['youssef_ai_scope_v1']);
   env.YOUSSEF_ANTHROPIC_API_KEY = 'fake-claude-key';
   assert.match((await (await ask({ op: 'status' })).json()).text, /\$0\.0017[\s\S]*\$2\.00/);
+
+  // ---- مسئولة خدمة العملاء من نفس الباب
+  owner = 'customer_service';
+  for (const op of ['status', 'pause', 'resume']) {
+    calls.length = 0;
+    assert.equal((await ask({ op })).status, 403);
+    assert.deepEqual(calls, ['youssef_ai_scope_v1']);
+  }
+  scopes.length = calls.length = sent.length = 0;
+  leadReplies = [
+    use(
+      ['my_today', {}],
+      ['team_numbers', { from: '2026-12-01', to: '2026-12-02' }],
+      ['incubation', {}],
+      ['figures', week],
+      ['operations', {}],
+      ['offer_list', { list: 'complaints' }]
+    ),
+    say('عندك **1** شكوى.\nمتابعة: مين؟ | مرتب الفريق كام؟'),
+  ];
+  // المتصفح مايقدرش يختار إنه المدير.
+  const reply = await (await ask({ ...good, message: 'أبدأ بإيه', scope: 'manager' })).json();
+  assert.match(reply.text, /شكوى/);
+  assert.equal(reply.suggestion, 'الشكاوى المفتوحة');
+  assert.deepEqual(scopes, ['customer_service', 'customer_service']);
+  assert.ok(!calls.some((c) => /youssef_(?:period|items|ops)/.test(c)));
+  assert.deepEqual(
+    sent[0].tools.map((t) => t.name),
+    ['team_numbers', 'my_today', 'incubation', 'offer_list']
+  );
+  const results = sent[1].messages.at(-1).content;
+  assert.deepEqual(
+    results.map((r) => !!r.is_error),
+    [false, false, false, true, true, false]
+  );
+  // لا اسم ولا كود ولا تليفون ولا مبلغ خرج لـ Claude.
+  assert.doesNotMatch(JSON.stringify(sent), /سري|77123|0109999|98765/);
 }
 
 // ---- العداد على قاعدة مؤقتة بنفس ملفات الترحيل
@@ -413,6 +533,11 @@ assert.deepEqual(brain.dates('2027-01-10').previous_cycle, ['2026-11-26', '2026-
     '20261230160000_youssef_claude_budget_v1.sql',
   ])
     await db.exec(readFileSync('supabase/migrations/' + f, 'utf8'));
+  const next = readFileSync(
+    'supabase/migrations/20261230220000_youssef_customer_service_v1.sql',
+    'utf8'
+  ).replace(/\r\n/g, '\n');
+  await db.exec(next.slice(next.indexOf('-- عداد Claude: نفس الدفتر')));
   const key = (n) => n.toString(16).padStart(64, '0');
   const meter = async (...a) =>
     (
@@ -432,6 +557,19 @@ assert.deepEqual(brain.dates('2027-01-10').previous_cycle, ['2026-11-26', '2026-
   await meter('pause');
   assert.equal((await meter('reserve', key(2))).result, 'paused');
   await meter('resume');
+  const lead = (n) => meter('reserve', key(n), null, null, 0, 0, 'customer_service');
+  for (let i = 101; i <= 120; i++) assert.equal((await lead(i)).result, 'reserved');
+  assert.equal((await lead(121)).result, 'limit'); // ٢٠ لخدمة العملاء، والمدير لسه بيسأل
+  assert.equal((await meter('status')).cs_today, 20);
+  await assert.rejects(meter('pause', null, null, null, 0, 0, 'customer_service'), /bad scope/);
+  await assert.rejects(meter('reserve', key(130), null, null, 0, 0, 'x'), /bad scope/);
+  await db.exec("delete from youssef_private.claude_ledger_v1 where scope = 'customer_service'");
+  await db.query(
+    "insert into youssef_private.claude_ledger_v1(request_key,bill_day,cost_micro,settled,scope) values ($1,(now() at time zone 'Africa/Cairo')::date,695000,true,'customer_service')",
+    [key(140)]
+  );
+  assert.equal((await lead(141)).result, 'limit'); // نصيبها من الشهر
+  await db.exec("delete from youssef_private.claude_ledger_v1 where scope = 'customer_service'");
   for (let i = 2; i <= 60; i++) assert.equal((await meter('reserve', key(i))).result, 'reserved');
   assert.equal((await meter('reserve', key(61))).result, 'limit'); // ٦٠ سؤال في اليوم
   await db.exec('truncate youssef_private.claude_ledger_v1');

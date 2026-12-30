@@ -1,5 +1,5 @@
 import { ownerCommand } from '@/lib/youssefOwnerAdvisor';
-import { askClaude, claudeControl, continues, hideStaff, keepLocal, needsThinking, turnText, type ClaudeTurn } from '@/lib/youssefClaude';
+import { askClaude, claudeControl, continues, hideStaff, keepLocal, needsThinking, savedTurns, turnText, type ClaudeTurn } from '@/lib/youssefClaude';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -51,6 +51,7 @@ import { fromSaved, listItems, listThreads, openThread, type ItemDraft, type Thr
 import { itemNames } from '@/lib/youssefItems';
 import type { FullReview } from '@/lib/youssefFullReview';
 const SavedChats=lazy(()=>import('@/components/youssef/SavedChats'));
+const TeamChats=lazy(()=>import('@/components/youssef/TeamChats'));
 const WorkItems=lazy(()=>import('@/components/youssef/WorkItems'));
 const FullReviewCard=lazy(()=>import('@/components/youssef/FullReviewCard'));
 const Attachment=lazy(()=>import('@/components/youssef/Attachment'));
@@ -89,6 +90,8 @@ type SpeechWindow = Window & {
 type ChatLine = Partial<Outcome> & {
   busy?: boolean;
   suggestion?:string;
+  /** رد من Claude: بيتحفظ معلّم عشان يفتكره لما المحادثة تتفتح تاني. */
+  ai?: boolean;
   /** أسئلة متابعة من Claude. بتظهر تحت آخر رد بس ومابتتحفظش. */
   followups?: string[];
   /** بيتعرض بأزراره في المحادثة المفتوحة بس. المحفوظ هو النص. */
@@ -273,10 +276,14 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   // آخر كلام مع Claude في المحادثة المفتوحة بس، عشان يفهم «طب والشامي؟».
   const claudeTurns = useRef<ClaudeTurn[]>([]);
   const claudeLast = useRef(false);
+  // محادثة محفوظة اتفتحت: كلامها بيترجع لـ Claude وقت السؤال، بعد ما قايمة الأسماء اللي بتتشال تتحمّل.
+  const restore = useRef<ChatLine[] | null>(null);
   const lastReport = useRef<{ key: string; text: string; at: number; code: string; details: Explanation } | null>(null);
   const locked = waiting || payrollSaving;
   const chat = useSavedChat(lines, memory);
   const [view, setView] = useState<'chat' | 'saved' | 'work' | 'settings'>('chat');
+  const [team, setTeam] = useState(false);
+  const leadChats = !pagePrompt && normalizeRole(user?.role) === 'general_manager';
   const [itemDraft, setItemDraft] = useState<ItemDraft | null>(null);
   const [recent, setRecent] = useState<ThreadSummary[]>([]);
   const [activeId, setActiveId] = useState('');
@@ -382,6 +389,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   function resetChat(erase: boolean) {
     lastPick.current=undefined;
     claudeTurns.current=[];
+    restore.current=null;
     claudeLast.current=false;
     if (erase) setArchives([]);
     window.speechSynthesis?.cancel();
@@ -540,6 +548,8 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     // السياق القديم بيكمّل الموضوع والفترة بس. أي رقم جديد بيتقرا من البيانات الحالية.
     const at=Date.now();
     remember({...readMemory(memoryKey),entries:(saved.context.entries||[]).map(q=>({...q,at})),itemCode:saved.context.itemCode});
+    restore.current=loaded;
+    claudeLast.current=!!loaded.at(-1)?.ai;
     setLines(loaded);
     setActiveId(saved.id);
     setView('chat');
@@ -676,7 +686,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     const statusOnly=ownerCommand(line.text);
     setStage(statusOnly?'متابعة مصاريف يوسف':'يوسف بيفكر');
     setLines(rows=>[...rows,line,{id,role:'youssef',text:statusOnly?'براجع عداد الاستخدام…':'ثواني، براجع الأرقام…',busy:true}]);
-    const finish=(text:string,suggestion?:string,followups?:string[])=>setLines(rows=>rows.map(item=>item.id===id?{...item,text,suggestion,followups,busy:false}:item));
+    const finish=(text:string,suggestion?:string,followups?:string[],ai?:boolean)=>setLines(rows=>rows.map(item=>item.id===id?{...item,text,suggestion,followups,ai,busy:false}:item));
     const timer=window.setTimeout(()=>{
       if(request.current!==controller)return;
       controller.abort();
@@ -687,10 +697,11 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     },75000);
     cancelJob.current=()=>window.clearTimeout(timer);
     try {
+      if(!statusOnly&&restore.current){claudeTurns.current=savedTurns(restore.current,q=>hideStaff(q,staff));restore.current=null}
       const question=(hideStaff(line.text,staff)||'')+(about?' (كلامنا عن '+describe(about)+')':'');
       const result=statusOnly?await claudeControl(line.text,controller.signal):await askClaude(question,claudeTurns.current,controller.signal);
       if(!controller.signal.aborted){
-        finish(result.text,result.suggestion,result.followups);
+        finish(result.text,result.suggestion,result.followups,!statusOnly);
         claudeLast.current=!statusOnly;
         const said=statusOnly?null:turnText(result.text);
         if(said)claudeTurns.current=[...claudeTurns.current,{role:'user' as const,text:question},{role:'assistant' as const,text:said}].slice(-6);
@@ -774,6 +785,8 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
       return;
     }
     if (/^(?:اهلا|ازيك|صباح الخير|مساء الخير|سلام|يا يوسف|مساعده|بتعمل ايه|تقدر تعمل ايه|السلام عليكم|يوسف)$/.test(s)) {
+      // تحية من غير تقرير في المحادثة: موضوع قديم من الجهاز مايظهرش فوق، ومايبقاش فيه «فهمني أكتر».
+      if(!lines.some(l=>l.table||l.source))setDetached(true);
       reply(ownerLine, 'أهلًا يا دكتور. جرّب تسألني كده\n• الشامي ماله الأسبوع ده؟\n• راجعلي الشغل (كل الأقسام مرة واحدة)\n• مبيعات شكري الشهر ده، ثم «أعلى يوم؟»\n• مشتريات الشامي آخر ٧ أيام، ثم «أكبر الموردين؟»\n• نسبة المشتريات للمبيعات الشهر اللي فات\n• علينا كام للموردين؟\n• مراجعة فواتير الشراء امبارح\n• مرتجعات الشهر ده\nبعد التقرير تقدر تقول «فهمني أكتر» أو «أعمل إيه؟».');
       return;
     }
@@ -1162,7 +1175,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
             <span className="yw-avatar yw-avatar--mid" aria-hidden><Sparkles size={19} /></span>
             <div>
               <h1>{pagePrompt ? 'اسأل عن الصفحة' : 'يوسف'}</h1>
-              <p>{latest ? describe(latest) : 'مساعدك في إدارة الفرعين'}</p>
+              <p>{latest && !fresh ? describe(latest) : 'مساعدك في إدارة الفرعين'}</p>
             </div>
           </div>
           <div role="tablist" aria-label="أقسام يوسف" className="yw-tabs">
@@ -1175,7 +1188,10 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
           <button type="button" className="yw-icon yw-new-small" aria-label="محادثة جديدة" title="محادثة جديدة" disabled={off} onClick={startNew}><Plus size={19} aria-hidden /></button>
         </header>
         {view!=='chat'&&<div className="yw-scroll"><div className="yw-column"><Suspense fallback={<p className="p-4">لحظة…</p>}>
-          {view==='saved'?<SavedChats open={openSaved} disabled={off} removed={id=>{setRecent(rows=>rows.filter(t=>t.id!==id));if(chat.current().id===id)resetChat(false)}}/>
+          {view==='saved'?<>{leadChats&&<div role="group" aria-label="محادثات مين" className="yw-row mb-3">
+              {([[false,'محادثاتي'],[true,'محادثات خدمة العملاء']] as const).map(([k,label])=><button key={label} type="button" aria-pressed={team===k} className={button+(team===k?' yw-btn--on':'')} onClick={()=>setTeam(k)}>{label}</button>)}
+            </div>}
+            {leadChats&&team?<TeamChats/>:<SavedChats open={openSaved} disabled={off} removed={id=>{setRecent(rows=>rows.filter(t=>t.id!==id));if(chat.current().id===id)resetChat(false)}}/>}</>
             :view==='work'?<WorkItems names={staffNames} openThread={openSaved} changed={countDue}/>:settings}
         </Suspense></div></div>}
         <div className={view==='chat'?'yw-chat':'hidden'}>

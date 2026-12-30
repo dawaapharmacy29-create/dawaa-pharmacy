@@ -1,7 +1,7 @@
 import { supabase } from '@/supabaseClient';
 import type { Memory } from './youssefMemory';
 
-// المحادثات والمهام المحفوظة ليوسف. القاعدة بتسمح للمدير العام بس، وكل حساب بيشوف حاجته.
+// المحادثات والمهام المحفوظة ليوسف. المحادثات للمدير العام ومسئولة خدمة العملاء، وكل حساب بيشوف حاجته. المهام للمدير بس.
 export type SavedMessage = {
   id: string;
   role: 'owner' | 'youssef';
@@ -82,6 +82,12 @@ export const listThreads = (search: string, archived: boolean) =>
     p_archived: archived,
   });
 export const openThread = (id: string) => call<SavedThread>('youssef_thread_open_v1', { p_id: id });
+export type TeamThread = ThreadSummary & { person: string };
+/** محادثات خدمة العملاء للمدير. قراءة بس. */
+export const teamThreads = (search: string) =>
+  call<TeamThread[]>('youssef_team_threads_v1', { p_search: search || null });
+export const openTeamThread = (id: string) =>
+  call<SavedThread & { person: string }>('youssef_team_thread_v1', { p_id: id });
 export const saveThread = (
   id: string,
   title: string,
@@ -127,6 +133,8 @@ export const salesUploadState = (day: string) =>
   );
 
 type Line = {
+  /** رد من Claude: بيرجعله تاني لما المحادثة المحفوظة تتفتح. */
+  ai?: boolean;
   id: number;
   role: 'owner' | 'youssef';
   text: string;
@@ -155,6 +163,7 @@ export function toSaved(line: Line, id: string): SavedMessage {
     extra.linkLabel = line.linkLabel;
   }
   if (line.products?.length) extra.design = true;
+  if (line.ai) extra.ai = true;
   return { id, role: line.role, body: line.text.slice(0, 12000), extra };
 }
 
@@ -175,6 +184,7 @@ export function fromSaved(messages: SavedMessage[], first: number): Line[] {
       href: typeof e.href === 'string' && /^\/(?!\/)/.test(e.href) ? e.href : undefined,
       linkLabel: typeof e.linkLabel === 'string' ? e.linkLabel : undefined,
       suggestion: e.design === true && asked ? asked : undefined,
+      ai: e.ai === true || undefined,
     };
   });
 }

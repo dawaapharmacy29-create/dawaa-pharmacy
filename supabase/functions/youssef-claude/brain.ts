@@ -9,6 +9,29 @@ export type Deps = {
   read: (rpc: string, args: Bag) => Promise<Bag>;
   meter: (op: string, args?: Bag) => Promise<Bag>;
 };
+export type Span = (
+  from: unknown,
+  to: unknown,
+  today: string,
+  max?: number
+) => { p_from: string; p_to: string };
+/** مين بيسأل: تعليماته وأدواته وردوده. المدير هو الأساس، وخدمة العملاء في cs.ts. */
+export type Profile = {
+  who: string;
+  system: string;
+  tools: Bag[];
+  /** لو موجودة، الزرار مايخرجش عنها. */
+  commands?: string[];
+  refuse: string;
+  limit: string;
+  paused: string;
+  run: (
+    name: string,
+    a: Bag,
+    d: Deps,
+    span: Span
+  ) => Promise<{ data: Bag; source?: string; suggestion?: string }>;
+};
 export type Reply = { text: string; suggestion?: string; followups?: string[] };
 
 export const MODEL = 'claude-haiku-5-5';
@@ -202,7 +225,11 @@ function changes(now: Bag[], before: Bag[]) {
   });
 }
 
-async function run(name: string, a: Bag, d: Deps): Promise<{ data: Bag; source?: string }> {
+async function run(
+  name: string,
+  a: Bag,
+  d: Deps
+): Promise<{ data: Bag; source?: string; suggestion?: string }> {
   if (name === 'figures') {
     if (!Object.hasOwn(fields, a.topic)) throw Error('موضوع غير معروف');
     const list = chosen(a.branch);
@@ -393,31 +420,41 @@ export function expense(m: Bag, ready: boolean) {
       ' • ' +
       m.month_calls +
       ' سؤال',
+    ...(m.cs_today > 0 ? ['منهم النهارده لخدمة العملاء ' + m.cs_today + ' من ' + m.cs_cap] : []),
     'ده تقدير، والفاتورة النهائية من Anthropic.',
     m.enabled ? 'للإيقاف اكتب «وقف الذكاء».' : 'للتشغيل اكتب «شغل الذكاء».',
   ].join('\n');
 }
 
-export async function answer(message: string, history: Turn[], d: Deps): Promise<Reply> {
-  if (blocked(message) || history.some((t) => blocked(t.text)))
-    return {
-      text: 'الكلام ده فيه بيانات شخصية أو مرتبات أو علاج، فمابعتوش لـ Claude. اسألني عنه لوحده وأنا أرد من التطبيق.',
-    };
+const manager: Profile = {
+  who: 'سؤال المدير',
+  system,
+  tools,
+  refuse:
+    'الكلام ده فيه بيانات شخصية أو مرتبات أو علاج، فمابعتوش لـ Claude. اسألني عنه لوحده وأنا أرد من التطبيق.',
+  limit: 'وصلنا لحد الصرف اللي محطوط. اكتب «مصاريف يوسف» تشوفه. التقارير العادية شغالة ومجانية.',
+  paused: 'الذكاء موقوف. اكتب «شغل الذكاء» لو عاوز ترجعه. التقارير العادية شغالة.',
+  run,
+};
+
+export async function answer(
+  message: string,
+  history: Turn[],
+  d: Deps,
+  p: Profile = manager
+): Promise<Reply> {
+  if (blocked(message) || history.some((t) => blocked(t.text))) return { text: p.refuse };
   if (!d.ready)
     return { text: 'لسه مستني تركيب مفتاح Claude على السيرفر. التقارير العادية شغالة.' };
   const hold = await d.meter('reserve');
-  if (hold?.result === 'paused' || hold?.result === 'disabled')
-    return { text: 'الذكاء موقوف. اكتب «شغل الذكاء» لو عاوز ترجعه. التقارير العادية شغالة.' };
-  if (hold?.result === 'limit')
-    return {
-      text: 'وصلنا لحد الصرف اللي محطوط. اكتب «مصاريف يوسف» تشوفه. التقارير العادية شغالة ومجانية.',
-    };
+  if (hold?.result === 'paused' || hold?.result === 'disabled') return { text: p.paused };
+  if (hold?.result === 'limit') return { text: p.limit };
   if (hold?.result !== 'reserved') return { text: 'السؤال ده اتبعت قبل كده، فماكررتوش.' };
 
   const context = 'تواريخ النظام: ' + JSON.stringify(dates(d.today));
   const messages: Bag[] = [
     ...history.map((t) => ({ role: t.role, content: t.text })),
-    { role: 'user', content: context + '\n\nسؤال المدير: ' + message },
+    { role: 'user', content: context + '\n\n' + p.who + ': ' + message },
   ];
   const evidence = [context, message, ...history.map((t) => t.text)];
   const sources: string[] = [];
@@ -433,8 +470,8 @@ export async function answer(message: string, history: Turn[], d: Deps): Promise
         max_tokens: MAX_TOKENS,
         output_config: { effort: 'medium' },
         cache_control: { type: 'ephemeral' },
-        system,
-        tools,
+        system: p.system,
+        tools: p.tools,
         messages,
         tool_choice: { type: call === MAX_CALLS || used >= MAX_TOOLS ? 'none' : 'auto' },
       };
@@ -460,7 +497,7 @@ export async function answer(message: string, history: Turn[], d: Deps): Promise
             const back = { type: 'tool_result', tool_use_id: b.id };
             if (++used > MAX_TOOLS)
               return { ...back, is_error: true, content: 'وصلت لحد القراءات. جاوب باللي معاك.' };
-            if (b.name === 'offer_command') {
+            if (b.name === 'offer_command' && p === manager) {
               const command = typeof b.input?.command === 'string' ? b.input.command.trim() : '';
               if (!command || command.length > 120 || blocked(command))
                 return { ...back, is_error: true, content: 'أمر غير مناسب' };
@@ -468,7 +505,10 @@ export async function answer(message: string, history: Turn[], d: Deps): Promise
               return { ...back, content: 'الزرار جاهز تحت الرد. لسه ماتنفذش حاجة.' };
             }
             try {
-              const { data, source } = await run(b.name, b.input || {}, d);
+              const got = await p.run(b.name, b.input || {}, d, span);
+              const { data, source } = got;
+              if (got.suggestion && p.commands?.includes(got.suggestion))
+                suggestion = got.suggestion;
               const json = JSON.stringify(data);
               evidence.push(json);
               if (source && !sources.includes(source)) sources.push(source);
@@ -480,7 +520,7 @@ export async function answer(message: string, history: Turn[], d: Deps): Promise
                 is_error: true,
                 content: known
                   ? (e as Error).message
-                  : 'القراءة دي مش متاحة دلوقتي. قول كده للمدير وماتخمنش.',
+                  : 'القراءة دي مش متاحة دلوقتي. قول كده وماتخمنش.',
               };
             }
           })

@@ -99,6 +99,7 @@ describe('customer service lead menu (د علياء)', () => {
       '/customer-service-tasks?tab=lead',
       '/customer-service-tasks?tab=customers',
       '/customer-service-tasks?tab=reports',
+      '/youssef',
       '/reviews',
       '/weekly-reviews',
     ]);
