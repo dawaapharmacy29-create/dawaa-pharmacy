@@ -99,7 +99,7 @@ const week = {
   assert.match(r.text, /المصدر: المبيعات 2026-12-22/);
   const [a, b] = log.bodies;
   assert.equal(a.model, 'claude-haiku-5-5');
-  assert.equal(a.max_tokens, 2200);
+  assert.equal(a.max_tokens, 2500);
   for (const k of ['temperature', 'top_p', 'thinking']) assert.equal(a[k], undefined);
   assert.equal(b.messages[1].content[0].type, 'thinking'); // لازم يرجع زي ما هو
   assert.deepEqual(b.messages.slice(0, 1), a.messages);
@@ -219,6 +219,14 @@ for (const [result, words] of [
 for (const stop of ['refusal', 'max_tokens'])
   assert.match((await brain.answer('حلل', [], setup([say('ناقص', stop)]).deps)).text, /ماقدرتش/);
 {
+  const r = await brain.answer(
+    'حلل',
+    [],
+    setup([say('الخلاصة.\n• نقطة كاملة\n• نقطة ناق', 'max_tokens')]).deps
+  );
+  assert.equal(r.text, 'الخلاصة.\n• نقطة كاملة\n\nالرد طلع طويل واتقطع هنا.');
+}
+{
   // فرع ناقص مابيبقاش صفر ومفيش إجمالي مضلل
   const s = setup(
     [
@@ -240,7 +248,7 @@ for (const stop of ['refusal', 'max_tokens'])
 }
 {
   // أسوأ سؤال ممكن لازم يفضل تحت الحجز: ٣ نداءات بأكبر حجم، وبحساب نص توكن لكل بايت
-  assert.ok(3 * (28000 * 0.5 * 0.125 + 2200 * 0.5) <= 9000);
+  assert.ok(3 * (28000 * 0.5 * 0.125 + 2500 * 0.5) <= 9000);
 }
 {
   // أسئلة المتابعة بتطلع أزرار بس، والبيانات الشخصية بتتشال
@@ -336,7 +344,7 @@ assert.deepEqual(brain.dates('2027-01-10').previous_cycle, ['2026-11-26', '2026-
   );
   assert.deepEqual(
     log.bodies.map((b) => b.output_config.effort),
-    ['low', 'medium']
+    ['low', 'low']
   );
 }
 

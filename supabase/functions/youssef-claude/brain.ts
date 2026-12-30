@@ -41,7 +41,7 @@ export type Reply = { text: string; suggestion?: string; followups?: string[] };
 export const MODEL = 'claude-haiku-5-5';
 export const MAX_CALLS = 3;
 // ٣ نداءات × الحدين دول لازم يفضلوا تحت الحجز (٩٠٠٠ ميكرو دولار) في عداد المصاريف.
-const MAX_TOKENS = 2200;
+const MAX_TOKENS = 2500;
 const MAX_BODY_BYTES = 28000;
 const MAX_TOOLS = 6;
 const branches = ['فرع شكري', 'فرع الشامي'];
@@ -495,8 +495,8 @@ export async function answer(
       const body = {
         model: MODEL,
         max_tokens: MAX_TOKENS,
-        // أول نداء غالبًا بيختار القراءات بس، فمش محتاج تفكير طويل.
-        output_config: { effort: call === 1 ? 'low' : 'medium' },
+        // medium كان بيفكر ١٥ ثانية قبل أول كلمة، وأحيانًا بياكل الحد كله والرد مايكملش.
+        output_config: { effort: 'low' },
         cache_control: { type: 'ephemeral' },
         system: p.system,
         tools: p.tools,
@@ -566,8 +566,12 @@ export async function answer(
         .map((b) => b.text)
         .join('\n')
         .trim();
-      const { text, followups } = splitFollowups(raw);
-      if (res.stop_reason !== 'end_turn' || !text)
+      // لو الرد وصل للحد، السطور الكاملة بتتعرض ومعاها تنبيه، بدل ما يضيع كله.
+      const cut = res.stop_reason === 'max_tokens' && raw.includes('\n');
+      const { text, followups } = splitFollowups(
+        cut ? raw.slice(0, raw.lastIndexOf('\n')).trim() + '\n\nالرد طلع طويل واتقطع هنا.' : raw
+      );
+      if ((res.stop_reason !== 'end_turn' && !cut) || !text)
         result = { text: 'ماقدرتش أكمل الرد. جرّب تسأل بشكل أقصر.' };
       else if (/https?:|<script/i.test(text))
         result = { text: 'الرد طلع فيه حاجة مش مناسبة فماعرضتوش. جرّب تسأل تاني.' };
