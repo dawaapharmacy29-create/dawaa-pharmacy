@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/supabaseClient', () => ({ supabase: { rpc: vi.fn() } }));
 
-import { cycleStartOf, dueBatches, invoiceReviewScore, nextCycleStart, reviewErrorMessage, suggestCycleTargets } from '../reviewSamples';
+import { cameraMix, cycleStartOf, dueBatches, isOwnerSample, mixHalfGoal, reviewShift, type ReviewSample, invoiceReviewScore, nextCycleStart, reviewErrorMessage, suggestCycleTargets } from '../reviewSamples';
 
 describe('weekly review batches', () => {
   it('draws Sat-Tue invoices from Wednesday and Wed-Fri invoices plus the week of conversations from Saturday', () => {
@@ -34,6 +34,43 @@ describe('weekly review batches', () => {
     expect(cycleStartOf('2026-11-26')).toBe('2026-11-26');
     expect(cycleStartOf('2027-01-05')).toBe('2026-12-26');
     expect(nextCycleStart('2026-12-26')).toBe('2027-01-26');
+  });
+});
+
+describe('camera review mix', () => {
+  const sample = (over: Partial<ReviewSample>): ReviewSample => ({
+    id: 'aaaaaaaa-0000-0000-0000-00000000000f', kind: 'invoice', batchStart: '2027-01-27', staffId: 'd1', staffName: 'دكتور ١', branch: 'فرع شكري',
+    invoiceNumber: '1', invoiceAt: '2027-01-28T19:10:00Z', net: 100, items: 2, stratum: 'small', customerCode: null, customerName: null, customerPhone: null,
+    deadline: '2027-02-01', status: 'reviewed', score: 80, criteria: null, notes: null, reviewedAt: null, origin: 'random', reviewer: 'lead', ...over,
+  });
+
+  it('asks 52 + 52 in a full cycle and less in the first one', () => {
+    expect(mixHalfGoal('2027-01-26')).toBe(52);
+    expect(mixHalfGoal('2026-12-26')).toBe(40);
+    expect(mixHalfGoal('2026-11-26')).toBe(0);
+  });
+
+  it('counts finished reviews by half, keeps a swap in the app half and leaves the owner share out', () => {
+    const mix = cameraMix([
+      sample({}), sample({ origin: 'replacement' }), sample({ origin: 'manual', staffId: 'd2', staffName: 'دكتور ٢' }),
+      sample({ score: null, status: 'pending' }), sample({ reviewer: 'owner' }), sample({ kind: 'conversation' }),
+    ], '2027-01-26');
+    expect([mix.program, mix.picked]).toEqual([2, 1]);
+    expect(mix.shifts).toEqual({ morning: 0, evening: 1, night: 0 });
+    expect(mix.branches).toEqual({ 'فرع شكري': 1 });
+    expect(mix.doctors.map((d) => [d.staffId, d.program, d.picked])).toEqual([['d2', 0, 1], ['d1', 2, 0]]);
+  });
+
+  it('uses the stored reviewer, and the id only for older samples', () => {
+    expect(isOwnerSample({ id: 'x1', staffId: 'd1', reviewer: 'lead' })).toBe(false);
+    expect(isOwnerSample({ id: 'xf', staffId: 'd1', reviewer: 'owner' })).toBe(true);
+    expect(isOwnerSample({ id: 'x1', staffId: 'd1' })).toBe(true);
+  });
+
+  it('reads the invoice hour as the branch wall clock', () => {
+    expect(reviewShift('2027-01-28T07:59:00Z')).toBe('night');
+    expect(reviewShift('2027-01-28T15:00:00Z')).toBe('morning');
+    expect(reviewShift('2027-01-28T16:00:00Z')).toBe('evening');
   });
 });
 
