@@ -67,7 +67,7 @@ export default function SavedChats({
   }
   const off = busy || disabled;
   return (
-    <div className="space-y-3 p-4">
+    <div className="space-y-3">
       <input
         type="search"
         aria-label="بحث في المحادثات"
@@ -163,7 +163,7 @@ export default function SavedChats({
               (erase === t.id ? (
                 <button
                   type="button"
-                  className={button + ' text-red-700'}
+                  className={button + ' yw-btn--risk'}
                   disabled={off}
                   onClick={() =>
                     void run(async () => {

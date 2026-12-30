@@ -96,7 +96,7 @@ const week = {
   assert.match(r.text, /المصدر: المبيعات 2026-12-22/);
   const [a, b] = log.bodies;
   assert.equal(a.model, 'claude-haiku-5-5');
-  assert.equal(a.max_tokens, 1500);
+  assert.equal(a.max_tokens, 2200);
   for (const k of ['temperature', 'top_p', 'thinking']) assert.equal(a[k], undefined);
   assert.equal(b.messages[1].content[0].type, 'thinking'); // لازم يرجع زي ما هو
   assert.deepEqual(b.messages.slice(0, 1), a.messages);
@@ -234,6 +234,56 @@ for (const stop of ['refusal', 'max_tokens'])
   const { current } = JSON.parse(s.log.bodies[1].messages[2].content[0].content);
   assert.equal(current.length, 2);
   assert.equal(current[1].missing, true);
+}
+{
+  // أسوأ سؤال ممكن لازم يفضل تحت الحجز: ٣ نداءات بأكبر حجم، وبحساب نص توكن لكل بايت
+  assert.ok(3 * (28000 * 0.5 * 0.125 + 2200 * 0.5) <= 9000);
+}
+{
+  // أسئلة المتابعة بتطلع أزرار بس، والبيانات الشخصية بتتشال
+  const { deps } = setup([
+    say('تمام.\n• نقطة\nمتابعة: والشامي؟ | مرتب هاجر كام؟ | أعلى الأصناف إيه؟'),
+  ]);
+  const r = await brain.answer('حلل', [], deps);
+  assert.equal(r.text, 'تمام.\n• نقطة');
+  assert.deepEqual(r.followups, ['والشامي؟', 'أعلى الأصناف إيه؟']);
+  assert.deepEqual(brain.splitFollowups('محتاج متابعة: النهارده\nتمام').followups, []);
+}
+{
+  // أيام مش مرفوعة لازم توصل لـ Claude، عشان مايقولش إن الشغل قل
+  const read = async (_, a) => ({
+    from: a.p_from,
+    to: a.p_to,
+    sales: [
+      a.p_from === week.from
+        ? { branch: 'فرع شكري', net: 100, n: 1, days: 5, last_day: '2026-12-26' }
+        : { branch: 'فرع شكري', net: 200, n: 2, days: 7, last_day: '2026-12-21' },
+    ],
+  });
+  const { log, deps } = setup([use(['figures', week]), say('تمام')], { read });
+  await brain.answer('حلل', [], deps);
+  const got = JSON.parse(log.bodies[1].messages[2].content[0].content);
+  assert.equal(got.current[0].data_until, '2026-12-26');
+  assert.equal(got.previous[0].data_until, undefined);
+  assert.deepEqual(got.change[0].days_differ, [7, 5]);
+}
+{
+  // كل فترة قصادها نفس عدد الأيام. ٣٠/١٢/٢٠٢٦ أربعاء
+  const d = brain.dates('2026-12-30');
+  assert.deepEqual(d.this_week_vs_last, {
+    period: ['2026-12-26', '2026-12-29'],
+    compare: ['2026-12-19', '2026-12-22'],
+  });
+  assert.deepEqual(d.last_7_days_vs_before, {
+    period: ['2026-12-23', '2026-12-29'],
+    compare: ['2026-12-16', '2026-12-22'],
+  });
+  assert.deepEqual(d.cycle_so_far_vs_previous, {
+    period: ['2026-12-26', '2026-12-29'],
+    compare: ['2026-11-26', '2026-11-29'],
+  });
+  assert.equal(brain.dates('2026-12-26').cycle_so_far_vs_previous, undefined);
+  assert.equal(brain.dates('2026-12-26').this_week_vs_last, undefined);
 }
 assert.deepEqual(brain.dates('2026-12-30').current_cycle, ['2026-12-26', '2026-12-30']);
 assert.deepEqual(brain.dates('2027-01-10').current_cycle, ['2026-12-26', '2027-01-10']);

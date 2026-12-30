@@ -5,15 +5,20 @@ import { namedStaff } from './youssefIdentity';
 import type { StaffDirectoryIdentity } from './readModels/staffDirectoryReadModel';
 
 export type ClaudeTurn = { role: 'user' | 'assistant'; text: string };
-export type ClaudeReply = { text: string; suggestion?: string };
+export type ClaudeReply = { text: string; suggestion?: string; followups?: string[] };
 
 /** كلام محتاج نقاش أو تفسير، مش رقم مباشر. الأرقام المباشرة بتفضل من القواعد المجانية. */
 export function needsThinking(text: string) {
   const s = clean(text);
-  return /(?:^| )(?:ليه|لماذا|ماله|مالها|مالهم|رايك|تنصحني|انصحني|خطه|السبب|سبب|اسباب|حلل|حللي|حلللي|تحليل|فكر معايا|استشاره|ناقشني|اشرحلي|طمني علي|ايه اللي حصل|ايه الحل|اركز علي ايه|ابدا بايه|ازاي (?:ازود|احسن|نحسن|اعلي|نزود|نقلل|اقلل|ارفع))(?: |$)/.test(
+  return /(?:^| )(?:ليه|لماذا|ماله|مالها|مالهم|رايك|تنصحني|انصحني|خطه|السبب|سبب|اسباب|حلل|حللي|حلللي|تحليل|فكر معايا|استشاره|ناقشني|اشرحلي|طمني علي|ايه اللي حصل|ايه الحل|ايه المشكله|ايه الحكايه|قيملي|تقييمك|افضل حاجه اعملها|اركز علي ايه|ابدا بايه|ازاي (?:ازود|احسن|نحسن|اعلي|نزود|نقلل|اقلل|ارفع))(?: |$)/.test(
     s
   );
 }
+/** متابعة لكلام Claude نفسه: «طب والشامي؟»، «بس ليه؟»، «ادخل في التفاصيل». */
+export const continues = (text: string) =>
+  /^(?:طب|طيب|يعني|ولو|لو|بس|والشامي|وشكري|وفرع|وايه|وليه|ليه|ازاي|كمل|وضح|فسر|اشرح|ادخل في|تفاصيل اكتر|قصدك|تقصد|تمام و|متاكد)(?: |$)/.test(
+    clean(text)
+  );
 /** الحاجات دي ليها مسارها جوه التطبيق ومابتتبعتش لـ Claude. */
 export function keepLocal(text: string) {
   return /مرتب|راتب|رواتب|مكاف|كافي|بصم|حضور|غياب|اتاخر|تاخير|اجازه|سلفه|جرعه|تشخيص|روشت|مريض|بديل دواء|دواء بديل|عميل(?:ه)? (?:اسمه|اسمها|رقم)|اخصم|خصم \d+ جنيه|تليفون|موبايل|(?:\d[ -]?){8,}/.test(
@@ -78,11 +83,23 @@ export function usableCommand(value: unknown) {
     : undefined;
 }
 
+/** الرد اللي بيرجع لـ Claude مع السؤال اللي بعده: من غير المصدر، وتواريخه مابتتحسبش رقم تليفون. */
+export function turnText(reply: string) {
+  const text = reply
+    .replace(/\n+المصدر: [^\n]*$/, '')
+    .trim()
+    .slice(0, 1200);
+  return text && !keepLocal(text.replace(/\d{4}-\d{2}-\d{2}/g, ' ')) ? text : null;
+}
+
 async function call(body: Record<string, unknown>, signal: AbortSignal): Promise<ClaudeReply> {
   const { data, error } = await supabase.functions.invoke('youssef-claude', { body, signal });
   if (error || typeof data?.text !== 'string' || !data.text.trim())
     throw Error('claude unavailable');
-  return { text: data.text, suggestion: usableCommand(data.suggestion) };
+  const followups = (Array.isArray(data.followups) ? data.followups : [])
+    .filter((x: unknown) => typeof x === 'string' && x.trim() && x.length <= 70 && !keepLocal(x))
+    .slice(0, 3) as string[];
+  return { text: data.text, suggestion: usableCommand(data.suggestion), followups };
 }
 export const askClaude = (message: string, history: ClaudeTurn[], signal: AbortSignal) =>
   call({ message, history, nonce: crypto.randomUUID() }, signal);

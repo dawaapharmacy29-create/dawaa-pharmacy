@@ -1,27 +1,30 @@
 import { ownerCommand } from '@/lib/youssefOwnerAdvisor';
-import { askClaude, claudeControl, hideStaff, keepLocal, needsThinking, type ClaudeTurn } from '@/lib/youssefClaude';
+import { askClaude, claudeControl, continues, hideStaff, keepLocal, needsThinking, turnText, type ClaudeTurn } from '@/lib/youssefClaude';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
+  ArrowUp,
   AudioLines,
   BarChart3,
   CalendarDays,
-  CheckCircle2,
   ClipboardList,
   Fingerprint,
-  Headphones,
-  MessageSquareText,
+  ListPlus,
+  MessagesSquare,
+  Mic,
   PackageSearch,
-  Search,
-  Send,
+  Paperclip,
+  Pencil,
+  Plus,
+  Settings2,
   ShoppingCart,
   Sparkles,
+  Square,
   Users,
   WalletCards,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives';
 import { createPayrollManualEntry, listPayrollManualEntries } from '@/lib/payroll/payrollManualLedgerService';
 import { formatCycleDate, getCycleForDate } from '@/lib/pharmacy-cycle';
 import { useAuth } from '@/hooks/useAuth';
@@ -38,7 +41,10 @@ import { activeMemory, readMemory, saveMemory, type Memory } from '@/lib/youssef
 import { advisorSupport, startAdvisor, type Advisor, type Support } from '@/lib/youssefLocalAdvisor';
 
 import { policy,readSuggestion,reviewLocalText } from '@/lib/youssefProvider';
-import ReplyTools from '@/components/youssef/ReplyTools';
+import ReplyTools, { button } from '@/components/youssef/ReplyTools';
+import RichText from '@/components/youssef/RichText';
+import Welcome, { starters } from '@/components/youssef/Welcome';
+import { SettingsCard, UsageCard } from '@/components/youssef/Settings';
 import { useSavedChat } from '@/components/youssef/useSavedChat';
 import { ItemForm, emptyItem } from '@/components/youssef/WorkItems';
 import { fromSaved, listItems, listThreads, openThread, type ItemDraft, type ThreadSummary, type WorkItem } from '@/lib/youssefWorkspaceStore';
@@ -83,6 +89,8 @@ type SpeechWindow = Window & {
 type ChatLine = Partial<Outcome> & {
   busy?: boolean;
   suggestion?:string;
+  /** أسئلة متابعة من Claude. بتظهر تحت آخر رد بس ومابتتحفظش. */
+  followups?: string[];
   /** بيتعرض بأزراره في المحادثة المفتوحة بس. المحفوظ هو النص. */
   review?: FullReview;
   id: number;
@@ -124,9 +132,6 @@ const QUICK_LINKS: QuickLink[] = [
   { label: 'الرواكد والإكسبير', permission: 'view_purchases', detail: 'تحرير المخزون ومراجعة الأصناف', href: '/stock-liberation', icon: PackageSearch },
   { label: 'الاستوريز والعروض', permission: 'manage_operations', detail: 'خطة محتوى الاستوريز والعروض', href: '/stories', icon: PackageSearch },
 ];
-
-/** المعاينة بتفتح تحت المحادثة، وعلى الموبايل كانت ممكن تفضل برّه الشاشة. */
-const bringIntoView = (element: HTMLElement | null) => element?.scrollIntoView({ block: 'start' });
 
 function normalizeArabic(value: string) {
   return value
@@ -224,7 +229,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     {
       id: 1,
       role: 'youssef',
-      text: greeting() + ' يا دكتور. قول «راجعلي الشغل» وأنا أعدّي على كل الأقسام وأطلعلك المهم، أو اسألني عن أي حاجة في الفرعين. تقدر تكمّل السؤال من غير ما تكرر تفاصيله.',
+      text: 'اسألني عن أي حاجة في الفرعين بكلامك العادي، وكمّل السؤال من غير ما تكرر تفاصيله.',
     },
   ]);
   const recognitionRef = useRef<RecognitionLike | null>(null);
@@ -271,9 +276,10 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   const lastReport = useRef<{ key: string; text: string; at: number; code: string; details: Explanation } | null>(null);
   const locked = waiting || payrollSaving;
   const chat = useSavedChat(lines, memory);
-  const [view, setView] = useState<'chat' | 'saved' | 'work'>('chat');
+  const [view, setView] = useState<'chat' | 'saved' | 'work' | 'settings'>('chat');
   const [itemDraft, setItemDraft] = useState<ItemDraft | null>(null);
-  const [resume, setResume] = useState<ThreadSummary | null>(null);
+  const [recent, setRecent] = useState<ThreadSummary[]>([]);
+  const [activeId, setActiveId] = useState('');
   const [due, setDue] = useState(0);
   const staffNames = useMemo(() => staff.map(p => p.name).filter(Boolean), [staff]);
   const countDue = useCallback((rows: WorkItem[]) => {
@@ -284,10 +290,22 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     if (pagePrompt) return;
     let active = true;
     // تعذّر القراءة هنا مايوقفش المحادثة. الشاشتين نفسهم بيعرضوا الخطأ.
-    void listThreads('', false).then(rows => { if (active) setResume(rows[0] || null); }).catch(() => {});
+    void listThreads('', false).then(rows => { if (active) setRecent(rows.slice(0, 12)); }).catch(() => {});
     void listItems(false).then(rows => { if (active) countDue(rows); }).catch(() => {});
     return () => { active = false; };
   }, [pagePrompt, countDue]);
+
+  const savedId = chat.state === 'saved' ? chat.current().id : '';
+  useEffect(() => {
+    if (!savedId || pagePrompt) return;
+    setActiveId(savedId);
+    if (recent.some(t => t.id === savedId)) return;
+    let active = true;
+    void listThreads('', false).then(rows => { if (active) setRecent(rows.slice(0, 12)); }).catch(() => {});
+    return () => { active = false; };
+    // القايمة نفسها مش سبب للتحديث، المحادثة الجديدة بس.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedId, pagePrompt]);
 
   useEffect(() => {
     let active = true;
@@ -302,14 +320,21 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     };
   }, []);
 
+  const draftKey = payrollDraft?.referenceNote || itemDraft?.id || '';
   useEffect(() => {
     const element = transcript.current;
     if (!element) return;
-    const last = element.lastElementChild as HTMLElement | null;
-    // تقرير الشغل طويل، فبيتفتح من أوله عشان أهم ملاحظة تبان الأول.
-    if (last && lines[lines.length - 1]?.review) element.scrollTop += last.getBoundingClientRect().top - element.getBoundingClientRect().top - 8;
+    const top = (target: Element) => { element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top - 12; };
+    // المعاينة اللي محتاجة تأكيد لازم تبان من أولها.
+    const form = draftKey ? element.querySelector('[data-draft]') : null;
+    if (form) { top(form); return; }
+    const rows = element.querySelectorAll<HTMLElement>('[data-line]');
+    if (!rows.length) { element.scrollTop = 0; return; }
+    const last = rows[rows.length - 1];
+    // الرد الطويل بيتفتح من أوله عشان الخلاصة تبان الأول.
+    if (last && !lines[lines.length - 1]?.busy && last.offsetHeight > element.clientHeight - 40) top(last);
     else element.scrollTop = element.scrollHeight;
-  }, [lines]);
+  }, [lines, draftKey]);
 
   useEffect(() => {
     if (memory.temporary) return;
@@ -380,6 +405,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     }
     attach(false);
     setItemDraft(null);
+    setActiveId('');
     chat.begin();
     const empty = erase ? saveMemory(memoryKey, { entries: [] }) : readMemory(memoryKey);
     setMemory(empty);
@@ -501,7 +527,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     if(target?.thread)chat.begin(target.thread);
     setDetached(!!target?.detached);
     remember({history:threads.filter(t=>!t.detached).map(t=>({entries:t.memory.entries,itemCode:t.memory.itemCode})),entries:target?.memory.entries||[],itemCode:target?.memory.itemCode,preference:memory.preference,options:memory.options});
-    setLines(target?.lines||[{id:nextId.current++,role:'youssef',text:'محادثة جديدة. تحب نبدأ بإيه؟'}]);
+    setLines(target?.lines||[{id:nextId.current++,role:'youssef',text:'اسألني عن أي حاجة في الفرعين بكلامك العادي.'}]);
   }
   async function openSaved(id:string) {
     if (request.current || payrollSubmitLock.current || listening) return;
@@ -515,7 +541,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     const at=Date.now();
     remember({...readMemory(memoryKey),entries:(saved.context.entries||[]).map(q=>({...q,at})),itemCode:saved.context.itemCode});
     setLines(loaded);
-    setResume(null);
+    setActiveId(saved.id);
     setView('chat');
   }
   function draftItem(line:ChatLine) {
@@ -650,7 +676,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     const statusOnly=ownerCommand(line.text);
     setStage(statusOnly?'متابعة مصاريف يوسف':'يوسف بيفكر');
     setLines(rows=>[...rows,line,{id,role:'youssef',text:statusOnly?'براجع عداد الاستخدام…':'ثواني، براجع الأرقام…',busy:true}]);
-    const finish=(text:string,suggestion?:string)=>setLines(rows=>rows.map(item=>item.id===id?{...item,text,suggestion,busy:false}:item));
+    const finish=(text:string,suggestion?:string,followups?:string[])=>setLines(rows=>rows.map(item=>item.id===id?{...item,text,suggestion,followups,busy:false}:item));
     const timer=window.setTimeout(()=>{
       if(request.current!==controller)return;
       controller.abort();
@@ -664,9 +690,10 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
       const question=(hideStaff(line.text,staff)||'')+(about?' (كلامنا عن '+describe(about)+')':'');
       const result=statusOnly?await claudeControl(line.text,controller.signal):await askClaude(question,claudeTurns.current,controller.signal);
       if(!controller.signal.aborted){
-        finish(result.text,result.suggestion);
+        finish(result.text,result.suggestion,result.followups);
         claudeLast.current=!statusOnly;
-        if(!statusOnly&&!keepLocal(result.text))claudeTurns.current=[...claudeTurns.current,{role:'user' as const,text:question},{role:'assistant' as const,text:result.text.slice(0,1200)}].slice(-6);
+        const said=statusOnly?null:turnText(result.text);
+        if(said)claudeTurns.current=[...claudeTurns.current,{role:'user' as const,text:question},{role:'assistant' as const,text:said}].slice(-6);
       }
     } catch {
       // لو Claude مش متاح، الرد المجاني القديم يفضل موجود.
@@ -677,7 +704,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     }
   }
 
-  function sendMessage(value: string) {
+  function sendMessage(value: string, continueClaude = false) {
     const text = value.trim();
     if (!text || request.current || payrollSubmitLock.current || listening) return;
     const ownerLine: ChatLine = { id: nextId.current++, role: 'owner', text };
@@ -704,9 +731,9 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
       return;
     }
     // الأرقام المباشرة من القواعد. السؤال اللي محتاج تفكير، أو متابعة لكلامه، بيروح لـ Claude.
-    if(thinkable(text)&&(needsThinking(text)||(followsClaude&&/^(?:طب|طيب|يعني|ولو|لو|والشامي|وشكري|وايه|كمل|وضح)(?: |$)/.test(s)))){
+    if(thinkable(text)&&(needsThinking(text)||(followsClaude&&(continueClaude||continues(text)||!!clarification(s)))||(clarification(s)==='next'&&!!latest&&!['attendance','doctors',...lookupTopics].includes(latest.topic)))){
       // «ليه؟» بعد تقرير: نقول لـ Claude بنتكلم عن إيه.
-      const last=followsClaude||s.split(' ').length>4?undefined:(memory.temporary?activeMemory(memory):readMemory(memoryKey)).entries.find(canRead);
+      const last=followsClaude||s.split(' ').length>4||detached?undefined:(memory.temporary?activeMemory(memory):readMemory(memoryKey)).entries.find(canRead);
       void askAdvisor(ownerLine,last);
       return;
     }
@@ -747,7 +774,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
       return;
     }
     if (/^(?:اهلا|ازيك|صباح الخير|مساء الخير|سلام|يا يوسف|مساعده|بتعمل ايه|تقدر تعمل ايه|السلام عليكم|يوسف)$/.test(s)) {
-      reply(ownerLine, 'أهلًا يا دكتور. جرّب تسألني كده\n• راجعلي الشغل (كل الأقسام مرة واحدة)\n• مبيعات شكري الشهر ده، ثم «أعلى يوم؟»\n• مشتريات الشامي آخر ٧ أيام، ثم «أكبر الموردين؟»\n• نسبة المشتريات للمبيعات الشهر اللي فات\n• علينا كام للموردين؟\n• مراجعة فواتير الشراء امبارح\n• مرتجعات الشهر ده\nبعد التقرير تقدر تقول «فهمني أكتر» أو «أعمل إيه؟».');
+      reply(ownerLine, 'أهلًا يا دكتور. جرّب تسألني كده\n• الشامي ماله الأسبوع ده؟\n• راجعلي الشغل (كل الأقسام مرة واحدة)\n• مبيعات شكري الشهر ده، ثم «أعلى يوم؟»\n• مشتريات الشامي آخر ٧ أيام، ثم «أكبر الموردين؟»\n• نسبة المشتريات للمبيعات الشهر اللي فات\n• علينا كام للموردين؟\n• مراجعة فواتير الشراء امبارح\n• مرتجعات الشهر ده\nبعد التقرير تقدر تقول «فهمني أكتر» أو «أعمل إيه؟».');
       return;
     }
     const steps=planAssistant(text,context.entries,context.preference?.branch,prior?.topic==='stock'?context.itemCode:undefined,lastPick.current);
@@ -1007,257 +1034,213 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     }
   }
 
-  return (
-    <main className="dawaa-page mx-auto w-full max-w-6xl space-y-5 pb-24" dir="rtl">
-      <div className="mx-auto grid max-w-4xl min-w-0 gap-3">
-        <Panel className="flex min-h-[540px] min-w-0 flex-col overflow-hidden">
-          <div className="p-4">
-            <SectionTitle
-              title={pagePrompt?'اسأل عن الصفحة':'يوسف'}
-              subtitle={latest ? 'آخر موضوع · ' + describe(latest) : 'بيانات الإدارة حسب صلاحيات حسابك'}
-              icon={<Headphones size={20} />}
-            />
+  // أول سطر ترحيب بس: مكانه شاشة البداية، وبيختفي أول ما الكلام يبدأ.
+  const intro = lines[0]?.role === 'youssef' && !lines[0].savedAt && !lines[0].text.startsWith('الموضوع المحفوظ');
+  const fresh = intro && lines.length === 1;
+  const off = locked || listening;
+  const lastLine = lines[lines.length - 1];
+  const chips = lastLine.followups?.length ? lastLine.followups
+    : !latest ? ['راجعلي الشغل', 'مراجعتي اليومية', 'مبيعات الشهر ده']
+      : latest.topic === 'sales' || latest.topic === 'buyers'
+        ? ['فهمني أكتر', uneven(latest) ? 'قارن نفس عدد الأيام' : latest.topic === 'sales' ? 'أعلى يوم؟' : 'قارن الفرعين', latest.comparison ? 'أعمل إيه؟' : 'قارن بالفترة السابقة']
+        : ['reviewBuys', 'vendors', 'vendor'].includes(latest.topic)
+          ? ['فهمني أكتر', latest.topic === 'reviewBuys' ? 'أكبر الموردين' : latest.topic === 'vendor' ? 'علينا له كام؟' : 'علينا كام للموردين؟', uneven(latest) ? 'قارن نفس عدد الأيام' : 'قارن بالفترة السابقة']
+          : latest.topic === 'trend' || latest.topic === 'buyDays'
+            ? ['فهمني أكتر', 'نسبة المشتريات للمبيعات', 'الفرعين مع بعض']
+            : ['فهمني أكتر', 'أعمل إيه؟', 'مساعدة'];
+  const studio = canUse('view_purchases', '/inventory-stock') && canUse('manage_operations', '/stories');
+  const startNew = () => { switchThread(); setView('chat'); };
+  const openRecent = (id: string) => void openSaved(id).catch(() => setView('saved'));
+
+  const payrollCard = payrollDraft && (
+    <section className="yw-card yw-card--money" data-draft>
+      <h3><WalletCards size={18} aria-hidden /> {payrollDraft.kind === 'earning' ? 'معاينة مكافأة على الراتب' : 'معاينة خصم من الراتب'}</h3>
+      <p className="yw-muted">لسه ماتسجلش حاجة. راجع البيانات وبعدها اضغط تأكيد.</p>
+      <div className="yw-fields">
+        <div className="yw-person"><small>الموظف</small><strong>{payrollDraft.staffName}</strong><small>{payrollDraft.branch || 'الفرع حسب ملف الموظف'}</small></div>
+        <label>المبلغ بالجنيه
+          <input type="number" min="0.01" max="100000" step="0.01" inputMode="decimal" value={payrollDraft.amount} onChange={(event) => setPayrollDraft((current) => current ? { ...current, amount: Number(event.target.value) } : current)} className="dawaa-input mt-1 w-full rounded-xl px-3 py-2 text-sm" />
+        </label>
+        <label>دورة الراتب
+          <input type="month" min="2000-01" max={currentPayrollMonth} value={payrollDraft.monthCycle} onChange={(event) => setPayrollDraft((current) => current ? { ...current, monthCycle: event.target.value } : current)} className="dawaa-input mt-1 w-full rounded-xl px-3 py-2 text-sm" />
+          <small>الدورة الحالية: {currentCycle.label}</small>
+        </label>
+        <label>{payrollDraft.kind === 'earning' ? 'سبب المكافأة' : 'سبب الخصم'}
+          <textarea value={payrollDraft.reason} onChange={(event) => setPayrollDraft((current) => current ? { ...current, reason: event.target.value } : current)} rows={2} className="dawaa-input mt-1 w-full rounded-xl px-3 py-2 text-sm" placeholder="اكتب السبب" />
+        </label>
+      </div>
+      <p className="dawaa-alert dawaa-alert--warning text-sm leading-6">{payrollDraft.kind === 'earning' ? 'المكافأة هتتضاف على راتب الدورة دي، والسبب هيظهر للموظف في كشف المرتب. الحافز التلقائي مش بيتغير.' : 'الخصم هيتشال من راتب الدورة دي، والسبب هيظهر للموظف في كشف المرتب.'} لو الدورة مقفولة، التسجيل هيترفض.</p>
+      {payrollNotice ? <p role="alert" className="dawaa-alert dawaa-alert--danger text-sm leading-6">{payrollNotice}</p> : null}
+      <div className="yw-row">
+        <button type="button" onClick={() => void submitPayrollEntry()} disabled={locked || payrollDraft.reason.trim().length < 3} className={button + ' yw-btn--on'}>
+          {payrollSaving ? 'جاري التسجيل…' : payrollDraft.kind === 'earning' ? 'تأكيد المكافأة وتسجيلها' : 'تأكيد الخصم وتسجيله'}
+        </button>
+        <button type="button" onClick={() => { setPayrollDraft(null); setPayrollNotice(''); }} disabled={payrollSaving} className={button}>إلغاء</button>
+      </div>
+    </section>
+  );
+
+  const message = (line: ChatLine) => {
+    const mine = line.role === 'owner';
+    return (
+      <article key={line.id} data-line className={'yw-msg ' + (mine ? 'yw-msg--me' : 'yw-msg--him')}>
+        {!mine && <span className="yw-avatar" aria-hidden><Sparkles size={16} /></span>}
+        <div className="yw-bubble-wrap">
+          <div className="yw-bubble">
+            {line.busy ? <p className="yw-busy"><span className="yw-dots" aria-hidden><i /><i /><i /></span>{line.text}</p>
+              : line.review
+                ? <Suspense fallback={<p className="whitespace-pre-line break-words">{line.text}</p>}>
+                    <FullReviewCard review={line.review} disabled={off} ask={sendMessage} task={f=>setItemDraft(emptyItem({title:f.todo,details:f.title+'\n'+f.detail,branch:f.branch}))}/>
+                  </Suspense>
+                : mine ? <p className="whitespace-pre-line break-words">{line.text}</p> : <RichText text={line.text} />}
+            {line.suggestion && <button type="button" disabled={off} className={button + ' yw-btn--on mt-3'} onClick={()=>sendMessage(line.suggestion)}>{line.savedAt?'جهّز التصميم بالرصيد الحالي':'افتح'} · {line.suggestion}</button>}
+            {line.href ? <Link className={button + ' yw-btn--on mt-3'} to={line.href}>{line.linkLabel || 'فتح القسم'}<ArrowLeft size={14} aria-hidden /></Link> : null}
+            {mine || line.busy || fresh ? null : <ReplyTools line={line} studio={studio}>
+              <button className="yw-tool" type="button" disabled={off} onClick={()=>draftItem(line)}><ListPlus size={15} aria-hidden />اعملها مهمة</button>
+            </ReplyTools>}
           </div>
-          <div role="tablist" aria-label="أقسام يوسف" className="flex gap-2 px-4 pb-3 text-sm">
-            {([['chat','المحادثة'],['saved','المحادثات'],['work','المهام والقرارات']] as const).map(([k,label])=>
-              <button key={k} type="button" role="tab" aria-selected={view===k} onClick={()=>setView(k)}
-                className={'min-h-10 rounded-full border px-3 text-xs font-bold '+(view===k?'bg-[var(--dawaa-theme-primary-strong)] text-[var(--dawaa-theme-on-primary)]':'')}>
-                {label}{k==='work'&&due>0?' ('+due.toLocaleString('ar-EG')+')':''}
+          {mine && <div className="yw-mine-tools">
+            <button className="yw-tool" type="button" disabled={off} onClick={()=>{setDraft(line.text);document.getElementById('youssef-command')?.focus()}}><Pencil size={13} aria-hidden />تعديل</button>
+            <button className="yw-tool" type="button" disabled={off} onClick={()=>draftItem(line)}><ListPlus size={14} aria-hidden />مهمة</button>
+          </div>}
+          {line.savedAt&&<small className="yw-muted">{!mine?'رد محفوظ من ':''}{new Date(line.savedAt).toLocaleString('ar-EG',{timeZone:'Africa/Cairo',dateStyle:'medium',timeStyle:'short'})}</small>}
+        </div>
+      </article>
+    );
+  };
+
+  const settings = (
+    <div className="yw-settings">
+      {canAdvise && <UsageCard disabled={locked} />}
+      <SettingsCard title="طريقة الرد">
+        <label className="yw-field">الفرع لما ماتحددش فرع
+          <select className="dawaa-input mt-1 w-full rounded-xl px-3 py-2 text-sm" disabled={locked} value={memory.preference?.branch||''} onChange={e=>remember({...memory,preference:{branch:mentionedBranch(clean(e.target.value))??null,at:Date.now()}})}>
+            {['','فرع شكري','فرع الشامي'].map(b=><option key={b} value={b}>{b||'الفرعين'}</option>)}
+          </select>
+        </label>
+        {(['concise','hidePrice'] as const).map(k=><label key={k} className="yw-check"><input type="checkbox" disabled={locked} checked={!!memory.options?.[k]} onChange={e=>remember({...memory,options:{concise:false,hidePrice:false,...memory.options,[k]:e.target.checked}})}/>{k==='concise'?'اختصر التقارير':'التصميمات من غير أسعار'}</label>)}
+      </SettingsCard>
+      <SettingsCard title="الذاكرة" note={memory.temporary ? 'مؤقتة في الصفحة دي بس.' : 'المحادثات محفوظة على حسابك وبتفتح من أي جهاز. الموضوع والفرع والتواريخ محفوظين على المتصفح ده لمدة ٧ أيام.'}>
+        {memory.entries.filter(canRead).map((q, index) => (
+          <div key={q.at+'-'+index} className="yw-topic">
+            <span>{describe(q)}</span>
+            {!lookupTopics.includes(q.topic)&&q.topic!=='stock'&&<button type="button" disabled={off} className={button} onClick={()=>{
+              setView('chat');setPayrollDraft(null);setPayrollNotice('');void respond({id:nextId.current++,role:'owner',text:'تحديث · '+describe(q)},q,memory);
+            }}>تحديث</button>}
+          </div>
+        ))}
+        <button type="button" disabled={payrollSaving} onClick={() => { resetChat(true); setView('chat'); }} className={button}>امسح الذاكرة وابدأ من جديد</button>
+      </SettingsCard>
+      {support && <SettingsCard title="مسودات على جهازك" note={localState === 'on' ? 'مفعّلة للمحادثة دي.' : 'اختيارية ومجانية، للأفكار والمسودات بس.' + (support.download ? ' أول تشغيل ممكن يحمّل ملفات كبيرة، فاستخدم واي فاي.' : '')}>
+        <button type="button" disabled={locked} onClick={() => localState === 'on' || localState === 'starting' ? stopLocal() : void enableLocal()} className={button}>
+          {localState === 'on' ? 'إيقاف' : localState === 'starting' ? 'جاري التجهيز · إلغاء' : 'تفعيل'}
+        </button>
+        {localState === 'failed' ? <p role="alert" className="yw-muted">تعذّر التجهيز. راجع مساحة الجهاز وجرب تاني.</p> : null}
+      </SettingsCard>}
+      <SettingsCard title="اختصارات الإدارة">
+        <div className="yw-links">
+          {visibleLinks.map(({ icon: Icon, ...item }) => <Link key={item.href} to={item.href}><Icon size={17} aria-hidden /><span>{item.label}</span></Link>)}
+        </div>
+      </SettingsCard>
+    </div>
+  );
+
+  return (
+    <div className={'yw' + (pagePrompt ? ' yw--dock' : '')} dir="rtl">
+      {!pagePrompt && <aside className="yw-rail" aria-label="آخر المحادثات">
+        <button type="button" className="yw-new" disabled={off} onClick={startNew}><Plus size={17} aria-hidden />محادثة جديدة</button>
+        <h3>آخر المحادثات</h3>
+        <nav>
+          {recent.map(t => <button key={t.id} type="button" title={t.title} disabled={off} aria-current={t.id === activeId ? 'true' : undefined} onClick={() => openRecent(t.id)}>{t.title}</button>)}
+          {!recent.length && <p className="yw-muted">أي سؤال هتسأله هيتحفظ هنا.</p>}
+        </nav>
+        {recent.length > 0 && <button type="button" className="yw-all" onClick={() => setView('saved')}>كل المحادثات والبحث</button>}
+      </aside>}
+      <section className="yw-main">
+        <header className="yw-top">
+          <div className="yw-who">
+            <span className="yw-avatar yw-avatar--mid" aria-hidden><Sparkles size={19} /></span>
+            <div>
+              <h1>{pagePrompt ? 'اسأل عن الصفحة' : 'يوسف'}</h1>
+              <p>{latest ? describe(latest) : 'مساعدك في إدارة الفرعين'}</p>
+            </div>
+          </div>
+          <div role="tablist" aria-label="أقسام يوسف" className="yw-tabs">
+            {([['chat','المحادثة',Sparkles],['saved','المحفوظات',MessagesSquare],['work','المهام',ClipboardList],['settings','الإعدادات',Settings2]] as const).map(([k,label,Icon])=>
+              <button key={k} type="button" role="tab" aria-selected={view===k} aria-label={k==='work'&&due>0?label+' ('+due+')':label} onClick={()=>setView(k)}>
+                <Icon size={17} aria-hidden /><span>{label}</span>
+                {k==='work'&&due>0&&<b>{due.toLocaleString('ar-EG')}</b>}
               </button>)}
           </div>
-          {view!=='chat'&&<Suspense fallback={<p className="p-4">لحظة…</p>}>
-            {view==='saved'?<SavedChats open={openSaved} disabled={locked||listening} removed={id=>{if(chat.current().id===id)resetChat(false)}}/>
-              :<WorkItems names={staffNames} openThread={openSaved} changed={countDue}/>}
-          </Suspense>}
-          <div className={view==='chat'?'flex min-h-0 flex-1 flex-col':'hidden'}>
-          <div className="flex flex-wrap items-center gap-3 px-4 pb-3 text-sm">
-            <button type="button" className="dawaa-title font-bold" disabled={locked||listening} onClick={()=>switchThread()}>＋ محادثة جديدة</button>
-            {chat.state==='failed'&&<span role="alert" className="text-xs text-red-700">الرسايل دي لسه ماتحفظتش. <button type="button" className="underline" onClick={chat.retry}>جرّب تاني</button></span>}
-            {chat.state==='saved'&&<span className="dawaa-caption text-xs">محفوظة</span>}
-            {resume&&lines.length===1&&<button type="button" className="max-w-full truncate rounded-lg border px-3 py-2 text-xs" disabled={locked||listening} onClick={()=>void openSaved(resume.id).catch(()=>setView('saved'))}>كمّل: {resume.title}</button>}
-            {due>0&&lines.length===1&&<button type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>setView('work')}>عندك {due.toLocaleString('ar-EG')} بند محتاجك</button>}
-            {chat.state==='failed'&&archives.length>0&&<select aria-label="محادثات سابقة" className="max-w-full rounded-lg border bg-transparent p-2" disabled={locked||listening} value="" onChange={e=>switchThread(Number(e.target.value))}>
+          <button type="button" className="yw-icon yw-new-small" aria-label="محادثة جديدة" title="محادثة جديدة" disabled={off} onClick={startNew}><Plus size={19} aria-hidden /></button>
+        </header>
+        {view!=='chat'&&<div className="yw-scroll"><div className="yw-column"><Suspense fallback={<p className="p-4">لحظة…</p>}>
+          {view==='saved'?<SavedChats open={openSaved} disabled={off} removed={id=>{setRecent(rows=>rows.filter(t=>t.id!==id));if(chat.current().id===id)resetChat(false)}}/>
+            :view==='work'?<WorkItems names={staffNames} openThread={openSaved} changed={countDue}/>:settings}
+        </Suspense></div></div>}
+        <div className={view==='chat'?'yw-chat':'hidden'}>
+          {chat.state==='failed'&&<div role="alert" className="yw-alert">الرسايل دي لسه ماتحفظتش.
+            <button type="button" className="underline" onClick={chat.retry}>جرّب تاني</button>
+            {archives.length>0&&<select aria-label="محادثات سابقة" disabled={off} value="" onChange={e=>switchThread(Number(e.target.value))}>
               <option value="" disabled>محادثات سابقة ({archives.length})</option>
               {archives.map((t,i)=><option key={i} value={i}>{i+1} · {t.memory.entries[0]?describe(t.memory.entries[0]):'محادثة'}</option>)}
             </select>}
+          </div>}
+          <div ref={transcript} className="yw-scroll" aria-live="polite">
+            <div className="yw-column">
+              {fresh ? <Welcome title={greeting() + ' يا دكتور'} note={lines[0].text} due={pagePrompt ? 0 : due} resume={pagePrompt ? undefined : recent[0]?.title} disabled={off}
+                ask={sendMessage} openWork={() => setView('work')} openResume={() => openRecent(recent[0].id)}
+                list={pagePrompt ? [] : starters({
+                  all: normalizeRole(user.role) === 'general_manager' && checkPermission('view_executive_dashboard'), think: canAdvise,
+                  sales: canUse(subjects.sales[1], '/reports'), stock: canUse(subjects.dead[1], '/stock-liberation'),
+                  attendance: canUse(subjects.attendance[1], '/attendance-report'), design: studio,
+                })} />
+                : lines.slice(intro ? 1 : 0).map(message)}
+              {itemDraft&&<div data-draft><ItemForm key={itemDraft.id} start={itemDraft} names={staffNames} thread={chat.storedId} cancel={()=>setItemDraft(null)} saved={(d,sent)=>{
+                setItemDraft(null);
+                setLines(rows=>[...rows,{id:nextId.current++,role:'youssef',text:'اتسجل '+itemNames[d.kind]+' · '+d.title+(d.due_on?'\nالموعد '+d.due_on:'')+(sent?'\nاتبعتت لـ '+sent+'. هتشوف الرد في «المهام».':'\nهتلاقيه في «المهام».')}]);
+                void listItems(false).then(countDue).catch(()=>{});
+              }}/></div>}
+              {payrollCard}
+            </div>
           </div>
-          <div ref={transcript} className="min-h-64 max-h-[52vh] flex-1 space-y-3 overflow-y-auto bg-[var(--dawaa-theme-soft)] p-4 sm:p-6" aria-live="polite">
-            {lines.map((line) => (
-              <div key={line.id} className={line.role === 'owner' ? 'flex justify-start' : 'flex justify-end'}>
-                <div className={line.role === 'owner'
-                  ? 'max-w-[88%] rounded-2xl rounded-bl-md bg-[var(--dawaa-theme-accent-soft)] px-4 py-3 text-sm font-bold text-[var(--dawaa-theme-primary-strong)]'
-                  : 'max-w-[92%] rounded-2xl rounded-br-md border border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-surface)] px-4 py-3 text-sm leading-7 text-[var(--dawaa-theme-text)]'}>
-                  {line.review
-                    ? <Suspense fallback={<p className="whitespace-pre-line break-words">{line.text}</p>}>
-                        <FullReviewCard review={line.review} disabled={locked||listening} ask={sendMessage} task={f=>setItemDraft(emptyItem({title:f.todo,details:f.title+'\n'+f.detail,branch:f.branch}))}/>
-                      </Suspense>
-                    : <p className="whitespace-pre-line break-words">{line.text}</p>}
-                  {line.role==='youssef'&&!line.busy&&line.id>1&&lines.length>1&&<ReplyTools line={line} studio={canUse('view_purchases','/inventory-stock')&&canUse('manage_operations','/stories')}/>}
-                  {line.savedAt&&<small className="dawaa-muted mt-1 block">{line.role==='youssef'?'رد محفوظ من ':''}{new Date(line.savedAt).toLocaleString('ar-EG',{timeZone:'Africa/Cairo',dateStyle:'medium',timeStyle:'short'})}</small>}
-                  {!line.busy&&lines.length>1&&line!==lines[0]&&<button className="ml-3 mt-2 text-xs underline" type="button" disabled={locked||listening} onClick={()=>draftItem(line)}>سجلها مهمة أو قرار</button>}
-                  {line.role==='owner'&&<button className="mr-3 text-xs underline" type="button" disabled={locked||listening} onClick={()=>{setDraft(line.text);document.getElementById('youssef-command')?.focus()}}>تعديل الطلب</button>}
-                  {line.suggestion&&<button type="button" disabled={locked||listening} className="mt-2 rounded-xl border p-2" onClick={()=>sendMessage(line.suggestion)}>{line.savedAt?'جهّز التصميم بالرصيد الحالي':'راجع التقرير'} · {line.suggestion}</button>}
-                  {line.href ? (
-                    <Link
-                      className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl bg-[var(--dawaa-theme-primary-strong)] px-4 py-2 text-xs font-black text-[var(--dawaa-theme-on-primary)]"
-                      to={line.href}
-                    >
-                      {line.linkLabel || 'فتح القسم'}
-                      <ArrowLeft size={14} />
-                    </Link>
-                  ) : null}
+          <form className="yw-composer" onSubmit={(event) => { event.preventDefault(); sendMessage(draft); }}>
+            <div className="yw-column">
+              {attachment&&<Suspense fallback={<p>بفتح المرفقات…</p>}><Attachment close={()=>attach(false)} allowed={canUse('view_purchases','/inventory-stock')}/></Suspense>}
+              {waiting ? <p className="yw-stage" role="status">{stage}</p>
+                : (!fresh || pagePrompt) && <div className="yw-chips">
+                  {pagePrompt&&<button type="button" disabled={off} onClick={()=>sendMessage(pagePrompt)}>{pagePrompt}</button>}
+                  {!fresh && chips.map(example => <button type="button" key={example} disabled={off} onClick={() => sendMessage(example, !!lastLine.followups?.length)}>{example}</button>)}
+                </div>}
+              <div className="yw-box">
+                <label className="sr-only" htmlFor="youssef-command">اكتب طلبك ليوسف</label>
+                <textarea
+                  id="youssef-command"
+                  rows={1}
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      sendMessage(draft);
+                    }
+                  }}
+                  placeholder={waiting ? 'بجهّز الرد…' : fresh ? 'اسأل يوسف أي حاجة…' : 'كمّل سؤالك…'}
+                  maxLength={1500}
+                />
+                <div className="yw-box-tools">
+                  <button type="button" className="yw-icon" aria-label="إرفاق ملف" title="إرفاق ملف" aria-expanded={attachment} disabled={locked} onClick={()=>attach(!attachment)}><Paperclip size={18} aria-hidden /></button>
+                  <button type="button" className="yw-icon" onClick={startVoice} disabled={off} aria-label={listening ? 'جارٍ الاستماع' : 'إملاء صوتي'} title="إملاء صوتي">{listening ? <AudioLines size={18} aria-hidden /> : <Mic size={18} aria-hidden />}</button>
+                  {waiting
+                    ? <button type="button" className="yw-send" aria-label="إيقاف الرد" title="إيقاف" onClick={stopRequest}><Square size={15} fill="currentColor" aria-hidden /></button>
+                    : <button type="submit" className="yw-send" disabled={!draft.trim() || off} aria-label="إرسال الرسالة" title="إرسال"><ArrowUp size={19} aria-hidden /></button>}
                 </div>
               </div>
-            ))}
-          </div>
-          {itemDraft&&<div className="p-3" ref={bringIntoView}><ItemForm key={itemDraft.id} start={itemDraft} names={staffNames} thread={chat.storedId} cancel={()=>setItemDraft(null)} saved={(d,sent)=>{
-            setItemDraft(null);
-            setLines(rows=>[...rows,{id:nextId.current++,role:'youssef',text:'اتسجل '+itemNames[d.kind]+' · '+d.title+(d.due_on?'\nالموعد '+d.due_on:'')+(sent?'\nاتبعتت لـ '+sent+'. هتشوف الرد في «المهام والقرارات».':'\nهتلاقيه في «المهام والقرارات».')}]);
-            void listItems(false).then(countDue).catch(()=>{});
-          }}/></div>}
-          {attachment&&<Suspense fallback={<p>بفتح المرفقات…</p>}><Attachment close={()=>attach(false)} allowed={canUse('view_purchases','/inventory-stock')}/></Suspense>}
-          {waiting&&<div className="flex justify-between gap-3 px-4 py-2 text-sm" role="status"><span>{stage}</span><button type="button" onClick={stopRequest} className="font-bold">إيقاف</button></div>}
-          <form
-            className="sticky bottom-0 border-t border-[var(--dawaa-theme-border)] bg-[var(--dawaa-theme-surface)] p-3 sm:p-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              sendMessage(draft);
-            }}
-          >
-            <div className="mb-3 flex flex-wrap gap-2">
-              <button type="button" className="rounded-full border px-3 text-xs" aria-expanded={attachment} disabled={locked} onClick={()=>attach(!attachment)}>＋ ملف</button>
-              {pagePrompt&&<button type="button" className="rounded-full border px-3 text-xs" disabled={locked||listening} onClick={()=>sendMessage(pagePrompt)}>{pagePrompt}</button>}
-              {(!latest ? ['راجعلي الشغل', 'مراجعتي اليومية', 'مبيعات الشهر ده', 'مين اتأخر النهارده؟', 'عروض على أهم ٥٠ صنف كوزمو']
-                : latest.topic === 'sales' || latest.topic === 'buyers'
-                  ? ['فهمني أكتر', uneven(latest) ? 'قارن نفس عدد الأيام' : latest.topic === 'sales' ? 'أعلى يوم؟' : 'قارن الفرعين', latest.comparison ? 'أعمل إيه؟' : 'قارن بالفترة السابقة']
-                  : ['reviewBuys', 'vendors', 'vendor'].includes(latest.topic)
-                    ? ['فهمني أكتر', latest.topic === 'reviewBuys' ? 'أكبر الموردين' : latest.topic === 'vendor' ? 'علينا له كام؟' : 'علينا كام للموردين؟', uneven(latest) ? 'قارن نفس عدد الأيام' : 'قارن بالفترة السابقة']
-                    : latest.topic === 'trend' || latest.topic === 'buyDays'
-                      ? ['فهمني أكتر', 'نسبة المشتريات للمبيعات', 'الفرعين مع بعض']
-                      : ['فهمني أكتر', 'أعمل إيه؟', 'مساعدة']).map(example => (
-                <button type="button" key={example} disabled={locked || listening}
-                  className="dawaa-button dawaa-button--secondary min-h-9 rounded-full px-3 text-xs"
-                  onClick={() => sendMessage(example)}>{example}</button>
-              ))}
+              {voiceMessage ? <p className="yw-muted" role="status">{voiceMessage}</p> : <p className="yw-foot">يوسف ممكن يغلط. راجع الأرقام المهمة من التقرير.</p>}
             </div>
-            <div className="flex items-end gap-2">
-              <label className="sr-only" htmlFor="youssef-command">اكتب طلبك ليوسف</label>
-              <textarea
-                id="youssef-command"
-                rows={1}
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey) {
-                    event.preventDefault();
-                    sendMessage(draft);
-                  }
-                }}
-                placeholder={waiting ? "بجهّز الرد…" : "اكتب سؤالك أو كمّل على آخر موضوع"}
-                maxLength={1500}
-                className="dawaa-input min-h-12 max-h-32 min-w-0 flex-1 resize-y rounded-2xl px-4 py-3 text-sm"
-              />
-              <button
-                type="button"
-                onClick={startVoice}
-                disabled={listening || locked}
-                aria-label={listening ? 'جارٍ الاستماع' : 'إملاء صوتي'}
-                className="dawaa-button dawaa-button--secondary min-h-12 min-w-12 rounded-2xl px-3"
-              >
-                {listening ? <AudioLines size={19} /> : <Headphones size={19} />}
-              </button>
-              <button
-                type="submit"
-                disabled={!draft.trim() || locked || listening}
-                aria-label="إرسال الرسالة"
-                className="dawaa-button dawaa-button--primary min-h-12 min-w-12 rounded-2xl px-3"
-              >
-                <Send size={18} />
-              </button>
-            </div>
-            {voiceMessage ? <p className="dawaa-caption mt-2 px-1 text-xs">{voiceMessage}</p> : null}
           </form>
-          </div>
-        </Panel>
-
-        <details className="space-y-3">
-          <summary className="dawaa-title cursor-pointer rounded-xl border p-3 text-sm font-bold">الذاكرة وإعدادات يوسف واختصارات الإدارة</summary>
-          <Panel className="p-5 sm:p-6">
-            <SectionTitle title="ذاكرة يوسف" icon={<CheckCircle2 size={20} />}
-              subtitle={memory.temporary ? 'مؤقتة في الصفحة دي فقط' : 'على المتصفح ده لحسابك · آخر ٨ استعلامات لمدة ٧ أيام'} />
-            <p className="dawaa-body mb-3 text-sm leading-6">
-              المحادثات نفسها محفوظة على حسابك في «المحادثات»، وبتفتحها من أي جهاز. على المتصفح ده بحفظ كمان الموضوع والفرع والتواريخ عشان أكمّل معاك.
-            </p>
-            <p className="dawaa-caption text-xs">الافتراضي للأسئلة الجديدة · {memory.preference?.branch || 'الفرعين'}</p>
-            <select aria-label="الفرع الافتراضي" className="my-2 w-full rounded-lg border bg-transparent p-2" disabled={locked} value={memory.preference?.branch||''} onChange={e=>remember({...memory,preference:{branch:mentionedBranch(clean(e.target.value))??null,at:Date.now()}})}>
-              {['','فرع شكري','فرع الشامي'].map(b=><option key={b} value={b}>{b||'الفرعين'}</option>)}
-            </select>
-            {(['concise','hidePrice'] as const).map(k=><label key={k} className="flex items-center gap-2 py-2 text-sm"><input type="checkbox" disabled={locked} checked={!!memory.options?.[k]} onChange={e=>remember({...memory,options:{concise:false,hidePrice:false,...memory.options,[k]:e.target.checked}})}/>{k==='concise'?'اختصر التقارير':'التصميمات من غير أسعار'}</label>)}
-            {memory.entries.length ? (
-              <details className="mt-3 text-sm">
-                <summary className="dawaa-title cursor-pointer">آخر المواضيع</summary>
-                {memory.entries.filter(canRead).map((q, index) => (
-                  <div key={q.at+'-'+index} className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                    <p className="dawaa-caption break-words text-xs leading-5">{describe(q)}</p>
-                    {!lookupTopics.includes(q.topic)&&q.topic!=='stock'&&<button type="button" disabled={locked||listening} className="rounded-lg border px-2 text-xs" onClick={()=>{
-                      setPayrollDraft(null);setPayrollNotice('');void respond({id:nextId.current++,role:'owner',text:'تحديث · '+describe(q)},q,memory);
-                    }}>تحديث التقرير</button>}
-                  </div>
-                ))}
-              </details>
-            ) : null}
-            <button type="button" disabled={payrollSaving} onClick={() => resetChat(true)}
-              className="dawaa-button dawaa-button--secondary mt-4 min-h-10 rounded-xl px-3 text-sm">مسح المحادثة والذاكرة</button>
-          </Panel>
-          {canAdvise && <Panel className="p-5 sm:p-6">
-            <SectionTitle title="ذكاء يوسف ومصاريفه" icon={<Sparkles size={20} />}
-              subtitle="GPT-6 Luna · الإدارة وتليجرام مع بعض" />
-            <p className="dawaa-body text-sm leading-6">لتحليل إضافي اكتب «حلل مبيعات شكري امبارح». الأسئلة التحليلية بتستخدم كلمات منقّحة وملخصات رقمية. التقارير المباشرة واستعلام التكلفة بدون استهلاك.</p>
-            <p className="dawaa-caption mt-2 text-xs">حد يومي ٢٠ طلب و٣ سنت، وحد شهري دولار واحد. المصاريف بتوقيت القاهرة.</p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {['مصاريف يوسف','وقف الذكاء','شغل الذكاء'].map(label=><button key={label} type="button"
-                disabled={locked||listening||!!draft.trim()} className="dawaa-button dawaa-button--secondary min-h-10 rounded-xl px-3 text-sm"
-                onClick={()=>{setView('chat');sendMessage(label)}}>{label}</button>)}
-            </div>
-            {!!draft.trim()&&<p className="dawaa-caption mt-2 text-xs">خلّص رسالتك أو امسح المسودة عشان تستخدم الأزرار.</p>}
-          </Panel>}
-          <Panel className="p-5 sm:p-6">
-            <SectionTitle title="المحادثة المحلية" icon={<Sparkles size={20} />}
-              subtitle={localState === 'on' ? 'مفعّلة للمحادثة دي' : 'اختيارية للأفكار والمسودات'} />
-            <p className="dawaa-body text-sm leading-6">
-              {support ? 'اسأل مثلًا «اقترح خطة للعروض». المساعد بيشتغل على جهازك، والاقتراح للمراجعة فقط.' :
-                'تقدر تقول «فهمني أكتر» أو «لخّصلي» بعد أي تقرير. المسودات على الجهاز غير متاحة في المتصفح ده حاليًا.'}
-            </p>
-            {support ? (
-              <>
-                {support.download && localState !== 'on' ? <p className="dawaa-caption mt-2 text-xs">أول تشغيل ممكن يحمّل ملفات كبيرة من المتصفح. استخدم واي فاي.</p> : null}
-                <button type="button" disabled={locked}
-                  onClick={() => localState === 'on' || localState === 'starting' ? stopLocal() : void enableLocal()}
-                  className="dawaa-button dawaa-button--secondary mt-3 min-h-10 rounded-xl px-3 text-sm">
-                  {localState === 'on' ? 'إيقاف المحادثة المحلية' : localState === 'starting' ? 'جاري التجهيز · إلغاء' : 'تفعيل المحادثة المحلية'}
-                </button>
-                {localState === 'failed' ? <p role="alert" className="dawaa-caption mt-2 text-xs">تعذّر التجهيز. راجع دعم المتصفح ومساحة الجهاز وجرب تاني.</p> : null}
-              </>
-            ) : null}
-          </Panel>
-          <Panel className="p-5 sm:p-6">
-            <details>
-              <summary className="dawaa-title mb-3 cursor-pointer font-bold"><Search size={16} className="ml-2 inline" />اختصارات الإدارة</summary>
-            <div className="grid gap-2">
-              {visibleLinks.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <Link
-                    key={item.href}
-                    to={item.href}
-                    className="dawaa-card dawaa-card--interactive flex items-center gap-3 rounded-2xl p-3 transition hover:-translate-y-0.5"
-                  >
-                    <div className="dawaa-icon-tile p-2.5"><Icon size={17} /></div>
-                    <div className="min-w-0 flex-1">
-                      <p className="dawaa-title text-sm">{item.label}</p>
-                      <p className="dawaa-caption mt-1 text-xs">{item.detail}</p>
-                    </div>
-                    <ArrowLeft className="dawaa-muted shrink-0" size={16} />
-                  </Link>
-                );
-              })}
-            </div>
-            </details>
-          </Panel>
-        </details>
-      </div>
-
-      {payrollDraft ? (
-        <Panel className="space-y-4 border border-[var(--dawaa-status-warning-border)] p-5 sm:p-6">
-          <SectionTitle
-            title={payrollDraft.kind === 'earning' ? 'معاينة مكافأة على الراتب' : 'معاينة خصم من الراتب'}
-            subtitle="مافيش تسجيل قبل ضغط زر التأكيد. النظام هيرفض أي دورة مقفولة أو حساب بدون صلاحية."
-            icon={<WalletCards size={20} />}
-          />
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <div className="dawaa-card dawaa-card--soft p-4"><p className="dawaa-caption text-xs">الموظف</p><p className="dawaa-title mt-2">{payrollDraft.staffName}</p><p className="dawaa-caption mt-1 text-xs">{payrollDraft.branch || 'الفرع حسب ملف الموظف'}</p></div>
-            <label className="dawaa-caption block text-xs font-bold">المبلغ بالجنيه
-              <input type="number" min="0.01" max="100000" step="0.01" inputMode="decimal" value={payrollDraft.amount} onChange={(event) => setPayrollDraft((current) => current ? { ...current, amount: Number(event.target.value) } : current)} className="dawaa-input mt-2 w-full rounded-xl px-3 py-2 text-sm" />
-            </label>
-            <label className="dawaa-caption block text-xs font-bold">دورة الراتب
-              <input type="month" min="2000-01" max={currentPayrollMonth} value={payrollDraft.monthCycle} onChange={(event) => setPayrollDraft((current) => current ? { ...current, monthCycle: event.target.value } : current)} className="dawaa-input mt-2 w-full rounded-xl px-3 py-2 text-sm" />
-              <span className="mt-1 block">الدورة الحالية: {currentCycle.label}</span>
-            </label>
-            <label className="dawaa-caption block text-xs font-bold">{payrollDraft.kind === 'earning' ? 'سبب المكافأة' : 'سبب الخصم'}
-              <textarea value={payrollDraft.reason} onChange={(event) => setPayrollDraft((current) => current ? { ...current, reason: event.target.value } : current)} rows={2} className="dawaa-input mt-2 w-full rounded-xl px-3 py-2 text-sm" placeholder="اكتب السبب" />
-            </label>
-          </div>
-          <div className="dawaa-alert dawaa-alert--warning text-sm leading-6">{payrollDraft.kind === 'earning' ? 'المكافأة هتتضاف على راتب الدورة دي، والسبب هيظهر للموظف في كشف المرتب. الحافز التلقائي مش بيتغير.' : 'الخصم هيتشال من راتب الدورة دي، والسبب هيظهر للموظف في كشف المرتب.'} لو الدورة مقفولة، التسجيل هيترفض.</div>
-          {payrollNotice ? <p role="alert" className="dawaa-alert dawaa-alert--danger text-sm leading-6">{payrollNotice}</p> : null}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => void submitPayrollEntry()} disabled={locked || payrollDraft.reason.trim().length < 3} className="dawaa-button dawaa-button--primary min-h-11 rounded-xl px-5">
-              {payrollSaving ? 'جاري التسجيل…' : payrollDraft.kind === 'earning' ? 'تأكيد المكافأة وتسجيلها' : 'تأكيد الخصم وتسجيله'}
-            </button>
-            <button type="button" onClick={() => { setPayrollDraft(null); setPayrollNotice(''); }} disabled={payrollSaving} className="dawaa-button dawaa-button--secondary min-h-11 rounded-xl px-5">إلغاء</button>
-          </div>
-        </Panel>
-      ) : null}
-
-    </main>
+        </div>
+      </section>
+    </div>
   );
 }
