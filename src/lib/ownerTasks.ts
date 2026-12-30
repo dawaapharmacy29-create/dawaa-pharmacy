@@ -7,6 +7,7 @@ export type StaffTask = {
   title: string;
   details: string;
   due_on: string | null;
+  due_time?: string | null;
   sent_at: string;
   seen_at: string | null;
   state: OwnerTaskState;

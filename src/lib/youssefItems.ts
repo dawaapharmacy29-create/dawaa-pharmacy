@@ -7,6 +7,7 @@ export type ItemRequest = {
   owner_name: string;
   branch: string | null;
   due_on: string | null;
+  due_time: string | null;
 };
 export const itemNames: Record<ItemKind, string> = {
   task: 'مهمة',
@@ -53,6 +54,34 @@ export function dueDate(text: string, today = cairoToday()): string | null {
   return /النهارد[هاة]|اليوم(?: |$)/.test(s) ? today : null;
 }
 
+const oclock =
+  /(?:^| )(قبل|علي|لحد)?(?: ?)(الساعه )?(\d{1,2})(?::(\d\d))?(?: (ونص|وربع|الا ربع|وتلت|الا تلت))?(?: (م|ص|مساء|صباحا|العصر|المغرب|بالليل|الصبح|الضهر))?(?= (?:النهارد|اليوم|بكر|بعد بكر|يوم )|$)/;
+/** ساعة التسليم بنظام ٢٤. من غير ص/م: من ١ لـ ٨ مساءً، و٩ لـ ١١ صباحًا، والمالك بيراجعها في المعاينة. */
+export function dueTime(text: string): string | null {
+  const s = clean(text).replace(/ونصف/g, 'ونص').replace(/[.]$/, '');
+  const m = s.match(oclock);
+  if (!m || !(m[1] === 'قبل' || m[2] || (m[1] && m[6]))) return null;
+  let h = Number(m[3]);
+  let min = Number(m[4] || 0);
+  if (h > 23 || min > 59 || (m[6] && (h < 1 || h > 12))) return null;
+  if (m[6] ? !/^(?:ص|صباحا|الصبح)$/.test(m[6]) : h < 9) h = h === 12 || h === 0 ? h : h + 12;
+  else if (m[6] && h === 12) h = 0;
+  if (/بالليل/.test(m[6] || '') && h === 12) return '23:59';
+  const extra = { ونص: 30, وربع: 15, وتلت: 20, 'الا ربع': -15, 'الا تلت': -20 }[m[5] || ''] || 0;
+  const total = h * 60 + min + extra;
+  if (total < 0 || total > 1439) return null;
+  h = Math.floor(total / 60);
+  min = total % 60;
+  return String(h).padStart(2, '0') + ':' + String(min).padStart(2, '0');
+}
+export function clockText(time: string) {
+  const [h, m] = time.split(':').map(Number);
+  return (h % 12 || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? ' ص' : ' م');
+}
+/** «النهارده قبل 5 م» أو التاريخ لوحده. */
+export const dueText = (d: { due_on: string | null; due_time?: string | null }) =>
+  d.due_on ? d.due_on + (d.due_time ? ' قبل ' + clockText(d.due_time) : '') : '';
+
 const lead = /^(?:\s*(?:يا\s+)?يوسف[\s،,]+|\s*لو سمحت\s+)+/;
 const verb =
   '(?:سجل(?:ي|لي)?|اكتب(?:لي)?|احفظ|ضيف(?:لي)?|[أا]ضف|اعمل(?:لي)?|عايز [أا]سجل|عاوز [أا]سجل)';
@@ -65,6 +94,9 @@ const task = new RegExp(
 const reminder = /^(?:فكرني|فكّرني|ذكرني|ذكّرني)\s+([\s\S]+)$/;
 const send =
   /^(?:ابعت(?:ي)?|[أا]رسل)\s+مهم[ةه]\s+(?:لل|لـ?\s*)((?:د[./]?\s+|دكتور[ةه]?\s+)?\S+)\s+([\s\S]+)$/;
+// «خلي هاجر تراجع…» مهمة. «خلي اللون يبقى…» تعديل تصميم.
+const ask =
+  /^(?:خل[يّ]+|قول(?:ي)?\s+لـ?)\s*((?:د[./]?\s+|دكتور[ةه]?\s+)?(?!ال)\S+)\s+((?!(?:يبق|تبق|يكون|تكون|يبان|تبان|يظهر|تظهر))[يت][\u0621-\u064A]{2,}\s+[\s\S]+)$/;
 const assign = /^(?:كلف|كلّف)\s+((?:د[./]?\s+|دكتور[ةه]?\s+)?\S+)\s+([\s\S]+)$/;
 
 export function parseItem(input: string, today = cairoToday()): ItemRequest | null {
@@ -76,19 +108,22 @@ export function parseItem(input: string, today = cairoToday()): ItemRequest | nu
   if (found) [kind, title] = ['decision', found[1]];
   else if ((found = text.match(reminder))) [kind, title] = ['reminder', found[1]];
   else if ((found = text.match(task))) title = found[1];
-  else if ((found = text.match(send)) || (found = text.match(assign))) [, owner, title] = found;
+  else if ((found = text.match(send)) || (found = text.match(assign)) || (found = text.match(ask)))
+    [, owner, title] = found;
   title = title.replace(/\s+/g, ' ').trim();
   // «بكرة» جوه العنوان بتبقى غلط تاني يوم، والتاريخ متسجل لوحده.
   if (kind === 'reminder') title = title.replace(/^(?:(?:بعد )?بكر[ةها]|النهارد[ةها])\s+/, '');
   if (kind !== 'decision' && dueDate(text, today))
     title = title.replace(/\s+(?:(?:بعد )?بكر[ةها]|النهارد[ةها])[.!]?$/, '');
   if (title.length < 2) return null;
+  const due_time = kind === 'task' ? dueTime(text) : null;
   return {
     kind,
     title: title.slice(0, 300),
     owner_name: owner,
     branch: mentionedBranch(clean(text)) ?? null,
-    due_on: dueDate(text, today),
+    due_on: dueDate(text, today) ?? (due_time ? today : null),
+    due_time,
   };
 }
 

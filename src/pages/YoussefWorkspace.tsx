@@ -50,7 +50,7 @@ import { SettingsCard, UsageCard } from '@/components/youssef/Settings';
 import { useSavedChat } from '@/components/youssef/useSavedChat';
 import { ItemForm, emptyItem } from '@/components/youssef/WorkItems';
 import { fromSaved, listItems, listThreads, openThread, type ItemDraft, type ThreadSummary, type WorkItem } from '@/lib/youssefWorkspaceStore';
-import { itemNames } from '@/lib/youssefItems';
+import { dueText, itemNames } from '@/lib/youssefItems';
 import type { FullReview } from '@/lib/youssefFullReview';
 const SavedChats=lazy(()=>import('@/components/youssef/SavedChats'));
 const TeamChats=lazy(()=>import('@/components/youssef/TeamChats'));
@@ -1248,7 +1248,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
                 : lines.slice(intro ? 1 : 0).map(message)}
               {itemDraft&&<div data-draft><ItemForm key={itemDraft.id} start={itemDraft} names={staffNames} thread={chat.storedId} cancel={()=>setItemDraft(null)} saved={(d,sent)=>{
                 setItemDraft(null);
-                setLines(rows=>[...rows,{id:nextId.current++,role:'youssef',text:'اتسجل '+itemNames[d.kind]+' · '+d.title+(d.due_on?'\nالموعد '+d.due_on:'')+(sent?'\nاتبعتت لـ '+sent+'. هتشوف الرد في «المهام».':'\nهتلاقيه في «المهام».')}]);
+                setLines(rows=>[...rows,{id:nextId.current++,role:'youssef',text:'اتسجل '+itemNames[d.kind]+' · '+d.title+(d.due_on?'\nالموعد '+dueText(d):'')+(sent?'\nاتبعتت لـ '+sent+'. هتشوف الرد في «المهام».':'\nهتلاقيه في «المهام».')}]);
                 void listItems(false).then(countDue).catch(()=>{});
               }}/></div>}
               {payrollCard}
