@@ -1,4 +1,5 @@
-import { analyticalRequest, askOwnerAdvisor, ownerCommand } from '@/lib/youssefOwnerAdvisor';
+import { ownerCommand } from '@/lib/youssefOwnerAdvisor';
+import { askClaude, claudeControl, hideStaff, keepLocal, needsThinking, type ClaudeTurn } from '@/lib/youssefClaude';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -264,6 +265,9 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   const [localState, setLocalState] = useState<'off' | 'starting' | 'on' | 'failed'>('off');
   const transcript = useRef<HTMLDivElement>(null);
   const lastPick = useRef<Choice | undefined>(undefined);
+  // آخر كلام مع Claude في المحادثة المفتوحة بس، عشان يفهم «طب والشامي؟».
+  const claudeTurns = useRef<ClaudeTurn[]>([]);
+  const claudeLast = useRef(false);
   const lastReport = useRef<{ key: string; text: string; at: number; code: string; details: Explanation } | null>(null);
   const locked = waiting || payrollSaving;
   const chat = useSavedChat(lines, memory);
@@ -352,6 +356,8 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
 
   function resetChat(erase: boolean) {
     lastPick.current=undefined;
+    claudeTurns.current=[];
+    claudeLast.current=false;
     if (erase) setArchives([]);
     window.speechSynthesis?.cancel();
     setDetached(false);
@@ -631,7 +637,10 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
 
   const canAdvise = normalizeRole(user.role)==='general_manager' && checkPermission('view_executive_dashboard')
     && canUse('view_sales_reports','/reports') && canUse('view_purchases','/purchase-review');
-  async function askAdvisor(line: ChatLine) {
+  function thinkable(text: string) {
+    return canAdvise && text.length<=500 && !keepLocal(text) && !staffLoading && !staffError && hideStaff(text,staff)!==null;
+  }
+  async function askAdvisor(line: ChatLine, about?: Question) {
     const controller = new AbortController();
     const id = nextId.current++;
     request.current = controller;
@@ -639,9 +648,9 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     setDraft('');
     setVoiceMessage('');
     const statusOnly=ownerCommand(line.text);
-    setStage(statusOnly?'متابعة مصاريف يوسف':'تحليل ذكي');
-    setLines(rows=>[...rows,line,{id,role:'youssef',text:statusOnly?'براجع عداد الاستخدام…':'براجع البيانات والميزانية…',busy:true}]);
-    const finish=(text:string)=>setLines(rows=>rows.map(item=>item.id===id?{...item,text,busy:false}:item));
+    setStage(statusOnly?'متابعة مصاريف يوسف':'يوسف بيفكر');
+    setLines(rows=>[...rows,line,{id,role:'youssef',text:statusOnly?'براجع عداد الاستخدام…':'ثواني، براجع الأرقام…',busy:true}]);
+    const finish=(text:string,suggestion?:string)=>setLines(rows=>rows.map(item=>item.id===id?{...item,text,suggestion,busy:false}:item));
     const timer=window.setTimeout(()=>{
       if(request.current!==controller)return;
       controller.abort();
@@ -649,13 +658,19 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
       request.current=null;
       setWaiting(false);
       setStage('');
-    },40000);
+    },75000);
     cancelJob.current=()=>window.clearTimeout(timer);
     try {
-      const result=await askOwnerAdvisor(line.text,controller.signal);
-      if(!controller.signal.aborted)finish(result);
+      const question=(hideStaff(line.text,staff)||'')+(about?' (كلامنا عن '+describe(about)+')':'');
+      const result=statusOnly?await claudeControl(line.text,controller.signal):await askClaude(question,claudeTurns.current,controller.signal);
+      if(!controller.signal.aborted){
+        finish(result.text,result.suggestion);
+        claudeLast.current=!statusOnly;
+        if(!statusOnly&&!keepLocal(result.text))claudeTurns.current=[...claudeTurns.current,{role:'user' as const,text:question},{role:'assistant' as const,text:result.text.slice(0,1200)}].slice(-6);
+      }
     } catch {
-      if(!controller.signal.aborted)finish('تعذّر تأكيد رد الذكاء. راجع اتصالك وحالة يوسف من «مصاريف يوسف». التقارير العادية متاحة.');
+      // لو Claude مش متاح، الرد المجاني القديم يفضل موجود.
+      if(!controller.signal.aborted)finish(statusOnly?'مش قادر أقرا عداد Claude دلوقتي. التقارير العادية شغالة.':'Claude مش متاح دلوقتي، فده اقتراح سريع من غيره:\n'+guidance(clean(line.text),about));
     } finally {
       window.clearTimeout(timer);
       if(request.current===controller){request.current=null;cancelJob.current=undefined;setStage('');setWaiting(false)}
@@ -668,9 +683,11 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     const ownerLine: ChatLine = { id: nextId.current++, role: 'owner', text };
     if(pagePrompt&&/^(?:راجع|لخص|فهمني) (?:هنا|الصفحه دي|الصفحه)$/.test(clean(text))&&text!==pagePrompt){sendMessage(pagePrompt);return}
     const s = clean(text);
+    const followsClaude = claudeLast.current;
+    claudeLast.current = false;
     setPayrollDraft(null);
     setPayrollNotice('');
-    if(canAdvise && (ownerCommand(text)||analyticalRequest(text))){
+    if(canAdvise && ownerCommand(text)){
       void askAdvisor(ownerLine);
       return;
     }
@@ -684,6 +701,13 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     if(request0.kind==='items'){
       setDraft('');
       setView('work');
+      return;
+    }
+    // الأرقام المباشرة من القواعد. السؤال اللي محتاج تفكير، أو متابعة لكلامه، بيروح لـ Claude.
+    if(thinkable(text)&&(needsThinking(text)||(followsClaude&&/^(?:طب|طيب|يعني|ولو|لو|والشامي|وشكري|وايه|كمل|وضح)(?: |$)/.test(s)))){
+      // «ليه؟» بعد تقرير: نقول لـ Claude بنتكلم عن إيه.
+      const last=followsClaude||s.split(' ').length>4?undefined:(memory.temporary?activeMemory(memory):readMemory(memoryKey)).entries.find(canRead);
+      void askAdvisor(ownerLine,last);
       return;
     }
     if (/^(?:محادثه جديده|ابدا من جديد)$/.test(s)) { switchThread(); return; }
@@ -728,6 +752,11 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     }
     const steps=planAssistant(text,context.entries,context.preference?.branch,prior?.topic==='stock'?context.itemCode:undefined,lastPick.current);
     const first=steps[0];
+    // القواعد مافهمتش الجملة: بدل ما نطلب منه يعيد الصياغة، نسأل Claude.
+    if(steps.length===1&&['clarify','fallback'].includes(first.kind)&&!action.test(s)&&!chooseRoute(text)&&thinkable(text)){
+      void askAdvisor(ownerLine);
+      return;
+    }
     // المتابعة زي «اعمل عليهم عروض» للقايمة الأخيرة بس.
     if(!steps.some(x=>x.kind==='pick'||x.kind==='clarify'||x.kind==='fallback'))lastPick.current=undefined;
     if(steps.length>1 || ['section','design','pick','stockItem','chat','arrival','clarify','fullReview'].includes(first.kind)){
@@ -826,6 +855,10 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
         return;
       }
       if ((creative.test(s) || consult) && !action.test(s)) {
+        if (thinkable(text)) {
+          void askAdvisor(ownerLine);
+          return;
+        }
         const hint = guidance(s, prior);
         reply(ownerLine, hint + (support && !local.current ? '\nلصياغة اقتراح حر، فعّل المحادثة المحلية.' : ''));
         return;
