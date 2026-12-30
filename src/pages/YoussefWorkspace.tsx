@@ -36,6 +36,7 @@ import { authorizationCacheScopeKey } from '@/lib/auth/authorizationCacheScope';
 import { parsePayrollAmount, parseRewardAmount } from '@/lib/youssefAmounts';
 import { planAssistant, sections, type Choice, type Step } from '@/lib/youssefIntent';
 import { namedStaff, rewardedStaff, withStaffName } from '@/lib/youssefIdentity';
+import { attendanceAsk, readAttendance, type LastAttendance } from '@/lib/youssefAttendance';
 import { lookupStock, type Outcome } from '@/lib/youssefLookup';
 import { cairoToday, action, clarification, clean, creative, describe, forget, mentionedBranch, planQuestion, lookupTopics, purchaseTopics, referenceCode, recall, subjects, uneven, type Clarification, type Question } from '@/lib/youssefConversation';
 import { activeMemory, readMemory, saveMemory, type Memory } from '@/lib/youssefMemory';
@@ -276,6 +277,8 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   const [localState, setLocalState] = useState<'off' | 'starting' | 'on' | 'failed'>('off');
   const transcript = useRef<HTMLDivElement>(null);
   const lastPick = useRef<Choice | undefined>(undefined);
+  // آخر موظف اتسأل عن بصمته، عشان «وامبارح؟» تكمل عليه.
+  const lastPerson = useRef<LastAttendance | undefined>(undefined);
   // آخر كلام مع Claude في المحادثة المفتوحة بس، عشان يفهم «طب والشامي؟».
   const claudeTurns = useRef<ClaudeTurn[]>([]);
   const claudeLast = useRef(false);
@@ -433,8 +436,8 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     return result;
   }
 
-  function reply(line: ChatLine, message: string) {
-    const answer: ChatLine = { id: nextId.current++, role: 'youssef', text: message };
+  function reply(line: ChatLine, message: string, followups?: string[]) {
+    const answer: ChatLine = { id: nextId.current++, role: 'youssef', text: message, followups };
     setLines(existing => [...existing, line, answer]);
     setDraft('');
     setVoiceMessage('');
@@ -530,6 +533,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   );
   function switchThread(index?:number) {
     lastPick.current=undefined;
+    lastPerson.current=undefined;
     if (locked || listening) return;
     const target=index==null?null:archives[index];
     attach(false);
@@ -616,6 +620,13 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
               answer.source='قراءة '+new Date().toLocaleString('ar-EG',{timeZone:'Africa/Cairo'});
               lastReport.current=null;
             }
+          }
+          else if(step.kind==='attendance'){
+            const result=await readAttendance(step.ask,cairoToday());
+            if(controller.signal.aborted)return;
+            Object.assign(answer,result);
+            answer.source='المصدر · مركز الحضور · قراءة '+new Date().toLocaleString('ar-EG',{timeZone:'Africa/Cairo'});
+            lastReport.current=null;
           }
           else if(step.kind==='report'){
             if(!canRead(step.q)||(step.q.topic==='buyIssues'&&/صغير/.test(step.input)&&!canUse('view_procurement_workspace','/procurement'))){answer.text='القسم ده مش متاح لحسابك.';}
@@ -746,6 +757,22 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     if(request0.kind==='items'){
       setDraft('');
       setView('work');
+      return;
+    }
+    // بصمة موظف باسمه: من مركز الحضور على طول، ومابتروحش لـ Claude.
+    const presence=attendanceAsk(text,staff,cairoToday(),lastPerson.current);
+    lastPerson.current=undefined;
+    if(presence){
+      if(!canRead({topic:'attendance',branch:null,period:null,comparison:null}))reply(ownerLine,'الحضور مش متاح لحسابك.');
+      else if(staffLoading||staffError)reply(ownerLine,staffError?'مش قادر أقرا أسماء الموظفين دلوقتي. جرّب تاني.':'أسماء الموظفين لسه بتحمّل. جرّب تاني بعد لحظة.');
+      else if(presence.kind==='say'){
+        if(presence.period)lastPerson.current={period:presence.period};
+        reply(ownerLine,presence.text,presence.followups);
+      }
+      else {
+        if(presence.kind==='person')lastPerson.current=presence;
+        void runSteps(ownerLine,[{input:text,kind:'attendance',ask:presence}],memory.temporary?activeMemory(memory):readMemory(memoryKey));
+      }
       return;
     }
     // الأرقام المباشرة من القواعد. السؤال اللي محتاج تفكير، أو متابعة لكلامه، بيروح لـ Claude.
