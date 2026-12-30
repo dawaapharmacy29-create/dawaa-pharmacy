@@ -104,6 +104,8 @@ export type LeadState = {
   last: string | null;
   elapsed: number;
   periodLabel: string;
+  /** أول أسبوع: المبلغ المتوقع لسه مالوش معنى. */
+  early: boolean;
   tasks: LeadTaskInput[];
   today: Record<string, string>;
   bonuses: LeadBonusInput[];
@@ -114,6 +116,8 @@ export type LeadState = {
   opinionsTarget: number;
   opinionsDone: number;
   requests: LeadRequest[];
+  /** رسايل في الجروب من غير عميل: للعلم بس، برّه النسبة. */
+  looseRequests: Array<{ id: string; branch: string; body: string }>;
   vips: Vip[];
   vipToday: number;
   groups: GroupMessage[];

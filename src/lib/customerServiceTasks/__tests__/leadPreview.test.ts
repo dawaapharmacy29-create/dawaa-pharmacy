@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/supabaseClient', () => ({ supabase: {} }));
 import { leadView } from '@/components/customerService/lead/draft';
-import { toChat, toLeadRaw, vipState, type LeadPreviewData } from '../leadPreview';
+import {
+  requestItems,
+  requestWriter,
+  toChat,
+  toLeadRaw,
+  vipState,
+  type LeadPreviewData,
+} from '../leadPreview';
 
 const call = (at: string, reach: string, next_on: string | null = null) => ({
   at,
@@ -75,6 +82,13 @@ describe('lead preview', () => {
     expect(s.tasks.find((t) => t.key === 'requests')?.parts[0]).toMatchObject({ done: 0, of: 1 });
     expect(s.tasks.find((t) => t.key === 'team')?.parts[1]).toMatchObject({ done: 0, of: 4 });
     for (const b of s.bonuses) expect(Number.isFinite(b.value)).toBe(true);
+  });
+  it('names the writer, cleans the items and hides money in the first week', () => {
+    expect(requestWriter('You')).toBe('حساب الصيدلية');
+    expect(requestItems('p.300 · فلتر · [Forwarded]')).toBe('فلتر');
+    expect(requestItems('(P50)')).toBe('مش مكتوب');
+    expect(leadView(toLeadRaw(data())).early).toBe(true);
+    expect(leadView(toLeadRaw({ ...data(), today: '2027-01-02' })).early).toBe(false);
   });
   it('splits a conversation and times the first reply', () => {
     const c = toChat({

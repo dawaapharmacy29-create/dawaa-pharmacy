@@ -26,7 +26,18 @@ const partText = (p: LeadPart, elapsed: number) =>
     ? `${p.label} ${n(p.of ? (p.done / p.of) * 100 : 100)}٪، والمطلوب ${n(p.target)}٪${p.note ? ` (${p.note})` : ''}`
     : `${p.label} ${n(p.done)}، والمطلوب لحد النهارده ${n(p.target * elapsed)}`;
 
-function Money({ total, max, label }: { total: number; max: number; label: string }) {
+function Money(p: { total: number; max: number; label: string; early: boolean }) {
+  const { total, max, label } = p;
+  if (p.early)
+    return (
+      <div className="dawaa-card p-3 text-center">
+        <div className="text-lg font-black">لسه في أول الشهر</div>
+        <div className="text-sm font-bold">
+          المبلغ المتوقع هيظهر بعد أول أسبوع · لحد {n(max)} جنيه
+        </div>
+        <div className="text-xs font-bold text-[var(--dawaa-theme-muted)]">{label}</div>
+      </div>
+    );
   return (
     <div className="dawaa-card p-3 text-center">
       <div className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
@@ -107,7 +118,7 @@ export default function LeadWorkspace({ s, act }: { s: LeadState; act: LeadActio
 
       {area === 'today' ? (
         <>
-          <Money total={total} max={3000} label={s.periodLabel} />
+          <Money total={total} max={3000} label={s.periodLabel} early={s.early} />
           <ol
             className="dawaa-card divide-y divide-[var(--dawaa-theme-border)]"
             style={{ padding: 0 }}
@@ -150,7 +161,10 @@ export default function LeadWorkspace({ s, act }: { s: LeadState; act: LeadActio
           <Money
             total={total + extra}
             max={4000}
-            label={`مهام ${n(total)} + مكافآت ${n(extra)} · ${s.periodLabel}`}
+            label={
+              s.early ? s.periodLabel : `مهام ${n(total)} + مكافآت ${n(extra)} · ${s.periodLabel}`
+            }
+            early={s.early}
           />
           <ul
             className="dawaa-card divide-y divide-[var(--dawaa-theme-border)]"
@@ -172,7 +186,10 @@ export default function LeadWorkspace({ s, act }: { s: LeadState; act: LeadActio
                   </span>
                   {!t.paused ? (
                     <span className="text-left">
-                      <b className="text-lg">{n(t.money)}</b> <small>من {n(t.amount)}</small>
+                      {s.early ? null : <b className="text-lg">{n(t.money)} </b>}
+                      <small>
+                        {s.early ? 'لحد' : 'من'} {n(t.amount)}
+                      </small>
                     </span>
                   ) : null}
                 </button>
@@ -188,9 +205,11 @@ export default function LeadWorkspace({ s, act }: { s: LeadState; act: LeadActio
                         <p className="text-xs font-bold">بناخد متوسط الاتنين.</p>
                       ) : null}
                       <p className="text-xs font-bold">
-                        {t.money
-                          ? `${n(t.amount)} × ${n(t.share * 100)}٪ = ${n(t.money)} جنيه`
-                          : 'أقل من ٧٠٪، فالمهمة دي صفر لحد دلوقتي.'}
+                        {s.early
+                          ? 'المهمة بتتحسب من أول ٧٠٪، والمبلغ بيظهر بعد أول أسبوع.'
+                          : t.money
+                            ? `${n(t.amount)} × ${n(t.share * 100)}٪ = ${n(t.money)} جنيه`
+                            : 'أقل من ٧٠٪، فالمهمة دي صفر لحد دلوقتي.'}
                       </p>
                       <Btn on onClick={() => start(t.key)}>
                         كمّلي شغلها
@@ -202,7 +221,7 @@ export default function LeadWorkspace({ s, act }: { s: LeadState; act: LeadActio
             ))}
           </ul>
           <Title side="لحد ١٬٠٠٠ جنيه · بتثبت آخر الشهر">المكافآت المتوقعة</Title>
-          {stopped ? (
+          {stopped && !s.early ? (
             <Box>
               <Tag tone="danger">المكافآت واقفة</Tag>
               <p className="text-sm font-bold">
@@ -227,7 +246,7 @@ export default function LeadWorkspace({ s, act }: { s: LeadState; act: LeadActio
                       : 'وصلتي لأعلى مكافأة'}
                   </div>
                 </div>
-                <b className="text-lg">{n(stopped ? 0 : b.money)}</b>
+                {s.early ? null : <b className="text-lg">{n(stopped ? 0 : b.money)}</b>}
               </li>
             ))}
           </ul>

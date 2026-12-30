@@ -58,6 +58,7 @@ export type LeadPreviewData = {
     age: number;
     team: string | null;
   }>;
+  loose_requests?: Array<{ id: string; branch: string; body: string | null }>;
   request_counts: { asked: number; answered: number; sold: number };
   old_requests: number;
   vips: VipRow[];
@@ -230,6 +231,18 @@ export function toChat(c: LeadPreviewData['chats'][number]): Chat {
   };
 }
 
+/** «You» في ملف الجروب = حساب الصيدلية اللي اتصدّر منه الملف. */
+export const requestWriter = (name: string | null) =>
+  !name || /^you$/i.test(name.trim()) ? 'حساب الصيدلية' : (cleanDoctorName(name) ?? 'دكتور');
+
+/** الأصناف من غير حد السعر (p.300) وعلامات الواتساب. */
+export function requestItems(items: string | null): string {
+  const clean = (items ?? '')
+    .split(' · ')
+    .filter((x) => !/^\s*(\(?p\.?\s*\d+\)?|\[?forwarded\]?|@)?\s*$/i.test(x));
+  return clean.join(' · ') || 'مش مكتوب';
+}
+
 export function toLeadRaw(d: LeadPreviewData): LeadRaw {
   const total = dayNo(d.to) - dayNo(d.from) + 1,
     passed = dayNo(d.today) - dayNo(d.from) + 1;
@@ -237,6 +250,8 @@ export function toLeadRaw(d: LeadPreviewData): LeadRaw {
   return {
     elapsed: Math.min(1, passed / total),
     periodLabel: `فات ${daysAr(passed)} من ${total.toLocaleString('ar-EG')}`,
+    early: passed <= 7,
+    looseRequests: (d.loose_requests ?? []).map((r) => ({ ...r, body: r.body ?? '' })),
     complaints: d.complaints.map((c) => ({
       id: c.id,
       branch: c.branch,
@@ -257,8 +272,8 @@ export function toLeadRaw(d: LeadPreviewData): LeadRaw {
       code: r.code ?? '',
       name: r.name ?? 'عميل من غير كود',
       phone: r.phone,
-      items: r.items || 'مش مكتوب',
-      doctor: cleanDoctorName(r.doctor) ?? 'دكتور',
+      items: requestItems(r.items),
+      doctor: requestWriter(r.doctor),
       ageHours: r.age,
       team: r.team,
       reminded: false,
