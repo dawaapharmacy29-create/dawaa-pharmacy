@@ -1,4 +1,5 @@
 import { ownerCommand } from '@/lib/youssefOwnerAdvisor';
+import LiveReply from '@/components/youssef/LiveReply';
 import { askClaude, claudeControl, continues, hideStaff, keepLocal, needsThinking, savedTurns, turnText, type ClaudeTurn } from '@/lib/youssefClaude';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -89,6 +90,8 @@ type SpeechWindow = Window & {
 
 type ChatLine = Partial<Outcome> & {
   busy?: boolean;
+  /** كلام Claude وهو بيتكتب. مابيتحفظش. */
+  partial?: string;
   suggestion?:string;
   /** رد من Claude: بيتحفظ معلّم عشان يفتكره لما المحادثة تتفتح تاني. */
   ai?: boolean;
@@ -338,6 +341,8 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     const rows = element.querySelectorAll<HTMLElement>('[data-line]');
     if (!rows.length) { element.scrollTop = 0; return; }
     const last = rows[rows.length - 1];
+    // وهو بيكتب، اللي طلع يقرا فوق مابيترجعش لتحت.
+    if (lines[lines.length - 1]?.partial && element.scrollHeight - element.scrollTop - element.clientHeight > 160) return;
     // الرد الطويل بيتفتح من أوله عشان الخلاصة تبان الأول.
     if (last && !lines[lines.length - 1]?.busy && last.offsetHeight > element.clientHeight - 40) top(last);
     else element.scrollTop = element.scrollHeight;
@@ -686,7 +691,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     const statusOnly=ownerCommand(line.text);
     setStage(statusOnly?'متابعة مصاريف يوسف':'يوسف بيفكر');
     setLines(rows=>[...rows,line,{id,role:'youssef',text:statusOnly?'براجع عداد الاستخدام…':'ثواني، براجع الأرقام…',busy:true}]);
-    const finish=(text:string,suggestion?:string,followups?:string[],ai?:boolean)=>setLines(rows=>rows.map(item=>item.id===id?{...item,text,suggestion,followups,ai,busy:false}:item));
+    const finish=(text:string,suggestion?:string,followups?:string[],ai?:boolean)=>setLines(rows=>rows.map(item=>item.id===id?{...item,text,suggestion,followups,ai,busy:false,partial:undefined}:item));
     const timer=window.setTimeout(()=>{
       if(request.current!==controller)return;
       controller.abort();
@@ -699,7 +704,9 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     try {
       if(!statusOnly&&restore.current){claudeTurns.current=savedTurns(restore.current,q=>hideStaff(q,staff));restore.current=null}
       const question=(hideStaff(line.text,staff)||'')+(about?' (كلامنا عن '+describe(about)+')':'');
-      const result=statusOnly?await claudeControl(line.text,controller.signal):await askClaude(question,claudeTurns.current,controller.signal);
+      const result=statusOnly?await claudeControl(line.text,controller.signal):await askClaude(question,claudeTurns.current,controller.signal,undefined,undefined,({partial,step})=>{
+        if(request.current===controller)setLines(rows=>rows.map(r=>r.id===id?{...r,partial,text:step||r.text}:r));
+      });
       if(!controller.signal.aborted){
         finish(result.text,result.suggestion,result.followups,!statusOnly);
         claudeLast.current=!statusOnly;
@@ -1100,7 +1107,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
         {!mine && <span className="yw-avatar" aria-hidden><Sparkles size={16} /></span>}
         <div className="yw-bubble-wrap">
           <div className="yw-bubble">
-            {line.busy ? <p className="yw-busy"><span className="yw-dots" aria-hidden><i /><i /><i /></span>{line.text}</p>
+            {line.busy ? <LiveReply text={line.text} partial={line.partial} />
               : line.review
                 ? <Suspense fallback={<p className="whitespace-pre-line break-words">{line.text}</p>}>
                     <FullReviewCard review={line.review} disabled={off} ask={sendMessage} task={f=>setItemDraft(emptyItem({title:f.todo,details:f.title+'\n'+f.detail,branch:f.branch}))}/>
@@ -1202,7 +1209,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
               {archives.map((t,i)=><option key={i} value={i}>{i+1} · {t.memory.entries[0]?describe(t.memory.entries[0]):'محادثة'}</option>)}
             </select>}
           </div>}
-          <div ref={transcript} className="yw-scroll" aria-live="polite">
+          <div ref={transcript} className="yw-scroll" aria-live="polite" aria-busy={waiting}>
             <div className="yw-column">
               {fresh ? <Welcome title={greeting() + ' يا دكتور'} note={lines[0].text} due={pagePrompt ? 0 : due} resume={pagePrompt ? undefined : recent[0]?.title} disabled={off}
                 ask={sendMessage} openWork={() => setView('work')} openResume={() => openRecent(recent[0].id)}

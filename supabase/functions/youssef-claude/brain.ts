@@ -5,10 +5,14 @@ export type Turn = { role: 'user' | 'assistant'; text: string };
 export type Deps = {
   ready: boolean;
   today: string;
-  create: (body: Bag) => Promise<Bag>;
+  create: (body: Bag, onText?: (delta: string) => void) => Promise<Bag>;
   read: (rpc: string, args: Bag) => Promise<Bag>;
   meter: (op: string, args?: Bag) => Promise<Bag>;
+  /** لو موجودة، الكلام بيوصل للشاشة وهو بيتكتب. الرد النهائي هو المعتمد. */
+  emit?: (event: Live) => void;
 };
+/** step بيمسح الكلام المؤقت ويقول يوسف بيعمل إيه. */
+export type Live = { type: 'step' | 'text'; text: string };
 export type Span = (
   from: unknown,
   to: unknown,
@@ -393,6 +397,29 @@ export function splitFollowups(raw: string) {
   return { text: raw.slice(0, found.index).trim(), followups: [...new Set(followups)] };
 }
 
+/** كلمات كاملة بس، وبيقف قبل سطر «متابعة» وقبل أي رابط. */
+export function liveText(emit: (text: string) => void) {
+  let all = '';
+  let sent = 0;
+  let stopped = false;
+  return (delta: string) => {
+    if (stopped) return;
+    all += delta;
+    const line = all.lastIndexOf('\n') + 1;
+    // أول السطر بيستنى لحد ما نعرف إنه مش سطر المتابعة.
+    let end = all.length - line < 14 ? line : Math.max(line, all.lastIndexOf(' ') + 1);
+    const stop = all.search(/(?:^|\n)[\s*•-]*متابع[ةه]\s*:|https?:|<script/i);
+    if (stop >= 0) {
+      stopped = true;
+      end = Math.min(end, stop);
+    }
+    if (end > sent) {
+      emit(all.slice(sent, end));
+      sent = end;
+    }
+  };
+}
+
 const usd = (n: number) => '$' + (n / 1000000).toFixed(4);
 export function expense(m: Bag, ready: boolean) {
   if (
@@ -468,7 +495,8 @@ export async function answer(
       const body = {
         model: MODEL,
         max_tokens: MAX_TOKENS,
-        output_config: { effort: 'medium' },
+        // أول نداء غالبًا بيختار القراءات بس، فمش محتاج تفكير طويل.
+        output_config: { effort: call === 1 ? 'low' : 'medium' },
         cache_control: { type: 'ephemeral' },
         system: p.system,
         tools: p.tools,
@@ -480,7 +508,10 @@ export async function answer(
         break;
       }
       certain = false;
-      const res = await d.create(body);
+      const res = await d.create(
+        body,
+        d.emit && liveText((text) => d.emit!({ type: 'text', text }))
+      );
       const u = res?.usage;
       if (!Number.isSafeInteger(u?.input_tokens) || !Number.isSafeInteger(u?.output_tokens))
         throw Error('usage');
@@ -492,6 +523,7 @@ export async function answer(
       const content: Bag[] = Array.isArray(res.content) ? res.content : [];
       if (res.stop_reason === 'tool_use') {
         const calls = content.filter((b) => b.type === 'tool_use');
+        d.emit?.({ type: 'step', text: 'بقرا الأرقام من التطبيق…' });
         const results = await Promise.all(
           calls.map(async (b) => {
             const back = { type: 'tool_result', tool_use_id: b.id };
@@ -526,6 +558,7 @@ export async function answer(
           })
         );
         messages.push({ role: 'assistant', content }, { role: 'user', content: results });
+        d.emit?.({ type: 'step', text: 'الأرقام وصلت، بجهّز الرد…' });
         continue;
       }
       const raw = content

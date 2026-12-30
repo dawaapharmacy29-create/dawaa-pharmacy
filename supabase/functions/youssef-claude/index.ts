@@ -1,5 +1,5 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0';
-import { answer, expense, type Turn } from './brain.ts';
+import { answer, expense, type Live, type Turn } from './brain.ts';
 import { CS_READS, customerService } from './cs.ts';
 
 // المدير العام، ومسئولة خدمة العملاء بأدواتها هي بس. الاتنين من جلسة التطبيق نفسها. المفتاح في أسرار السيرفر ومابيظهرش في أي رد.
@@ -81,7 +81,7 @@ Deno.serve(async (req: Request) => {
     if (scope !== 'manager' && scope !== 'customer_service') return out({}, 403);
     const lead = scope === 'customer_service';
 
-    const { op, message, history = [], nonce } = JSON.parse(raw);
+    const { op, message, history = [], nonce, live } = JSON.parse(raw);
     const key = (Deno.env.get('YOUSSEF_ANTHROPIC_API_KEY') || '').trim();
     if (op !== undefined) {
       // المصاريف والإيقاف للمدير بس.
@@ -105,14 +105,22 @@ Deno.serve(async (req: Request) => {
     const requestKey = await sha('youssef-claude-v1/' + nonce);
     // إعادة المحاولة التلقائية مقفولة عشان كل سؤال يتحسب مرة واحدة.
     const client = key ? new Anthropic({ apiKey: key, maxRetries: 0, timeout: 20000 }) : null;
-    return out(
-      await answer(
+    const think = (emit?: (event: Live) => void) =>
+      answer(
         message.trim(),
         history,
         {
           ready: !!client,
           today: cairo(),
-          create: (body) => client!.messages.create(body as any) as Promise<Bag>,
+          emit,
+          create: async (body, onText) => {
+            if (!onText) return (await client!.messages.create(body as any)) as Bag;
+            const stream = client!.messages.stream(body as any, {
+              signal: AbortSignal.timeout(20000),
+            });
+            stream.on('text', onText);
+            return (await stream.finalMessage()) as Bag;
+          },
           // خدمة العملاء بتقرا بجلستها وبالمفتاح العام، يعني بنفس صلاحيتها في التطبيق بالظبط.
           read: (name, args) => {
             if (!lead) return rpc(name, args, server);
@@ -129,8 +137,36 @@ Deno.serve(async (req: Request) => {
             ),
         },
         lead ? customerService : undefined
-      )
-    );
+      );
+    if (live !== true) return out(await think());
+
+    const encoder = new TextEncoder();
+    let open = true;
+    const body = new ReadableStream({
+      async start(controller) {
+        const send = (event: Bag) => {
+          if (!open) return;
+          try {
+            controller.enqueue(encoder.encode('data: ' + JSON.stringify(event) + '\n\n'));
+          } catch {
+            open = false;
+          }
+        };
+        try {
+          send({ type: 'done', ...(await think(send)) });
+        } catch {
+          send({ type: 'error' });
+        }
+        if (open) controller.close();
+      },
+      // لو الشاشة اتقفلت، السؤال بيكمل عشان المصاريف تتسجل صح.
+      cancel() {
+        open = false;
+      },
+    });
+    return new Response(body, {
+      headers: { ...headers, 'Content-Type': 'text/event-stream; charset=utf-8' },
+    });
   } catch {
     return out({}, 503);
   }

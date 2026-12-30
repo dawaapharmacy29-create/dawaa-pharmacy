@@ -1,5 +1,5 @@
 import '@/components/youssef/youssef.css';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -24,8 +24,10 @@ import {
   fromSaved,
   listThreads,
   openThread,
+  threadTitle,
   type ThreadSummary,
 } from '@/lib/youssefWorkspaceStore';
+import LiveReply from '@/components/youssef/LiveReply';
 import { askClaude, savedTurns, turnText, type ClaudeTurn } from '@/lib/youssefClaude';
 import {
   csHelp,
@@ -46,6 +48,8 @@ type ChatLine = Partial<CsReply> & {
   role: 'owner' | 'youssef';
   text: string;
   busy?: boolean;
+  /** كلام Claude وهو بيتكتب. مابيتحفظش. */
+  partial?: string;
   /** رد من Claude، فممكن يتبعت معاه في السؤال اللي بعده. */
   ai?: boolean;
   suggestion?: string;
@@ -105,13 +109,41 @@ function Chat() {
   const transcript = useRef<HTMLDivElement>(null);
   const chat = useSavedChat(lines, nothing);
 
-  const refresh = useCallback(() => {
+  useEffect(() => {
+    let active = true;
     void listThreads('', false)
-      .then((rows) => setRecent(rows.slice(0, 12)))
+      .then((rows) => {
+        if (active) setRecent(rows.slice(0, 12));
+      })
       .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
-  const savedId = chat.state === 'saved' ? chat.current().id : '';
-  useEffect(refresh, [refresh, savedId]);
+  const savedId = chat.storedId() || '';
+  // المحادثة الجديدة بتتضاف هنا على طول، من غير قراءة القايمة تاني بعد كل رسالة.
+  useEffect(() => {
+    if (!savedId) return;
+    const at = new Date().toISOString();
+    setRecent((rows) =>
+      rows.some((t) => t.id === savedId)
+        ? rows
+        : [
+            {
+              id: savedId,
+              title: threadTitle(lines),
+              archived: false,
+              created_at: at,
+              updated_at: at,
+              messages: lines.length,
+              preview: null,
+            },
+            ...rows,
+          ].slice(0, 12)
+    );
+    // الرسالة الجديدة في نفس المحادثة مش سبب للتحديث.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedId]);
   useEffect(
     () => () => {
       request.current?.abort();
@@ -129,7 +161,10 @@ function Chat() {
       return;
     }
     const last = rows[rows.length - 1];
-    if (!lines[lines.length - 1].busy && last.offsetHeight > box.clientHeight - 40)
+    const now = lines[lines.length - 1];
+    // وهو بيكتب، اللي طلعت تقرا فوق مابتترجعش لتحت.
+    if (now.partial && box.scrollHeight - box.scrollTop - box.clientHeight > 160) return;
+    if (!now.busy && last.offsetHeight > box.clientHeight - 40)
       box.scrollTop += last.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
     else box.scrollTop = box.scrollHeight;
   }, [lines]);
@@ -139,7 +174,9 @@ function Chat() {
     request.current = null;
     window.clearTimeout(timer.current);
     setWaiting(false);
-    setLines((rows) => rows.map((r) => (r.busy ? { ...r, text, busy: false } : r)));
+    setLines((rows) =>
+      rows.map((r) => (r.busy ? { ...r, text, busy: false, partial: undefined } : r))
+    );
   }
   function reset(next: ChatLine[], saved?: Parameters<typeof chat.begin>) {
     stop();
@@ -212,7 +249,9 @@ function Chat() {
       window.clearTimeout(timer.current);
       request.current = null;
       setWaiting(false);
-      setLines((rows) => rows.map((r) => (r.id === id ? { ...r, ...reply, busy: false } : r)));
+      setLines((rows) =>
+        rows.map((r) => (r.id === id ? { ...r, ...reply, busy: false, partial: undefined } : r))
+      );
     };
     timer.current = window.setTimeout(
       () => {
@@ -228,7 +267,13 @@ function Chat() {
           turns.current,
           controller.signal,
           (c) => (typeof c === 'string' && allowedCommands.includes(c) ? c : undefined),
-          csLocal
+          csLocal,
+          ({ partial, step }) => {
+            if (request.current !== controller) return;
+            setLines((rows) =>
+              rows.map((r) => (r.id === id ? { ...r, partial, text: step || r.text } : r))
+            );
+          }
         );
         if (controller.signal.aborted) return;
         const said = turnText(r.text, csLocal);
@@ -363,7 +408,7 @@ function Chat() {
               </button>
             </div>
           )}
-          <div ref={transcript} className="yw-scroll" aria-live="polite">
+          <div ref={transcript} className="yw-scroll" aria-live="polite" aria-busy={waiting}>
             <div className="yw-column">
               {fresh ? (
                 <Welcome
@@ -392,14 +437,7 @@ function Chat() {
                     <div className="yw-bubble-wrap">
                       <div className="yw-bubble">
                         {line.busy ? (
-                          <p className="yw-busy">
-                            <span className="yw-dots" aria-hidden>
-                              <i />
-                              <i />
-                              <i />
-                            </span>
-                            {line.text}
-                          </p>
+                          <LiveReply text={line.text} partial={line.partial} />
                         ) : line.role === 'owner' ? (
                           <p className="whitespace-pre-line break-words">{line.text}</p>
                         ) : (

@@ -5,7 +5,6 @@ import Sidebar from './Sidebar';
 import Header from './Header';
 import { PageSectionsPreview } from '@/components/security/PermissionGate';
 import { NavigationGuardProvider } from '@/contexts/NavigationGuardContext';
-import BranchTargetEditor from '@/components/dashboard/BranchTargetEditor';
 import { useAuth } from '@/hooks/useAuth';
 import { normalizeRole, singleAccountRoute } from '@/lib/core/permissionSystem';
 import { assistantHomePath } from '@/lib/navigation/assistantHome';
@@ -82,6 +81,7 @@ const TEAM_DAWAA_ASSISTANT_ALLOWED_PATHS = new Set([
   '/schedule',
   '/points',
 ]);
+const BranchTargetEditor = lazy(() => import('@/components/dashboard/BranchTargetEditor'));
 const TEAM_DAWAA_ALPHA_ROLE = 'team_dawaa_alpha';
 
 function normalizeAssistantName(value: unknown) {
@@ -97,7 +97,9 @@ function normalizeAssistantName(value: unknown) {
 function FoldedTargetEditor() {
   const [open, setOpen] = useState(false);
   return open ? (
-    <BranchTargetEditor compact />
+    <Suspense fallback={null}>
+      <BranchTargetEditor compact />
+    </Suspense>
   ) : (
     <button
       type="button"
