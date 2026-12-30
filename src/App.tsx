@@ -86,7 +86,6 @@ const DoctorDashboard = lazy(() => import('@/pages/DoctorDashboardEnhanced'));
 const IncentiveMedicines = lazy(() => import('@/pages/IncentiveMedicines'));
 const StaffAccounts = lazy(() => import('@/pages/StaffAccounts'));
 const StaffDuplicateAudit = lazy(() => import('@/pages/StaffDuplicateAudit'));
-const PayrollManagement = lazy(() => import('@/pages/PayrollManagement'));
 const PenaltyIncentiveManagement = lazy(() => import('@/pages/PenaltyIncentiveManagement'));
 const DoctorPerformancePillars = lazy(() => import('@/pages/DoctorPerformancePillars'));
 const DailyManagerChecklist = lazy(() => import('@/pages/DailyManagerChecklist'));
@@ -956,12 +955,8 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
-      <Route
-        path="/staff-payroll"
-        element={
-          <ProtectedRoute>{routeSuspense(<PayrollManagement />, 'الرواتب والجاهزية')}</ProtectedRoute>
-        }
-      />
+      {/* Payroll has one page: «بصمات د وائل». Old links land on its salaries tab. */}
+      <Route path="/staff-payroll" element={<Navigate to="/dr-wael-fingerprints?tab=salaries" replace />} />
       <Route
         path="/incentive-governance"
         element={

@@ -39,7 +39,7 @@ const CATEGORY_LABELS: Record<PayrollManualEntryCategory, string> = {
   work_rule: 'قواعد الشغل',
 };
 
-export default function PayrollManualEntriesPanel({ staffId, monthCycle }: { staffId: string; monthCycle: string }) {
+export default function PayrollManualEntriesPanel({ staffId, monthCycle, onChanged }: { staffId: string; monthCycle: string; onChanged?: () => void }) {
   const [rows, setRows] = useState<PayrollManualEntry[]>([]);
   const [financial, setFinancial] = useState<Record<string, any> | null>(null);
   const [kind, setKind] = useState<PayrollManualEntryKind>('deduction');
@@ -110,6 +110,7 @@ export default function PayrollManualEntriesPanel({ staffId, monthCycle }: { sta
       setReferenceNote('');
       toast.success('تم تسجيل الحركة في Ledger الدورة.');
       await load();
+      onChanged?.();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'تعذر تسجيل الحركة');
     } finally {
@@ -125,6 +126,7 @@ export default function PayrollManualEntriesPanel({ staffId, monthCycle }: { sta
       await reversePayrollManualEntry(row.id, reversalReason);
       toast.success('تم عكس الحركة بدون تعديل السجل الأصلي.');
       await load();
+      onChanged?.();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'تعذر عكس الحركة');
     } finally {
