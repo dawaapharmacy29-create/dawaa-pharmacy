@@ -142,6 +142,7 @@ export const system = [
   'لأسئلة زي «الفرع ماله» أو «ليه قلت»: هات المبيعات ومعاها المقارنة، والمتابعات، والفرع التاني لنفس الفترة. وبعدها قول الفرق جاي من عدد الفواتير ولا من متوسط الفاتورة ولا من الدليفري، والفرع التاني اتغير زيه ولا لأ.',
   'للمقارنة استخدم الفترات الجاهزة في «تواريخ النظام»، عشان عدد الأيام يبقى متساوي. اليوم الحالي ناقص، فماتقارنوش بيوم كامل.',
   'لو رجع days_differ أو data_until، يبقى فيه أيام مش مرفوعة. قول ده الأول، وماتقولش إن الشغل قل بسبب أيام ناقصة.',
+  'لو رجع incomplete_day، يبقى ملف مبيعات اليوم ده مرفوع منه جزء بس في الفروع المذكورة. قول ده في أول الرد. لو removed بـ true، اليوم اتشال من الفترتين، فقول الفترة الجديدة. ولو false، ماتحكمش على مبيعات اليوم ده.',
   'اكتب الأرقام زي ما رجعت من الأدوات بالظبط، وماتحسبش أرقام جديدة ولا تخمن. لو المعلومة مش في الأدوات قول إنها مش متاحة عندك.',
   'فرّق بين اللي ظاهر من الأرقام وبين السبب المحتمل. المبيعات مش ربح.',
   'لما يطلب رأي أو خطة، اديله من خطوة لتلات خطوات عملية مبنية على الأرقام، وابدأ بالأهم، وقول كل خطوة هتتقاس بإيه.',
@@ -229,21 +230,75 @@ function changes(now: Bag[], before: Bag[]) {
   });
 }
 
+/**
+ * فروع آخر يوم فيها مرفوع منه جزء بس: فواتيره أقل من ربع المعتاد. ملف ناقص مش مبيعات قليلة.
+ * الأيام الأقدم من ٣ أيام بتبقى اترفعت كاملة، فمابتتفحصش.
+ */
+function partialDay(reads: Bag[], list: string[], day: string, today: string) {
+  if (day < shift(today, -3)) return [];
+  return list.filter((b) => {
+    const code = b === branches[0] ? 'sh' : 'sa';
+    const days = new Map<string, number>();
+    for (const r of reads)
+      for (const x of r?.series || []) if (x[1] === code) days.set(x[0], Number(x[3]));
+    const count = days.get(day);
+    const others = [...days].filter(([d]) => d < day).map(([, n]) => n);
+    if (count == null || others.length < 3) return false;
+    return count < (others.reduce((a, n) => a + n, 0) / others.length) * 0.25;
+  });
+}
+
 async function run(
   name: string,
   a: Bag,
   d: Deps
 ): Promise<{ data: Bag; source?: string; suggestion?: string }> {
   if (name === 'figures') {
+    a = { ...a };
     if (!Object.hasOwn(fields, a.topic)) throw Error('موضوع غير معروف');
     const list = chosen(a.branch);
-    const now = span(a.from, a.to, d.today);
+    let now = span(a.from, a.to, d.today);
     if ((a.compare_from == null) !== (a.compare_to == null))
       throw Error('المقارنة محتاجة بداية ونهاية');
-    const before = a.compare_from ? span(a.compare_from, a.compare_to, d.today) : null;
-    const [one, two] = await Promise.all(
-      [now, before].map((p) => (p ? d.read('youssef_period_v5', { ...p, p_topic: a.topic }) : null))
-    );
+    let before = a.compare_from ? span(a.compare_from, a.compare_to, d.today) : null;
+    const load = () =>
+      Promise.all(
+        [now, before].map((p) =>
+          p ? d.read('youssef_period_v5', { ...p, p_topic: a.topic }) : null
+        )
+      );
+    let [one, two] = await load();
+    let incomplete: Bag | undefined;
+    if (a.topic === 'sales') {
+      const day = a.to === d.today ? shift(d.today, -1) : a.to;
+      // فترة قصيرة مافيهاش أيام كفاية للحكم: بنقرا الأسبوع اللي قبلها كمان.
+      const short = day >= shift(d.today, -3) && a.from > shift(day, -3);
+      const week = short
+        ? await d.read('youssef_period_v5', {
+            p_from: shift(day, -7),
+            p_to: shift(day, -1),
+            p_topic: 'sales',
+          })
+        : null;
+      const found = partialDay([one!, two!, week!], list, day, d.today);
+      if (found.length) {
+        const to = shift(day, -1);
+        const cut = Math.round((Date.parse(a.to) - Date.parse(to)) / 86400000);
+        const compareTo = before ? shift(a.compare_to, -cut) : null;
+        // اليوم الناقص بيتشال من الفترتين، عشان المقارنة تفضل بنفس عدد الأيام.
+        const removed = to >= a.from && (!compareTo || compareTo >= a.compare_from);
+        incomplete = { day, branches: found, removed };
+        if (removed) {
+          a.to = to;
+          now = span(a.from, a.to, d.today);
+          if (compareTo) {
+            a.compare_to = compareTo;
+            before = span(a.compare_from, a.compare_to, d.today);
+          }
+          [one, two] = await load();
+        }
+      }
+    }
     if (
       one?.from !== now.p_from ||
       one?.to !== now.p_to ||
@@ -252,13 +307,15 @@ async function run(
       throw Error('التقرير مش متاح');
     const current = table(one!, a.topic, list, a.to === d.today ? shift(d.today, -1) : a.to);
     const data: Bag = { from: a.from, to: a.to, today_partial: a.to === d.today, current };
+    if (incomplete) data.incomplete_day = incomplete;
     if (before) {
       const previous = table(two!, a.topic, list, a.compare_to);
       Object.assign(data, {
         compare_from: a.compare_from,
         compare_to: a.compare_to,
         previous,
-        change: changes(current, previous),
+        // يوم ناقص لوحده مالوش مقارنة.
+        ...(incomplete && !incomplete.removed ? {} : { change: changes(current, previous) }),
       });
     }
     if (a.topic === 'buy')
