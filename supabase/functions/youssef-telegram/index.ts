@@ -82,7 +82,7 @@ type Entry=Record<string,any>;
 const short=(name:string)=>name.replace(/^فرع /,"");
 const pretty=(d:string)=>d?d.split("-").reverse().join("/"):"غير متاح";
 const cash=(n:number)=>n==null?"غير متاح":n.toLocaleString("en-US",{maximumFractionDigits:2})+" ج";
-const clean=(s:string)=>String(s||"").replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g," ").slice(0,70);
+const clean=(s:string)=>Array.from(String(s||""),c=>c.charCodeAt(0)<32?" ":c).join("").replace(/[\u202a-\u202e\u2066-\u2069]/g," ").slice(0,70);
 const sum=(rows:Entry[],key:string)=>rows.reduce((a,v)=>a+Number(v[key]||0),0);
 function delta(n:number,base:number){
   if(!(base>0))return "";
@@ -90,7 +90,7 @@ function delta(n:number,base:number){
   return (p>0?"↑ ":p<0?"↓ ":"")+Math.abs(p).toFixed(1)+"٪";
 }
 function shiftDay(d:string,by:number){
-  let a=new Date(d+'T12:00:00Z'); a.setUTCDate(a.getUTCDate()+by);return a.toISOString().slice(0,10);
+  const a=new Date(d+'T12:00:00Z'); a.setUTCDate(a.getUTCDate()+by);return a.toISOString().slice(0,10);
 }
 function cairo(){
   const a=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts();
@@ -267,7 +267,7 @@ function realDay(s:string){return /^\d{4}-\d\d-\d\d$/.test(s)&&s>="1900-01-01"&&
 function spanOK(s:Span,t:string){return !!s&&realDay(s.from)&&realDay(s.to)&&s.from<=s.to&&s.to<=t}
 function monthDate(y:number,m:number,day=1){return new Date(Date.UTC(y,m-1,day,12)).toISOString().slice(0,10)}
 function moveMonth(d:string,k:number){
-  let [y,m,n]=d.split("-").map(Number);
+  const [y,m,n]=d.split("-").map(Number);
   return monthDate(y,m+k,Math.min(n,+monthDate(y,m+k+1,0).slice(-2)));
 }
 function previous(a:Span):Span{
@@ -280,11 +280,11 @@ function parsePeriod(phrase:string,t:string):Span|null{
   const fixed=(d:string)=>({from:d,to:d});
   const s=phrase.replace(/لحد النهارده|حتي النهارده|لحد النهاردا/g," اليوم ").replace(/[–—]/g," - ").replace(/انهارده|النهاردا|النهارده|لحد الان|حتي الان|حتي دلوقتي|لحد دلوقتي|الان|دلوقتي|حتي اليوم/g," اليوم ").replace(/لغاية|لغايه|الي |حتي |لحد |لـ /g," ل ").replace(/\s+/g," ").trim();
   const date=(y:number,m:number,d:number)=>String(y)+"-"+digits(m)+"-"+digits(d);
-  let parts:{d:string,start:number,end:number}[]=[];
-  const re=/\b(?:(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})|(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{4}|\d{2}))?)\b/g;
+  const parts:{d:string,start:number,end:number}[]=[];
+  const re=/\b(?:(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})|(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?)\b/g;
   for(const v of s.matchAll(re)){
-    let y=v[1]?+v[1]:v[6]?(v[6].length===2?2000:0)+Number(v[6]):yy;
-    let d=date(y,Number(v[2]||v[5]),Number(v[3]||v[4]));
+    const y=v[1]?+v[1]:v[6]?(v[6].length===2?2000:0)+Number(v[6]):yy;
+    const d=date(y,Number(v[2]||v[5]),Number(v[3]||v[4]));
     parts.push({d,start:v.index!,end:v.index!+v[0].length});
   }
   const numericMonth=s.match(/(?:^|\s)(\d{1,2})\/((?:19|20)\d{2})(?:\s|$)/);
@@ -302,7 +302,7 @@ function parsePeriod(phrase:string,t:string):Span|null{
     return fixed(item.d);
   }
   if(months.length){
-    const dates=months.map(k=>{let m=monthNames.indexOf(k[2])+1,y=k[3]?+k[3]:yy;
+    const dates=months.map(k=>{const m=monthNames.indexOf(k[2])+1,y=k[3]?+k[3]:yy;
       return {from:date(y,m,k[1]?+k[1]:1),to:k[1]?date(y,m,+k[1]):(y===yy&&m===mm?t:monthDate(y,m+1,0))}});
     if(dates.length>=2)return {from:dates[0].from,to:dates[1].to};
     const a=dates[0],pre=s.slice(0,months[0].index),post=s.slice(months[0].index!+months[0][0].length);
@@ -477,7 +477,7 @@ function selectPlan(s:string,t:string,memory:QueryPlan[]):QueryPlan|string{
     base=/اسبوع/.test(s)?{from:shiftDay(period.from,-7),to:shiftDay(period.to,-7)}:{from:moveMonth(period.from,k),to:moveMonth(period.to,k)};
   }
   if(vsBranch&&!parsed.comparable&&!reason&&!parsed.period)base=null;
-  const calendar=/اخر |من \d|[0-9]{4}|نهارد|مبارح|امس|الشهر|شهر |اسبوع|اليوم|سنه|العام|من يوم|\d+[\/.-]\d+/.test(s)||monthNames.some(m=>s.includes(m));
+  const calendar=/اخر |من \d|[0-9]{4}|نهارد|مبارح|امس|الشهر|شهر |اسبوع|اليوم|سنه|العام|من يوم|\d+[/.-]\d+/.test(s)||monthNames.some(m=>s.includes(m));
   if(prev&&!base&&!calendar&&(!chosen||follow||reason)&&!vsBranch)base=prev.base;
   if(prev&&label!=="customers"&&!calendar&&!parsed.period&&chosen&&!follow&&!reason&&!vsBranch){period={from:def,to:def};base=null}
   if(/بكره|غدا|الاسبوع الجاي|الشهر الجاي|السنه الجايه/.test(s))return "معايا بيانات فعلية لحد النهارده. حدّد فترة سابقة للتحليل.";
@@ -696,7 +696,7 @@ async function respond(raw:string,who:string,row:Entry,seq?:number):Promise<Entr
   if(typeof plan==="string")return {text:plan||"تقصد المبيعات، المشتريات، ولا متابعة الفرع؟ جرّب «أولوياتي» أو «رسم مبيعات الشهر ده» أو «مساعدة».",links:false,topic:"clarify"};
   const p=plan.period,bs=branchList(plan.branch),k=plan.topic;
   let text="",model:Entry|null=null;
-  const code=k==="stock"?(s.replace(/\d+[\/.-]\d+([\/.-]\d+)?/g,"").match(/(?:^|\s)(\d{1,14})(?!\d)/)?.[1]||""):"";
+  const code=k==="stock"?(s.replace(/\d+[/.-]\d+([/.-]\d+)?/g,"").match(/(?:^|\s)(\d{1,14})(?!\d)/)?.[1]||""):"";
   const single=!plan.base&&p.from===p.to;
   if(["items","tasks","ops","shipping","targets"].includes(k)){
     const op=await operational(plan,s,t);
@@ -902,7 +902,7 @@ function route(s:string,t:string,history:QueryPlan[]):QueryPlan|string{
  if(pic&&!hasTopic&&!kind&&cal&&!prior)phrase="مبيعات "+phrase;
  if(pic&&hasTopic)phrase=phrase.replace(/للمبيعات/g,"المبيعات").replace(/للعملاء/g,"العملاء").replace(/للمشتريات/g,"المشتريات");
  if(kind){
-    let local=localPeriod(phrase,t,prior);
+    const local=localPeriod(phrase,t,prior);
     if(!local.period&&cal&&!cycle&&!/نفس الفتره/.test(s))return "حدّد الفترة، مثلًا «من ١/١٢/٢٠٢٦ إلى ١٥/١٢/٢٠٢٦».";
     const reuse=!!prior&&(!!prevOnly||follow||/نفس الفتره|بالكميه|بالقيمه|بعدد الفواتير/.test(s)&&prior.topic===kind);
     const span=cycle?(prevCycle?{from:moveMonth(cycleSpan(t).from,-1),to:shiftDay(cycleSpan(t).from,-1)}:cycleSpan(t)):local.period||(reuse?prior.period:{from:kind==="items"||kind==="trend"?t.slice(0,8)+"01":t,to:t});
@@ -1156,14 +1156,14 @@ async function chartImage(v:Entry){
    r=Math.min(r,bw/2,bh/2);
    const cr=c>>16,cg=(c>>8)&255,cb=c&255;
    for(let i=Math.max(0,-y);i<bh&&i+y<h;i++){
-     let k=Math.min(i+.5,bh-i-.5);let pad=k>=r?0:Math.round(r-Math.sqrt(r*r-(r-k)**2));
+     const k=Math.min(i+.5,bh-i-.5);const pad=k>=r?0:Math.round(r-Math.sqrt(r*r-(r-k)**2));
      let n=(i+y)*stride+1+3*Math.max(x+pad,0);
      const end=(i+y)*stride+1+3*Math.min(x+bw-pad,w);
      while(n<end){pixels[n++]=cr;pixels[n++]=cg;pixels[n++]=cb}
    }
  }
  function mask(g:number[],x:number,y:number,scale:number,c:number){
-   let [start,gw,gh]=g;const rr=c>>16,gg=(c>>8)&255,bb=c&255;
+   const [start,gw,gh]=g;const rr=c>>16,gg=(c>>8)&255,bb=c&255;
    x=Math.round(x);y=Math.round(y);
    for(let j=0;j<gh*scale&&j+y<h;j++){
      if(j+y<0)continue;
@@ -1173,7 +1173,7 @@ async function chartImage(v:Entry){
        const xx=i/scale,ix=Math.floor(xx),a=xx-ix,idx=a0+ix;
        const alpha=((1-t)*((1-a)*f[idx]+a*(f[idx+1]||0))+t*((1-a)*(f[idx+gw]||0)+a*(f[idx+gw+1]||0)))/255;
        if(alpha<.004)continue;
-       let u=(y+j)*stride+(x+i)*3+1;
+       const u=(y+j)*stride+(x+i)*3+1;
        pixels[u]=pixels[u]*(1-alpha)+rr*alpha;pixels[u+1]=pixels[u+1]*(1-alpha)+gg*alpha;pixels[u+2]=pixels[u+2]*(1-alpha)+bb*alpha;
      }
    }
@@ -1184,9 +1184,9 @@ async function chartImage(v:Entry){
    return g[1]*z
  }
  function num(z:string|number,x:number,y:number,size:number,c:number,align=0,limit=920){
-   const blocks=[...String(z)].map(k=>glyphIndex['n'+k]);let width=blocks.reduce((n,b)=>n+(b?b[1]+6:25),0);
-   let scale=Math.min(size/96,limit/width);x-=width*scale*align;
-   for(let i=0;i<blocks.length;i++){let b=blocks[i];if(b)mask(b,x,y+(b[4]+34)*scale,scale,c);x+=(b?b[1]+6:25)*scale}
+   const blocks=[...String(z)].map(k=>glyphIndex['n'+k]);const width=blocks.reduce((n,b)=>n+(b?b[1]+6:25),0);
+   const scale=Math.min(size/96,limit/width);x-=width*scale*align;
+   for(let i=0;i<blocks.length;i++){const b=blocks[i];if(b)mask(b,x,y+(b[4]+34)*scale,scale,c);x+=(b?b[1]+6:25)*scale}
    return width*scale;
  }
  const fmt=(x:number)=>lineValue(+x.toFixed(2));
@@ -1235,7 +1235,7 @@ async function chartImage(v:Entry){
    series.forEach((n,j)=>{
      const a=L+step*(j+.13),wi=Math.max(1,step*.74);
      if(n==null){rect(a,floor-5,wi,5,0xa3b6c5);return}
-     let height=Math.max(2,n/ceiling*high);
+     const height=Math.max(2,n/ceiling*high);
      rect(a,floor-height,wi,height,j===series.length-1&&v.partial?amber:j===v.best?navy:teal,Math.min(4,wi/2));
    });
    num(v.start,L,1112,21,muted);
@@ -1246,7 +1246,7 @@ async function chartImage(v:Entry){
    num(v.bestAmount,98,1182,30,navy);
  }else{
    for(const [j,x] of v.lines.entries()){
-     let cy=949+j*103;
+     const cy=949+j*103;
      if(j)rect(96,cy-51,885,2,line);
      label(x.label,982,cy,26,muted,1,410);
      num(x.value,98,cy,34,j?navy:teal,0,416);
@@ -1287,7 +1287,7 @@ const gate=(action:string,args:Entry={})=>service("rpc/youssef_watch_gate_v7","P
 function dueMinute(x:string){
  const s=norm(String(x||"")),v=s.match(/(\d{1,2})(?:[:.](\d\d))?/);
  if(!v)return null;
- let h=+v[1],m=+(v[2]||0);
+ let h=+v[1];const m=+(v[2]||0);
  if(h<12&&/ظهر|ضهر|مساء|بعد|ليل|عصر|المغرب|بالليل/.test(s))h+=12;
  if(h<0||h>23||m>59)return null;
  return h*60+m;
@@ -1345,7 +1345,7 @@ function watchEval(m:Entry|null,o:Entry|null,r:Entry|null,g:Entry,web:Entry):Ins
    const prefix=idx===0?"sh_":"sa_",name=short(br);
    const rows=(a:Entry|null,k:string)=>(a?.[k]||[]).filter((x:Entry)=>x.branch===br);
    const first=(a:Entry|null,k:string)=>rows(a,k)[0];
-   function flag(id:string,p:number,section:string,evidence:string,action:string){note(prefix+id,p,section,name+" • "+evidence,action)}
+   const flag=(id:string,p:number,section:string,evidence:string,action:string)=>{note(prefix+id,p,section,name+" • "+evidence,action)};
    if(o){
      const ship=first(o,"shipping");
      if(!ship||ship.day!==today||ship.age_minutes==null||ship.age_minutes>90){
