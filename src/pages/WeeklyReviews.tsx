@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Camera, CheckCircle2, MessageCircle, RefreshCw, Search, Target } from 'lucide-react';
 import {
-  INVOICE_CRITERIA, addReviewSample, cairoToday, cycleStartOf, excludeReviewSample, generateDueBatches, isOwnerSample, invoiceReviewScore,
-  listCycleTargets, listReviewSamples, nextCycleStart, saveCycleTarget, saveInvoiceReview, searchReviewCandidates, suggestCycleTargets,
+  INVOICE_CLOCK, INVOICE_CRITERIA, MIX_PICKS_PER_DOCTOR, MIX_START, addReviewSample, cairoToday, cameraMix, cycleStartOf, excludeReviewSample, generateDueBatches, isOwnerSample, invoiceReviewScore,
+  listCycleTargets, listReviewSamples, nextCycleStart, saveCycleTarget, saveInvoiceReview, searchReviewCandidates, suggestCycleTargets, swapReviewSample,
   type CycleTargetRow, type InvoiceCriteria, type ReviewCandidate, type ReviewKind, type ReviewSample, type SampleOrigin, type SampleStatus,
 } from '@/lib/evaluationLab/reviewSamples';
 import { useAuth } from '@/hooks/useAuth';
@@ -30,7 +30,7 @@ const RATINGS: Array<{ value: 0 | 1 | 2 | null; label: string }> = [
 ];
 
 const egp = (n: number) => `${Math.round(n).toLocaleString('ar-EG')} ج`;
-const when = (iso: string) => new Date(iso).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo', weekday: 'long', day: 'numeric', month: 'numeric', hour: 'numeric', minute: '2-digit' });
+const when = (iso: string) => new Date(iso).toLocaleString('ar-EG', { timeZone: INVOICE_CLOCK, weekday: 'long', day: 'numeric', month: 'numeric', hour: 'numeric', minute: '2-digit' });
 const dayLabel = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'numeric' });
 
 function StatusChip({ status }: { status: SampleStatus }) {
@@ -44,27 +44,29 @@ function OriginChip({ origin }: { origin: SampleOrigin }) {
   return label ? <span className="rounded-full border px-2 py-0.5 text-[10px] font-black text-teal-700" style={surfaceSoft}>{label}</span> : null;
 }
 
-/** Drop a sample that has no review yet: the app picks another of the same doctor, or the owner picks one. */
-function ExcludeBox({ sample, onDone, onPickMyself }: { sample: ReviewSample; onDone: (note: string) => void; onPickMyself: () => void }) {
+/** A drawn sample being swapped: the search is locked to its doctor and the pick replaces it. */
+interface Swap { sample: ReviewSample; reason: string }
+
+/** Drop a sample that has no review yet: the app picks another of the same doctor, or the reviewer picks one. */
+function ExcludeBox({ sample, onDone, onSwap }: { sample: ReviewSample; onDone: (note: string) => void; onSwap: (swap: Swap) => void }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const run = async (autoReplace: boolean) => {
+  const run = async () => {
     setBusy(true); setError('');
     try {
-      const replacement = await excludeReviewSample(sample.id, autoReplace, reason);
-      if (!autoReplace) onPickMyself();
-      onDone(autoReplace ? (replacement ? `اتشالت واتحطت بدالها عينة تانية لـ ${sample.staffName}` : `اتشالت، ومفيش عينة تانية متاحة لـ ${sample.staffName} في نفس الفترة`) : 'اتشالت، اختار البديلة من البحث');
+      const replacement = await excludeReviewSample(sample.id, true, reason);
+      onDone(replacement ? `اتشالت واتحطت بدالها عينة تانية لـ ${sample.staffName}` : `اتشالت، ومفيش عينة تانية متاحة لـ ${sample.staffName} في نفس الفترة`);
     } catch (e) { setError(e instanceof Error ? e.message : 'تعذّر الاستبعاد'); }
     finally { setBusy(false); }
   };
-  if (!open) return <button type="button" className="mt-2 text-[11px] font-bold text-slate-500 underline" onClick={() => setOpen(true)}>استبعدها</button>;
+  if (!open) return <button type="button" className="mt-2 text-[11px] font-bold text-slate-500 underline" onClick={() => setOpen(true)}>مش لاقيها؟ بدّلها</button>;
   return <div className="mt-2 space-y-2 rounded-xl border p-2" style={surfaceSoft}>
-    <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="السبب (اختياري)" className="w-full rounded-lg border p-1 text-xs" style={surface} />
+    <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="السبب: مثلًا الكاميرا مش جايبة الوقت ده" className="w-full rounded-lg border p-1 text-xs" style={surface} />
     <div className="flex flex-wrap gap-2">
-      <button type="button" disabled={busy} onClick={() => void run(true)} className="btn-secondary text-xs">استبعد والتطبيق يختار بديلة</button>
-      <button type="button" disabled={busy} onClick={() => void run(false)} className="btn-secondary text-xs">استبعد وأنا هختار</button>
+      <button type="button" disabled={busy} onClick={() => void run()} className="btn-secondary text-xs">البرنامج يختار بديلة</button>
+      <button type="button" disabled={busy || !reason.trim()} onClick={() => { onSwap({ sample, reason }); setOpen(false); }} className="btn-secondary text-xs disabled:opacity-50">أختار بيعة تانية لنفس الدكتور</button>
       <button type="button" disabled={busy} onClick={() => setOpen(false)} className="text-xs font-bold text-slate-500">رجوع</button>
     </div>
     {error ? <div className="text-xs font-bold text-red-600">{error}</div> : null}
@@ -72,26 +74,32 @@ function ExcludeBox({ sample, onDone, onPickMyself }: { sample: ReviewSample; on
 }
 
 /** The owner picks a specific cash invoice (still on the cameras) or a delivery order whose chat reached the Master Brain. */
-function PickPanel({ kind, open, setOpen, onAdded }: { kind: ReviewKind; open: boolean; setOpen: (v: boolean) => void; onAdded: (note: string) => void }) {
+function PickPanel({ kind, open, setOpen, swap, onAdded }: { kind: ReviewKind; open: boolean; setOpen: (v: boolean) => void; swap: Swap | null; onAdded: (note: string) => void }) {
   const [query, setQuery] = useState('');
+  const [branch, setBranch] = useState('');
+  const [day, setDay] = useState('');
+  const [time, setTime] = useState('');
+  const swapStaffId = swap?.sample.staffId;
   const [rows, setRows] = useState<ReviewCandidate[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [searched, setSearched] = useState(false);
-  const search = useCallback(async (q: string) => {
+  const search = useCallback(async (filters: { query?: string; branch?: string; day?: string; time?: string }) => {
     setBusy(true); setError('');
-    try { setRows(await searchReviewCandidates(kind, q)); setSearched(true); }
+    try { setRows(await searchReviewCandidates(kind, { ...filters, staffId: swapStaffId })); setSearched(true); }
     catch (e) { setError(e instanceof Error ? e.message : 'تعذّر البحث'); }
     finally { setBusy(false); }
-  }, [kind]);
-  useEffect(() => { if (open) void search(''); }, [open, search]);
+  }, [kind, swapStaffId]);
+  useEffect(() => { if (open) void search({}); }, [open, search]);
   const add = async (row: ReviewCandidate) => {
     setBusy(true); setError('');
-    try { await addReviewSample(kind, row.invoiceId); setOpen(false); onAdded(`اتضافت ${kind === 'invoice' ? 'فاتورة' : 'محادثة'} ${row.staffName} للمراجعة`); }
+    try {
+      if (swap) { await swapReviewSample(swap.sample.id, row.invoiceId, swap.reason); setOpen(false); onAdded(`اتبدلت بفاتورة تانية لـ ${row.staffName}`); return; }
+      await addReviewSample(kind, row.invoiceId); setOpen(false); onAdded(`اتضافت ${kind === 'invoice' ? 'فاتورة' : 'محادثة'} ${row.staffName} للمراجعة`); }
     catch (e) { setError(e instanceof Error ? e.message : 'تعذّر الإضافة'); }
     finally { setBusy(false); }
   };
-  const label = kind === 'invoice' ? 'اختار فاتورة بنفسك' : 'اختار محادثة بنفسك';
+  const label = swap ? `اختار بديلة لـ ${swap.sample.staffName}` : kind === 'invoice' ? 'سجّل بيعة شفتها على الكاميرا' : 'اختار محادثة بنفسك';
   if (!open) return <button type="button" onClick={() => setOpen(true)} className="btn-secondary text-xs"><Search className="ml-1 inline h-4 w-4" />{label}</button>;
   return <div className="space-y-2 rounded-2xl border p-3" style={surface}>
     <div className="flex items-center justify-between gap-2">
@@ -99,10 +107,15 @@ function PickPanel({ kind, open, setOpen, onAdded }: { kind: ReviewKind; open: b
       <button type="button" onClick={() => setOpen(false)} className="text-xs font-bold text-slate-500">اقفل</button>
     </div>
     <p className="text-[11px] font-bold text-slate-500">{kind === 'invoice'
-      ? 'فواتير الكاش من آخر ٤ أيام (اللي لسه على الكاميرا)، والنهارده كمان. دوّر برقم الفاتورة أو اسم العميل أو تليفونه أو اسم الدكتور.'
+      ? 'اختار الفرع واليوم والساعة اللي شفتها على الكاميرا، والأقرب يطلع الأول. فواتير النهارده بتظهر بعد ما المبيعات تترفع.'
       : 'أوردرات التوصيل من آخر ٣ أسابيع. بتتضاف بس لو المحادثة وصلت للعقل المدبر من فولدر الالتقاط.'}</p>
-    <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void search(query); }}>
-      <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="رقم الفاتورة / العميل / التليفون / الدكتور" className="flex-1 rounded-lg border p-2 text-xs" style={surfaceSoft} />
+    <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void search({ query, branch, day, time }); }}>
+      <select aria-label="الفرع" value={branch} onChange={(e) => setBranch(e.target.value)} className="rounded-lg border p-2 text-xs" style={surfaceSoft}>
+        <option value="">الفرعين</option>{BRANCHES.map((b) => <option key={b} value={b}>{b}</option>)}
+      </select>
+      <input type="date" aria-label="اليوم" value={day} onChange={(e) => setDay(e.target.value)} className="rounded-lg border p-2 text-xs" style={surfaceSoft} />
+      <input type="time" aria-label="الساعة" value={time} onChange={(e) => setTime(e.target.value)} className="rounded-lg border p-2 text-xs" style={surfaceSoft} />
+      <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="رقم الفاتورة / العميل / التليفون / الدكتور" className="min-w-40 flex-1 rounded-lg border p-2 text-xs" style={surfaceSoft} />
       <button type="submit" disabled={busy} className="btn-primary text-xs disabled:opacity-50">دوّر</button>
     </form>
     {error ? <div className="text-xs font-bold text-red-600">{error}</div> : null}
@@ -118,14 +131,14 @@ function PickPanel({ kind, open, setOpen, onAdded }: { kind: ReviewKind; open: b
             {row.customerName || row.customerPhone ? <div className="text-slate-600">{row.customerName || ''}{row.customerPhone ? ` · ${row.customerPhone}` : ''}</div> : null}
           </div>
           {blocked ? <span className="text-[11px] font-bold text-slate-500">{blocked}</span>
-            : <button type="button" disabled={busy} onClick={() => void add(row)} className="btn-primary text-xs disabled:opacity-50">ضيفها للمراجعة</button>}
+            : <button type="button" disabled={busy} onClick={() => void add(row)} className="btn-primary text-xs disabled:opacity-50">{swap ? 'بدّل بيها' : 'ضيفها للمراجعة'}</button>}
         </div>;
       })}
     </div>
   </div>;
 }
 
-function InvoiceCard({ sample, onSaved, onExcluded, onPickMyself }: { sample: ReviewSample; onSaved: () => void; onExcluded: (note: string) => void; onPickMyself: () => void }) {
+function InvoiceCard({ sample, onSaved, onExcluded, onSwap }: { sample: ReviewSample; onSaved: () => void; onExcluded: (note: string) => void; onSwap: (swap: Swap) => void }) {
   const [open, setOpen] = useState(false);
   const [criteria, setCriteria] = useState<InvoiceCriteria>(sample.criteria || {});
   const [notes, setNotes] = useState(sample.notes || '');
@@ -155,7 +168,7 @@ function InvoiceCard({ sample, onSaved, onExcluded, onPickMyself }: { sample: Re
       </div>
     </div>
     {editable ? <button type="button" className="btn-secondary mt-2 text-xs" onClick={() => setOpen(!open)}>{open ? 'اقفل' : sample.status === 'pending' ? 'راجعها على الكاميرا' : 'عدّل التقييم'}</button> : null}
-    {sample.status === 'pending' && !open ? <div><ExcludeBox sample={sample} onDone={onExcluded} onPickMyself={onPickMyself} /></div> : null}
+    {sample.status === 'pending' && !open ? <div><ExcludeBox sample={sample} onDone={onExcluded} onSwap={onSwap} /></div> : null}
     {open ? <div className="mt-3 space-y-2">
       {INVOICE_CRITERIA.map((c) => <div key={c.key} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-2" style={surfaceSoft}>
         <span className="text-xs font-black">{c.label}</span>
@@ -177,7 +190,7 @@ function InvoiceCard({ sample, onSaved, onExcluded, onPickMyself }: { sample: Re
   </div>;
 }
 
-function ConversationCard({ sample, onExcluded, onPickMyself }: { sample: ReviewSample; onExcluded: (note: string) => void; onPickMyself: () => void }) {
+function ConversationCard({ sample, onExcluded, onSwap }: { sample: ReviewSample; onExcluded: (note: string) => void; onSwap: (swap: Swap) => void }) {
   return <div className="rounded-2xl border p-3" style={surface}>
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
@@ -192,7 +205,7 @@ function ConversationCard({ sample, onExcluded, onPickMyself }: { sample: Review
       </div>
     </div>
     {sample.status === 'to_review' ? <Link to="/reviews" className="btn-secondary mt-2 inline-block text-xs">افتح المحادثات وقيّمها</Link> : null}
-    {sample.status === 'to_review' || sample.status === 'not_captured' ? <div><ExcludeBox sample={sample} onDone={onExcluded} onPickMyself={onPickMyself} /></div> : null}
+    {sample.status === 'to_review' || sample.status === 'not_captured' ? <div><ExcludeBox sample={sample} onDone={onExcluded} onSwap={onSwap} /></div> : null}
   </div>;
 }
 
@@ -217,6 +230,36 @@ function Summary({ samples, title }: { samples: ReviewSample[]; title: string })
         <span>{r.name}</span><span>{r.done}/{r.total}{r.done ? ` · ${Math.round(r.sum / r.done)}٪` : ''}</span>
       </div>)}
     </div>
+  </div>;
+}
+
+/** Her camera work this cycle: the app's half, her own half, and how her picks are spread. */
+function MixPanel({ samples, cycle }: { samples: ReviewSample[]; cycle: string }) {
+  const mix = useMemo(() => cameraMix(samples, cycle), [samples, cycle]);
+  if (!mix.goal) return null;
+  const n = (v: number) => v.toLocaleString('ar-EG');
+  const halves = [['اختيار البرنامج', mix.program], ['اختيار الدكتورة', mix.picked]] as const;
+  return <div className="space-y-3 rounded-2xl border p-3" style={surface}>
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div className="text-sm font-black">مراجعات الكاميرا: {n(mix.program + mix.picked)} من {n(mix.goal * 2)}</div>
+      {cycle < MIX_START ? <div className="text-[11px] font-bold text-slate-500">من {dayLabel(MIX_START)}، فالمطلوب أقل من شهر كامل</div> : null}
+    </div>
+    <div className="grid gap-3 sm:grid-cols-2">
+      {halves.map(([label, done]) => <div key={label}>
+        <div className="flex justify-between text-xs font-bold"><span>{label}</span><span>{n(done)} من {n(mix.goal)}</span></div>
+        <div className="mt-1 h-2 overflow-hidden rounded-full" style={{ background: 'var(--dawaa-theme-border)' }}>
+          <div className="h-full rounded-full bg-teal-700" style={{ width: `${Math.min(100, (done / mix.goal) * 100)}%` }} /></div>
+      </div>)}
+    </div>
+    <div className="text-xs font-bold text-slate-600">اختيار الدكتورة: {BRANCHES.map((b) => `${b} ${n(Object.entries(mix.branches).reduce((s, [k, v]) => s + (k.includes(b) ? v : 0), 0))}`).join(' · ')} · صبح {n(mix.shifts.morning)} · مسا {n(mix.shifts.evening)} · ليل {n(mix.shifts.night)}</div>
+    {mix.doctors.length ? <details>
+      <summary className="cursor-pointer text-xs font-bold text-slate-600">كل دكتور (الأقل الأول)</summary>
+      <div className="mt-2 grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+        {mix.doctors.map((d) => <div key={d.staffId} className="flex justify-between rounded-lg border px-2 py-1 text-xs font-bold" style={surfaceSoft}>
+          <span>{d.name}</span><span>برنامج {n(d.program)} · اختيار {n(d.picked)} من {n(MIX_PICKS_PER_DOCTOR)}</span>
+        </div>)}
+      </div>
+    </details> : null}
   </div>;
 }
 
@@ -276,6 +319,9 @@ export default function WeeklyReviews() {
   // صاحب الصيدلية بيفتح على نصيبه هو؛ «الكل» فيها عينات د علياء كمان.
   const [mineOnly, setMineOnly] = useState(isOwner);
   const [picking, setPicking] = useState(false);
+  const [swap, setSwap] = useState<Swap | null>(null);
+  const openPicker = (open: boolean) => { setPicking(open); if (!open) setSwap(null); };
+  const startSwap = (next: Swap) => { setSwap(next); setPicking(true); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
   const load = useCallback(async (draw: boolean) => {
     setLoading(true); setNote('');
@@ -314,7 +360,7 @@ export default function WeeklyReviews() {
       <p className="mt-2 text-xs font-bold text-slate-200">راجعي الأقدم الأول، قبل ما الكاميرا تمسح بعد ٥ أيام.</p>
       <details className="mt-1">
         <summary className="cursor-pointer text-[11px] font-bold text-slate-400">إزاي بيشتغل؟</summary>
-        <p className="mt-1 text-xs font-bold text-slate-300">التطبيق بيختار فواتير كاش عشوائية (صغيرة ومتوسطة وكبيرة) مرتين في الأسبوع: يوم الأربع (من السبت للتلات) ويوم السبت (من الأربع للجمعة)، عشان تلحق تراجعها قبل ما الكاميرا تمسح بعد ٥ أيام. ومحادثات توصيل عشوائية كل سبت من المحادثات اللي فولدر العقل المدبر سحبها تلقائي، فالدكتور مابيختارش إيه اللي يتشاف. ومن دورة 26/11 درجة المحادثات بتتحسب من كل محادثات الدكتور نفسه، ومراجعتك لأي محادثة بتمشي بدل التقييم التلقائي. وتقدر كمان تختار فاتورة أو محادثة بنفسك، أو تستبعد عينة ويتحط بدالها غيرها.</p>
+        <p className="mt-1 text-xs font-bold text-slate-300">مراجعة الكاميرا نصين: التطبيق بيختار فواتير كاش عشوائية (صغيرة ومتوسطة وكبيرة) مرتين في الأسبوع، والنص التاني بيعات الدكتورة شافتها بنفسها على الكاميرا. السحب: يوم الأربع (من السبت للتلات) ويوم السبت (من الأربع للجمعة)، عشان تلحق تراجعها قبل ما الكاميرا تمسح بعد ٥ أيام. ومحادثات توصيل عشوائية كل سبت من المحادثات اللي فولدر العقل المدبر سحبها تلقائي، فالدكتور مابيختارش إيه اللي يتشاف. ومن دورة 26/11 درجة المحادثات بتتحسب من كل محادثات الدكتور نفسه، ومراجعتك لأي محادثة بتمشي بدل التقييم التلقائي. ولو العينة مش لاقيينها على الكاميرا، تتبدل ببيعة تانية لنفس الدكتور.</p>
       </details>
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-bold text-white">
         <span>الدورة:</span>
@@ -331,18 +377,19 @@ export default function WeeklyReviews() {
     </div> : null}
     <div className="flex flex-wrap gap-2">
       {([['invoice', `مراجعة جودة البيع${pendingInvoices ? ` (${pendingInvoices})` : ''}`, Camera], ['conversation', 'المحادثات', MessageCircle], ['targets', 'التارجت الشهري', Target]] as const).filter(([key]) => isOwner || key !== 'targets').map(([key, label, Icon]) =>
-        <button key={key} type="button" onClick={() => { setTab(key); setPicking(false); }} className={`rounded-xl border px-3 py-2 text-xs font-black ${tab === key ? 'bg-teal-700 text-white' : ''}`} style={tab === key ? undefined : surface}>
+        <button key={key} type="button" onClick={() => { setTab(key); openPicker(false); }} className={`rounded-xl border px-3 py-2 text-xs font-black ${tab === key ? 'bg-teal-700 text-white' : ''}`} style={tab === key ? undefined : surface}>
           <Icon className="ml-1 inline h-4 w-4" />{label}</button>)}
     </div>
 
     {tab === 'targets' && isOwner ? <TargetsTab cycle={cycleStartOf(today)} /> : <>
+      {tab === 'invoice' && !(isOwner && mineOnly) ? <MixPanel samples={samples} cycle={cycle} /> : null}
       <Summary samples={tab === 'invoice' ? invoices : conversations} title={tab === 'invoice' ? 'جودة البيع لكل دكتور: اتراجع/المسحوب · المتوسط (الهدف ١٠ بيعات في الشهر)' : 'المحادثات لكل دكتور: اتقيّم/المسحوب · المتوسط'} />
       {tab === 'conversation' && !conversations.length && !loading ? <p className="text-xs font-bold text-slate-600">المحادثات بتتسحب بس من اللي وصل للعقل المدبر من <Link to="/whatsapp-smart-folder-watcher" className="underline">فولدر الالتقاط</Link>. لو مفيش عينات، اتأكد إن الجهاز شغال وبيصدّر المحادثات.</p> : null}
-      {isCurrent ? <PickPanel key={tab} kind={tab === 'conversation' ? 'conversation' : 'invoice'} open={picking} setOpen={setPicking} onAdded={changed} /> : null}
+      {isCurrent ? <PickPanel key={`${tab}:${swap?.sample.id ?? ''}`} kind={tab === 'conversation' ? 'conversation' : 'invoice'} open={picking} setOpen={openPicker} swap={swap} onAdded={changed} /> : null}
       {shown.length ? <div className="grid gap-2 lg:grid-cols-2">
         {shown.map((s) => (s.kind === 'invoice'
-          ? <InvoiceCard key={s.id} sample={s} onSaved={() => void load(false)} onExcluded={changed} onPickMyself={() => setPicking(true)} />
-          : <ConversationCard key={s.id} sample={s} onExcluded={changed} onPickMyself={() => setPicking(true)} />))}
+          ? <InvoiceCard key={s.id} sample={s} onSaved={() => void load(false)} onExcluded={changed} onSwap={startSwap} />
+          : <ConversationCard key={s.id} sample={s} onExcluded={changed} onSwap={startSwap} />))}
       </div> : <div className="rounded-2xl border p-4 text-center text-xs font-bold text-slate-500" style={surface}>{loading ? 'بيحمّل…' : 'مفيش عينات في الدورة دي لسه'}</div>}
     </>}
   </div>;
