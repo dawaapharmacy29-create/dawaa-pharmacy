@@ -1,3 +1,4 @@
+import { analyticalRequest, askOwnerAdvisor, ownerCommand } from '@/lib/youssefOwnerAdvisor';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -628,6 +629,39 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     }
   }
 
+  const canAdvise = normalizeRole(user.role)==='general_manager' && checkPermission('view_executive_dashboard')
+    && canUse('view_sales_reports','/reports') && canUse('view_purchases','/purchase-review');
+  async function askAdvisor(line: ChatLine) {
+    const controller = new AbortController();
+    const id = nextId.current++;
+    request.current = controller;
+    setWaiting(true);
+    setDraft('');
+    setVoiceMessage('');
+    const statusOnly=ownerCommand(line.text);
+    setStage(statusOnly?'متابعة مصاريف يوسف':'تحليل ذكي');
+    setLines(rows=>[...rows,line,{id,role:'youssef',text:statusOnly?'براجع عداد الاستخدام…':'براجع البيانات والميزانية…',busy:true}]);
+    const finish=(text:string)=>setLines(rows=>rows.map(item=>item.id===id?{...item,text,busy:false}:item));
+    const timer=window.setTimeout(()=>{
+      if(request.current!==controller)return;
+      controller.abort();
+      finish('الرد اتأخر. راجع «مصاريف يوسف» قبل تكرار السؤال.');
+      request.current=null;
+      setWaiting(false);
+      setStage('');
+    },40000);
+    cancelJob.current=()=>window.clearTimeout(timer);
+    try {
+      const result=await askOwnerAdvisor(line.text,controller.signal);
+      if(!controller.signal.aborted)finish(result);
+    } catch {
+      if(!controller.signal.aborted)finish('تعذّر تأكيد رد الذكاء. راجع اتصالك وحالة يوسف من «مصاريف يوسف». التقارير العادية متاحة.');
+    } finally {
+      window.clearTimeout(timer);
+      if(request.current===controller){request.current=null;cancelJob.current=undefined;setStage('');setWaiting(false)}
+    }
+  }
+
   function sendMessage(value: string) {
     const text = value.trim();
     if (!text || request.current || payrollSubmitLock.current || listening) return;
@@ -636,6 +670,10 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     const s = clean(text);
     setPayrollDraft(null);
     setPayrollNotice('');
+    if(canAdvise && (ownerCommand(text)||analyticalRequest(text))){
+      void askAdvisor(ownerLine);
+      return;
+    }
     // قبل أي تفسير تاني: كلام القرار نفسه ممكن يكون فيه «خصم» أو «فرع شكري».
     const [request0]=planAssistant(text);
     if(request0.kind==='item'){
@@ -1098,12 +1136,24 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
             <button type="button" disabled={payrollSaving} onClick={() => resetChat(true)}
               className="dawaa-button dawaa-button--secondary mt-4 min-h-10 rounded-xl px-3 text-sm">مسح المحادثة والذاكرة</button>
           </Panel>
+          {canAdvise && <Panel className="p-5 sm:p-6">
+            <SectionTitle title="ذكاء يوسف ومصاريفه" icon={<Sparkles size={20} />}
+              subtitle="GPT-6 Luna · الإدارة وتليجرام مع بعض" />
+            <p className="dawaa-body text-sm leading-6">لتحليل إضافي اكتب «حلل مبيعات شكري امبارح». الأسئلة التحليلية بتستخدم كلمات منقّحة وملخصات رقمية. التقارير المباشرة واستعلام التكلفة بدون استهلاك.</p>
+            <p className="dawaa-caption mt-2 text-xs">حد يومي ٢٠ طلب و٣ سنت، وحد شهري دولار واحد. المصاريف بتوقيت القاهرة.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {['مصاريف يوسف','وقف الذكاء','شغل الذكاء'].map(label=><button key={label} type="button"
+                disabled={locked||listening||!!draft.trim()} className="dawaa-button dawaa-button--secondary min-h-10 rounded-xl px-3 text-sm"
+                onClick={()=>{setView('chat');sendMessage(label)}}>{label}</button>)}
+            </div>
+            {!!draft.trim()&&<p className="dawaa-caption mt-2 text-xs">خلّص رسالتك أو امسح المسودة عشان تستخدم الأزرار.</p>}
+          </Panel>}
           <Panel className="p-5 sm:p-6">
             <SectionTitle title="المحادثة المحلية" icon={<Sparkles size={20} />}
               subtitle={localState === 'on' ? 'مفعّلة للمحادثة دي' : 'اختيارية للأفكار والمسودات'} />
             <p className="dawaa-body text-sm leading-6">
               {support ? 'اسأل مثلًا «اقترح خطة للعروض». المساعد بيشتغل على جهازك، والاقتراح للمراجعة فقط.' :
-                'تقدر تقول «فهمني أكتر» أو «لخّصلي» بعد أي تقرير. توليد المسودات الحرة بالعربي غير متاح في المتصفح ده حاليًا.'}
+                'تقدر تقول «فهمني أكتر» أو «لخّصلي» بعد أي تقرير. المسودات على الجهاز غير متاحة في المتصفح ده حاليًا.'}
             </p>
             {support ? (
               <>
