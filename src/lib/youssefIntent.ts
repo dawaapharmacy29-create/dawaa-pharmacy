@@ -17,6 +17,7 @@ import {
 import { getPharmacyCycleRange } from './pharmacy-cycle';
 import { offerWords, parsePick, type ItemPick } from './youssefOfferItems';
 import { asksForItems, parseItem, type ItemRequest } from './youssefItems';
+import type { AttendanceAsk } from './youssefAttendance';
 
 export const sections = {
   target: ['التارجت', 'view_sales_reports', '/reports'],
@@ -58,6 +59,7 @@ export type Step = { input: string } & (
   | { kind: 'stockItem' | 'design' | 'pick'; choice: Choice }
   | { kind: 'item'; item: ItemRequest }
   | { kind: 'payroll'; reward?: boolean }
+  | { kind: 'attendance'; ask: Exclude<AttendanceAsk, { kind: 'say' }> }
   | { kind: 'fullReview'; branch: Branch }
   | { kind: 'advice' | 'fallback' | 'items' }
 );

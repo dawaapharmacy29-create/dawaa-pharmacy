@@ -53,7 +53,7 @@ export function cairoToday() {
   return ['year', 'month', 'day'].map(key => parts.find(p => p.type === key)?.value).join('-');
 }
 
-function day(iso: string): Period {
+export function day(iso: string): Period {
   return { startDate: iso, endDate: iso };
 }
 
