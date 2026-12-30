@@ -17,6 +17,13 @@ type ReviewPage = {
 // only carried a redirect notice, and the auto follow-up requests page (empty table, its list call refused).
 export const REVIEW_PAGES: ReviewPage[] = [
   {
+    slug: 'cs-lead-workspace',
+    label: 'صفحات مسئولة خدمة العملاء الجديدة',
+    state: 'معاينة ببيانات حقيقية. التسجيل فيها تجربة ومابيتحفظش.',
+    writes: false,
+    component: lazy(() => import('@/pages/CustomerServiceLeadPreview')),
+  },
+  {
     slug: 'customer-cashback-base',
     label: 'الكاش باك (النسخة القديمة)',
     state: 'النسخة القديمة من صفحة الكاش باك. آخر حركة مسجلة في 22 أغسطس. بطيئة لأنها بتعرض آلاف الصفوف مرة واحدة.',

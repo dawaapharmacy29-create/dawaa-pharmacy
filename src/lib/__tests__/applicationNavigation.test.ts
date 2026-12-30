@@ -34,8 +34,8 @@ describe('review pages', () => {
   it('lists every restored page exactly once', () => {
     const source = read('src/pages/OwnerReviewPages.tsx');
     const imports = [...source.matchAll(/import\('@\/pages\/([A-Za-z0-9]+)'\)/g)].map((match) => match[1]);
-    expect(imports).toHaveLength(6);
-    expect(new Set(imports).size).toBe(6);
+    expect(imports).toHaveLength(7);
+    expect(new Set(imports).size).toBe(7);
     for (const name of imports) expect(existsSync(resolve(root, `src/pages/${name}.tsx`))).toBe(true);
   });
 });
