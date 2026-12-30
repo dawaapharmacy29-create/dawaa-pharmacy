@@ -28,5 +28,15 @@ begin
   elsif position('v_change.state<>''pending'' then' in v_def) = 0 then
     raise exception 'hr_compensation_change_v1: unexpected definition';
   end if;
+
+  -- Closing compared a version saved by the v2 preview with the v1 preview, whose payload has no preview_route:
+  -- the fingerprints could never match, so no employee outside delivery could be closed.
+  v_def := pg_get_functiondef('public.finalize_payroll_snapshot_v2(uuid)'::regprocedure);
+  v_old := 'public.compare_payroll_final_snapshot_v1(p_snapshot_id)';
+  if position(v_old in v_def) > 0 then
+    execute replace(v_def, v_old, 'public.compare_payroll_final_snapshot_v2(p_snapshot_id)');
+  elsif position('public.compare_payroll_final_snapshot_v2(p_snapshot_id)' in v_def) = 0 then
+    raise exception 'finalize_payroll_snapshot_v2: unexpected definition';
+  end if;
 end
 $mig$;
