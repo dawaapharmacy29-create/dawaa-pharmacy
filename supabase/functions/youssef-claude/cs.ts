@@ -128,39 +128,31 @@ export function teamNumbers(d: Bag) {
   };
 }
 
-const soft = ['health', 'general', 'congrats', 'service', 'trial'];
-const states = ['complaint', 'vip_slipping', 'overdue', 'new_customer', 'winback'];
-export function myToday(customers: Bag, due: unknown, inbox: Bag) {
-  const mine = list(customers?.customers);
-  const open = list(inbox?.followups).filter(
-    (f) => !f.completed_at && f.lead_action !== 'skip' && !f.task_id
-  );
-  const important = open.filter((f) => f.kind && !soft.includes(f.kind));
+const states = ['vip_slipping', 'overdue', 'new_customer', 'winback'];
+/** الأعداد جاية جاهزة من القاعدة. هنا بنعدّي المعروف منها بس. */
+export function myToday(d: Bag) {
+  const calls = d?.my_calls_last_30_days || {};
+  const groups = d?.group_messages_last_3_days || {};
   return {
-    open_complaints: mine.filter((c) => c.state === 'complaint').length,
-    complaints_without_customer: list(customers?.loose).length,
-    due_followups: list(due).length,
-    waiting_customers: Object.fromEntries(
-      states.slice(1).map((s) => [s, mine.filter((c) => c.state === s).length])
-    ),
-    my_calls_this_month: {
-      called: num(customers?.month?.called),
-      answered: num(customers?.month?.answered),
-      returned: num(customers?.month?.returned),
-    },
+    open_complaints: num(d?.open_complaints),
+    complaints_without_customer: num(d?.complaints_without_customer),
+    due_followups: num(d?.due_followups),
+    waiting_customers: Object.fromEntries(states.map((s) => [s, num(d?.waiting_customers?.[s])])),
+    my_calls_last_30_days: { called: num(calls.called), answered: num(calls.answered) },
     group_messages_last_3_days: {
-      need_customer: important.length,
-      urgent: important.filter((f) => f.urgent).length,
-      soft: open.length - important.length,
+      need_customer: num(groups.need_customer),
+      urgent: num(groups.urgent),
+      soft: num(groups.soft),
     },
-    requests_last_30_days: list(inbox?.requests)
+    requests_last_30_days: list(d?.requests_last_30_days)
       .filter((r) => names.includes(r.branch))
       .map((r) => ({
         branch: r.branch,
         total: num(r.total),
         waiting: num(r.waiting),
-        stuck_over_3_days: num(r.stuck),
+        stuck_over_3_days: num(r.stuck_over_3_days),
       })),
+    quality_samples_pending: d?.quality_pending == null ? 'not_drawn_yet' : num(d.quality_pending),
   };
 }
 
@@ -222,12 +214,10 @@ export const customerService: Profile = {
       };
     }
     if (name === 'my_today') {
-      const [customers, due, inbox] = await Promise.all([
-        d.read('dawaa_cs_lead_customers_v1', {}),
-        d.read('dawaa_cs_lead_due_v1', {}),
-        d.read('dawaa_cs_lead_inbox_v1', { p_days: 3 }),
-      ]);
-      return { data: myToday(customers, due, inbox), source: 'شغلك النهارده ' + d.today };
+      return {
+        data: myToday(await d.read('youssef_cs_day_v1', {})),
+        source: 'شغلك النهارده ' + d.today,
+      };
     }
     if (name === 'incubation')
       return {
@@ -244,8 +234,6 @@ export const customerService: Profile = {
 /** الدوال الوحيدة اللي السيرفر بيناديها ليها. أي اسم تاني بيترفض قبل ما يخرج. */
 export const CS_READS = [
   'dawaa_cs_lead_dashboard_v1',
-  'dawaa_cs_lead_customers_v1',
-  'dawaa_cs_lead_due_v1',
-  'dawaa_cs_lead_inbox_v1',
+  'youssef_cs_day_v1',
   'dawaa_cs_incubation_v1',
 ];

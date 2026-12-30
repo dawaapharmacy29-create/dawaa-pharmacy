@@ -5,6 +5,7 @@ import {
   hideStaff,
   keepLocal,
   needsThinking,
+  readLive,
   turnText,
   usableCommand,
 } from '../../src/lib/youssefClaude';
@@ -63,6 +64,36 @@ describe('يوسف وClaude في الشاشة', () => {
     expect(hideStaff('قول لهاجر تتابع', staff)).toBe('قول موظف تتابع');
     expect(hideStaff('ركز على شكري', staff)).toBe('ركز على شكري');
     expect(hideStaff('ليه هاجر محمود مابتبعتش', staff)).toBeNull();
+  });
+  it('الكلام بيظهر وهو بيتكتب، والمعتمد هو الرد النهائي', async () => {
+    const bytes = new TextEncoder().encode(
+      [
+        { type: 'text', text: 'هشوف ' },
+        { type: 'step', text: 'بقرا' },
+        { type: 'text', text: 'الفريق ' },
+        { type: 'text', text: 'خلّص ' },
+        { type: 'done', text: 'الفريق خلّص 70%' },
+      ]
+        .map((e) => 'data: ' + JSON.stringify(e) + '\n\n')
+        .join('')
+    );
+    // حتت صغيرة بتقطع الحرف العربي نفسه.
+    const stream = (all: Uint8Array) =>
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          for (let i = 0; i < all.length; i += 5) c.enqueue(all.slice(i, i + 5));
+          c.close();
+        },
+      });
+    const seen: unknown[] = [];
+    expect((await readLive(stream(bytes), (s) => seen.push(s))).text).toBe('الفريق خلّص 70%');
+    expect(seen).toEqual([
+      { partial: 'هشوف ' },
+      { partial: '', step: 'بقرا' },
+      { partial: 'الفريق ' },
+      { partial: 'الفريق خلّص ' },
+    ]);
+    await expect(readLive(stream(bytes.slice(0, 60)), () => {})).rejects.toThrow();
   });
   it('الزرار يظهر لأمر مفهوم بس', () => {
     for (const s of [

@@ -5,12 +5,14 @@ import { namedStaff } from './youssefIdentity';
 import type { StaffDirectoryIdentity } from './readModels/staffDirectoryReadModel';
 
 export type ClaudeTurn = { role: 'user' | 'assistant'; text: string };
+/** الكلام اللي ظهر لحد دلوقتي، أو يوسف بيعمل إيه. مؤقت لحد ما الرد النهائي يوصل. */
+export type ClaudeLive = { partial: string; step?: string };
 export type ClaudeReply = { text: string; suggestion?: string; followups?: string[] };
 
 /** كلام محتاج نقاش أو تفسير، مش رقم مباشر. الأرقام المباشرة بتفضل من القواعد المجانية. */
 export function needsThinking(text: string) {
   const s = clean(text);
-  return /(?:^| )(?:ليه|لماذا|ماله|مالها|مالهم|رايك|تنصحني|انصحني|خطه|السبب|سبب|اسباب|حلل|حللي|حلللي|تحليل|فكر معايا|استشاره|ناقشني|اشرحلي|طمني علي|ايه اللي حصل|ايه الحل|ايه المشكله|ايه الحكايه|قيملي|تقييمك|افضل حاجه اعملها|اركز علي ايه|ابدا بايه|ازاي (?:ازود|احسن|نحسن|اعلي|نزود|نقلل|اقلل|ارفع))(?: |$)/.test(
+  return /(?:^| )و?(?:ليه|لماذا|ماله|مالها|مالهم|رايك|تنصحني|انصحني|خطه|السبب|سبب|اسباب|حلل|حللي|حلللي|تحليل|فكر معايا|استشاره|ناقشني|اشرحلي|طمني علي|ايه اللي حصل|ايه الحل|ايه المشكله|ايه الحكايه|قيملي|تقييمك|افضل حاجه اعملها|اركز علي ايه|ابدا بايه|ازاي (?:ازود|احسن|نحسن|اعلي|نزود|نقلل|اقلل|ارفع))(?: |$)/.test(
     s
   );
 }
@@ -113,14 +115,50 @@ export function savedTurns(
   return pairs.slice(-6);
 }
 
+/** بيقرا الأحداث سطر سطر. الرد النهائي بييجي في done، ولو ماوصلش يبقى الرد ماكملش. */
+export async function readLive(
+  body: ReadableStream<Uint8Array>,
+  live: (state: ClaudeLive) => void
+) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let rest = '';
+  let partial = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) throw Error('claude cut off');
+    const events = (rest + decoder.decode(value, { stream: true })).split('\n\n');
+    rest = events.pop()!;
+    for (const raw of events) {
+      if (!raw.startsWith('data: ')) continue;
+      const event = JSON.parse(raw.slice(6));
+      if (event.type === 'done') return event;
+      if (event.type === 'error') throw Error('claude unavailable');
+      if (event.type === 'step') {
+        partial = '';
+        live({ partial, step: String(event.text) });
+      } else if (event.type === 'text') {
+        partial += event.text;
+        live({ partial });
+      }
+    }
+  }
+}
+
 async function call(
   body: Record<string, unknown>,
   signal: AbortSignal,
   usable: (command: unknown) => string | undefined = usableCommand,
-  local = keepLocal
+  local = keepLocal,
+  live?: (state: ClaudeLive) => void
 ): Promise<ClaudeReply> {
-  const { data, error } = await supabase.functions.invoke('youssef-claude', { body, signal });
-  if (error || typeof data?.text !== 'string' || !data.text.trim())
+  const sent = await supabase.functions.invoke('youssef-claude', {
+    body: live ? { ...body, live: true } : body,
+    signal,
+  });
+  let data = sent.data;
+  if (live && data instanceof Response && data.body) data = await readLive(data.body, live);
+  if (sent.error || typeof data?.text !== 'string' || !data.text.trim())
     throw Error('claude unavailable');
   const followups = (Array.isArray(data.followups) ? data.followups : [])
     .filter((x: unknown) => typeof x === 'string' && x.trim() && x.length <= 70 && !local(x))
@@ -132,8 +170,9 @@ export const askClaude = (
   history: ClaudeTurn[],
   signal: AbortSignal,
   usable?: (command: unknown) => string | undefined,
-  local?: (text: string) => boolean
-) => call({ message, history, nonce: crypto.randomUUID() }, signal, usable, local);
+  local?: (text: string) => boolean,
+  live?: (state: ClaudeLive) => void
+) => call({ message, history, nonce: crypto.randomUUID() }, signal, usable, local, live);
 export function claudeControl(text: string, signal: AbortSignal) {
   const s = clean(text);
   return call(

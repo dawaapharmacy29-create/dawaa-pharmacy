@@ -78,6 +78,8 @@ export default defineConfig({
             if (id.includes('react-router')) return 'router';
             if (id.includes('@supabase')) return 'supabase';
             if (id.includes('@tanstack/react-query')) return 'query';
+            // أداة صغيرة كل الصفحات بتستخدمها. من غير السطر ده بتتحط جوه ملف الرسوم البيانية، وكل صفحة تنزّله كله.
+            if (/node_modules\/(?:clsx|tailwind-merge)\//.test(id)) return 'class-names';
             if (id.includes('recharts') || id.includes('d3-')) return 'charts';
             if (id.includes('react-hook-form') || id.includes('@hookform') || id.includes('zod'))
               return 'forms';

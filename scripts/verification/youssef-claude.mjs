@@ -292,6 +292,54 @@ assert.deepEqual(brain.dates('2026-12-30').current_cycle, ['2026-12-26', '2026-1
 assert.deepEqual(brain.dates('2027-01-10').current_cycle, ['2026-12-26', '2027-01-10']);
 assert.deepEqual(brain.dates('2027-01-10').previous_cycle, ['2026-11-26', '2026-12-25']);
 
+{
+  // الكلام وهو بيتكتب: كلمات كاملة، ومن غير سطر المتابعة ولا الروابط
+  const feed = (text, size = 3) => {
+    let out = '';
+    const push = brain.liveText((t) => (out += t));
+    for (let i = 0; i < text.length; i += size) push(text.slice(i, i + size));
+    return out;
+  };
+  assert.equal(
+    feed('الفريق خلّص **70%** من الشغل.\nمتابعة: مين؟ | ليه؟'),
+    'الفريق خلّص **70%** من الشغل.\n'
+  );
+  for (const n of [1, 2, 5, 40])
+    assert.doesNotMatch(
+      feed('الخلاصة هنا كلها.\n• **متابعة:** سؤال طويل جدًا هنا', n),
+      /متابعة|سؤال/
+    );
+  assert.equal(feed('ادخلي على الرابط https://evil.example دلوقتي'), 'ادخلي على الرابط ');
+  // الرد النهائي والعداد زي ما هم، والقراءة بتمسح الكلام المؤقت
+  const { log, deps } = setup([
+    use(['figures', week]),
+    say('المبيعات 120,000 جنيه.\nمتابعة: والشامي؟'),
+  ]);
+  const events = [];
+  const create = deps.create;
+  deps.create = async (b, onText) => {
+    const r = await create(b);
+    for (const c of r.content) if (c.type === 'text') onText(c.text);
+    return r;
+  };
+  deps.emit = (e) => events.push(e);
+  const r = await brain.answer('حلل شكري', [], deps);
+  assert.match(r.text, /^المبيعات 120,000 جنيه\.\n\nالمصدر/);
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ['step', 'step', 'text']
+  );
+  assert.equal(events[2].text, 'المبيعات 120,000 جنيه.');
+  assert.deepEqual(
+    log.meter.map((x) => x[0]),
+    ['reserve', 'settle']
+  );
+  assert.deepEqual(
+    log.bodies.map((b) => b.output_config.effort),
+    ['low', 'medium']
+  );
+}
+
 const leadData = (() => {
   const secret = {
     name: 'سري',
@@ -301,18 +349,13 @@ const leadData = (() => {
     spend_90: 98765,
   };
   return {
-    dawaa_cs_lead_customers_v1: {
-      customers: [{ ...secret, state: 'complaint', complaint: 'سري' }],
-      loose: [],
-      month: { called: 3, answered: 2, returned: 1, returned_value: 98765 },
-      recent: [secret],
-    },
-    dawaa_cs_lead_due_v1: [secret],
-    dawaa_cs_lead_inbox_v1: {
-      members: [secret],
-      followups: [{ kind: 'complaint', body: 'سري', doctor: 'سري', invoices: [{ net: 98765 }] }],
-      requests: [{ branch: 'فرع شكري', total: 4, stuck: 1, note: 'سري' }],
-      stuck: [secret],
+    youssef_cs_day_v1: {
+      ...secret,
+      open_complaints: 1,
+      due_followups: 1,
+      waiting_customers: { overdue: 2, سري: 9 },
+      requests_last_30_days: [{ branch: 'فرع شكري', total: 4, stuck_over_3_days: 1, note: 'سري' }],
+      quality_pending: null,
     },
     dawaa_cs_lead_dashboard_v1: {
       people: [
@@ -344,7 +387,7 @@ const leadData = (() => {
   // كل قراية في الأدوات لازم تكون في القايمة المسموحة، ومفيهاش غير خدمة العملاء
   const named = [...file('cs.ts').matchAll(/d\.read\('([^']+)'/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(named)].sort(), [...cs.CS_READS].sort());
-  assert.ok(cs.CS_READS.every((x) => x.startsWith('dawaa_cs_')));
+  assert.ok(cs.CS_READS.every((x) => /^(?:dawaa|youssef)_cs_/.test(x)));
   // أسوأ حجم للتعليمات والأدوات بيسيب مكان للبيانات
   assert.ok(
     new TextEncoder().encode(cs.customerService.system + JSON.stringify(cs.customerService.tools))
@@ -371,6 +414,15 @@ const leadData = (() => {
     constructor(o) {
       options = o;
       this.messages = {
+        stream: (b) => {
+          sent.push(b);
+          const r = leadReplies?.shift() || say('تمام يا دكتور. كله ماشي النهارده');
+          if (r instanceof Error) return { on() {}, finalMessage: () => Promise.reject(r) };
+          return {
+            on: (_, f) => r.content.forEach((c) => c.type === 'text' && f(c.text)),
+            finalMessage: async () => r,
+          };
+        },
         create: async (b) => {
           sent.push(b);
           return leadReplies?.shift() || say('تمام يا دكتور');
@@ -393,7 +445,7 @@ const leadData = (() => {
     fetch: async (url, o) => {
       const name = String(url).split('/').pop();
       calls.push(name);
-      if (name.startsWith('dawaa_cs_')) {
+      if (/^(?:dawaa|youssef)_cs_/.test(name)) {
         // بيانات خدمة العملاء بتتقرا بجلستها والمفتاح العام، مش بمفتاح السيرفر.
         assert.equal(o.headers.apikey, 'anon-key');
         assert.equal(o.headers['x-dawaa-session-token'], 's'.repeat(40));
@@ -432,6 +484,7 @@ const leadData = (() => {
     Intl,
     JSON,
     Uint8Array,
+    ReadableStream,
   };
   vm.runInNewContext(file('index.ts').replace(/^import .*$/gm, ''), ctx);
   const ask = (
@@ -474,6 +527,28 @@ const leadData = (() => {
   assert.match(body, /تمام يا دكتور/);
   assert.doesNotMatch(body, /srv-secret|fake-claude-key/);
   assert.equal(options.maxRetries, 0);
+  {
+    const live = await ask({ ...good, live: true });
+    assert.match(live.headers.get('content-type'), /^text\/event-stream/);
+    assert.equal(
+      live.headers.get('access-control-allow-origin'),
+      'https://dawaa-pharmacy.vercel.app'
+    );
+    const events = (await live.text())
+      .trim()
+      .split('\n\n')
+      .map((x) => JSON.parse(x.slice(6)));
+    assert.deepEqual(
+      events.map((e) => e.type),
+      ['text', 'done']
+    );
+    assert.equal(events[1].text, 'تمام يا دكتور. كله ماشي النهارده');
+    leadReplies = [Error('fake-claude-key')];
+    assert.doesNotMatch(await (await ask({ ...good, live: true })).text(), /fake-claude-key/);
+    owner = 'pharmacist';
+    assert.equal((await ask({ ...good, live: true })).status, 403);
+    owner = 'manager';
+  }
   env.YOUSSEF_ANTHROPIC_API_KEY = '';
   calls.length = 0;
   assert.equal((await ask(good)).status, 503);

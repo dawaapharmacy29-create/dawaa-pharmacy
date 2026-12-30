@@ -1,3 +1,4 @@
+import { supabase } from '@/supabaseClient';
 import { clean, cairoToday } from './youssefConversation';
 import { hideStaff, keepLocal, needsThinking } from './youssefClaude';
 import type { Outcome, Table } from './youssefLookup';
@@ -87,7 +88,10 @@ export function planCs(text: string): CsPlan {
   if (!draft && outside.test(s)) return { kind: 'locked' };
   const query = draft ? '' : customerQuery(text);
   if (query) return { kind: 'customer', query };
-  if (draft || needsThinking(text)) return { kind: 'think' };
+  if (/^(?:انا )?ابدا (?:بايه|منين)(?: (?:النهارده|دلوقتي))?$/.test(s))
+    return { kind: 'list', list: 'my_day' };
+  // المقارنة محتاجة فترتين وكلام، والقايمة بتفتح فترة واحدة بس.
+  if (draft || needsThinking(text) || /مقارن|قارن/.test(s)) return { kind: 'think' };
   const list = lists.find(([, re]) => re.test(s));
   return list ? { kind: 'list', list: list[0] } : { kind: 'think' };
 }
@@ -161,60 +165,40 @@ export function csPeriod(text: string, today = cairoToday()) {
   return { from: at(k, 26), to: today, label: 'من أول الدورة' };
 }
 
+/** أعداد بس. null في العينة = لسه ماتسحبتش. */
+type CsDay = {
+  open_complaints: number;
+  complaints_without_customer: number;
+  due_followups: number;
+  waiting_customers: Record<string, number>;
+  group_messages_last_3_days: { need_customer: number };
+  requests_last_30_days: { stuck_over_3_days: number }[];
+  quality_pending: number | null;
+};
+
 const none = (text: string, link: ReturnType<typeof page>): CsReply => ({ text, ...link });
 
 const readers: Record<CsList, (text: string) => Promise<CsReply>> = {
   async my_day() {
-    // كل جزء لوحده: لو واحد ماتحمّلش بيتكتب كده، ومابيتقريش إنه صفر.
-    const [mine, due, routing, quality] = await Promise.allSettled([
-      loadLeadCustomers(),
-      loadDue(),
-      loadRouting(),
-      loadQuality(),
-    ]);
-    if ([mine, due, routing, quality].every((x) => x.status === 'rejected'))
-      throw new Error('unavailable');
-    const failed = 'ماتحمّلش دلوقتي';
-    const open = routing.status === 'fulfilled' ? needsDecision(routing.value.followups) : [];
-    const rows: [string, string | number][] = [
-      [
-        'الشكاوى المفتوحة',
-        mine.status === 'fulfilled'
-          ? mine.value.customers.filter((c) => c.state === 'complaint').length +
-            mine.value.loose.length
-          : failed,
-      ],
-      ['متابعات ميعادها جه', due.status === 'fulfilled' ? due.value.length : failed],
-      [
-        'عملاء مهمين مستنيين',
-        mine.status === 'fulfilled'
-          ? mine.value.customers.filter((c) => c.state !== 'complaint').length
-          : failed,
-      ],
-      [
-        'رسايل جروبات محتاجة عميل',
-        routing.status === 'fulfilled' ? open.filter((f) => !isSoft(f)).length : failed,
-      ],
-      [
-        'طلبات واقفة أكتر من ٣ أيام',
-        routing.status === 'fulfilled'
-          ? routing.value.requests.reduce((a, r) => a + r.stuck, 0)
-          : failed,
-      ],
-      [
-        'عينة جودة لسه',
-        quality.status === 'fulfilled'
-          ? quality.value.samples.filter((x) => x.status === 'pending').length
-          : failed,
-      ],
+    const { data, error } = await supabase.rpc('youssef_cs_day_v1');
+    if (error || !data) throw new Error('unavailable');
+    const d = data as CsDay;
+    const sum = (list: number[]) => list.reduce((a, n) => a + n, 0);
+    const rows: [string, number | null][] = [
+      ['الشكاوى المفتوحة', d.open_complaints + d.complaints_without_customer],
+      ['متابعات ميعادها جه', d.due_followups],
+      ['عملاء مهمين مستنيين', sum(Object.values(d.waiting_customers))],
+      ['رسايل جروبات محتاجة عميل', d.group_messages_last_3_days.need_customer],
+      ['طلبات واقفة أكتر من ٣ أيام', sum(d.requests_last_30_days.map((r) => r.stuck_over_3_days))],
+      ['عينة جودة لسه', d.quality_pending],
     ];
-    const first = rows.find(([, n]) => typeof n === 'number' && n > 0);
+    const first = rows.find(([, n]) => n);
     return {
       text:
-        (first ? 'ابدئي بـ «' + first[0] + '».' : 'مفيش حاجة مستنياكي في الأجزاء اللي اتحمّلت.') +
+        (first ? 'ابدئي بـ «' + first[0] + '».' : 'مفيش حاجة مستنياكي.') +
         '\n' +
         rows
-          .map(([k, n]) => '• ' + k + ': **' + (typeof n === 'number' ? ar(n) : n) + '**')
+          .map(([k, n]) => '• ' + k + ': **' + (n == null ? 'افتحي العينة تتسحب' : ar(n)) + '**')
           .join('\n'),
       source: 'شغلك النهارده من صفحة خدمة العملاء',
       ...page('lead', 'افتحي النهارده'),

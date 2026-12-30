@@ -117,6 +117,15 @@ describe('يوسف خدمة العملاء', () => {
   it('كل قراءة من دوال خدمة العملاء، ومفيش فلوس في الرد', async () => {
     const money = 98765;
     const data: Record<string, unknown> = {
+      youssef_cs_day_v1: {
+        open_complaints: 1,
+        complaints_without_customer: 0,
+        due_followups: 1,
+        waiting_customers: { overdue: 1 },
+        group_messages_last_3_days: { need_customer: 1 },
+        requests_last_30_days: [{ branch: 'فرع شكري', stuck_over_3_days: 2 }],
+        quality_pending: 1,
+      },
       dawaa_cs_lead_customers_v1: {
         customers: [
           {
@@ -223,17 +232,37 @@ describe('يوسف خدمة العملاء', () => {
     expect(c.names).toEqual(['عميل د']);
     expect(noMoney('صرف ٣٬٥٠٠ ج.م في 3 زيارات')).toBe('صرف … في 3 زيارات');
   });
-  it('جزء ماتحمّلش مابيبقاش صفر', async () => {
-    rpc.mockImplementation(async (name: string) =>
-      name === 'dawaa_cs_lead_due_v1'
-        ? { data: [], error: null }
-        : { data: null, error: { message: 'x' } }
-    );
+  it('شغل النهارده بقراءة واحدة، واللي ماتحمّلش مابيبقاش صفر', async () => {
+    const day = {
+      open_complaints: 0,
+      complaints_without_customer: 3,
+      due_followups: 4,
+      waiting_customers: { overdue: 12, vip_slipping: 7 },
+      group_messages_last_3_days: { need_customer: 0 },
+      requests_last_30_days: [{ stuck_over_3_days: 5 }, { stuck_over_3_days: 6 }],
+      quality_pending: null,
+    };
+    rpc.mockReset();
+    rpc.mockResolvedValue({ data: day, error: null });
     const r = await readCsList('my_day', '');
-    expect(r.text).toMatch(/الشكاوى المفتوحة: \*\*ماتحمّلش/);
-    expect(r.text).not.toMatch(/^مفيش حاجة مستنياكي\./);
-    rpc.mockImplementation(async () => ({ data: null, error: { message: 'x' } }));
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(r.text).toMatch(/^ابدئي بـ «الشكاوى المفتوحة»/);
+    expect(r.text).toMatch(/مستنيين: \*\*١٩\*\*/);
+    expect(r.text).toMatch(/٣ أيام: \*\*١١\*\*/);
+    expect(r.text).toMatch(/عينة جودة لسه: \*\*افتحي/);
+    rpc.mockResolvedValue({ data: null, error: { message: 'x' } });
     await expect(readCsList('my_day', '')).rejects.toThrow();
+  });
+  it('المقارنة بتتفكر فيها، ومابتفتحش قايمة فترة واحدة', () => {
+    for (const s of [
+      'الفريق عامل إيه الدورة دي مقارنة باللي فاتت، وأبدأ بإيه؟',
+      'قارن شغل الفريق بالدورة اللي فاتت',
+    ])
+      expect(planCs(s).kind, s).toBe('think');
+    expect(planCs('أبدأ بإيه؟')).toEqual({ kind: 'list', list: 'my_day' });
+    expect(planCs('شغل الفريق الدورة اللي فاتت')).toEqual({ kind: 'list', list: 'team' });
+    // المبيعات تفضل مقفولة حتى لو مقارنة.
+    expect(planCs('قارن مبيعات شكري بالشامي').kind).toBe('locked');
   });
   it('أسماء الجدول بتتعرف عشان ماتتبعتش', () => {
     expect(

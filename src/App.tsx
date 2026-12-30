@@ -28,8 +28,22 @@ const queryClient = new QueryClient({
 });
 
 const Login = lazy(() => import('@/pages/Login'));
-const YoussefWorkspace = lazy(() => import('@/pages/YoussefWorkspace'));
-const YoussefCustomerService = lazy(() => import('@/pages/YoussefCustomerService'));
+const youssefPages = {
+  manager: () => import('@/pages/YoussefWorkspace'),
+  lead: () => import('@/pages/YoussefCustomerService'),
+};
+const YoussefWorkspace = lazy(youssefPages.manager);
+const YoussefCustomerService = lazy(youssefPages.lead);
+// الكود بينزل مع فتح التطبيق بدل ما يستنى تسجيل الدخول. ده تحميل بدري بس، والصلاحية بتتفحص زي ما هي.
+const YOUSSEF_PAGE = 'dawaa_youssef_page';
+if (window.location.pathname.startsWith('/youssef')) {
+  try {
+    const last = window.localStorage.getItem(YOUSSEF_PAGE);
+    if (last === 'manager' || last === 'lead') void youssefPages[last]().catch(() => {});
+  } catch {
+    /* التخزين مقفول: الصفحة بتتحمّل بالطريقة العادية */
+  }
+}
 const BranchComparison = lazy(() => import('@/pages/BranchComparison'));
 const EvaluationRules2027 = lazy(() => import('@/pages/EvaluationRules2027'));
 const EvaluationLab = lazy(() => import('@/pages/EvaluationLab'));
@@ -271,11 +285,17 @@ function GeneralManagerRoute({ children }: { children: ReactNode }) {
 // صفحتين منفصلتين: كود صفحة المدير وتقاريره مابيتحمّلش أصلًا عند مسئولة خدمة العملاء.
 function YoussefRoute() {
   const { user, checkPermission } = useAuth();
-  if (
-    normalizeRole(user?.role) !== 'general_manager' &&
-    checkPermission('customer_service_daily_tasks_manage')
-  )
-    return routeSuspense(<YoussefCustomerService />, 'يوسف');
+  const manager = normalizeRole(user?.role) === 'general_manager';
+  const lead = !manager && checkPermission('customer_service_daily_tasks_manage');
+  useEffect(() => {
+    if (!manager && !lead) return;
+    try {
+      window.localStorage.setItem(YOUSSEF_PAGE, manager ? 'manager' : 'lead');
+    } catch {
+      /* مش مهم: ده تسريع بس */
+    }
+  }, [manager, lead]);
+  if (lead) return routeSuspense(<YoussefCustomerService />, 'يوسف');
   return <GeneralManagerRoute>{routeSuspense(<YoussefWorkspace />, 'يوسف')}</GeneralManagerRoute>;
 }
 
