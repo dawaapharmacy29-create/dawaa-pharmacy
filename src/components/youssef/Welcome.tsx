@@ -66,6 +66,7 @@ export default function Welcome({
   due,
   resume,
   disabled,
+  approve,
   ask,
   openWork,
   openResume,
@@ -76,6 +77,8 @@ export default function Welcome({
   due: number;
   resume?: string;
   disabled: boolean;
+  /** قايمة اعتماد الصبح متاحة للحساب ده. */
+  approve?: boolean;
   ask: (text: string) => void;
   openWork: () => void;
   openResume: () => void;
@@ -87,8 +90,13 @@ export default function Welcome({
       </span>
       <h2>{title}</h2>
       <p>{note}</p>
-      {(due > 0 || resume) && (
+      {(approve || due > 0 || resume) && (
         <div className="yw-notes">
+          {approve && (
+            <button type="button" className="yw-note yw-note--due" onClick={openWork}>
+              اعتماد الصبح
+            </button>
+          )}
           {due > 0 && (
             <button type="button" className="yw-note yw-note--due" onClick={openWork}>
               عندك {due.toLocaleString('ar-EG')} بند محتاجك

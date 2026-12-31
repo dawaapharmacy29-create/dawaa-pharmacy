@@ -21,6 +21,8 @@ import { button } from './ReplyTools';
 import { normalizeStaffName } from '@/lib/staff/staffIdentityResolver';
 import { cairoTime } from './SavedChats';
 import TeamTelegram from './TeamTelegram';
+import MorningApprovals from './MorningApprovals';
+import type { FullReview } from '@/lib/youssefFullReview';
 
 const statuses: Record<ItemStatus, string> = {
   open: 'مفتوحة',
@@ -316,8 +318,10 @@ export default function WorkItems({
   names,
   openThread,
   changed,
+  review,
 }: {
   names: string[];
+  review: ((signal: AbortSignal) => Promise<FullReview>) | null;
   openThread: (id: string) => Promise<void>;
   changed: (open: WorkItem[]) => void;
 }) {
@@ -357,6 +361,7 @@ export default function WorkItems({
   const shown = rows?.filter((r) => !kind || r.kind === kind);
   return (
     <div className="space-y-3">
+      <MorningApprovals review={review} changed={load} />
       <TeamTelegram />
       <div className="flex flex-wrap gap-2">
         <button

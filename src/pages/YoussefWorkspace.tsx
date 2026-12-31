@@ -38,7 +38,7 @@ import { planAssistant, sections, type Choice, type Step } from '@/lib/youssefIn
 import { namedStaff, rewardedStaff, withStaffName } from '@/lib/youssefIdentity';
 import { attendanceAsk, readAttendance, type LastAttendance } from '@/lib/youssefAttendance';
 import { lookupStock, type Outcome } from '@/lib/youssefLookup';
-import { cairoToday, action, clarification, clean, creative, describe, forget, mentionedBranch, planQuestion, lookupTopics, purchaseTopics, referenceCode, recall, subjects, uneven, type Clarification, type Question } from '@/lib/youssefConversation';
+import { cairoToday, action, clarification, clean, creative, describe, forget, mentionedBranch, planQuestion, lookupTopics, purchaseTopics, referenceCode, recall, subjects, uneven, type Branch, type Clarification, type Question } from '@/lib/youssefConversation';
 import { activeMemory, readMemory, saveMemory, type Memory } from '@/lib/youssefMemory';
 import { advisorSupport, startAdvisor, type Advisor, type Support } from '@/lib/youssefLocalAdvisor';
 
@@ -609,11 +609,8 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
           else if(step.kind==='fullReview'){
             if(normalizeRole(user.role)!=='general_manager'||!checkPermission('view_executive_dashboard')) answer.text='مراجعة الشغل كله لحساب المدير العام بس.';
             else {
-              const [{loadFullReview},{reviewText}]=await Promise.all([import('@/lib/youssefFullReviewLoad'),import('@/lib/youssefFullReview')]);
-              const review=await loadFullReview(step.branch,{
-                sales:canUse('view_sales_reports','/reports'),customers:canUse(subjects.customers[1],'/customers'),
-                purchases:canUse('view_purchases','/purchase-review'),stock:canUse(subjects.dead[1],'/stock-liberation'),
-              },controller.signal);
+              const {reviewText}=await import('@/lib/youssefFullReview');
+              const review=await readFullReview(step.branch,controller.signal);
               if(controller.signal.aborted)return;
               answer.review=review;
               answer.text=reviewText(review);
@@ -1096,6 +1093,14 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
             ? ['فهمني أكتر', 'نسبة المشتريات للمبيعات', 'الفرعين مع بعض']
             : ['فهمني أكتر', 'أعمل إيه؟', 'مساعدة'];
   const studio = canUse('view_purchases', '/inventory-stock') && canUse('manage_operations', '/stories');
+  const mayReviewAll = normalizeRole(user.role) === 'general_manager' && checkPermission('view_executive_dashboard');
+  async function readFullReview(branch: Branch, signal: AbortSignal) {
+    const { loadFullReview } = await import('@/lib/youssefFullReviewLoad');
+    return loadFullReview(branch, {
+      sales: canUse('view_sales_reports', '/reports'), customers: canUse(subjects.customers[1], '/customers'),
+      purchases: canUse('view_purchases', '/purchase-review'), stock: canUse(subjects.dead[1], '/stock-liberation'),
+    }, signal);
+  }
   const startNew = () => { switchThread(); setView('chat'); };
   const openRecent = (id: string) => void openSaved(id).catch(() => setView('saved'));
 
@@ -1226,7 +1231,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
               {([[false,'محادثاتي'],[true,'محادثات خدمة العملاء']] as const).map(([k,label])=><button key={label} type="button" aria-pressed={team===k} className={button+(team===k?' yw-btn--on':'')} onClick={()=>setTeam(k)}>{label}</button>)}
             </div>}
             {leadChats&&team?<TeamChats/>:<SavedChats open={openSaved} disabled={off} removed={id=>{setRecent(rows=>rows.filter(t=>t.id!==id));if(chat.current().id===id)resetChat(false)}}/>}</>
-            :view==='work'?<WorkItems names={staffNames} openThread={openSaved} changed={countDue}/>:settings}
+            :view==='work'?<WorkItems names={staffNames} openThread={openSaved} changed={countDue} review={mayReviewAll?signal=>readFullReview(null,signal):null}/>:settings}
         </Suspense></div></div>}
         <div className={view==='chat'?'yw-chat':'hidden'}>
           {chat.state==='failed'&&<div role="alert" className="yw-alert">الرسايل دي لسه ماتحفظتش.
@@ -1239,7 +1244,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
           <div ref={transcript} className="yw-scroll" aria-live="polite" aria-busy={waiting}>
             <div className="yw-column">
               {fresh ? <Welcome title={greeting() + ' يا دكتور'} note={lines[0].text} due={pagePrompt ? 0 : due} resume={pagePrompt ? undefined : recent[0]?.title} disabled={off}
-                ask={sendMessage} openWork={() => setView('work')} openResume={() => openRecent(recent[0].id)}
+                ask={sendMessage} approve={mayReviewAll && !pagePrompt} openWork={() => setView('work')} openResume={() => openRecent(recent[0].id)}
                 list={pagePrompt ? [] : starters({
                   all: normalizeRole(user.role) === 'general_manager' && checkPermission('view_executive_dashboard'), think: canAdvise,
                   sales: canUse(subjects.sales[1], '/reports'), stock: canUse(subjects.dead[1], '/stock-liberation'),

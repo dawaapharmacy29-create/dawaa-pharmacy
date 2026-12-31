@@ -157,6 +157,46 @@ export const unlinkTelegram = (staffId: string) =>
 export const telegramLink = async (staffId: string) =>
   'https://t.me/YoussefDawaaBot?start=s_' +
   (await call<string>('youssef_tg_link_v1', { p_staff_id: staffId }));
+export type MorningRow = {
+  branch: string;
+  code: string;
+  name: string;
+  days: number;
+  qty: number;
+  last_sale: string;
+  other_qty: number;
+  other_sold: number;
+};
+export type MorningData = {
+  stock_day: string | null;
+  sales_to: Record<string, string>;
+  rows: MorningRow[];
+  hidden: { key: string; codes: string[] }[];
+  checks: {
+    item_id: string;
+    title: string;
+    status: ItemStatus;
+    staff_state: StaffState | null;
+    name: string | null;
+    total: number;
+    still: string[];
+  }[];
+};
+export const loadMorning = () => call<MorningData>('youssef_morning_v1');
+/** القرار والمهمة والإرسال مع بعض. من غير بند = رفض. */
+export const decideMorning = (
+  key: string,
+  codes: string[],
+  item: ItemDraft | null,
+  staffId: string | null
+) =>
+  call<void>('youssef_morning_decide_v1', {
+    p_key: key,
+    p_decision: !item ? 'skip' : staffId ? 'sent' : 'mine',
+    p_codes: codes,
+    p_item: item,
+    p_staff_id: staffId,
+  });
 export const salesUploadState = (day: string) =>
   call<{ branch: string; uploaded_at: string | null; complete: boolean }[]>(
     'youssef_sales_upload_state_v1',
