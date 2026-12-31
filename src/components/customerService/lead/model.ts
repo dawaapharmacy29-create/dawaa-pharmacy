@@ -14,8 +14,20 @@ export type Complaint = {
   replyLate?: boolean;
   fix: string | null;
   closed: boolean;
+  /** قبل أول يوم شغل: بتتعمل، بس مش محسوبة عليها. */
+  old?: boolean;
 };
-export type Opinion = { id: string; name: string; kind: string; body: string };
+export type Opinion = {
+  id: string;
+  name: string;
+  kind: string;
+  body: string;
+  code?: string | null;
+  branch?: string;
+  day?: string;
+  /** نتيجة الشكوى، أو إنها لسه مفتوحة. */
+  result?: string | null;
+};
 export type LeadRequest = {
   id: string;
   branch: string;
@@ -29,6 +41,7 @@ export type LeadRequest = {
   reminded: boolean;
   answer: string | null;
   note: string;
+  old?: boolean;
 };
 export type VipState = 'todo' | 'retry' | 'waiting' | 'answered' | 'bought';
 export type Contact = { when: string; text: string };
@@ -50,6 +63,35 @@ export type Vip = {
   state: VipState;
   history: Contact[];
   next: string | null;
+};
+/** حركة العميل المميز: آخر ٣٠ يوم قصاد متوسط شهره. */
+export type VipMove = 'more' | 'less' | 'fell' | 'gone';
+/** عميل جديد أول فاتورته ٤٠٠ أو أكتر. */
+export type FreshCustomer = Vip & { firstNet: number; firstDay: string; days: number };
+export type MovedVip = Vip & { move: VipMove };
+/** ملفات وشغل الفريق في الفرع النهارده. */
+export type TeamFiles = {
+  branch: string;
+  /** اسم صاحب شيت الفرع. */
+  member: string | null;
+  /** ليه بصمة النهارده. */
+  present: boolean;
+  done: number;
+  total: number;
+  followups: FileState;
+  requests: FileState;
+  chats: FileState;
+};
+export type FileState = { ok: boolean; last: string };
+export type DoctorCodes = {
+  id: string;
+  doctor: string;
+  branch: string;
+  total: number;
+  noCode: number;
+  thin: number;
+  example: string | null;
+  talked: string | null;
 };
 export type GroupMessage = {
   id: string;
@@ -105,6 +147,33 @@ export type LeadState = {
   last: string | null;
   elapsed: number;
   periodLabel: string;
+  /** يوم فرع (الأحد والجمعة). */
+  branchDay: boolean;
+  /** المطلوب في اليوم الواحد من أيام الشغل. */
+  fresh: FreshCustomer[];
+  freshCounts: { due: number; back: number; smallDue: number; smallBack: number };
+  daily: {
+    chats: number;
+    vip: number;
+    fresh: number;
+    replied: number;
+    camera: number;
+    opinions: number;
+  };
+  /** اللي اتعمل النهارده. */
+  todayDone: {
+    chats: number;
+    vip: number;
+    fresh: number;
+    replied: number;
+    won: number;
+    camera: number;
+    opinions: number;
+  };
+  files: TeamFiles[];
+  coders: DoctorCodes[];
+  moves: MovedVip[];
+  moveCounts: Record<VipMove, number>;
   /** أول أسبوع: المبلغ المتوقع لسه مالوش معنى. */
   early: boolean;
   tasks: LeadTaskInput[];
@@ -139,6 +208,8 @@ export type LeadActions = {
   addOpinion(code: string, kind: string, body: string): SaveResult;
   answerRequest(id: string, answer: string, note: string): SaveResult;
   remindRequest(id: string): SaveResult;
+  linkRequest(id: string, code: string): SaveResult;
+  talkedDoctor(id: string): SaveResult;
   logVip(
     id: string,
     reach: 'answered' | 'whatsapp' | 'no_answer',

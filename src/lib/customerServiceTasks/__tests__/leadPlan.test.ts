@@ -11,6 +11,9 @@ import {
   scoreBonus,
   scoreTask,
   sortVips,
+  isBranchDay,
+  taskBalance,
+  workDays,
 } from '@/lib/customerServiceTasks/leadPlan';
 
 describe('leadPlan', () => {
@@ -91,6 +94,29 @@ describe('leadPlan', () => {
       { code: 'c', spendYear: 7 },
     ];
     expect(sortVips(v, new Set(['b'])).map((x) => x.code)).toEqual(['b', 'a', 'c']);
+  });
+  it('leaves Friday and Sunday out of the work days', () => {
+    expect(isBranchDay('2027-01-01')).toBe(true);
+    expect(isBranchDay('2027-01-03')).toBe(true);
+    expect(isBranchDay('2027-01-02')).toBe(false);
+    expect(workDays('2026-12-26', '2027-01-25')).toBe(22);
+    expect(workDays('2027-01-02', '2027-01-25')).toBe(17);
+  });
+  it('adds each piece of work to the balance, and ends on the paid amount', () => {
+    const task = {
+      key: 'complaints' as const,
+      title: '',
+      amount: 250,
+      parts: [
+        { label: '', kind: 'rate' as const, done: 9, of: 10, target: 100 },
+        { label: '', kind: 'count' as const, done: 11, target: 22 },
+      ],
+    };
+    expect(taskBalance(task, 0).earned).toBeCloseTo(62.5);
+    expect(taskBalance(task, 0.5)).toEqual({ earned: 118.75, held: false });
+    expect(Math.round(taskBalance(task, 1).earned)).toBe(scoreTask(task, 1).money);
+    task.parts[1].done = 2;
+    expect(taskBalance(task, 1).held).toBe(true);
   });
   it('projects the month end', () => expect(projected(52, 0.5)).toBe(104));
 });

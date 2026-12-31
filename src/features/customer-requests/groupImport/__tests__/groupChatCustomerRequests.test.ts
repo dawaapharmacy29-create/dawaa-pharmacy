@@ -89,3 +89,34 @@ describe('customer requests from the WhatsApp group', () => {
     expect(doctorsOnShift('2026-11-05T21:00:00', shifts)).toEqual(['mg', 'aly']);
   });
 });
+
+describe('messages the group used to be misread in', () => {
+  const read = (...lines: string[]) =>
+    extractRequestCandidates(
+      parseGroupChat(lines.join('\n')),
+      [{ staffId: 's', name: 'د محمد تجربة' }],
+      []
+    );
+  it('never takes a mentioned colleague or a price as the customer', () => {
+    expect(
+      read('[12/29/26, 2:00:00 PM] Dr Test: Adport 1 mg', 'فى عميلين', '@+201000000009')
+    ).toEqual([]);
+    expect(read('[12/29/26, 2:00:00 PM] Dr Test: 2750 علينا', 'بالشحن 2850')).toEqual([]);
+    expect(read('[12/23/26, 2:00:00 PM] You: في منه انواع كتير', 'على توريد 2250 تقريبا')).toEqual(
+      []
+    );
+    expect(
+      read(
+        '[12/29/26, 2:00:00 PM] Dr Test: بامبرز مقاس 5',
+        'محتاجينه علشان ندى كود 11157',
+        '@+201000000009'
+      )[0]
+    ).toMatchObject({ customerCode: '11157', customerPhone: null });
+  });
+  it('credits a doctor who signs the last line without the title, but not a customer of that name', () => {
+    expect(
+      read('[12/28/26, 2:00:00 PM] You: سعيد تجربة ش 10681', 'licid lotion', 'تجربة')[0]
+    ).toMatchObject({ doctorId: 's', doctorReason: 'named' });
+    expect(read('[12/28/26, 2:00:00 PM] You: 10681', 'تجربة')[0]).toMatchObject({ doctorId: null });
+  });
+});
