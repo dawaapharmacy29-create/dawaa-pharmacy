@@ -52,6 +52,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/attendance-report': 'مركز الحضور',
   '/loyalty-tiers': 'مستويات ولاء العملاء',
   '/customer-service-tasks': 'شيت مهام اليوم',
+  '/customer-service-lead': 'خدمة العملاء',
   '/assistant-operational-log': 'تسجيل المشتريات وخدمة العملاء',
   '/my-daily-checklist': 'التشيك ليست اليومي',
   '/pharmacy-zone-tasks': 'الرص والجرد اليومي',

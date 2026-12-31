@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { getVisibleSectionsForPath } from '@/lib/permissionMatrix';
 import { searchNavItems } from '@/lib/navigation/navSearch';
 import { DR_WAEL_FINGERPRINTS_PATH, DR_WAEL_SHOKRY_REPORTS_PATH, canAccessAccountRoute, canAccessHRRoute, canManageBiometricOperations, getRoutePermissions, normalizeRole } from '@/lib/core/permissionSystem';
+import { LEAD_PAGES_PATH, leadPagesStarted } from '@/lib/customerServiceTasks/leadStart';
 
 export type NavItem = {
   path: string;
@@ -215,6 +216,18 @@ export const CS_LEAD_GROUPS: NavGroup[] = [
   ]},
 ];
 
+// صاحب الصيدلية 2026-12-31: من يوم 2/1 شغلها كله في صفحة واحدة بتبويباتها. التقييم والكاميرا جواها،
+// فروابطهم القديمة مستخبية مش ممسوحة، والبحث في كل العملاء وملفات الفريق يفضلوا جنبها.
+export const CS_LEAD_GROUPS_NEW: NavGroup[] = [
+  { title: 'خدمة العملاء', icon: HeadphonesIcon, items: [
+    { path: LEAD_PAGES_PATH, icon: ClipboardCheck, label: 'شغلي', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=customers', icon: Users, label: 'كل العملاء', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=reports', icon: BarChart3, label: 'ملفات وتقارير الفريق', permission: CS_LEAD_KEY },
+    { path: '/youssef', icon: Sparkles, label: 'يوسف', permission: CS_LEAD_KEY },
+  ]},
+  ...CS_LEAD_GROUPS.slice(1),
+];
+
 // Top management works from a short menu too, but runs the whole application: everything else stays one click
 // away under "كل الصفحات".
 export const MANAGEMENT_GROUPS: NavGroup[] = [
@@ -266,8 +279,8 @@ const MANAGEMENT_ROLES = ['general_manager', 'executive_manager', 'branches_mana
 
 // The menu a role opens on, and the pages kept behind "كل الصفحات".
 // `open` names the groups that start unfolded (all of the main menu when it is absent).
-export function menuGroupsFor(role: string, pharmacistView: boolean, csLead = false): { main: NavGroup[]; more: NavGroup[]; short: boolean; open?: string[] } {
-  if (pharmacistView && csLead) return { main: CS_LEAD_GROUPS, more: [], short: true };
+export function menuGroupsFor(role: string, pharmacistView: boolean, csLead = false, leadStarted = leadPagesStarted()): { main: NavGroup[]; more: NavGroup[]; short: boolean; open?: string[] } {
+  if (pharmacistView && csLead) return { main: leadStarted ? CS_LEAD_GROUPS_NEW : CS_LEAD_GROUPS, more: [], short: true };
   if (pharmacistView) return { main: PHARMACIST_GROUPS, more: [], short: true };
   if (role === 'branch_manager') return { main: BRANCH_MANAGER_GROUPS, more: [], short: true };
   const main = MANAGEMENT_ROLES.includes(role) ? MANAGEMENT_GROUPS : ROLE_GROUPS[role];
