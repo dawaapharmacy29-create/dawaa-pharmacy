@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { ReadHandover } from '@/lib/shiftHandoverCoverage';
 import type { HandoverExpense } from '@/lib/shiftHandoverLedger';
+import type { ChecklistKey } from '@/lib/branchShift';
 
 // Shared pieces of «تسليم الشيفتات». Rows are DawaaWael handovers (Base44 ShiftDelivery) synced
 // into shift_handovers every 15 minutes.
@@ -28,6 +29,12 @@ export type ShiftRow = {
   recorded_at: string | null;
   calculation_date?: string | null;
   synced_at: string | null;
+  /** 'app' = typed on the branch page; 'base44' = came from DawaaWael. */
+  source?: string | null;
+  checklist?: Partial<Record<ChecklistKey, boolean>> | null;
+  received_by?: string | null;
+  received_at?: string | null;
+  receive_note?: string | null;
 };
 
 export type LiveRow = ReadHandover<ShiftRow> & {

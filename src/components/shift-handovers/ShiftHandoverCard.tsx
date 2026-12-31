@@ -13,6 +13,7 @@ import {
   type ShiftHandoverCorrection,
 } from '@/lib/shiftHandoverCoverage';
 import { EXPENSE_SOURCE_LABEL, num, shiftMoney } from '@/lib/shiftHandoverLedger';
+import { CHECKLIST } from '@/lib/branchShift';
 import {
   SHIFT_TONE,
   arDigits,
@@ -101,8 +102,7 @@ function ReviewNote({
       style={{ borderColor: 'var(--dawaa-status-warning-border)' }}
     >
       <p className="text-xs font-black" style={{ color: 'var(--dawaa-status-warning-text)' }}>
-        دي ملاحظة مراجعة بتتسجل في الإدارة بس. أرقام دواء وائل وإجماليات الصفحة مش بتتغير — التصحيح
-        الفعلي بيتعمل من دواء وائل نفسه.
+        دي ملاحظة مراجعة بتتسجل في الإدارة بس. أرقام التسليم وإجماليات الصفحة مش بتتغير.
       </p>
       <div className="grid gap-2 sm:grid-cols-2">
         {EDIT_FIELDS.map(([key, label, kind]) => (
@@ -158,7 +158,7 @@ export function handoverFlags(row: LiveRow, closerNote: string | null) {
     flags.push({
       tone: 'danger',
       text: row.sameAmounts
-        ? 'متسجل مرتين بنفس المبيعات: غالبًا تكرار ومتحسب مرتين في الإجماليات — أرشف واحد من دواء وائل'
+        ? 'متسجل مرتين بنفس المبيعات: غالبًا تكرار ومتحسب مرتين في الإجماليات'
         : 'الشيفت ده متسجل أكتر من مرة بمبالغ مختلفة — راجع أنهي شيفت كل واحد',
     });
   if (m.cashVariance)
@@ -175,6 +175,12 @@ export function handoverFlags(row: LiveRow, closerNote: string | null) {
       text: `تفصيل الدفع مش مساوي للمبيعات (فرق ${money(m.splitGap)})`,
     });
   if (closerNote) flags.push({ tone: 'warning', text: closerNote });
+  if (row.source === 'app') {
+    const missing = CHECKLIST.filter(([key]) => row.checklist?.[key] === false).map(([, label]) => label);
+    if (missing.length) flags.push({ tone: 'warning', text: `اتجاوب «لأ» في التسليم على: ${missing.join('، ')}` });
+    if (!row.received_at) flags.push({ tone: 'warning', text: 'لسه محدش استلمه' });
+    if (row.receive_note) flags.push({ tone: 'warning', text: `ملاحظة الاستلام: ${row.receive_note}` });
+  }
   if (row.entered_late_days)
     flags.push({
       tone: 'warning',
@@ -394,6 +400,7 @@ export default function ShiftHandoverCard({
           ) : null}
           <p className="dawaa-caption">
             اتسجل {timeLabel(row.recorded_at)}
+            {row.received_by ? ` · استلمه ${row.received_by} ${timeLabel(row.received_at ?? null)}` : ''}
             {row.previous_close ? ` · التسليم اللي قبله ${clockLabel(row.previous_close)}` : ''}
           </p>
           {fixes.map((c) => (
