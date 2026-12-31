@@ -8,7 +8,7 @@ export type Bot = {
   tag: (uid: number) => Promise<string>;
   hide: (uid: number, tag: string) => Promise<string>;
   show: (cipher: string, tag: string) => Promise<number>;
-  toOwner: (text: string, quiet: boolean, markup?: Bag) => Promise<void>;
+  toOwner: (text: string, quiet: boolean, markup?: Bag) => Promise<number>;
   webhook: { url: string; secret: () => Promise<string> };
 };
 const APP = 'https://dawaa-pharmacy.vercel.app';
@@ -53,6 +53,7 @@ const states: Record<string, string> = {
   blocked: 'فيها مشكلة',
 };
 
+const HINT = '\n↩️ للرد: اعمل رد (Reply) على الرسالة دي، وهوصّل كلامك.';
 /** نص رسالة الموظف أو المالك حسب نوعها. */
 export function compose(kind: string, b: Bag): string {
   if (kind === 'test')
@@ -81,6 +82,7 @@ export function compose(kind: string, b: Bag): string {
         (b.state === 'done' ? 'المهمة خلصت' : 'فيه مشكلة ومحتاج ردك'),
       title(b),
       b.note ? '«' + line(b.note, 1000) + '»' : '',
+      b.state === 'blocked' ? HINT : '',
       b.hidden ? 'التفاصيل في التطبيق: ' + APP + '/youssef' : '',
     ]
       .filter(Boolean)
@@ -94,9 +96,20 @@ export function compose(kind: string, b: Bag): string {
       '\n' +
       states[b.state] +
       '. ' +
-      due(b)
+      due(b) +
+      '\n' +
+      HINT
     );
-  if (kind === 'silent') return '🔕 مفيش رد من ' + line(b.name) + ' بعد التذكير\n' + title(b);
+  if (kind === 'silent')
+    return '🔕 مفيش رد من ' + line(b.name) + ' بعد التذكير\n' + title(b) + '\n' + HINT;
+  if (kind === 'answer')
+    return (
+      '💬 رد الإدارة على: ' +
+      title(b) +
+      '\n«' +
+      line(b.answer, 1000) +
+      '»\n\nلو لسه فيه مشكلة، اضغط «فيه مشكلة» واكتبها.'
+    );
   if (kind === 'summary') {
     const rows: Bag[] = b.rows;
     const part = (head: string, list: Bag[]) =>
@@ -156,6 +169,7 @@ const sample: Bag = {
   title: 'مراجعة نواقص الفرع',
   details: 'مهمة تجريبية، مش مطلوب تنفيذها.',
 };
+const REPORT = TEST + 'اللي بيوصلك لما الموظف يبلّغ عن مشكلة:';
 const testButtons = {
   inline_keyboard: [
     [
@@ -197,18 +211,63 @@ export async function ownerTest(update: Bag, bot: Bot): Promise<boolean> {
     return true;
   }
   const m = update.message;
-  if (
-    !m?.reply_to_message?.from?.is_bot ||
-    m.reply_to_message.text !== ASK ||
-    typeof m.text !== 'string'
-  )
-    return false;
+  const about = m?.reply_to_message;
+  if (!about?.from?.is_bot || typeof m.text !== 'string') return false;
+  if (String(about.text || '').startsWith(REPORT)) {
+    await bot.toOwner(
+      TEST +
+        'اللي بيوصل للموظف لما ترد:\n\n' +
+        compose('answer', { ...sample, answer: m.text }) +
+        '\n\n— وبعدها بيوصلك: ' +
+        delivered(sample.name),
+      false
+    );
+    return true;
+  }
+  if (about.text !== ASK) return false;
   await bot.toOwner(
-    TEST +
-      'اللي بيوصلك لما الموظف يبلّغ عن مشكلة:\n\n' +
-      compose('reply', { ...sample, state: 'blocked', note: m.text }),
+    REPORT + '\n\n' + compose('reply', { ...sample, state: 'blocked', note: m.text }),
     false
   );
+  return true;
+}
+
+const delivered = (name: unknown) => '✅ ردك اتبعت لـ ' + line(name, 60) + '.';
+const refused: Record<string, string> = {
+  off: 'الإرسال للموظفين مقفول دلوقتي، فردك ماتبعتش.',
+  text: 'بوصّل الكلام المكتوب بس. ردك ماتبعتش، اكتبه في رسالة.',
+  long: 'الرد طويل وماتبعتش. خليه أقصر من 1000 حرف.',
+  private:
+    'ردك فيه رقم طويل أو كلام عن مرتبات، فماتبعتش على تليجرام. اكتبه في تفاصيل المهمة من التطبيق.',
+  gone: 'المهمة دي اتقفلت أو اتعدلت بعد الرسالة، فردك ماتبعتش.',
+  unlinked: 'الموظف مش مربوط بتليجرام دلوقتي، فردك ماتبعتش.',
+};
+/** المالك رد على رسالة مهمة. false = رسالة عادية ليوسف. الهوية متأكدة قبل ما نوصل هنا. */
+export async function ownerAnswer(update: Bag, bot: Bot): Promise<boolean> {
+  const m = update.message;
+  const about = m?.reply_to_message;
+  if (
+    !Number.isSafeInteger(update.update_id) ||
+    !about?.from?.is_bot ||
+    !Number.isSafeInteger(about.message_id) ||
+    m.from?.is_bot !== false ||
+    m.chat?.type !== 'private' ||
+    m.chat.id !== m.from.id ||
+    m.sender_chat ||
+    m.forward_origin ||
+    m.via_bot ||
+    !Number.isSafeInteger(m.date) ||
+    Math.abs(Date.now() / 1000 - m.date) > 3600
+  )
+    return false;
+  const r = await bot.rpc('answer', {
+    message: about.message_id,
+    update: update.update_id,
+    text: typeof m.text === 'string' ? m.text : '',
+  });
+  if (!r) return false;
+  // التأكيد بيطلع بعد ما تليجرام يستلم الرسالة، مش هنا.
+  if (r.error) await bot.toOwner('⚠️ ' + refused[r.error], false);
   return true;
 }
 
@@ -240,22 +299,40 @@ export async function staffDispatch(ticket: string, bot: Bot) {
   }
   for (const row of job.rows as Bag[]) {
     let state = 'unknown';
+    let message: number | null = null;
     try {
       const text = compose(row.kind, row.body);
       if (row.staff) {
         const uid = await bot.show(row.cipher, row.tag);
         const actions = ['task', 'remind', 'due'].includes(row.kind)
           ? buttons(row.item, row.v)
-          : undefined;
+          : row.kind === 'answer'
+            ? buttons(row.item, row.v, 'doing')
+            : undefined;
         await say(bot, uid, text, actions, row.quiet);
-      } else await bot.toOwner(text, row.quiet, row.kind === 'test' ? testButtons : undefined);
+      } else
+        message = await bot.toOwner(text, row.quiet, row.kind === 'test' ? testButtons : undefined);
       state = 'sent';
     } catch (e) {
       const code = e instanceof Error ? e.message : '';
       if (row.staff && code === 'telegram_http_403') state = 'blocked';
       else if (/^telegram_http_(400|403|429)$/.test(code)) state = 'refused';
     }
-    await bot.rpc('result', { id: row.id, state });
+    const end = await bot.rpc('result', { id: row.id, state, message });
+    if (row.kind !== 'answer' || (end?.phase === 'queued' && end.attempt > 1)) continue;
+    const name = line(row.body.name, 60);
+    await bot
+      .toOwner(
+        end?.phase === 'sent'
+          ? delivered(name)
+          : end?.phase === 'queued'
+            ? '⏳ تليجرام مااستلمش ردك لـ ' + name + ' لسه. هجرب تاني كل 10 دقايق.'
+            : end?.phase === 'failed'
+              ? '⚠️ ردك ماوصلش لـ ' + name + '. كلمه بطريقة تانية.'
+              : '⚠️ مش متأكد إن ردك وصل لـ ' + name + '. اتأكد منه.',
+        row.quiet
+      )
+      .catch(() => {});
   }
   return true;
 }

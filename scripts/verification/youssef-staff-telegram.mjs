@@ -30,6 +30,14 @@ await db.exec(sql('20261229100000_youssef_workspace_v1.sql') + sql('202612291200
 const migration = sql('20261231090000_youssef_staff_telegram_v1.sql');
 await db.exec(migration);
 await db.exec(migration); // إعادة التشغيل آمنة
+await db.exec(sql('20261231103000_youssef_staff_telegram_where_v1.sql'));
+const answers = sql('20261231110000_youssef_staff_telegram_answer_v1.sql');
+await db.exec(answers);
+await db.exec(answers);
+// القاعدة الحقيقية بترفض update أو delete من غير where على طلبات API (safeupdate)، والمؤقتة لأ.
+for (const f of await (async () => (await db.query("select p.proname n, p.prosrc s from pg_proc p join pg_namespace x on x.oid = p.pronamespace where p.proname like 'youssef\\_tg\\_%' or x.nspname = 'youssef_private' or p.proname like 'youssef\\_item%' or p.proname like 'my\\_owner%'")).rows)())
+  for (const part of f.s.replace(/--.*$/gm, '').split(';'))
+    if (/(?:^|\s)(?:update\s+\S+(?:\s+\w+)?\s+set|delete\s+from)\s/i.test(part)) assert.match(part, /\bwhere\b/i, f.n);
 
 const q = async (text, args = []) => (await db.query(text, args)).rows;
 const call = async (text, args = []) => (await q('select ' + text + ' as r', args))[0].r;
@@ -46,7 +54,7 @@ const mine = async (n) => (await call('youssef_items_list_v1()')).find((x) => x.
 // ---- البوت الحقيقي وتليجرام وهمي
 const config = { SUPABASE_URL: 'https://jkjqeqkshllustwlzzbf.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-storage', TELEGRAM_BOT_TOKEN: '12345:' + 'a'.repeat(30) };
 const OWNER = 9001, NORA = 9002, SAMI = 9003, STRANGER = 9004;
-let handler, chats = [], fail = {}, hook, setHooks = [], binding;
+let mid = 0, handler, chats = [], fail = {}, hook, setHooks = [], binding;
 const network = async (url, opts) => {
   const p = new URL(url), body = opts.body ? JSON.parse(opts.body) : {};
   if (p.origin === config.SUPABASE_URL) {
@@ -66,13 +74,13 @@ const network = async (url, opts) => {
   assert.equal(action, 'sendMessage');
   if (fail[body.chat_id]) { const s = fail[body.chat_id]; if (s === 'net') throw Error('network'); return Response.json({ ok: false }, { status: s }); }
   chats.push(body);
-  return Response.json({ ok: true, result: { message_id: chats.length, chat: { id: body.chat_id } } });
+  return Response.json({ ok: true, result: { message_id: (body.mid = ++mid), chat: { id: body.chat_id } } });
 };
 const ctx = { Deno: { env: { get: (k) => config[k] }, serve: (fn) => { handler = fn; } }, fetch: network, crypto, TextEncoder, TextDecoder, Request, Response, URL, URLSearchParams, AbortSignal, Intl, atob, btoa, console };
 const fn = (name) => readFileSync('supabase/functions/youssef-telegram/' + name, 'utf8');
 const part = (name, keep) => stripTypeScriptTypes(fn(name)).replace(/^export /gm, '') + '\nreturn {' + keep + '};';
 const code = 'const {control,wantsAI,expense,advise}=(()=>{' + part('advisor.ts', 'control,wantsAI,expense,advise') + '})();' +
-  'const {ownerTest,staffDispatch,staffUpdate,compose}=(()=>{' + part('staff.ts', 'ownerTest,staffDispatch,staffUpdate,compose') + '})();' +
+  'const {ownerAnswer,ownerTest,staffDispatch,staffUpdate,compose}=(()=>{' + part('staff.ts', 'ownerAnswer,ownerTest,staffDispatch,staffUpdate,compose') + '})();' +
   'const {teamReport}=(()=>{' + part('team.ts', 'teamReport') + '})();' +
   stripTypeScriptTypes(fn('index.ts').replace(/^import .*";$/gm, ''));
 vm.runInNewContext(code + '\nObject.assign(globalThis,{sign,holdTarget,compose,WEBHOOK_PREFIX});', ctx);
@@ -86,6 +94,7 @@ const from = (uid) => ({ id: uid, is_bot: false, first_name: 'اختبار' });
 const update = (u) => post('', { 'x-telegram-bot-api-secret-token': secret }, u);
 const write = (uid, text, extra = {}) => update({ update_id: ++seq, message: { from: from(uid), chat: { id: uid, type: 'private' }, date: Math.floor(Date.now() / 1000), text, ...extra } });
 const press = (uid, data, n = ++seq) => update({ update_id: n, callback_query: { id: 'c' + n, from: from(uid), data, message: { chat: { id: uid, type: 'private' } } } });
+const answer = (to, text, extra = {}) => write(OWNER, text, { reply_to_message: { message_id: to.mid, from: { id: 1, is_bot: true }, text: to.text }, ...extra });
 const drain = async () => {
   const rows = await root(() => q('delete from net.calls returning *'));
   for (const r of rows.sort((a, b) => a.id - b.id)) {
@@ -144,7 +153,11 @@ await press(OWNER, 't|blocked');
 assert.equal(trial.reply_markup.force_reply, true);
 await write(OWNER, 'الملف ناقص', { reply_to_message: { from: { id: 1, is_bot: true }, text: trial.text } });
 [trial] = took();
-assert.match(trial.text, /فيه مشكلة[\s\S]*«الملف ناقص»/);
+assert.match(trial.text, /فيه مشكلة[\s\S]*«الملف ناقص»[\s\S]*Reply/);
+await answer(trial, 'هبعت ملف جديد');
+[trial] = took();
+assert.equal(trial.chat_id, OWNER);
+assert.match(trial.text, /رد الإدارة[\s\S]*«هبعت ملف جديد»[\s\S]*ردك اتبعت لـ موظف تجربة/);
 assert.equal((await q('select youssef_items_list_v1() r'))[0].r.length, 1, 'التجربة مابتعملش مهام');
 assert.equal((await mine(10)).staff_state, 'new');
 assert.equal((await call('youssef_tg_state_v1()')).enabled, false);
@@ -212,7 +225,49 @@ await drain();
 assert.equal(m.chat_id, OWNER);
 assert.match(m.text, /نورا تجربة: فيه مشكلة[\s\S]*«الشيت مش بيفتح»/);
 assert.deepEqual([(await mine(20)).staff_state, (await mine(20)).staff_note], ['blocked', 'الشيت مش بيفتح']);
-await press(NORA, done, 5000);
+// رد المالك على البلاغ بيوصل لصاحبته بس، ومرة واحدة، والتأكيد بعد الاستلام
+const report = m;
+await answer(report, 'هبعتلك شيت جديد');
+assert.equal(took().length, 0, 'مفيش تأكيد قبل ما يتبعت');
+await drain();
+let [toNora, ack, ...extra] = took();
+assert.equal(extra.length, 0);
+assert.deepEqual([toNora.chat_id, ack.chat_id], [NORA, OWNER]);
+assert.match(toNora.text, /رد الإدارة على: راجعي نواقص الشامي[\s\S]*«هبعتلك شيت جديد»/);
+assert.match(ack.text, /✅ ردك اتبعت لـ نورا تجربة/);
+assert.equal((await mine(20)).staff_state, 'blocked');
+const again = { update_id: ++seq, message: { from: from(OWNER), chat: { id: OWNER, type: 'private' }, date: Math.floor(Date.now() / 1000), text: 'مكررة', reply_to_message: { message_id: report.mid, from: { id: 1, is_bot: true }, text: report.text } } };
+await update(again);
+binding.last_update = 0; // تليجرام عادها قبل ما نسجل إنها اتعملت
+await update(again);
+await drain();
+assert.equal(took().filter((x) => x.chat_id === NORA).length, 1);
+await answer(report, 'كلمي العميل 01000000000');
+await drain();
+assert.deepEqual(took().map((x) => [x.chat_id, /ماتبعتش على تليجرام/.test(x.text)]), [[OWNER, true]]);
+await answer(report, undefined, { voice: {} });
+assert.match(took()[0].text, /المكتوب بس/);
+await answer(report, 'س'.repeat(1001));
+assert.match(took()[0].text, /طويل/);
+// رسالة قديمة أو متحوّلة، أو رد على رسالة مش مهمة، أو حد تاني عارف الرقم
+await answer(report, 'قديمة', { date: 1000 });
+await write(NORA, 'أنا المدير', { reply_to_message: { message_id: report.mid, from: { id: 1, is_bot: true }, text: report.text } });
+await drain();
+assert.ok(took().every((x) => x.chat_id === NORA && !/رد الإدارة/.test(x.text)));
+assert.equal(await root(() => call("youssef_tg_staff_v1('answer', '{\"message\":999999,\"update\":1,\"text\":\"x\"}')")), null);
+fail[NORA] = 429;
+await answer(report, 'هتتأخر');
+await drain();
+assert.match(took()[0].text, /لسه\. هجرب تاني/);
+fail = {};
+await tick('2026-12-30T12:00:00Z');
+assert.deepEqual(took().map((x) => x.chat_id), [NORA, OWNER]);
+fail[NORA] = 'net';
+await answer(report, 'مجهولة');
+await drain();
+assert.match(took()[0].text, /مش متأكد/);
+fail = {};
+await press(NORA, key(toNora, 'done'), 5000);
 await press(NORA, done, 5000);
 seq = 5001;
 assert.equal(took().length, 1);
@@ -228,6 +283,9 @@ await drain();
 assert.match(m.text, /عدّلت[\s\S]*الفرعين/);
 await press(NORA, done);
 assert.match(took()[0].text, /اتقفلت أو اتعدلت/);
+await answer(report, 'رد متأخر');
+await drain();
+assert.deepEqual(took().map((x) => [x.chat_id, /اتعدلت بعد الرسالة/.test(x.text)]), [[OWNER, true]]);
 assert.equal((await mine(20)).staff_state, 'new');
 await send(20, null);
 await drain();
@@ -356,6 +414,9 @@ await send(51, sNora);
 await call('youssef_tg_switch_v1(false)');
 await drain();
 assert.equal(took().length, 0);
+await answer(report, 'والخدمة مقفولة');
+assert.equal(await drain(), 0);
+assert.match(took()[0].text, /مقفول دلوقتي/);
 assert.equal(await phase(51), 'skipped');
 await call('youssef_tg_switch_v1(true)');
 await drain();
@@ -376,4 +437,4 @@ assert.ok(!took().some((x) => /مستنية الأزرار/.test(x.text)));
 assert.equal(await phase(60), 'queued');
 assert.equal((await post('', { 'x-telegram-bot-api-secret-token': 'b'.repeat(64) }, {})).status, 403);
 await db.close();
-console.log('PASS — staff Telegram: linking, delivery, replies, reminders, summary, privacy, isolation and failures');
+console.log('PASS — staff Telegram: linking, delivery, replies, owner answers, reminders, summary, privacy, isolation and failures');
