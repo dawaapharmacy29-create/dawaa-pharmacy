@@ -749,9 +749,16 @@ async function respond(raw:string,who:string,row:Entry,seq?:number):Promise<Entr
   }
   return result;
 }
+function approvalLine(v:{stock_day?:string|null;out?:number;move?:number}|null){
+  if(!v?.stock_day||!(Number(v.out)>0))return "";
+  const [,m,d]=v.stock_day.split("-").map(Number);
+  return "\n\n📝 مستني اعتمادك\nأصناف بتتباع وخلصت: "+Number(v.out)+(Number(v.move)>0?"، و"+Number(v.move)+" منها موجودة زيادة عند الفرع التاني":"")+". الرصيد من ملف "+d+"/"+m+".\nافتح يوسف واضغط «اعتماد الصبح».";
+}
 async function morningTeam(today:string){
   const day=shiftDay(today,-1);
-  return teamReport(await service("rpc/youssef_morning_team_v1","POST",{},{p_day:day}),day);
+  const text=teamReport(await service("rpc/youssef_morning_team_v1","POST",{},{p_day:day}),day);
+  // سطر الاعتماد إضافة: لو ماتحسبش، باقي الرسالة يوصل.
+  try{return text+approvalLine(await service("rpc/youssef_morning_note_v1","POST",{},{}))}catch{return text}
 }
 async function dispatch(req:Request){
   const ticket=req.headers.get("x-youssef-once")||"";
