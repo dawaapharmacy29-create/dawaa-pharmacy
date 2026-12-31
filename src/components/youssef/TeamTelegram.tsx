@@ -4,6 +4,7 @@ import {
   switchTelegram,
   telegramLink,
   telegramTeam,
+  testTelegram,
   unlinkTelegram,
   type TaskTarget,
   type TelegramTeam,
@@ -18,6 +19,7 @@ export default function TeamTelegram() {
   const [pick, setPick] = useState('');
   const [link, setLink] = useState<{ name: string; url: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [tested, setTested] = useState(false);
   const [sure, setSure] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -75,6 +77,27 @@ export default function TeamTelegram() {
               {error}
             </p>
           )}
+          <div className="space-y-2">
+            <button
+              type="button"
+              className={button + ' yw-btn--on'}
+              disabled={busy}
+              onClick={() => {
+                setTested(false);
+                void run(async () => {
+                  await testTelegram();
+                  setTested(true);
+                });
+              }}
+            >
+              جرّبها عليا
+            </button>
+            <p role="status" className="dawaa-caption text-xs leading-5">
+              {tested
+                ? 'بعتلك مهمة تجربة. افتح بوت يوسف على تليجرام واضغط على الأزرار.'
+                : 'بتوصلك إنت بس على تليجرام. مفيش موظف بيوصله حاجة.'}
+            </p>
+          </div>
           {team.people.map((p) => (
             <div
               key={p.staff_id}

@@ -16,6 +16,7 @@ await db.exec(`create role anon; create role authenticated; create role service_
   create table staff_accounts(id uuid primary key, role text, active boolean, can_login boolean, staff_id text);
   create table staff(id uuid primary key, name text);
   create table staff_login_sessions(staff_account_id uuid, created_at timestamptz, last_used_at timestamptz);
+  create table youssef_telegram_binding_v1(slot int, owner_tag text, delivery_cipher text, disabled boolean);
   create table sales_invoices(branch text, invoice_date timestamptz, created_at timestamptz);
   insert into staff_accounts values ('${boss}','general_manager',true,true,null),('${second}','general_manager',true,true,null),
     ('${nora}','assistant',true,true,'${sNora}'),('${sami}','pharmacist',true,true,'${sSami}'),('${gone}','assistant',false,true,'${sGone}');
@@ -49,7 +50,7 @@ let handler, chats = [], fail = {}, hook, setHooks = [], binding;
 const network = async (url, opts) => {
   const p = new URL(url), body = opts.body ? JSON.parse(opts.body) : {};
   if (p.origin === config.SUPABASE_URL) {
-    if (p.pathname.endsWith('/youssef_telegram_binding_v1')) return Response.json(binding ? [binding] : []);
+    if (p.pathname.endsWith('/youssef_telegram_binding_v1')) { if (opts.method === 'PATCH') Object.assign(binding, body); return Response.json(binding ? [binding] : []); }
     if (p.pathname.endsWith('/rpc/youssef_tg_staff_v1')) {
       const was = role;
       await be('service_role');
@@ -71,7 +72,7 @@ const ctx = { Deno: { env: { get: (k) => config[k] }, serve: (fn) => { handler =
 const fn = (name) => readFileSync('supabase/functions/youssef-telegram/' + name, 'utf8');
 const part = (name, keep) => stripTypeScriptTypes(fn(name)).replace(/^export /gm, '') + '\nreturn {' + keep + '};';
 const code = 'const {control,wantsAI,expense,advise}=(()=>{' + part('advisor.ts', 'control,wantsAI,expense,advise') + '})();' +
-  'const {staffDispatch,staffUpdate,compose}=(()=>{' + part('staff.ts', 'staffDispatch,staffUpdate,compose') + '})();' +
+  'const {ownerTest,staffDispatch,staffUpdate,compose}=(()=>{' + part('staff.ts', 'ownerTest,staffDispatch,staffUpdate,compose') + '})();' +
   'const {teamReport}=(()=>{' + part('team.ts', 'teamReport') + '})();' +
   stripTypeScriptTypes(fn('index.ts').replace(/^import .*";$/gm, ''));
 vm.runInNewContext(code + '\nObject.assign(globalThis,{sign,holdTarget,compose,WEBHOOK_PREFIX});', ctx);
@@ -115,6 +116,38 @@ assert.equal(await drain(), 0);
 assert.equal(await tick('2026-12-30T12:00:00Z'), 'off');
 assert.equal((await mine(10)).telegram, null);
 await refuses(call(`youssef_tg_link_v1('${sGone}')`), /مالوش حساب/);
+
+// ---- تجربة المالك على نفسه والخدمة مقفولة
+await as(nora);
+await refuses(call('youssef_tg_test_v1()'), /المدير العام/);
+await as(boss);
+await refuses(call('youssef_tg_test_v1()'), /مش مربوط/);
+await root(() => q("insert into youssef_telegram_binding_v1 values (1, 'x', 'x', false)"));
+await call('youssef_tg_test_v1()');
+await refuses(call('youssef_tg_test_v1()'), /لسه باعت/);
+await drain();
+let [trial, ...others] = took();
+assert.equal(others.length, 0);
+assert.equal(trial.chat_id, OWNER);
+assert.match(trial.text, /🧪 تجربة[\s\S]*مهمة جديدة من الإدارة/);
+assert.deepEqual([...setHooks[0].allowed_updates], ['message', 'callback_query']);
+await press(STRANGER, 't|done');
+assert.equal(took().length, 0, 'أزرار التجربة للمالك بس');
+await press(OWNER, 't|done', 90);
+await press(OWNER, 't|done', 90);
+trial = took();
+assert.equal(trial.length, 2);
+assert.match(trial[0].text, /✅ موظف تجربة: المهمة خلصت/);
+assert.match(trial[1].text, /ملخص ٩ بالليل[\s\S]*متأخرة \(1\)/);
+await press(OWNER, 't|blocked');
+[trial] = took();
+assert.equal(trial.reply_markup.force_reply, true);
+await write(OWNER, 'الملف ناقص', { reply_to_message: { from: { id: 1, is_bot: true }, text: trial.text } });
+[trial] = took();
+assert.match(trial.text, /فيه مشكلة[\s\S]*«الملف ناقص»/);
+assert.equal((await q('select youssef_items_list_v1() r'))[0].r.length, 1, 'التجربة مابتعملش مهام');
+assert.equal((await mine(10)).staff_state, 'new');
+assert.equal((await call('youssef_tg_state_v1()')).enabled, false);
 
 // ---- ٢) الربط: مرة واحدة، لصاحبه، ومنتهي
 const code1 = await call(`youssef_tg_link_v1('${sNora}')`);

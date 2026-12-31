@@ -8,7 +8,7 @@ export type Bot = {
   tag: (uid: number) => Promise<string>;
   hide: (uid: number, tag: string) => Promise<string>;
   show: (cipher: string, tag: string) => Promise<number>;
-  toOwner: (text: string, quiet: boolean) => Promise<void>;
+  toOwner: (text: string, quiet: boolean, markup?: Bag) => Promise<void>;
   webhook: { url: string; secret: () => Promise<string> };
 };
 const APP = 'https://dawaa-pharmacy.vercel.app';
@@ -55,6 +55,8 @@ const states: Record<string, string> = {
 
 /** نص رسالة الموظف أو المالك حسب نوعها. */
 export function compose(kind: string, b: Bag): string {
+  if (kind === 'test')
+    return TEST + 'دي الرسالة اللي هتوصل للموظف. جرّب الأزرار.\n\n' + compose('task', sample);
   if (kind === 'task')
     return taskText(
       b.again ? '✏️ الإدارة عدّلت المهمة دي. ده المطلوب دلوقتي' : '📌 مهمة جديدة من الإدارة',
@@ -146,6 +148,70 @@ const say = (bot: Bot, uid: number, text: string, markup?: Bag, quiet = false) =
     ...(markup ? { reply_markup: markup } : {}),
   });
 
+// تجربة المالك على نفسه: نفس الرسايل، من غير أي قراءة أو كتابة في المهام.
+const TEST = '🧪 تجربة • ';
+const ASK = TEST + 'اكتب المشكلة في رسالة واحدة';
+const sample: Bag = {
+  name: 'موظف تجربة',
+  title: 'مراجعة نواقص الفرع',
+  details: 'مهمة تجريبية، مش مطلوب تنفيذها.',
+};
+const testButtons = {
+  inline_keyboard: [
+    [
+      { text: '✅ خلصت', callback_data: 't|done' },
+      { text: '⚠️ فيه مشكلة', callback_data: 't|blocked' },
+    ],
+    [{ text: '▶️ بدأت فيها', callback_data: 't|doing' }],
+  ],
+};
+/** زرار أو رد يخص التجربة من المالك نفسه. false = رسالة عادية ليوسف. */
+export async function ownerTest(update: Bag, bot: Bot): Promise<boolean> {
+  const press = update.callback_query;
+  if (press) {
+    await bot.tg('answerCallbackQuery', { callback_query_id: String(press.id) }).catch(() => {});
+    if (press.message?.chat?.type !== 'private' || press.message.chat.id !== press.from.id)
+      return true;
+    const state = String(press.data || '').match(/^t\|(done|blocked|doing)$/)?.[1];
+    if (state === 'blocked') await bot.toOwner(ASK, false, { force_reply: true });
+    if (state === 'doing')
+      await bot.toOwner(
+        TEST + 'رد الموظف اتسجل: بدأ الشغل. مابيوصلكش إشعار بيها. اضغط «خلصت» عشان تكمّل.',
+        false
+      );
+    if (state === 'done') {
+      await bot.toOwner(
+        TEST + 'اللي بيوصلك لما الموظف يخلص:\n\n' + compose('reply', { ...sample, state: 'done' }),
+        false
+      );
+      const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
+      const rows = [
+        { ...sample, state: 'done' },
+        { name: 'موظف تاني', title: 'مهمة تجريبية متأخرة', state: 'new', late: true },
+      ];
+      await bot.toOwner(
+        TEST + 'وده شكل ملخص ٩ بالليل:\n\n' + compose('summary', { day, rows }),
+        false
+      );
+    }
+    return true;
+  }
+  const m = update.message;
+  if (
+    !m?.reply_to_message?.from?.is_bot ||
+    m.reply_to_message.text !== ASK ||
+    typeof m.text !== 'string'
+  )
+    return false;
+  await bot.toOwner(
+    TEST +
+      'اللي بيوصلك لما الموظف يبلّغ عن مشكلة:\n\n' +
+      compose('reply', { ...sample, state: 'blocked', note: m.text }),
+    false
+  );
+  return true;
+}
+
 /** يبعت اللي في الطابور. ticket لمرة واحدة من القاعدة نفسها. */
 export async function staffDispatch(ticket: string, bot: Bot) {
   if (!/^[a-f0-9]{64}$/.test(ticket)) return false;
@@ -182,7 +248,7 @@ export async function staffDispatch(ticket: string, bot: Bot) {
           ? buttons(row.item, row.v)
           : undefined;
         await say(bot, uid, text, actions, row.quiet);
-      } else await bot.toOwner(text, row.quiet);
+      } else await bot.toOwner(text, row.quiet, row.kind === 'test' ? testButtons : undefined);
       state = 'sent';
     } catch (e) {
       const code = e instanceof Error ? e.message : '';

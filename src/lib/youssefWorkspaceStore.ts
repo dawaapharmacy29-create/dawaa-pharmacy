@@ -149,6 +149,8 @@ export const sendItem = (id: string, staffId: string | null) =>
   call<void>('youssef_item_send_v1', { p_id: id, p_staff_id: staffId });
 export const telegramTeam = () => call<TelegramTeam>('youssef_tg_state_v1');
 export const switchTelegram = (on: boolean) => call<void>('youssef_tg_switch_v1', { p_on: on });
+/** مهمة تجربة على تليجرام المالك بس، حتى والإرسال مقفول. */
+export const testTelegram = () => call<void>('youssef_tg_test_v1');
 export const unlinkTelegram = (staffId: string) =>
   call<void>('youssef_tg_unlink_v1', { p_staff_id: staffId });
 /** رابط لشخص واحد، مرة واحدة، ولمدة يوم. */

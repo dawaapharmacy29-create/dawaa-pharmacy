@@ -31,7 +31,7 @@ create table if not exists youssef_private.tg_outbox_v1 (
   id bigint generated always as identity primary key,
   item_id uuid references public.youssef_items_v1(id) on delete cascade,
   staff_id text,
-  kind text not null check (kind in ('task', 'recall', 'remind', 'due', 'reply', 'late', 'silent', 'summary', 'linked')),
+  kind text not null check (kind in ('task', 'recall', 'remind', 'due', 'reply', 'late', 'silent', 'summary', 'linked', 'test')),
   ref text not null,
   body jsonb not null,
   phase text not null default 'queued' check (phase in ('queued', 'sending', 'sent', 'failed', 'uncertain', 'skipped')),
@@ -256,7 +256,11 @@ begin
   if p_action = 'claim' then
     delete from youssef_private.tg_tickets_v1 where hash = p_args->>'hash' and created_at > now() - interval '5 minutes';
     if not found then return null; end if;
-    if youssef_private.tg_owner() is null then return jsonb_build_object('rows', '[]'::jsonb, 'setup', false); end if;
+    -- مقفولة: تجربة المالك على نفسه بس هي اللي بتعدي.
+    if youssef_private.tg_owner() is null
+      and not exists (select 1 from youssef_private.tg_outbox_v1 where phase = 'queued' and kind = 'test') then
+      return jsonb_build_object('rows', '[]'::jsonb, 'setup', false);
+    end if;
     -- اللي اتسحب أو اتعدل أو اتقفل قبل ما يطلع مابيتبعتش.
     update youssef_private.tg_outbox_v1 o set phase = 'skipped', finished_at = now()
     where o.phase = 'queued' and (
@@ -267,7 +271,7 @@ begin
         where i.id = o.item_id and youssef_private.tg_ref(i.sent_at) = o.ref and i.status in ('open', 'doing')
           and (o.kind = 'task' or i.staff_state in ('new', 'doing')) and (o.kind not in ('remind', 'silent') or i.staff_state = 'new'))));
     with picked as (
-      select o.id from youssef_private.tg_outbox_v1 o where o.phase = 'queued' order by o.id limit 20 for update skip locked
+      select o.id from youssef_private.tg_outbox_v1 o where o.phase = 'queued' and (o.kind = 'test' or youssef_private.tg_owner() is not null) order by o.id limit 20 for update skip locked
     ), taken as (
       update youssef_private.tg_outbox_v1 o set phase = 'sending', claimed_at = now(), attempt = o.attempt + 1
       from picked p where o.id = p.id returning o.*
@@ -369,6 +373,24 @@ begin
   if p_on then perform youssef_private.tg_kick();
   else update youssef_private.tg_outbox_v1 set phase = 'skipped', finished_at = now() where phase = 'queued';
   end if;
+end $$;
+
+-- مهمة تجربة للمالك نفسه، حتى والخدمة مقفولة. مابتلمسش أي مهمة أو موظف.
+create or replace function public.youssef_tg_test_v1()
+returns void language plpgsql security definer set search_path = public, pg_catalog
+as $$
+begin
+  perform public.youssef_actor_v1();
+  if not exists (select 1 from public.youssef_telegram_binding_v1 where slot = 1 and owner_tag is not null
+    and delivery_cipher is not null and not coalesce(disabled, false)) then
+    raise exception 'حسابك مش مربوط ببوت يوسف على تليجرام' using errcode = '22023';
+  end if;
+  if exists (select 1 from youssef_private.tg_outbox_v1 where kind = 'test' and created_at > now() - interval '20 seconds') then
+    raise exception 'لسه باعت تجربة حالًا. استنى شوية وجرّب تاني' using errcode = '22023';
+  end if;
+  update youssef_private.tg_outbox_v1 set phase = 'skipped', finished_at = now() where kind = 'test' and phase = 'queued';
+  perform youssef_private.tg_put(null, null, 'test', youssef_private.tg_ref(clock_timestamp()), '{}'::jsonb);
+  perform youssef_private.tg_kick();
 end $$;
 
 -- الرابط لمرة واحدة ولمدة يوم. الكود نفسه مابيتحفظش.
@@ -495,7 +517,7 @@ end $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['youssef_tg_state_v1()', 'youssef_tg_switch_v1(boolean)', 'youssef_tg_link_v1(text)', 'youssef_tg_unlink_v1(text)',
+  foreach f in array array['youssef_tg_state_v1()', 'youssef_tg_test_v1()', 'youssef_tg_switch_v1(boolean)', 'youssef_tg_link_v1(text)', 'youssef_tg_unlink_v1(text)',
     'youssef_item_save_v1(uuid, text, text, text, text, text, date, uuid, time)', 'youssef_item_send_v1(uuid, text)',
     'youssef_items_list_v1(boolean)', 'my_owner_tasks_v1()'] loop
     execute 'revoke all on function public.' || f || ' from public';
