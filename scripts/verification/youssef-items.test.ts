@@ -57,7 +57,7 @@ describe('tasks, decisions and reminders', () => {
       due_on: today,
       due_time: '17:00',
     });
-    expect(parseItem('خلي نورا تراجع الشيت بكرة الساعة 10', today)).toMatchObject({
+    expect(parseItem('خلّي نورا تراجع الشيت بكرة الساعة 10', today)).toMatchObject({
       due_on: '2026-12-30',
       due_time: '10:00',
     });
