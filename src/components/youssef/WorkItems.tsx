@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { cairoToday } from '@/lib/youssefConversation';
-import { itemNames } from '@/lib/youssefItems';
+import { dueText, itemNames } from '@/lib/youssefItems';
 import {
   listItems,
   listTaskTargets,
@@ -8,16 +8,19 @@ import {
   saveItem,
   sendItem,
   setItemStatus,
+  telegramTeam,
   type ItemDraft,
   type ItemKind,
   type ItemStatus,
   type StaffState,
   type TaskTarget,
+  type TelegramTeam,
   type WorkItem,
 } from '@/lib/youssefWorkspaceStore';
 import { button } from './ReplyTools';
 import { normalizeStaffName } from '@/lib/staff/staffIdentityResolver';
 import { cairoTime } from './SavedChats';
+import TeamTelegram from './TeamTelegram';
 
 const statuses: Record<ItemStatus, string> = {
   open: 'مفتوحة',
@@ -31,11 +34,24 @@ const replies: Record<StaffState, string> = {
   done: 'الرد: خلصت',
   blocked: 'محتاجة رد منك',
 };
+const deliveries: Record<NonNullable<WorkItem['telegram']>, string> = {
+  queued: 'في الطريق على تليجرام',
+  sending: 'في الطريق على تليجرام',
+  sent: 'وصلت على تليجرام',
+  failed: 'ماوصلتش على تليجرام. ابعتها على الواتساب.',
+  uncertain: 'مش متأكد إنها وصلت على تليجرام. اسأل الموظف.',
+  skipped: 'ماتبعتتش على تليجرام',
+};
 const changedAfterSend = (r: WorkItem) =>
   !!r.sent &&
-  (r.sent.title !== r.title || r.sent.details !== r.details || r.sent.due_on !== r.due_on);
-export const taskMessage = (d: Pick<ItemDraft, 'title' | 'details' | 'due_on'>) =>
-  ['مهمة من الإدارة: ' + d.title, d.details, d.due_on && 'الموعد: ' + d.due_on]
+  (r.sent.title !== r.title ||
+    r.sent.details !== r.details ||
+    r.sent.due_on !== r.due_on ||
+    (r.sent.due_time || '') !== (r.due_time || '').slice(0, 5));
+export const taskMessage = (
+  d: Pick<ItemDraft, 'title' | 'details' | 'due_on'> & { due_time?: string | null }
+) =>
+  ['مهمة من الإدارة: ' + d.title, d.details, d.due_on && 'الموعد: ' + dueText(d)]
     .filter(Boolean)
     .join('\n');
 /** آخر استخدام للتطبيق، عشان المالك يعرف المهمة هتتشاف ولا لأ. */
@@ -57,6 +73,7 @@ export const emptyItem = (over: Partial<ItemDraft> = {}): ItemDraft => ({
   owner_name: '',
   branch: null,
   due_on: null,
+  due_time: null,
   thread_id: null,
   ...over,
 });
@@ -84,6 +101,7 @@ export function ItemForm({
   const [error, setError] = useState('');
   const [targets, setTargets] = useState<TaskTarget[] | null>(null);
   const [pick, setPick] = useState<string | null>(null);
+  const [team, setTeam] = useState<TelegramTeam | null>(null);
   const [stored, setStored] = useState(false);
   const isTask = d.kind === 'task';
   useEffect(() => {
@@ -92,6 +110,9 @@ export function ItemForm({
     void listTaskTargets()
       .then((rows) => active && setTargets(rows))
       .catch(() => active && setTargets([]));
+    void telegramTeam()
+      .then((t) => active && setTeam(t))
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -102,6 +123,10 @@ export function ItemForm({
     : [];
   const chosen = pick ?? (sentTo || (named?.length === 1 ? named[0].staff_id : ''));
   const target = isTask ? targets?.find((t) => t.staff_id === chosen) : undefined;
+  const onTelegram =
+    !!target &&
+    !!team?.enabled &&
+    team.people.some((p) => p.staff_id === target.staff_id && p.linked && !p.broken);
   const missing =
     d.title.trim().length < 2
       ? 'اكتب العنوان.'
@@ -203,9 +228,26 @@ export function ItemForm({
             type="date"
             className={field}
             value={d.due_on || ''}
-            onChange={(e) => set({ ...d, due_on: e.target.value || null })}
+            onChange={(e) =>
+              set({
+                ...d,
+                due_on: e.target.value || null,
+                due_time: e.target.value ? d.due_time : null,
+              })
+            }
           />
         </label>
+        {isTask && d.due_on && (
+          <label className="block text-xs font-bold">
+            قبل الساعة
+            <input
+              type="time"
+              className={field}
+              value={(d.due_time || '').slice(0, 5)}
+              onChange={(e) => set({ ...d, due_time: e.target.value || null })}
+            />
+          </label>
+        )}
       </div>
       <datalist id="youssef-staff">
         {names.map((n) => (
@@ -229,8 +271,9 @@ export function ItemForm({
         {target
           ? 'العنوان والتفاصيل والموعد هيظهروا لـ ' +
             target.name +
-            ' عند فتح التطبيق. ' +
-            reachNote(target)
+            (onTelegram
+              ? ' على تليجرام على طول، وفي التطبيق. ماتكتبش بيانات عملاء أو مرتبات.'
+              : ' عند فتح التطبيق. ' + reachNote(target))
           : isTask && targets === null
             ? 'بحمّل حسابات الموظفين…'
             : 'بتتسجل عندك إنت بس، ومابتوصلش للموظف. مابتعملش خصم أو مكافأة.'}
@@ -314,6 +357,7 @@ export default function WorkItems({
   const shown = rows?.filter((r) => !kind || r.kind === kind);
   return (
     <div className="space-y-3">
+      <TeamTelegram />
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -374,7 +418,7 @@ export default function WorkItems({
                 <span className={late ? 'font-bold text-[var(--dawaa-status-danger-text)]' : ''}>
                   {' · '}
                   {late ? 'متأخرة من ' : r.due_on === today ? 'النهارده ' : 'الموعد '}
-                  {r.due_on}
+                  {dueText(r)}
                 </span>
               )}
             </p>
@@ -404,6 +448,11 @@ export default function WorkItems({
                       ? ' · اتشافت ' + cairoTime(r.seen_at)
                       : ' · لسه ماتشافتش'}
                 </p>
+                {r.telegram && !r.staff_at && (
+                  <p className={r.telegram === 'failed' ? 'font-bold' : 'dawaa-caption'}>
+                    {deliveries[r.telegram]}
+                  </p>
+                )}
                 {r.staff_note && (
                   <p className="whitespace-pre-line break-words">«{r.staff_note}»</p>
                 )}
@@ -489,6 +538,7 @@ export default function WorkItems({
                         owner_name: r.owner_name,
                         branch: r.branch,
                         due_on: r.due_on,
+                        due_time: r.due_time,
                         thread_id: r.thread_id,
                         sentTo: r.assignee_staff_id || '',
                       })

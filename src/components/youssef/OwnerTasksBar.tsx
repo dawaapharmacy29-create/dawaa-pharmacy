@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { cairoToday } from '@/lib/youssefConversation';
+import { clockText } from '@/lib/youssefItems';
 import {
   answerOwnerTask,
   listMyOwnerTasks,
@@ -91,6 +92,7 @@ export default function OwnerTasksBar({ account }: { account: string }) {
                 >
                   {' · '}
                   {t.due_on === today ? 'النهارده' : 'الموعد ' + t.due_on}
+                  {t.due_time && ' قبل ' + clockText(t.due_time)}
                 </span>
               )}
               {t.note && ' · «' + t.note + '»'}

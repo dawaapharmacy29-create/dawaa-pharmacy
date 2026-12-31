@@ -37,6 +37,7 @@ export type ItemDraft = {
   owner_name: string;
   branch: string | null;
   due_on: string | null;
+  due_time: string | null;
   thread_id: string | null;
 };
 export type WorkItem = ItemDraft & {
@@ -53,12 +54,31 @@ export type WorkItem = ItemDraft & {
   created_at: string;
   updated_at: string;
   assignee_staff_id: string | null;
-  sent: { name: string; title: string; details: string; due_on: string | null } | null;
+  sent: {
+    name: string;
+    title: string;
+    details: string;
+    due_on: string | null;
+    due_time?: string;
+  } | null;
   sent_at: string | null;
   seen_at: string | null;
   staff_state: StaffState | null;
   staff_note: string;
   staff_at: string | null;
+  /** حالة رسالة تليجرام للنسخة المبعوتة. فاضي = الموظف مش مربوط أو الخدمة مقفولة. */
+  telegram?: 'queued' | 'sending' | 'sent' | 'failed' | 'uncertain' | 'skipped' | null;
+};
+export type TelegramTeam = {
+  enabled: boolean;
+  people: {
+    staff_id: string;
+    name: string;
+    linked: boolean;
+    shown: string | null;
+    broken: boolean;
+    waiting: boolean;
+  }[];
 };
 export type StaffState = 'new' | 'doing' | 'done' | 'blocked';
 export type TaskTarget = { staff_id: string; name: string; last_seen: string | null };
@@ -119,6 +139,7 @@ export const saveItem = (d: ItemDraft) =>
     p_branch: d.branch,
     p_due_on: d.due_on,
     p_thread_id: d.thread_id,
+    ...(d.due_time ? { p_due_time: d.due_time } : {}),
   });
 export const setItemStatus = (id: string, status: ItemStatus) =>
   call<void>('youssef_item_status_v1', { p_id: id, p_status: status });
@@ -126,6 +147,16 @@ export const listTaskTargets = () => call<TaskTarget[]>('youssef_task_targets_v1
 /** من غير موظف = سحب المهمة منه. */
 export const sendItem = (id: string, staffId: string | null) =>
   call<void>('youssef_item_send_v1', { p_id: id, p_staff_id: staffId });
+export const telegramTeam = () => call<TelegramTeam>('youssef_tg_state_v1');
+export const switchTelegram = (on: boolean) => call<void>('youssef_tg_switch_v1', { p_on: on });
+/** مهمة تجربة على تليجرام المالك بس، حتى والإرسال مقفول. */
+export const testTelegram = () => call<void>('youssef_tg_test_v1');
+export const unlinkTelegram = (staffId: string) =>
+  call<void>('youssef_tg_unlink_v1', { p_staff_id: staffId });
+/** رابط لشخص واحد، مرة واحدة، ولمدة يوم. */
+export const telegramLink = async (staffId: string) =>
+  'https://t.me/YoussefDawaaBot?start=s_' +
+  (await call<string>('youssef_tg_link_v1', { p_staff_id: staffId }));
 export const salesUploadState = (day: string) =>
   call<{ branch: string; uploaded_at: string | null; complete: boolean }[]>(
     'youssef_sales_upload_state_v1',
