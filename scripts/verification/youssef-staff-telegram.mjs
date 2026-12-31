@@ -26,7 +26,7 @@ await db.exec(`create role anon; create role authenticated; create role service_
   create function dawaa_current_staff_account_id_strict() returns uuid language sql stable as $$select nullif(current_setting('t.me', true), '')::uuid$$;`);
 const sql = (name) => readFileSync('supabase/migrations/' + name, 'utf8');
 await db.exec(sql('20261229100000_youssef_workspace_v1.sql') + sql('20261229120000_youssef_staff_tasks_v1.sql'));
-const migration = sql('20261231020000_youssef_staff_telegram_v1.sql');
+const migration = sql('20261231090000_youssef_staff_telegram_v1.sql');
 await db.exec(migration);
 await db.exec(migration); // إعادة التشغيل آمنة
 
@@ -72,6 +72,7 @@ const fn = (name) => readFileSync('supabase/functions/youssef-telegram/' + name,
 const part = (name, keep) => stripTypeScriptTypes(fn(name)).replace(/^export /gm, '') + '\nreturn {' + keep + '};';
 const code = 'const {control,wantsAI,expense,advise}=(()=>{' + part('advisor.ts', 'control,wantsAI,expense,advise') + '})();' +
   'const {staffDispatch,staffUpdate,compose}=(()=>{' + part('staff.ts', 'staffDispatch,staffUpdate,compose') + '})();' +
+  'const {teamReport}=(()=>{' + part('team.ts', 'teamReport') + '})();' +
   stripTypeScriptTypes(fn('index.ts').replace(/^import .*";$/gm, ''));
 vm.runInNewContext(code + '\nObject.assign(globalThis,{sign,holdTarget,compose,WEBHOOK_PREFIX});', ctx);
 const ownerTag = await ctx.sign('dawaa/youssef/telegram/owner/v1/' + OWNER);
