@@ -17,9 +17,9 @@ describe('payroll statement attendance day', () => {
     expect(statementDayLook({ ...day, last_out: '2026-11-26T15:00:00Z' }).tone).toBe('amber');
     expect(statementDayLook({ ...day, status: 'pending_review' }).tone).toBe('amber');
   });
-  it('preserves absence, normal leave and rest day classification', () => {
+  it('never calls a day an absence: an unpaid day is a rest', () => {
     const day = { status: 'approved', first_in: null, last_out: null };
-    expect(statementDayLook({ ...day, resolution_status: 'absence_review' }).tone).toBe('red');
+    expect(statementDayLook({ ...day, resolution_status: 'absence_review' }).tone).toBe('grey');
     expect(statementDayLook({ ...day, resolution_status: 'approved_time_off' }).tone).toBe('blue');
     expect(statementDayLook({ ...day, resolution_status: 'off_day' }).tone).toBe('grey');
   });

@@ -49,7 +49,8 @@ export function statementDayLook(day: StatementDay) {
     if (hasIn !== hasOut) return { tone: 'amber', tag: 'بصمة واحدة' };
     return { tone: 'teal', tag: resolution === 'worked_on_off' ? 'شغل يوم راحة' : 'حضور' };
   }
-  if (/absence/.test(resolution)) return { tone: 'red', tag: '' };
+  // No day is called an absence on the statement: an unpaid day is a rest (owner decision 2026-12-29).
+  if (/absence/.test(resolution)) return { tone: 'grey', tag: '' };
   if (/time_off|annual_leave|unpaid_leave|sick/.test(resolution)) return { tone: 'blue', tag: '' };
   return { tone: 'grey', tag: '' };
 }

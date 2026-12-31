@@ -31,7 +31,10 @@ function describe(row: LedgerRow): { key: string; title: string; hint: string } 
   if (isStaffDebtCategory(row.category)) {
     const title = STAFF_DEBT_LABELS[row.category];
     const hint = reason.replace(new RegExp('^' + title + '\\s*:?\\s*'), '');
-    return { key: id, title, hint };
+    // Several cash advances in one month are one line (owner decision 2026-12-29).
+    return row.category === 'cash_advance'
+      ? { key: 'cash_advance', title, hint }
+      : { key: id, title, hint };
   }
   const invoice = meta(row).source === 'held_sales_invoice' ? INVOICE.exec(note) : null;
   if (invoice)
@@ -95,7 +98,10 @@ export function statementDeductions(
     if (Math.abs(amount) < 0.005) continue;
     const { key, title, hint } = describe(row);
     const line = lines.get(key);
-    if (line) line.amount = cents(line.amount + amount);
+    if (line) {
+      line.amount = cents(line.amount + amount);
+      if (key === 'cash_advance') line.hint = 'مجموع سلف الشهر';
+    }
     else lines.set(key, { title, hint, amount });
   }
   const back = cents([...cancelled.values()].reduce((sum, value) => sum + value, 0));
@@ -141,6 +147,15 @@ const ADDITION_TITLES: Record<string, string> = {
   work_rule: 'مكافأة قواعد الشغل',
 };
 
+/** Management's reasoning without the part about an unpaid day: the statement calls every unpaid day a rest. */
+const withoutAbsence = (why: string) =>
+  why
+    .split('،')
+    .map((part) => part.trim())
+    .filter((part) => !part.includes('غياب'))
+    .join('، ')
+    .replace(/^و(?=ال)/, '');
+
 /** One line for each addition, titled by what it is and explained by its reason. */
 export function statementAdditions(
   entries: LedgerRow[],
@@ -155,11 +170,25 @@ export function statementAdditions(
           ? /^قرار الإدارة للدورة[^:]*:\s*(.+)$/.exec(text(row.reference_note))?.[1]
           : '';
       return {
-        title: ADDITION_TITLES[text(row.category)] || 'إضافة',
-        hint: [text(row.reason), why].filter(Boolean).join(' · '),
+        title:
+          text((row.metadata as LedgerRow | null)?.source) === 'extra_days_over_26'
+            ? 'أيام زيادة عن 26'
+            : ADDITION_TITLES[text(row.category)] || 'إضافة',
+        hint: [text(row.reason), withoutAbsence(why || '')].filter(Boolean).join(' · '),
         amount: num(row.signed_amount),
       };
     });
+}
+
+/** «حافز الالتزام بالمواعيد 400 من 500 جنيه»: what an assistant earned of an incentive and the most it could be. */
+export function ratedIncentive(entries: LedgerRow[]) {
+  for (const row of entries) {
+    if (row.entry_kind !== 'earning' || row.category !== 'incentive') continue;
+    const match = /^(حافز [^\d]+?)\s+(\d+) من (\d+) جنيه$/.exec(text(row.reason));
+    if (match && Number(match[3]) > 0 && Number(match[2]) === num(row.signed_amount))
+      return { title: match[1], got: Number(match[2]), max: Number(match[3]) };
+  }
+  return null;
 }
 
 /** Orders and trips paid by hand to an assistant who also delivers. */
