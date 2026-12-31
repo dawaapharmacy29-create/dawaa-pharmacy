@@ -38,7 +38,7 @@ const network=async(url,opts)=>{
   return Response.json({status:'completed',usage:{input_tokens:2000,output_tokens:500},output:[{type:'message',role:'assistant',content:[{type:'output_text',text:fail==='invent'?'حققنا 999':'راجع عدد الفواتير مع متوسط الفاتورة.'}]}]});
 };
 const ctx={Deno:{env:{get:k=>config[k]},serve:fn=>{handler=fn}},fetch:network,crypto,TextEncoder,TextDecoder,Request,Response,URL,URLSearchParams,AbortSignal,Intl,atob,btoa,console};
-const code=file('advisor.ts').replace(/^export /gm,'')+'\n'+file('index.ts').replace(/^import .*advisor.ts";/m,'');
+const code=file('advisor.ts').replace(/^export /gm,'')+'\n'+'const teamReport=(()=>{'+file('team.ts').replace(/^export /gm,'')+';return teamReport})();'+'\n'+file('index.ts').replace(/^import .*(?:advisor|team)\.ts";/gm,'');
 vm.runInNewContext(stripTypeScriptTypes(code)+'\nObject.assign(globalThis,{ownerAdvice,expense,route,norm});',ctx);
 const fromApp=(message,session='a'.repeat(40),origin='https://dawaa-pharmacy.vercel.app')=>handler(new Request(config.SUPABASE_URL+'/functions/v1/youssef-telegram/advisor',{method:'POST',headers:{origin,'content-type':'application/json','x-dawaa-session-token':session},body:JSON.stringify({message,nonce:crypto.randomUUID()})}));
 const prompt='حلل مبيعات شكري امبارح';
