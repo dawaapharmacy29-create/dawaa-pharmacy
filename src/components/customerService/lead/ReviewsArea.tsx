@@ -99,7 +99,14 @@ function ChatCard({ c, act }: { c: Chat; act: LeadActions }) {
           <Btn
             on
             disabled={!all || !noted}
-            onClick={() => act.rateChat(c.id, score, note.trim(), weak || share)}
+            onClick={() =>
+              act.rateChat(
+                c.id,
+                CHAT_ITEMS.map((i) => rates[i] ?? null),
+                note.trim(),
+                weak || share
+              )
+            }
           >
             {!all
               ? 'قيّمي الخمس بنود'
@@ -193,7 +200,7 @@ function SaleCard({ c, act }: { c: CameraSale; act: LeadActions }) {
           <Btn
             on
             disabled={score == null}
-            onClick={() => act.rateCamera(c.id, score ?? 0, text.trim())}
+            onClick={() => act.rateCamera(c.id, criteria, text.trim())}
           >
             {score == null ? 'قيّمي ٣ بنود على الأقل' : `احفظي (${n(score)}٪)`}
           </Btn>
@@ -208,6 +215,89 @@ function SaleCard({ c, act }: { c: CameraSale; act: LeadActions }) {
         </Box>
       ) : null}
     </Card>
+  );
+}
+
+const cairoDay = (back: number) =>
+  new Date(Date.now() - back * 86_400_000).toLocaleDateString('en-CA', {
+    timeZone: 'Africa/Cairo',
+  });
+function CameraSearch({
+  find,
+  pick,
+}: {
+  find: NonNullable<LeadActions['findCamera']>;
+  pick: (id: string) => void;
+}) {
+  const [branch, setBranch] = useState('فرع شكري');
+  const [back, setBack] = useState('0');
+  const [time, setTime] = useState('');
+  const [rows, setRows] = useState<CameraSale[] | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      setRows(await find(cairoDay(Number(back)), branch, time));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setBusy(false);
+  };
+  return (
+    <Box>
+      <Chips
+        value={branch}
+        onChange={setBranch}
+        items={[
+          ['فرع شكري', 'شكري'],
+          ['فرع الشامي', 'الشامي'],
+        ]}
+      />
+      <Chips
+        value={back}
+        onChange={setBack}
+        items={[
+          ['0', 'النهارده'],
+          ['1', 'امبارح'],
+          ['2', 'أول امبارح'],
+        ]}
+      />
+      <label className="flex items-center gap-2 text-sm font-black">
+        الساعة كام على الكاميرا؟
+        <input
+          type="time"
+          value={time}
+          onChange={(e) => setTime(e.target.value)}
+          className="dawaa-input"
+          style={{ width: 'auto' }}
+        />
+      </label>
+      <Btn on disabled={busy || !time} onClick={go}>
+        {busy ? 'بيدوّر…' : 'هاتي البيعات'}
+      </Btn>
+      {error ? (
+        <p className="text-xs font-bold text-[var(--dawaa-status-danger-text)]">{error}</p>
+      ) : null}
+      {rows ? (
+        rows.length ? (
+          <ul className="space-y-2">
+            {rows.slice(0, 15).map((c) => (
+              <Card key={c.id}>
+                <Head
+                  title={c.doctor}
+                  meta={`${c.when} · ${n(c.net)} ج · ${n(c.items)} صنف`}
+                  tag={<Btn onClick={() => pick(c.id)}>اختاريها</Btn>}
+                />
+              </Card>
+            ))}
+          </ul>
+        ) : (
+          <Empty>مفيش بيعات قريبة من الوقت ده.</Empty>
+        )
+      ) : null}
+    </Box>
   );
 }
 
@@ -274,7 +364,14 @@ export default function ReviewsArea({
           <Btn on={!picking} onClick={() => setPicking(!picking)}>
             {picking ? 'رجوع' : '+ سجّلي بيعة شفتيها على الكاميرا'}
           </Btn>
-          {picking ? (
+          {picking && act.findCamera ? (
+            <CameraSearch
+              find={act.findCamera}
+              pick={async (id) => {
+                if (!(await act.pickCamera(id))) setPicking(false);
+              }}
+            />
+          ) : picking ? (
             <ul className="space-y-2">
               {s.cameraChoices.map((c) => (
                 <Card key={c.id}>

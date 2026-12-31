@@ -1,6 +1,12 @@
 import { supabase } from '@/supabaseClient';
 import type { LeadRaw } from '@/components/customerService/lead/draft';
-import type { Chat, Contact, Vip, VipState } from '@/components/customerService/lead/model';
+import type {
+  CameraSale,
+  Chat,
+  Contact,
+  Vip,
+  VipState,
+} from '@/components/customerService/lead/model';
 import { parseWhatsAppExport } from '@/lib/whatsappConversationParser';
 import { countAr, daysAr, hoursAr } from './leadPlan';
 import { FOLLOWUP_KINDS } from './followupUnderstanding';
@@ -30,6 +36,20 @@ type VipRow = {
   bought: { day: string; net: number } | null;
   calls: Call[] | null;
 };
+type RequestRow = {
+  id: string;
+  branch: string;
+  code: string | null;
+  name: string | null;
+  phone: string | null;
+  items: string | null;
+  doctor: string | null;
+  age: number;
+  team: string | null;
+  reminded?: boolean;
+  answer?: string | null;
+  note?: string | null;
+};
 export type LeadPreviewData = {
   today: string;
   from: string;
@@ -44,20 +64,13 @@ export type LeadPreviewData = {
     age: number;
     reply: string | null;
     reply_after: number | null;
+    fix?: string | null;
   }>;
   closed: { all: number; fixed: number };
   opinions: number;
-  requests: Array<{
-    id: string;
-    branch: string;
-    code: string | null;
-    name: string | null;
-    phone: string | null;
-    items: string | null;
-    doctor: string | null;
-    age: number;
-    team: string | null;
-  }>;
+  opinion_rows?: Array<{ id: string; name: string | null; kind: string; body: string | null }>;
+  requests: RequestRow[];
+  requests_done?: RequestRow[];
   loose_requests?: Array<{ id: string; branch: string; body: string | null }>;
   request_counts: { asked: number; answered: number; sold: number };
   old_requests: number;
@@ -83,7 +96,14 @@ export type LeadPreviewData = {
     bought: number | null;
     after: number | null;
   }>;
-  team: Array<{ branch: string; done: number; total: number; last_day: string; last_done: number }>;
+  team: Array<{
+    branch: string;
+    done: number;
+    total: number;
+    last_day: string;
+    last_done: number;
+    reminded?: boolean;
+  }>;
   chats: Array<{
     id: string;
     doctor: string;
@@ -243,6 +263,37 @@ export function requestItems(items: string | null): string {
   return clean.join(' · ') || 'مش مكتوب';
 }
 
+const VOICE: Record<string, string> = { thanks: 'شكر', note: 'اقتراح', need: 'محتاج صنف' };
+
+/** وقت الفاتورة متسجل بساعة الفرع، فبيتعرض زي ما هو من غير تحويل. */
+export const toSale = (r: {
+  invoiceId: string;
+  staffName: string;
+  branch: string | null;
+  invoiceAt: string;
+  net: number;
+  items: number | null;
+}): CameraSale => ({
+  id: r.invoiceId,
+  origin: 'picked',
+  doctor: r.staffName,
+  branch: r.branch ?? '',
+  when: saleTime(r.invoiceAt),
+  net: r.net,
+  items: r.items ?? 0,
+  left: '',
+  score: null,
+  note: null,
+});
+const saleTime = (at: string) =>
+  new Date(at).toLocaleString('ar-EG', {
+    day: 'numeric',
+    month: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'UTC',
+  });
+
 export function toLeadRaw(d: LeadPreviewData): LeadRaw {
   const total = dayNo(d.to) - dayNo(d.from) + 1,
     passed = dayNo(d.today) - dayNo(d.from) + 1;
@@ -262,11 +313,16 @@ export function toLeadRaw(d: LeadPreviewData): LeadRaw {
       ageHours: c.age,
       reply: c.reply,
       replyLate: (c.reply_after ?? 0) >= 24,
-      fix: null,
+      fix: c.fix ?? null,
       closed: false,
     })),
-    opinions: [],
-    requests: d.requests.map((r) => ({
+    opinions: (d.opinion_rows ?? []).map((o) => ({
+      id: o.id,
+      name: o.name ?? 'عميل',
+      kind: VOICE[o.kind] ?? 'رأي',
+      body: o.body ?? '',
+    })),
+    requests: [...d.requests, ...(d.requests_done ?? [])].map((r) => ({
       id: r.id,
       branch: r.branch,
       code: r.code ?? '',
@@ -276,9 +332,9 @@ export function toLeadRaw(d: LeadPreviewData): LeadRaw {
       doctor: requestWriter(r.doctor),
       ageHours: r.age,
       team: r.team,
-      reminded: false,
-      answer: null,
-      note: '',
+      reminded: !!r.reminded,
+      answer: r.answer ?? null,
+      note: r.note ?? '',
     })),
     vips: d.vips.map((v) => toVip(v, d.today, d.from, open.has(v.code))),
     groups: d.groups.map((g) => ({
@@ -308,7 +364,7 @@ export function toLeadRaw(d: LeadPreviewData): LeadRaw {
       done: t.done,
       total: t.total,
       ok: t.last_done > 0,
-      reminded: false,
+      reminded: !!t.reminded,
       sheet:
         t.last_done > 0
           ? `شيت ${shortDay(t.last_day)} اترفع`
@@ -320,7 +376,7 @@ export function toLeadRaw(d: LeadPreviewData): LeadRaw {
       origin: c.origin === 'manual' ? ('picked' as const) : ('program' as const),
       doctor: c.doctor ?? 'دكتور',
       branch: c.branch,
-      when: shortDay(c.at),
+      when: saleTime(c.at),
       net: c.net,
       items: c.items,
       left:

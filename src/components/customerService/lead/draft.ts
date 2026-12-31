@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
+  chatScore,
   complaintLate,
   countAr,
   lateAwareRate,
   scoreTask,
 } from '@/lib/customerServiceTasks/leadPlan';
+import { invoiceReviewScore } from '@/lib/evaluationLab/reviewSamples';
 import type {
   BranchTeam,
   CameraSale,
@@ -261,6 +263,7 @@ export function useLeadDraft(initial: () => LeadRaw, text: { missing: string; co
         fn(d);
         return { now: d, before: old.now, msg };
       });
+      return null;
     };
     const start = initial();
     const who = (code: string) =>
@@ -274,6 +277,7 @@ export function useLeadDraft(initial: () => LeadRaw, text: { missing: string; co
       undo() {
         setR((old) => ({ now: old.before ?? old.now, before: null, msg: null }));
         toast.success('رجعنا خطوة');
+        return null;
       },
       contact(kind, phone) {
         toast.info(`${text.contact} ${kind === 'call' ? 'اتصال' : 'واتساب'} على ${phone}`);
@@ -281,24 +285,23 @@ export function useLeadDraft(initial: () => LeadRaw, text: { missing: string; co
       linkComplaint(id, code) {
         const v = who(code);
         if (!v) return NO;
-        up((d) => {
+        return up((d) => {
           Object.assign(d.complaints.find((c) => c.id === id)!, {
             code,
             name: v.name,
             phone: v.phone,
           });
         }, `اتربطت بـ ${v.name}`);
-        return null;
       },
       replyComplaint(id, text) {
-        up((d) => {
+        return up((d) => {
           const c = d.complaints.find((x) => x.id === id)!;
           c.replyLate = c.ageHours >= 24;
           c.reply = text;
         }, 'اتسجل الرد');
       },
       closeComplaint(id, fix, happy) {
-        up(
+        return up(
           (d) => {
             const c = d.complaints.find((x) => x.id === id)!;
             if (!happy) {
@@ -321,7 +324,7 @@ export function useLeadDraft(initial: () => LeadRaw, text: { missing: string; co
       addOpinion(code, kind, body) {
         const v = who(code);
         if (!v) return NO;
-        up(
+        return up(
           (d) => {
             d.opinions.unshift({ id: `o${d.seq}`, name: v.name, kind, body });
             d.c.opinions += 1;
@@ -341,10 +344,9 @@ export function useLeadDraft(initial: () => LeadRaw, text: { missing: string; co
           },
           kind === 'شكوى' ? 'اتسجلت ونزلت في الشكاوى' : 'الرأي اتسجل'
         );
-        return null;
       },
       answerRequest(id, answer, note) {
-        up((d) => {
+        return up((d) => {
           const x = d.requests.find((q) => q.id === id)!;
           x.answer = answer;
           x.note = note;
@@ -352,12 +354,12 @@ export function useLeadDraft(initial: () => LeadRaw, text: { missing: string; co
         }, 'اتسجل الرد');
       },
       remindRequest(id) {
-        up((d) => {
+        return up((d) => {
           d.requests.find((q) => q.id === id)!.reminded = true;
         }, 'الفريق هيلاقي التذكير في شيت بكرة');
       },
       logVip(id, reach, outcome, note, next) {
-        up((d) => {
+        return up((d) => {
           const v = d.vips.find((x) => x.id === id)!;
           const before = v.state;
           const fresh = before === 'todo' || before === 'retry';
@@ -417,7 +419,7 @@ export function useLeadDraft(initial: () => LeadRaw, text: { missing: string; co
         }, 'اتسجلت');
       },
       routeGroup(id, action, code) {
-        up((d) => {
+        return up((d) => {
           const g = d.groups.find((x) => x.id === id)!;
           g.action = action;
           g.code = code ?? g.code;
@@ -428,31 +430,33 @@ export function useLeadDraft(initial: () => LeadRaw, text: { missing: string; co
         }, `الرسالة: ${action}`);
       },
       rateQuality(id, result, note) {
-        up((d) => {
+        return up((d) => {
           Object.assign(d.quality.find((q) => q.id === id)!, { result, note });
         }, 'اتحفظ');
       },
       remindTeam(branch) {
-        up((d) => {
+        return up((d) => {
           d.team.find((b) => b.branch === branch)!.reminded = true;
         }, 'اتسجل التذكير');
       },
-      rateChat(id, score) {
-        up((d) => {
+      rateChat(id, rates) {
+        const { score } = chatScore(rates, rates[1]);
+        return up((d) => {
           d.chats.find((x) => x.id === id)!.score = score;
           d.c.chats += 1;
           d.c.chatsToday += 1;
         }, 'التقييم اتحفظ');
       },
       skipChat(id) {
-        up((d) => {
+        return up((d) => {
           const i = d.chats.findIndex((x) => x.id === id);
           const [x] = d.chats.splice(i, 1);
           if (d.chats.filter((y) => y.score === null).length < 1) d.chats.push(x);
         }, 'اتبدلت');
       },
-      rateCamera(id, score, note) {
-        up((d) => {
+      rateCamera(id, criteria, note) {
+        const score = invoiceReviewScore(criteria) ?? 0;
+        return up((d) => {
           const x = d.sales.find((y) => y.id === id)!;
           x.score = score;
           x.note = note;
@@ -461,7 +465,7 @@ export function useLeadDraft(initial: () => LeadRaw, text: { missing: string; co
         }, 'المراجعة اتحفظت');
       },
       swapCamera(id) {
-        up((d) => {
+        return up((d) => {
           const x = d.sales.find((y) => y.id === id)!;
           Object.assign(x, {
             id: `w${d.seq}`,
@@ -472,7 +476,7 @@ export function useLeadDraft(initial: () => LeadRaw, text: { missing: string; co
         }, 'جت بيعة تانية لنفس الدكتور');
       },
       pickCamera(id) {
-        up((d) => {
+        return up((d) => {
           const i = d.choices.findIndex((y) => y.id === id);
           d.sales.push(...d.choices.splice(i, 1));
         }, 'اتضافت، راجعيها');

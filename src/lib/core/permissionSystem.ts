@@ -990,6 +990,7 @@ export const ROUTE_PERMISSION_MAP: Record<string, string | string[]> = {
   '/customer-service-tasks': ['customer_service_daily_tasks', 'customer_service_daily_tasks_manage'],
   '/held-invoices': 'customer_service_daily_tasks_manage',
   '/customer-service-report': 'customer_service_daily_tasks_manage',
+  '/customer-service-lead': 'customer_service_daily_tasks_manage',
   '/quick-replies': 'whatsapp_customer',
   '/doctor-competition': 'view_doctor_dashboard',
   '/customer-cashback': 'view_cashback',

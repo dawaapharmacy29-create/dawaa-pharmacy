@@ -100,8 +100,8 @@ function ComplaintCard({ c, act }: { c: Complaint; act: LeadActions }) {
           <Btn
             on
             disabled={!text.trim()}
-            onClick={() => {
-              const e = act.linkComplaint(c.id, text.trim());
+            onClick={async () => {
+              const e = await act.linkComplaint(c.id, text.trim());
               if (e) setError(e);
               else go('');
             }}
@@ -115,9 +115,8 @@ function ComplaintCard({ c, act }: { c: Complaint; act: LeadActions }) {
           <Btn
             on
             disabled={!text.trim()}
-            onClick={() => {
-              act.replyComplaint(c.id, text.trim());
-              go('');
+            onClick={async () => {
+              if (!(await act.replyComplaint(c.id, text.trim()))) go('');
             }}
           >
             سجّلي الرد
@@ -138,9 +137,8 @@ function ComplaintCard({ c, act }: { c: Complaint; act: LeadActions }) {
           <Btn
             on
             disabled={!text.trim() || happy === null}
-            onClick={() => {
-              act.closeComplaint(c.id, text.trim(), happy === true);
-              go('');
+            onClick={async () => {
+              if (!(await act.closeComplaint(c.id, text.trim(), happy === true))) go('');
             }}
           >
             {happy === false ? 'سجّلي وسيبيها مفتوحة' : 'اقفلي الشكوى'}
@@ -192,8 +190,8 @@ function Complaints({ s, act }: P) {
             <Btn
               on
               disabled={!code.trim() || !body.trim()}
-              onClick={() => {
-                const e = act.addOpinion(code.trim(), kind, body.trim());
+              onClick={async () => {
+                const e = await act.addOpinion(code.trim(), kind, body.trim());
                 if (e) return setError(e);
                 setAdding(false);
                 setCode('');
@@ -435,16 +433,16 @@ function VipForm({ v, act, onDone }: { v: Vip; act: LeadActions; onDone: () => v
       <Btn
         on
         disabled={!ready}
-        onClick={() => {
+        onClick={async () => {
           if (reach) {
-            act.logVip(
+            const e = await act.logVip(
               v.id,
               reach,
               reach === 'answered' ? outcome : '',
               note.trim(),
               reach === 'no_answer' ? 'بكرة' : next || null
             );
-            onDone();
+            if (!e) onDone();
           }
         }}
       >
