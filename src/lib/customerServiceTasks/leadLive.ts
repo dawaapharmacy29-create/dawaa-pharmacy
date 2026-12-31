@@ -54,6 +54,8 @@ export function leadCommands(
     addOpinion: (code, kind, text) => go('opinion', null, { code, kind: KIND[kind], text }),
     answerRequest: (id, answer, note) => go('request_answer', id, { answer, note }),
     remindRequest: (id) => go('request_remind', id),
+    linkRequest: (id, code) => go('request_link', id, { code }),
+    talkedDoctor: (id) => go('doctor_talk', id),
     logVip: (id, reach, outcome, text, next) => {
       const cut = id.lastIndexOf(':');
       return go('vip_call', null, {

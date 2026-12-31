@@ -124,3 +124,25 @@ describe('words with spaces between them', () => {
     expect(understandFollowup('صاحبة صالون جنبنا نتابع معاها', day).action).toContain('عميلة مهمة');
   });
 });
+
+describe('words that used to be misread', () => {
+  const names = [
+    'CAMINA SHOWER GEL',
+    'CAPRY TOP CREAM',
+    'NOFLU 20 TAB',
+    'GOLD HYDRO GEL',
+    'LOSAR50 MG',
+  ];
+  const list = buildIndex(names.map((name, i) => ({ code: `${i}`, name, price: 10, sold: 50 })));
+  it('reads «فولو اب» as a follow-up, not the father', () => {
+    const u = understandFollowup('عاوزين نفلو اب معاه عاوز واحده كمان', day, list);
+    expect(u.patient).toBeNull();
+    expect(u.items).toEqual([]);
+    expect(understandFollowup('والدها تعبان نعمل فولو اب', day).patient).toBe('والدها');
+  });
+  it('takes no product from everyday words, and no apology from the digestive system', () => {
+    expect(understandFollowup('روشتة جلدية نشوف اخبار حرقان الزور', day, list).items).toEqual([]);
+    expect(understandFollowup('مشكله ف الجهاز الهضمي نطمن عليه', day).kind).toBe('health');
+    expect(understandFollowup('عايزين نوفر هيرو دايجست', day).extras.join()).not.toContain('الشعر');
+  });
+});

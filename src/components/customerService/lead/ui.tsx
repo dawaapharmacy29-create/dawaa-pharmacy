@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 
 export const n = (x: number) => Math.round(x).toLocaleString('ar-EG');
+/** مبلغ صغير بكسر واحد: ٤٫٥ */
+export const n1 = (x: number) => x.toLocaleString('ar-EG', { maximumFractionDigits: 1 });
 export const short = (branch: string) => branch.replace('فرع ', '');
 
 type Tone = 'danger' | 'warning' | 'success';
@@ -18,8 +20,9 @@ export function Tag({ tone, children }: { tone: Tone; children: ReactNode }) {
   );
 }
 
-export function Bar({ share }: { share: number }) {
-  const tone = share >= 0.9 ? 'success' : share >= 0.7 ? 'warning' : 'danger';
+/** pace: المستوى قصاد الأيام اللي فاتت، لو الشريط نفسه بيقيس الشهر كله. */
+export function Bar({ share, pace = share }: { share: number; pace?: number }) {
+  const tone = pace >= 0.9 ? 'success' : pace >= 0.7 ? 'warning' : 'danger';
   return (
     <div
       className="mt-1.5 h-1.5 overflow-hidden rounded-full"

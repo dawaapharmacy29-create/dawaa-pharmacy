@@ -4,11 +4,18 @@ import type {
   CameraSale,
   Chat,
   Contact,
+  DoctorCodes,
+  FileState,
+  FreshCustomer,
+  MovedVip,
+  TeamFiles,
   Vip,
+  VipMove,
   VipState,
 } from '@/components/customerService/lead/model';
 import { parseWhatsAppExport } from '@/lib/whatsappConversationParser';
-import { countAr, daysAr, hoursAr } from './leadPlan';
+import { countAr, daysAr, hoursAr, isBranchDay, workDays } from './leadPlan';
+import { LEAD_PAGES_FROM } from './leadStart';
 import { FOLLOWUP_KINDS } from './followupUnderstanding';
 import { cleanDoctorName } from './routing';
 
@@ -49,6 +56,7 @@ type RequestRow = {
   reminded?: boolean;
   answer?: string | null;
   note?: string | null;
+  old?: boolean;
 };
 export type LeadPreviewData = {
   today: string;
@@ -65,17 +73,58 @@ export type LeadPreviewData = {
     reply: string | null;
     reply_after: number | null;
     fix?: string | null;
+    old?: boolean;
   }>;
   closed: { all: number; fixed: number };
   opinions: number;
-  opinion_rows?: Array<{ id: string; name: string | null; kind: string; body: string | null }>;
+  opinion_rows?: Array<{
+    id: string;
+    name: string | null;
+    kind: string;
+    body: string | null;
+    code?: string | null;
+    branch?: string;
+    day?: string;
+    open?: boolean;
+    result?: string | null;
+  }>;
+  files?: Array<{
+    branch: string;
+    member?: string | null;
+    present: boolean;
+    done: number;
+    total: number;
+    followups: string | null;
+    requests: string | null;
+    chats: string | null;
+  }>;
+  coders?: Array<{
+    id: string;
+    doctor: string;
+    branch: string;
+    total: number;
+    no_code: number;
+    thin: number;
+    example: string | null;
+    talked: string | null;
+  }>;
+  moves?: Array<VipRow & { move: VipMove; all: number }>;
+  fresh?: Array<VipRow & { first: string; net1: number; items: string | null }>;
+  fresh_counts?: {
+    due: number;
+    back: number;
+    small_due: number;
+    small_back: number;
+    today: number;
+  };
+  day_counts?: { opinions: number; replied: number; won?: number; camera: number };
   requests: RequestRow[];
   requests_done?: RequestRow[];
   loose_requests?: Array<{ id: string; branch: string; body: string | null }>;
   request_counts: { asked: number; answered: number; sold: number };
   old_requests: number;
   vips: VipRow[];
-  vip_counts: { contacted: number; replied: number; bought: number; today: number };
+  vip_counts: { contacted: number; replied: number; bought: number; won?: number; today: number };
   groups: Array<{
     id: string;
     branch: string;
@@ -263,7 +312,58 @@ export function requestItems(items: string | null): string {
   return clean.join(' · ') || 'مش مكتوب';
 }
 
-const VOICE: Record<string, string> = { thanks: 'شكر', note: 'اقتراح', need: 'محتاج صنف' };
+const VOICE: Record<string, string> = {
+  thanks: 'شكر',
+  note: 'اقتراح',
+  need: 'محتاج صنف',
+  complaint: 'شكوى',
+};
+
+const fileState = (at: string | null, today: string): FileState => ({
+  ok: !!at && cairoDay(at) === today,
+  last: at
+    ? cairoDay(at) === today
+      ? 'اترفع النهارده'
+      : `آخر رفع ${shortDay(cairoDay(at))}`
+    : 'ماترفعش من فترة',
+});
+
+const MOVE_WHY: Record<VipMove, (v: VipRow) => string> = {
+  more: (v) => `زاد عن متوسط شهره بـ ${money((v.month ?? 0) - (v.prev ?? 0))} ج.`,
+  less: (v) => `قلّ عن متوسط شهره بـ ${money((v.prev ?? 0) - (v.month ?? 0))} ج.`,
+  fell: (v) => `نزل جامد: قلّ ${money((v.prev ?? 0) - (v.month ?? 0))} ج عن متوسط شهره.`,
+  gone: (v) =>
+    `ماشتراش من ${daysAr(v.last ?? 0)}، وكان بييجي كل ${daysAr(Math.max(1, v.gap ?? 30))}.`,
+};
+const MOVE_SAY: Record<VipMove, string> = {
+  more: 'اشكريه، واسأليه لو محتاج حاجة نوفّرهاله بانتظام.',
+  less: 'اطمّني عليه، واسألي لو فيه صنف مابيلاقيهوش عندنا.',
+  fell: 'اعرفي السبب: سعر، ولا صنف ناقص، ولا حاجة ضايقته.',
+  gone: 'اطمّني عليه الأول، وبعدها اعرفي بيشتري منين دلوقتي وليه.',
+};
+const money = (x: number) => Math.round(x).toLocaleString('ar-EG');
+
+function toFresh(
+  v: VipRow & { first: string; net1: number; items: string | null },
+  today: string,
+  from: string
+): FreshCustomer {
+  const vip = toVip(v, today, from, false);
+  return {
+    ...vip,
+    tag: 'جديد',
+    why: `أول مرة اشترى يوم ${shortDay(v.first)} بـ ${money(v.net1)} ج${v.items ? `: ${v.items}` : ''}.${v.bought ? ` واشترى تاني يوم ${shortDay(v.bought.day)}.` : ''}`,
+    say: 'اطمّني إن اللي أخده جاب نتيجة، واسأليه محتاج إيه تاني، وعرّفيه إن التوصيل لحد البيت.',
+    firstNet: v.net1,
+    firstDay: shortDay(v.first),
+    days: v.last ?? 0,
+  };
+}
+
+function toMoved(v: VipRow & { move: VipMove }, today: string, from: string): MovedVip {
+  const vip = toVip(v, today, from, false);
+  return { ...vip, why: MOVE_WHY[v.move](v), say: MOVE_SAY[v.move], move: v.move };
+}
 
 /** وقت الفاتورة متسجل بساعة الفرع، فبيتعرض زي ما هو من غير تحويل. */
 export const toSale = (r: {
@@ -295,13 +395,65 @@ const saleTime = (at: string) =>
   });
 
 export function toLeadRaw(d: LeadPreviewData): LeadRaw {
-  const total = dayNo(d.to) - dayNo(d.from) + 1,
-    passed = dayNo(d.today) - dayNo(d.from) + 1;
+  // الحساب من أول يوم شغل على الصفحات، وبأيام الشغل بس (من غير الأحد والجمعة).
+  const start = d.today < LEAD_PAGES_FROM || d.from > LEAD_PAGES_FROM ? d.from : LEAD_PAGES_FROM;
+  const total = workDays(start, d.to);
+  // النهارده لسه بيتشتغل، فالمطلوب بيتحسب لحد امبارح (إلا آخر يوم في الشهر).
+  const passed = Math.max(
+    0,
+    workDays(start, d.today) - (isBranchDay(d.today) || d.today >= d.to ? 0 : 1)
+  );
+  const moves = d.moves ?? [];
+  const moveCount = (k: VipMove) => moves.find((m) => m.move === k)?.all ?? 0;
   const open = new Set(d.complaints.map((c) => c.code).filter(Boolean));
   return {
     elapsed: Math.min(1, passed / total),
-    periodLabel: `فات ${daysAr(passed)} من ${total.toLocaleString('ar-EG')}`,
-    early: passed <= 7,
+    periodLabel: passed
+      ? `فات ${daysAr(passed)} شغل من ${total.toLocaleString('ar-EG')}`
+      : `أول يوم شغل من ${total.toLocaleString('ar-EG')}`,
+    early: passed < 5,
+    workDays: total,
+    // المكالمة بتجيب نتيجتها خلال أسبوعين، وأول شهر مالوش مكالمات قبله
+    firstMonth: start === LEAD_PAGES_FROM,
+    branchDay: isBranchDay(d.today),
+    files: (d.files ?? []).map(
+      (f): TeamFiles => ({
+        branch: f.branch,
+        member: f.member ?? null,
+        present: f.present,
+        done: f.done,
+        total: f.total,
+        followups: fileState(f.followups, d.today),
+        requests: fileState(f.requests, d.today),
+        chats: fileState(f.chats, d.today),
+      })
+    ),
+    coders: (d.coders ?? []).map(
+      (x): DoctorCodes => ({
+        id: x.id,
+        doctor: cleanDoctorName(x.doctor) ?? 'دكتور',
+        branch: x.branch,
+        total: x.total,
+        noCode: x.no_code,
+        thin: x.thin,
+        example: x.example,
+        talked: x.talked ? shortDay(x.talked) : null,
+      })
+    ),
+    fresh: (d.fresh ?? []).map((x) => toFresh(x, d.today, d.from)),
+    freshCounts: {
+      due: d.fresh_counts?.due ?? 0,
+      back: d.fresh_counts?.back ?? 0,
+      smallDue: d.fresh_counts?.small_due ?? 0,
+      smallBack: d.fresh_counts?.small_back ?? 0,
+    },
+    moves: moves.map((m) => toMoved(m, d.today, d.from)),
+    moveCounts: {
+      more: moveCount('more'),
+      less: moveCount('less'),
+      fell: moveCount('fell'),
+      gone: moveCount('gone'),
+    },
     looseRequests: (d.loose_requests ?? []).map((r) => ({ ...r, body: r.body ?? '' })),
     complaints: d.complaints.map((c) => ({
       id: c.id,
@@ -315,12 +467,17 @@ export function toLeadRaw(d: LeadPreviewData): LeadRaw {
       replyLate: (c.reply_after ?? 0) >= 24,
       fix: c.fix ?? null,
       closed: false,
+      old: !!c.old,
     })),
     opinions: (d.opinion_rows ?? []).map((o) => ({
       id: o.id,
       name: o.name ?? 'عميل',
       kind: VOICE[o.kind] ?? 'رأي',
       body: o.body ?? '',
+      code: o.code ?? null,
+      branch: o.branch,
+      day: o.day ? shortDay(o.day) : undefined,
+      result: o.kind === 'complaint' ? (o.open ? 'لسه مفتوحة' : (o.result ?? 'اتحلت')) : null,
     })),
     requests: [...d.requests, ...(d.requests_done ?? [])].map((r) => ({
       id: r.id,
@@ -335,6 +492,7 @@ export function toLeadRaw(d: LeadPreviewData): LeadRaw {
       reminded: !!r.reminded,
       answer: r.answer ?? null,
       note: r.note ?? '',
+      old: !!r.old,
     })),
     vips: d.vips.map((v) => toVip(v, d.today, d.from, open.has(v.code))),
     groups: d.groups.map((g) => ({
@@ -399,6 +557,12 @@ export function toLeadRaw(d: LeadPreviewData): LeadRaw {
       contacted: d.vip_counts.contacted,
       replied: d.vip_counts.replied,
       vipToday: d.vip_counts.today,
+      freshToday: d.fresh_counts?.today ?? 0,
+      repliedToday: d.day_counts?.replied ?? 0,
+      won: d.vip_counts.won ?? 0,
+      wonToday: d.day_counts?.won ?? 0,
+      opinionsToday: d.day_counts?.opinions ?? 0,
+      cameraToday: d.day_counts?.camera ?? 0,
       bought: d.vip_counts.bought,
       program: d.camera_counts.program,
       picked: d.camera_counts.picked,

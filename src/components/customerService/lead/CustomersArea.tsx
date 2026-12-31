@@ -7,7 +7,15 @@ import {
   scoreTask,
   sortVips,
 } from '@/lib/customerServiceTasks/leadPlan';
-import type { Complaint, LeadActions, LeadRequest, LeadState, Vip, VipState } from './model';
+import type {
+  Complaint,
+  LeadActions,
+  LeadRequest,
+  LeadState,
+  Vip,
+  VipMove,
+  VipState,
+} from './model';
 import { Bar, Box, Btn, Card, Chips, Empty, Head, Input, Tag, Title, n, short } from './ui';
 
 export type CustomersTab = 'complaints' | 'requests' | 'vip' | 'points' | 'search';
@@ -52,7 +60,9 @@ function ComplaintCard({ c, act }: { c: Complaint; act: LeadActions }) {
     setHappy(null);
     setError('');
   };
-  const tag = complaintLate(c) ? (
+  const tag = c.old ? (
+    <Tag tone="warning">قديمة · مش محسوبة عليكي</Tag>
+  ) : complaintLate(c) ? (
     <Tag tone="danger">اتحسبت متأخرة</Tag>
   ) : !c.reply ? (
     <Tag tone={c.ageHours >= 18 ? 'danger' : 'warning'}>{`الرد: ${left(24 - c.ageHours)}`}</Tag>
@@ -169,7 +179,21 @@ function Complaints({ s, act }: P) {
         <Empty>مفيش شكاوى مفتوحة ✓</Empty>
       )}
       <Title side={`${n(s.opinionsDone)} من ${n(s.opinionsTarget)} في الشهر`}>آراء العملاء</Title>
-      <Bar share={s.opinionsDone / (s.opinionsTarget * s.elapsed)} />
+      <Bar
+        share={s.opinionsDone / s.opinionsTarget}
+        pace={s.elapsed ? s.opinionsDone / (s.opinionsTarget * s.elapsed) : 1}
+      />
+      <Box>
+        <p className="text-sm font-bold">
+          كل يوم شغل: رأي عميل واحد على الأقل. خديه من مكالمة VIP أو من رد على طلب.
+        </p>
+        <p className="text-sm font-bold">
+          اسألي: «إيه أكتر حاجة عجبت حضرتك عندنا؟ وإيه الحاجة اللي نفسك تتحسن؟»
+        </p>
+        <p className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
+          اكتبي كلامه زي ما قاله. شكر أو اقتراح بيتحسب رأي، والشكوى بتنزل فوق عشان تتحل.
+        </p>
+      </Box>
       {adding ? (
         <Box>
           <Input value={code} onChange={setCode} placeholder="كود العميل" />
@@ -209,12 +233,68 @@ function Complaints({ s, act }: P) {
           + سجّلي رأي عميل
         </Btn>
       )}
-      {s.opinions.map((o) => (
-        <p key={o.id} className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
-          {o.name} · {o.kind}: {o.body}
-        </p>
-      ))}
+      <OpinionsArchive s={s} />
     </div>
+  );
+}
+
+function OpinionsArchive({ s }: { s: LeadState }) {
+  const [kind, setKind] = useState('');
+  const [q, setQ] = useState('');
+  const [shown, setShown] = useState(5);
+  const rows = s.opinions.filter(
+    (o) =>
+      (!kind || o.kind === kind) &&
+      (!q.trim() || `${o.name} ${o.code ?? ''} ${o.body}`.includes(q.trim()))
+  );
+  const count = (k: string) => n(s.opinions.filter((o) => o.kind === k).length);
+  return (
+    <>
+      <Title side="كل كلام العملاء محفوظ هنا">سجل الآراء ({n(s.opinions.length)})</Title>
+      <Chips
+        value={kind}
+        onChange={setKind}
+        items={[
+          ['', 'الكل'],
+          ['شكر', `شكر ${count('شكر')}`],
+          ['اقتراح', `اقتراحات ${count('اقتراح')}`],
+          ['شكوى', `شكاوى ${count('شكوى')}`],
+        ]}
+      />
+      <Input value={q} onChange={setQ} placeholder="دوّري باسم العميل أو كلمة" />
+      {rows.length ? (
+        <ul className="space-y-2">
+          {rows.slice(0, shown).map((o) => (
+            <Card key={o.id}>
+              <Head
+                title={o.name}
+                meta={[o.branch && short(o.branch), o.code && `كود ${o.code}`, o.day]
+                  .filter(Boolean)
+                  .join(' · ')}
+                tag={
+                  <Tag
+                    tone={o.kind === 'شكوى' ? 'danger' : o.kind === 'شكر' ? 'success' : 'warning'}
+                  >
+                    {o.kind}
+                  </Tag>
+                }
+              />
+              <p className="whitespace-pre-line text-sm font-bold">{o.body}</p>
+              {o.result ? (
+                <p className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
+                  النتيجة: {o.result}
+                </p>
+              ) : null}
+            </Card>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm font-bold text-[var(--dawaa-theme-muted)]">مفيش آراء هنا لسه.</p>
+      )}
+      {rows.length > shown ? (
+        <Btn onClick={() => setShown(shown + 20)}>عرض كمان ({n(rows.length - shown)})</Btn>
+      ) : null}
+    </>
   );
 }
 
@@ -227,13 +307,17 @@ function RequestCard({ r, act }: { r: LeadRequest; act: LeadActions }) {
   const [reason, setReason] = useState('');
   const cancel = answer === 'الطلب اتلغى';
   const needs = answer === 'رشّحت بديل';
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
   return (
     <Card>
       <Head
         title={r.name}
         meta={`${short(r.branch)} ${r.code ? ` · كود ${r.code}` : ''} · سجّله ${r.doctor} ${age(r.ageHours)}`}
         tag={
-          remaining <= 0 ? (
+          r.old ? (
+            <Tag tone="warning">قديم · مش محسوب عليكي</Tag>
+          ) : remaining <= 0 ? (
             <Tag tone="danger">اتحسب متأخر</Tag>
           ) : (
             <Tag tone={remaining <= 24 ? 'danger' : 'warning'}>{left(remaining)}</Tag>
@@ -245,6 +329,26 @@ function RequestCard({ r, act }: { r: LeadRequest; act: LeadActions }) {
         {r.team ? `الفريق: ${r.team}` : 'الفريق لسه ماتواصلش'}
       </p>
       {!r.answer ? <Contact phone={r.phone} act={act} /> : null}
+      {!r.answer && !r.code ? (
+        <Box>
+          <div className="text-xs font-black">
+            الطلب من غير كود، فالبرنامج مش هيعرف لو العميل اشترى. اربطيه:
+          </div>
+          <div className="flex gap-2">
+            <Input value={code} onChange={setCode} placeholder="كود العميل" />
+            <Btn
+              on
+              disabled={!code.trim()}
+              onClick={async () => setError((await act.linkRequest(r.id, code.trim())) ?? '')}
+            >
+              اربطي
+            </Btn>
+          </div>
+          {error ? (
+            <p className="text-xs font-bold text-[var(--dawaa-status-danger-text)]">{error}</p>
+          ) : null}
+        </Box>
+      ) : null}
       {r.answer ? (
         <Tag tone="success">
           {r.answer}
@@ -579,6 +683,164 @@ function VipFile({ v, act, onClose }: { v: Vip; act: LeadActions; onClose: () =>
   );
 }
 
+const MOVES: Array<[VipMove, string, string]> = [
+  ['more', 'زادوا', 'اشتروا أكتر من متوسط شهرهم بـ ٣٠٪ أو أكتر'],
+  ['less', 'قلّوا', 'اشتروا أقل من متوسط شهرهم بـ ٣٠ لـ ٦٠٪'],
+  ['fell', 'اتراجعوا', 'نزلوا أكتر من ٦٠٪ عن متوسط شهرهم'],
+  ['gone', 'اختفوا', 'عدّى ضعف ميعادهم من غير شرا، و٤٥ يوم على الأقل'],
+];
+function VipMoves({ s, act }: P) {
+  const [move, setMove] = useState<VipMove>('fell');
+  const [branch, setBranch] = useState('');
+  const [file, setFile] = useState<string | null>(null);
+  const [shown, setShown] = useState(PAGE);
+  const rows = s.moves.filter((v) => v.move === move && (!branch || v.branch === branch));
+  const current = s.moves.find((v) => v.id === file);
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-4 gap-2">
+        {MOVES.map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={move === k}
+            className={`${move === k ? 'btn-primary' : 'btn-secondary'} !block rounded-xl !px-1 py-2 text-center`}
+            onClick={() => {
+              setMove(k);
+              setShown(PAGE);
+            }}
+          >
+            <span className="block text-lg font-black">{n(s.moveCounts[k])}</span>
+            <span className="block text-xs font-black">{label}</span>
+          </button>
+        ))}
+      </div>
+      <p className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
+        {MOVES.find(([k]) => k === move)?.[2]}. المقارنة: آخر ٣٠ يوم قصاد متوسط شهره قبلهم.
+        {s.moveCounts[move] > 40 ? ' ظاهر أهم ٤٠ عميل.' : ''}
+      </p>
+      <Chips value={branch} onChange={setBranch} items={BRANCHES} />
+      {rows.length ? (
+        <ul className="space-y-3">
+          {rows.slice(0, shown).map((v) => {
+            const change = v.spendPrev ? ((v.spendMonth - v.spendPrev) / v.spendPrev) * 100 : 0;
+            return (
+              <Card key={v.id}>
+                <Head
+                  title={v.name}
+                  meta={`${short(v.branch)} · كود ${v.code} · آخر شرا من ${daysAr(v.lastDays)}`}
+                  tag={
+                    <Tag tone={move === 'more' ? 'success' : 'danger'}>
+                      {change >= 0 ? 'زاد' : 'قلّ'} {n(Math.abs(change))}٪
+                    </Tag>
+                  }
+                  onOpen={() => setFile(v.id)}
+                />
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  {[
+                    ['آخر ٣٠ يوم', v.spendMonth],
+                    ['متوسط شهره', v.spendPrev],
+                    ['صرف السنة', v.spendYear],
+                  ].map(([k, x]) => (
+                    <div key={k as string}>
+                      <div className="text-xs font-bold text-[var(--dawaa-theme-muted)]">{k}</div>
+                      <div className="text-sm font-black">{n(x as number)} ج</div>
+                    </div>
+                  ))}
+                </div>
+                {v.history[0] ? (
+                  <p className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
+                    آخر متابعة {v.history[0].when}: {v.history[0].text}
+                  </p>
+                ) : (
+                  <p className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
+                    فكرة للكلام: {v.say}
+                  </p>
+                )}
+                <Btn on onClick={() => setFile(v.id)}>
+                  افتحي الملف وكلّميه
+                </Btn>
+              </Card>
+            );
+          })}
+        </ul>
+      ) : (
+        <Empty>مفيش حد هنا ✓</Empty>
+      )}
+      {rows.length > shown ? (
+        <Btn onClick={() => setShown(shown + PAGE)}>عرض كمان ({n(rows.length - shown)})</Btn>
+      ) : null}
+      {current ? <VipFile v={current} act={act} onClose={() => setFile(null)} /> : null}
+    </div>
+  );
+}
+
+function FreshList({ s, act }: P) {
+  const [tab, setTab] = useState('todo');
+  const [file, setFile] = useState<string | null>(null);
+  const groupOf = (v: Vip) =>
+    v.state === 'bought' ? 'bought' : v.state === 'todo' || v.state === 'retry' ? 'todo' : 'called';
+  const rows = s.fresh.filter((v) => groupOf(v) === tab);
+  const count = (k: string) => n(s.fresh.filter((v) => groupOf(v) === k).length);
+  const current = s.fresh.find((v) => v.id === file);
+  const c = s.freshCounts;
+  return (
+    <div className="space-y-3">
+      <Box>
+        <p className="text-sm font-black">
+          كلّمتي النهارده {n(s.todayDone.fresh)} من {n(s.daily.fresh)}.{' '}
+          {c.due
+            ? `اشتروا تاني خلال ٣٠ يوم: ${n(c.back)} من ${n(c.due)} (${n((c.back / c.due) * 100)}٪)، والمطلوب ٣٠٪.`
+            : 'المطلوب ٣٠٪ منهم يشتروا تاني خلال ٣٠ يوم.'}
+        </p>
+        <p className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
+          دول أول فاتورة ليهم ٤٠٠ جنيه أو أكتر، وعدّى أسبوع ومااشتروش تاني. الأكبر الأول.
+        </p>
+      </Box>
+      <Chips
+        value={tab}
+        onChange={setTab}
+        items={[
+          ['todo', `لسه ${count('todo')}`],
+          ['called', `كلّمتيهم ${count('called')}`],
+          ['bought', `اشتروا تاني ${count('bought')}`],
+        ]}
+      />
+      {rows.length ? (
+        <ul className="space-y-3">
+          {rows.map((v) => (
+            <Card key={v.id}>
+              <Head
+                title={v.name}
+                meta={`${short(v.branch)} · كود ${v.code} · من ${daysAr(v.days)}`}
+                tag={<Tag tone="success">{n(v.firstNet)} ج</Tag>}
+                onOpen={() => setFile(v.id)}
+              />
+              <p className="text-sm font-bold">{v.why}</p>
+              {v.history[0] ? (
+                <p className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
+                  آخر متابعة {v.history[0].when}: {v.history[0].text}
+                </p>
+              ) : null}
+              <Btn on onClick={() => setFile(v.id)}>
+                افتحي الملف وكلّميه
+              </Btn>
+            </Card>
+          ))}
+        </ul>
+      ) : (
+        <Empty>مفيش حد هنا ✓</Empty>
+      )}
+      {current ? <VipFile v={current} act={act} onClose={() => setFile(null)} /> : null}
+    </div>
+  );
+}
+
+const BRANCHES: Array<[string, string]> = [
+  ['', 'الفرعين'],
+  ['فرع شكري', 'شكري'],
+  ['فرع الشامي', 'الشامي'],
+];
 const PAGE = 10;
 function VipList({ s, act, search }: P & { search?: boolean }) {
   const [tab, setTab] = useState<VipState>('todo');
@@ -592,12 +854,15 @@ function VipList({ s, act, search }: P & { search?: boolean }) {
   );
   const rows = sortVips(
     search
-      ? s.vips.filter((v) => needle.length > 1 && `${v.name} ${v.code} ${v.phone}`.includes(needle))
+      ? [
+          ...s.vips,
+          ...[...s.fresh, ...s.moves].filter((m) => !s.vips.some((v) => v.code === m.code)),
+        ].filter((v) => needle.length > 1 && `${v.name} ${v.code} ${v.phone}`.includes(needle))
       : s.vips.filter((v) => v.state === tab && (!branch || v.branch === branch)),
     new Set(complaints.keys())
   );
   const count = (k: VipState) => n(s.vips.filter((v) => v.state === k).length);
-  const current = s.vips.find((v) => v.id === file);
+  const current = [...s.vips, ...s.fresh, ...s.moves].find((v) => v.id === file);
   const parts = s.tasks.find((t) => t.key === 'vip')?.parts ?? [];
   return (
     <div className="space-y-3">
@@ -616,15 +881,7 @@ function VipList({ s, act, search }: P & { search?: boolean }) {
               ['bought', `اشترى ${count('bought')}`],
             ]}
           />
-          <Chips
-            value={branch}
-            onChange={setBranch}
-            items={[
-              ['', 'الفرعين'],
-              ['فرع شكري', 'شكري'],
-              ['فرع الشامي', 'الشامي'],
-            ]}
-          />
+          <Chips value={branch} onChange={setBranch} items={BRANCHES} />
           <div className="text-sm font-black">
             الشهر ده: {parts.map((p) => `${p.label} ${n(p.done)} من ${n(p.target)}`).join(' · ')}
           </div>
@@ -664,6 +921,7 @@ export default function CustomersArea({
   setTab,
 }: P & { tab: CustomersTab; setTab: (t: CustomersTab) => void }) {
   const points = s.tasks.find((t) => t.key === 'points');
+  const [vip, setVip] = useState<'call' | 'fresh' | 'moves'>('call');
   return (
     <div className="space-y-4">
       <Chips
@@ -672,7 +930,7 @@ export default function CustomersArea({
         items={[
           ['complaints', 'الشكاوى والآراء'],
           ['requests', 'الطلبات'],
-          ['vip', 'عملاء VIP'],
+          ['vip', 'VIP والجداد'],
           ['points', 'النقاط'],
           ['search', 'دوّري على عميل'],
         ]}
@@ -688,8 +946,29 @@ export default function CustomersArea({
             {points?.paused ?? `${n((points ? scoreTask(points, s.elapsed).share : 0) * 100)}٪`}
           </p>
         </Box>
+      ) : tab === 'search' ? (
+        <VipList key="search" s={s} act={act} search />
       ) : (
-        <VipList key={tab} s={s} act={act} search={tab === 'search'} />
+        <>
+          <div className="grid grid-cols-3 gap-2">
+            <Btn on={vip === 'call'} onClick={() => setVip('call')}>
+              عملاء VIP
+            </Btn>
+            <Btn on={vip === 'fresh'} onClick={() => setVip('fresh')}>
+              عملاء جداد
+            </Btn>
+            <Btn on={vip === 'moves'} onClick={() => setVip('moves')}>
+              زاد وقلّ
+            </Btn>
+          </div>
+          {vip === 'call' ? (
+            <VipList key="vip" s={s} act={act} />
+          ) : vip === 'fresh' ? (
+            <FreshList s={s} act={act} />
+          ) : (
+            <VipMoves s={s} act={act} />
+          )}
+        </>
       )}
     </div>
   );

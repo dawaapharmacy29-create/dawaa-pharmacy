@@ -41,6 +41,41 @@ export function scoreTask(task: LeadTaskInput, elapsed: number): LeadTaskScore {
   return { ...task, share, money: share + 1e-9 < MIN_SHARE ? 0 : Math.round(task.amount * share) };
 }
 
+/**
+ * رصيد المهمة لحد دلوقتي: كل عدد بيضيف نصيبه أول ما يتعمل، والنسبة بتضيف نصيب الأيام اللي فاتت على قد مستواها.
+ * آخر الشهر (elapsed = 1) بيساوي مبلغ scoreTask بالظبط. واقف = المهمة تحت ٧٠٪ دلوقتي، ومش هتتصرف لو فضلت كده.
+ */
+export function taskBalance(task: LeadTaskInput, elapsed: number) {
+  if (task.paused || !task.parts.length) return { earned: 0, held: false };
+  const e = Math.min(1, Math.max(elapsed, 0));
+  const earned = task.parts.reduce(
+    (sum, p) =>
+      sum +
+      (p.kind === 'count'
+        ? p.target > 0
+          ? Math.min(1, p.done / p.target)
+          : 1
+        : e * partShare(p, e)),
+    0
+  );
+  return {
+    earned: (task.amount * earned) / task.parts.length,
+    held: scoreTask(task, e).share + 1e-9 < MIN_SHARE,
+  };
+}
+
+const DAY_MS = 86_400_000;
+const at = (day: string) => Date.parse(`${day}T00:00:00Z`);
+/** الأحد والجمعة في الفرع: مفيش شغل صفحات غير الشكاوى المستعجلة. */
+export const isBranchDay = (day: string) => [0, 5].includes(new Date(at(day)).getUTCDay());
+/** أيام الشغل على الصفحات من يوم ليوم (الاتنين داخلين)، من غير الأحد والجمعة. */
+export function workDays(from: string, to: string): number {
+  let count = 0;
+  for (let t = at(from); t <= at(to); t += DAY_MS)
+    if (!isBranchDay(new Date(t).toISOString().slice(0, 10))) count += 1;
+  return count;
+}
+
 export type LeadBonusInput = {
   key: string;
   title: string;
@@ -66,6 +101,8 @@ export const projected = (done: number, elapsed: number) =>
   elapsed <= 0 ? 0 : Math.round(done / Math.min(1, elapsed));
 
 export const REPLY_HOURS = 24;
+/** رسايل الجروب: ليلتين، عشان رسالة يوم الفرع ماتتحسبش متأخرة. */
+export const GROUP_HOURS = 48;
 export const SOLVE_HOURS = 72;
 
 /** الشكوى متأخرة لو عدّى ٣ أيام من غير حل، أو ٢٤ ساعة من غير رد، أو الرد نفسه جه بعد ٢٤ ساعة. */
