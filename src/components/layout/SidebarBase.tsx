@@ -13,7 +13,7 @@ import { LOGO_URL } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 import { getVisibleSectionsForPath } from '@/lib/permissionMatrix';
 import { searchNavItems } from '@/lib/navigation/navSearch';
-import { DR_WAEL_FINGERPRINTS_PATH, DR_WAEL_SHOKRY_REPORTS_PATH, canAccessAccountRoute, canAccessHRRoute, canManageBiometricOperations, getRoutePermissions, normalizeRole } from '@/lib/core/permissionSystem';
+import { BRANCH_SHIFT_PATH, DR_WAEL_FINGERPRINTS_PATH, DR_WAEL_SHOKRY_REPORTS_PATH, canAccessAccountRoute, canAccessHRRoute, canManageBiometricOperations, getRoutePermissions, normalizeRole } from '@/lib/core/permissionSystem';
 import { LEAD_PAGES_PATH, leadPagesStarted } from '@/lib/customerServiceTasks/leadStart';
 
 export type NavItem = {
@@ -130,7 +130,7 @@ export const GROUPS: NavGroup[] = [
     { path: '/stock-liberation', icon: AlertTriangle, label: 'تحرير المخزون: الرواكد والإكسبير', allowedRoles: ['general_manager', 'executive_manager', 'admin'] },
     { path: '/purchase-cycle-report', icon: PackageSearch, label: 'تقرير دورة المشتريات', permission: 'view_purchases' },
     { path: '/shift-handovers', icon: Clock, label: 'تسليم الشيفتات', excludeRoles: ['branch_manager'] },
-    { path: '/branch-shift', icon: Clock, label: 'صفحة تسليم الفرع', allowedRoles: ['general_manager'] },
+    { path: BRANCH_SHIFT_PATH, icon: Clock, label: 'صفحة تسليم الفرع' },
   ]},
 
   { title: 'المخزون وتشغيل الصيدلية', icon: Store, items: [
@@ -243,7 +243,7 @@ export const MANAGEMENT_GROUPS: NavGroup[] = [
   // The monthly evaluation and the branch comparison are the pages the boards are made from. Appeals, shift
   // performance and the pillars index are under "كل الصفحات" (hidden, not deleted).
   { title: 'التقييم والمسابقة', icon: ClipboardCheck, items: managerItems('/evaluation-lab', '/branch-comparison', '/penalty-incentive') },
-  { title: 'الفريق', icon: Users, items: managerItems('/team', '/schedule', '/time-off', '/attendance-report') },
+  { title: 'الفريق', icon: Users, items: managerItems(BRANCH_SHIFT_PATH, '/team', '/schedule', '/time-off', '/attendance-report') },
   { title: 'العملاء', icon: HeadphonesIcon, items: managerItems('/customer-service', '/customers', '/reviews') },
   // /consolidated-reports, /uncoded-invoices and /inventory-counts are under "كل الصفحات" to keep the menu at 27 pages (hidden, not deleted).
   { title: 'المبيعات', icon: BarChart3, items: managerItems('/analytics', '/reports', DR_WAEL_SHOKRY_REPORTS_PATH) },
