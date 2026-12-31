@@ -60,6 +60,7 @@ const CustomerImport = lazy(() => import('@/pages/CustomerImport'));
 const CustomerService = lazy(() => import('@/pages/SmartCustomerService'));
 const CustomerRequests = lazy(() => import('@/pages/CustomerRequests'));
 const OwnerReviewPages = lazy(() => import('@/pages/OwnerReviewPages'));
+const CustomerServiceLead = lazy(() => import('@/pages/CustomerServiceLead'));
 const CustomerDataReview = lazy(() => import('@/pages/CustomerDataReview'));
 const CustomerCashback = lazy(() => import('@/pages/CustomerCashback'));
 const CustomerPointsLedger = lazy(() => import('@/pages/CustomerPointsLedger'));
@@ -417,6 +418,10 @@ function AppRoutes() {
       <Route
         path="/customer-service-report"
         element={<ProtectedRoute>{routeSuspense(<CustomerServiceReport />, 'تقرير خدمة العملاء')}</ProtectedRoute>}
+      />
+      <Route
+        path="/customer-service-lead"
+        element={<ProtectedRoute>{routeSuspense(<CustomerServiceLead />, 'شغل خدمة العملاء')}</ProtectedRoute>}
       />
       <Route
         path="/customer-service-tasks"

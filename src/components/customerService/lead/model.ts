@@ -1,4 +1,5 @@
 import type { LeadBonusInput, LeadTaskInput } from '@/lib/customerServiceTasks/leadPlan';
+import type { InvoiceCriteria } from '@/lib/evaluationLab/reviewSamples';
 
 // شكل بيانات صفحات المسئولة. الصفحات بتقرا من هنا وبتنده على LeadActions، من غير ما تعرف البيانات جاية منين.
 export type Complaint = {
@@ -127,28 +128,33 @@ export type LeadState = {
   cameraSales: CameraSale[];
   cameraChoices: CameraSale[];
 };
+/** null = اتسجل. نص = سبب إنه ماتسجلش، والفورم بتفضل مفتوحة بالكلام اللي فيها. */
+export type SaveResult = string | null | Promise<string | null>;
 export type LeadActions = {
-  undo(): void;
+  undo(): SaveResult;
   contact(kind: 'call' | 'whatsapp', phone: string): void;
-  linkComplaint(id: string, code: string): string | null;
-  replyComplaint(id: string, text: string): void;
-  closeComplaint(id: string, fix: string, happy: boolean): void;
-  addOpinion(code: string, kind: string, body: string): string | null;
-  answerRequest(id: string, answer: string, note: string): void;
-  remindRequest(id: string): void;
+  linkComplaint(id: string, code: string): SaveResult;
+  replyComplaint(id: string, text: string): SaveResult;
+  closeComplaint(id: string, fix: string, happy: boolean): SaveResult;
+  addOpinion(code: string, kind: string, body: string): SaveResult;
+  answerRequest(id: string, answer: string, note: string): SaveResult;
+  remindRequest(id: string): SaveResult;
   logVip(
     id: string,
     reach: 'answered' | 'whatsapp' | 'no_answer',
     outcome: string,
     note: string,
     next: string | null
-  ): void;
-  routeGroup(id: string, action: string, code: string | null): void;
-  rateQuality(id: string, result: string, note: string): void;
-  remindTeam(branch: string): void;
-  rateChat(id: string, score: number, note: string, toDoctor: boolean): void;
-  skipChat(id: string, why: string): void;
-  rateCamera(id: string, score: number, note: string): void;
-  swapCamera(id: string, why: string): void;
-  pickCamera(id: string): void;
+  ): SaveResult;
+  routeGroup(id: string, action: string, code: string | null): SaveResult;
+  rateQuality(id: string, result: string, note: string): SaveResult;
+  remindTeam(branch: string): SaveResult;
+  /** التقديرات بترتيب بنود الفورم؛ الدرجة بتتحسب منها. */
+  rateChat(id: string, rates: Array<number | null>, note: string, toDoctor: boolean): SaveResult;
+  skipChat(id: string, why: string): SaveResult;
+  rateCamera(id: string, criteria: InvoiceCriteria, note: string): SaveResult;
+  swapCamera(id: string, why: string): SaveResult;
+  pickCamera(id: string): SaveResult;
+  /** بحث في بيعات اليوم؛ من غيره الصفحة بتعرض القايمة الجاهزة. */
+  findCamera?(day: string, branch: string, time: string): Promise<CameraSale[]>;
 };
