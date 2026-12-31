@@ -1,105 +1,59 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 vi.mock('@/supabaseClient', () => ({ supabase: {} }));
-import { asksForItems } from '../../src/lib/youssefItems';
-import {
-  defaultDue,
-  findingKey,
-  items,
-  moveQty,
-  reviewProposals,
-  stockProposals,
-  taskDetails,
-} from '../../src/lib/youssefMorning';
-import type { MorningData, MorningRow } from '../../src/lib/youssefWorkspaceStore';
-import type { Finding } from '../../src/lib/youssefFullReview';
+import { asksForMorning } from '../../src/lib/youssefItems';
+import { stockProposals, stockSummary, validLine, label, outcome, tooOld, findingKey } from '../../src/lib/youssefMorning';
+import type { MorningRow, MorningData } from '../../src/lib/youssefWorkspaceStore';
 
-const S = 'فرع شكري';
-const H = 'فرع الشامي';
+const S = 'فرع شكري', H = 'فرع الشامي';
 const row = (over: Partial<MorningRow>): MorningRow => ({
-  branch: S,
-  code: '11',
-  name: 'صنف أ',
-  days: 9,
-  qty: 30,
-  last_sale: '2026-03-20',
-  other_qty: 53,
-  other_sold: 33,
-  ...over,
+  branch:S,code:'11',name:'صنف أ',days:9,qty:30,branch_qty:0,last_sale:'2026-03-20',
+  other_qty:53,other_sold:33,cap:20,...over,
 });
-const data = (rows: MorningRow[], hidden: MorningData['hidden'] = []): MorningData => ({
-  stock_day: '2026-03-30',
-  sales_to: {},
-  rows,
-  hidden,
-  checks: [],
+const data = (rows:MorningRow[]):MorningData => ({
+  stock_day:'2026-03-30',upload_id:'1',made_at:null,sales_to:{},rows,hidden:[],history:[],
 });
-const finding = (over: Partial<Finding>): Finding =>
-  ({
-    section: 'sales',
-    score: 5,
-    title: 'مبيعات شكري أقل ٢٠٪',
-    detail: 'تفاصيل',
-    branch: S,
-    todo: 'راجع السبب',
-    ...over,
-  }) as Finding;
-
-describe('morning approvals', () => {
-  it('moves only what the other branch can spare for its own month', () => {
-    expect(moveQty(row({}))).toBe(20);
-    expect(moveQty(row({ other_qty: 500 }))).toBe(30);
-    expect(moveQty(row({ other_qty: 33.9 }))).toBe(0);
-    expect(moveQty(row({ other_qty: 1, other_sold: 45 }))).toBe(0);
+describe('morning details',()=>{
+  it('counts stockouts per branch, products once, and caps long groups',()=>{
+    const rows=[row({}),row({branch:H,cap:0})];
+    expect(stockSummary(rows)).toEqual({total:2,distinct:1,move:1,buy:1});
+    const [p,q]=stockProposals(data(rows));
+    expect(label(p,1)).toBe('تحويل صنف واحد من الشامي لشكري');
+    expect(label(q,1)).toBe('مراجعة شراء صنف واحد للشامي');
+    expect(q.lines[0].qty).toBeNull();
+    const many=stockProposals(data(Array.from({length:24},(_,i)=>row({code:String(i)}))));
+    expect(many[0].total).toBe(24);
+    expect(many[0].lines).toHaveLength(20);
   });
-  it('splits transfers from purchases and gives the cause', () => {
-    const [move, buy, ...rest] = stockProposals(
-      data([row({}), row({ code: '12', other_qty: 0, other_sold: 0 })])
-    );
-    expect(rest).toEqual([]);
-    expect(move.title).toBe('حوّل صنف واحد من الشامي لشكري');
-    expect(move.lines[0]).toMatchObject({ code: S + '|11', qty: 20 });
-    expect(move.lines[0].why).toContain('الشامي عنده ٥٣ وبيبيع ٣٣ في الشهر');
-    expect(buy.title).toBe('راجع شراء صنف واحد لشكري');
-    expect(stockProposals(data([row({ branch: H })]))[0].title).toBe(
-      'حوّل صنف واحد من شكري للشامي'
-    );
-    expect(buy.lines[0].qty).toBeNull();
-    expect(buy.lines[0].why).toContain('خلصان في الفرعين');
-    expect(buy.details).toContain('ماتطلبش قبل موافقة الإدارة');
+  it('never rounds up the server surplus, even for an edited quantity',()=>{
+    const [p]=stockProposals(data([row({})]));
+    expect(p.lines[0].qty).toBe(20);
+    for(const qty of [0,-1,1.25,21,Infinity,NaN,null])expect(validLine({...p.lines[0],qty})).toBe(false);
+    expect(validLine({...p.lines[0],qty:12})).toBe(true);
+    expect(tooOld('2026-03-28','2026-03-30')).toBe(false);
+    expect(tooOld('2026-03-27','2026-03-30')).toBe(true);
+    expect(tooOld('2026-04-01','2026-03-30')).toBe(true);
   });
-  it('hides decided items by branch, and keeps long lists sendable', () => {
-    expect(
-      stockProposals(data([row({}), row({ branch: H })], [{ key: 'x', codes: [S + '|11'] }])).map(
-        (p) => p.branch
-      )
-    ).toEqual([H]);
-    const many = Array.from({ length: 40 }, (_, i) =>
-      row({ code: String(10000 + i), name: 'ن'.repeat(60) })
-    );
-    const [p] = stockProposals(data(many));
-    expect(p.lines).toHaveLength(20);
-    expect(p.title).toContain('٢٠ صنف');
-    expect(p.why).toContain('والباقي');
-    const text = taskDetails(p, p.lines);
-    expect(text.length).toBeLessThan(3000);
-    expect(text).toContain('كود 10019');
+  it('compares actual stock against the saved amount without claiming a transfer occurred',()=>{
+    const result=(current_qty:number|null,qty:number|null=20)=>outcome({
+      code:'SI',name:'test',qty,current_qty,days:9,baseline:0,last_sale:'2026-03-20',sales:30,other_qty:53,other_sold:33
+    });
+    expect(result(null)).toContain('أحدث');
+    expect(result(0)).toContain('لسه ناقص');
+    expect(result(5)).toContain('جزئي');
+    expect(result(20)).toContain('الكمية متاحة');
+    expect(result(2,null)).toContain('ظهر رصيد');
+    expect(findingKey({section:'sales',branch:S,title:'انخفاض ٢٥٪'})).not.toBe(findingKey({section:'sales',branch:H,title:'انخفاض ٢٥٪'}));
   });
-  it('keeps a review finding hidden while only its numbers change', () => {
-    const f = finding({});
-    expect(findingKey(f)).toBe(findingKey(finding({ title: 'مبيعات شكري أقل ٣١٫٥٪' })));
-    expect(reviewProposals([f, finding({ section: 'office' })], [])).toHaveLength(1);
-    expect(reviewProposals([f], [{ key: findingKey(f), codes: [] }])).toEqual([]);
-  });
-  it('counts and dates in plain Arabic', () => {
-    expect([1, 2, 3, 11].map(items)).toEqual(['صنف واحد', 'صنفين', '٣ أصناف', '١١ صنف']);
-    expect(defaultDue('2026-12-31', 9)).toEqual({ due_on: '2026-12-31', due_time: '17:00' });
-    expect(defaultDue('2026-12-31', 16)).toEqual({ due_on: '2027-01-01', due_time: '14:00' });
+  it('has no path from the morning screen into the task or Telegram flows',()=>{
+    const src=readFileSync('src/components/youssef/MorningApprovals.tsx','utf8');
+    expect(src).not.toMatch(/sendItem|saveItem|telegramTeam|listTaskTargets|اعتمد وابعت|ItemForm|WorkItems/);
   });
   it.each(['اعتماد الصبح', 'هاتلي اعتماد الصبح', 'اعتمد ايه النهارده', 'ايه اللي مستني اعتمادي'])(
     'opens the list: %s',
-    (t) => expect(asksForItems(t)).toBe(true)
+    (t) => expect(asksForMorning(t)).toBe(true)
   );
   it.each(['ميزانية معتمدة', 'اعتماد الخصم على نورا', 'مبيعات الصبح'])('leaves alone: %s', (t) =>
-    expect(asksForItems(t)).toBe(false)
+    expect(asksForMorning(t)).toBe(false)
   );
 });

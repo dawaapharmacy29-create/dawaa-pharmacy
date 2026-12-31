@@ -163,40 +163,60 @@ export type MorningRow = {
   name: string;
   days: number;
   qty: number;
+  branch_qty: number;
   last_sale: string;
   other_qty: number;
   other_sold: number;
+  cap: number;
+};
+export type MorningChoice = {
+  id: string;
+  key: string;
+  decision: 'mine' | 'skip';
+  title: string;
+  details: string;
+  stock_day: string | null;
+  created_at: string;
+  expires_at: string;
+  lines: {
+    code: string;
+    name: string;
+    qty: number | null;
+    current_qty: number | null;
+    sales: number;
+    days: number;
+    baseline: number;
+    other_qty: number;
+    other_sold: number;
+    last_sale: string;
+  }[];
 };
 export type MorningData = {
   stock_day: string | null;
+  upload_id: string | null;
+  made_at: string | null;
   sales_to: Record<string, string>;
   rows: MorningRow[];
   hidden: { key: string; codes: string[] }[];
-  checks: {
-    item_id: string;
-    title: string;
-    status: ItemStatus;
-    staff_state: StaffState | null;
-    name: string | null;
-    total: number;
-    still: string[];
-  }[];
+  history: MorningChoice[];
 };
-export const loadMorning = () => call<MorningData>('youssef_morning_v1');
-/** القرار والمهمة والإرسال مع بعض. من غير بند = رفض. */
-export const decideMorning = (
-  key: string,
-  codes: string[],
-  item: ItemDraft | null,
-  staffId: string | null
-) =>
-  call<void>('youssef_morning_decide_v1', {
-    p_key: key,
-    p_decision: !item ? 'skip' : staffId ? 'sent' : 'mine',
-    p_codes: codes,
-    p_item: item,
-    p_staff_id: staffId,
-  });
+export async function loadMorning() {
+  const data = await call<MorningData>('youssef_morning_v1');
+  if (!data || !Array.isArray(data.rows) || !Array.isArray(data.history) ||
+      !Array.isArray(data.hidden) || !data.sales_to ||
+      data.rows.some(row => !Number.isInteger(row.cap) || row.cap < 0)) {
+    throw Error('بيانات المراجعة ناقصة. حدّث الصفحة وجرب تاني.');
+  }
+  return data;
+}
+export const markMorning = (
+  key: string, action: MorningChoice['decision'], title: string, details: string,
+  upload: string | null, lines: { code: string; qty: number | null }[]
+) => call<string>('youssef_morning_mark_v1', {
+  p_key: key, p_action: action, p_title: title, p_details: details, p_upload: upload,
+  p_lines: lines.map(({code,qty}) => ({code,qty})),
+});
+export const undoMorning = (id: string) => call<void>('youssef_morning_undo_v1', { p_id:id });
 export const salesUploadState = (day: string) =>
   call<{ branch: string; uploaded_at: string | null; complete: boolean }[]>(
     'youssef_sales_upload_state_v1',

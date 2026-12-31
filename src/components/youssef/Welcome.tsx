@@ -78,7 +78,7 @@ export default function Welcome({
   resume?: string;
   disabled: boolean;
   /** قايمة اعتماد الصبح متاحة للحساب ده. */
-  approve?: boolean;
+  approve?: () => void;
   ask: (text: string) => void;
   openWork: () => void;
   openResume: () => void;
@@ -93,7 +93,7 @@ export default function Welcome({
       {(approve || due > 0 || resume) && (
         <div className="yw-notes">
           {approve && (
-            <button type="button" className="yw-note yw-note--due" onClick={openWork}>
+            <button type="button" className="yw-note yw-note--due" onClick={approve}>
               اعتماد الصبح
             </button>
           )}

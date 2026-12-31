@@ -1,429 +1,226 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { cairoToday } from '@/lib/youssefConversation';
-import { dueText } from '@/lib/youssefItems';
 import { sectionNames, type FullReview } from '@/lib/youssefFullReview';
 import {
-  defaultDue,
-  items,
-  reviewProposals,
-  stockProposals,
-  taskDetails,
-  type Proposal,
+  date, findingKey, items as itemsText, label, number as n, other, outcome, short, stockProposals, stockSummary,
+  tooOld, validLine, type Proposal,
 } from '@/lib/youssefMorning';
 import {
-  decideMorning,
-  listTaskTargets,
-  loadMorning,
-  newId,
-  telegramTeam,
-  type MorningData,
-  type TaskTarget,
-  type TelegramTeam,
+  loadMorning, markMorning, undoMorning, type MorningChoice, type MorningData,
 } from '@/lib/youssefWorkspaceStore';
 import { button } from './ReplyTools';
 
-const cairoHour = () =>
-  Number(
-    new Intl.DateTimeFormat('en-US', {
-      hour: 'numeric',
-      hourCycle: 'h23',
-      timeZone: 'Africa/Cairo',
-    }).format(new Date())
-  );
-const memory = 'youssef-morning-last';
-const lastPick = (group: string): string => {
-  try {
-    return JSON.parse(localStorage.getItem(memory) || '{}')[group] || '';
-  } catch {
-    return '';
-  }
-};
-const rememberPick = (group: string, staff: string) => {
-  try {
-    localStorage.setItem(
-      memory,
-      JSON.stringify({ ...JSON.parse(localStorage.getItem(memory) || '{}'), [group]: staff })
-    );
-  } catch {
-    // الاختيار مش هيتفتكر، والباقي شغال.
-  }
-};
-const field = 'dawaa-input mt-1 w-full rounded-xl px-3 py-2 text-sm';
-
-function Card({
-  p,
-  targets,
-  team,
-  decided,
-}: {
-  p: Proposal;
-  targets: TaskTarget[];
-  team: TelegramTeam | null;
-  decided: (text: string) => void;
-}) {
-  // نفس الرقم لو الضغطة اتعادت بعد انقطاع النت، فالمهمة مابتتكررش.
-  const [id] = useState(newId);
-  const [off, setOff] = useState<Set<string>>(new Set());
-  const [qty, setQty] = useState<Record<string, number>>({});
-  const [edit, setEdit] = useState(false);
-  const [title, setTitle] = useState<string | null>(null);
-  const [details, setDetails] = useState(p.details);
-  const [due, setDue] = useState<{ due_on: string | null; due_time: string | null }>(() =>
-    defaultDue(cairoToday(), cairoHour())
-  );
-  const [pick, setPick] = useState(() => lastPick(p.group));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const lines = p.lines
-    .filter((l) => !off.has(l.code))
-    .map((l) => ({ ...l, qty: l.qty === null ? null : (qty[l.code] ?? l.qty) }));
-  // العنوان فيه العدد: بيتغير مع الأصناف اللي اتشالت، إلا لو المالك كتبه بنفسه.
-  const name =
-    title ?? (lines.length ? p.title.replace(items(p.lines.length), items(lines.length)) : p.title);
-  const target = targets.find((t) => t.staff_id === pick);
-  const onTelegram =
-    !!team?.enabled &&
-    team.people.some((x) => x.staff_id === target?.staff_id && x.linked && !x.broken);
-  const empty = p.lines.length > 0 && !lines.length;
-  const bad = lines.some((l) => l.qty !== null && !(l.qty > 0));
-  async function decide(kind: 'sent' | 'mine' | 'skip') {
-    if (busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      await decideMorning(
-        p.key,
-        (kind === 'skip' ? p.lines : lines).map((l) => l.code),
-        kind === 'skip'
-          ? null
-          : {
-              id,
-              kind: 'task',
-              title: name,
-              details: taskDetails({ details }, lines),
-              owner_name: kind === 'sent' ? target!.name : '',
-              branch: p.branch,
-              ...due,
-              thread_id: null,
-            },
-        kind === 'sent' ? target!.staff_id : null
-      );
-      if (kind === 'sent') rememberPick(p.group, target!.staff_id);
-      decided(
-        kind === 'sent'
-          ? 'اتبعتت لـ ' + target!.name + ': ' + name
-          : kind === 'mine'
-            ? 'اتسجلت عندك: ' + name
-            : 'مش هيظهر لمدة أسبوع: ' + name
-      );
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'القرار ماتسجلش. جرّب تاني.');
-      setBusy(false);
-    }
-  }
+const panel='dawaa-card space-y-3 rounded-2xl p-3 text-sm';
+const caption='dawaa-caption text-xs leading-5';
+const active=button+' yw-btn--on';
+const input='dawaa-input max-w-full rounded-xl px-2 py-2 text-sm';
+type Action=MorningChoice['decision'];
+type Save=(key:string,action:Action,title:string,details:string,lines:{code:string;qty:number|null}[])=>void;
+function StockCard({p,save,busy,stale}:{p:Proposal;save:Save;busy:boolean;stale:boolean}) {
+  const [off,setOff]=useState<string[]>([]);
+  const [qty,setQty]=useState<Record<string,string>>({});
+  const [note,setNote]=useState('');
+  const [open,setOpen]=useState(false);
+  const selected=p.lines.filter(l=>!off.includes(l.code)).map(l=>({
+    ...l,qty:l.qty===null?null:Number(qty[l.code]??l.qty),
+  }));
+  const invalid=!selected.length||!selected.every(validLine);
+  const move=p.group==='move';
+  const title=label(p,selected.length || p.lines.length);
   return (
-    <article className="dawaa-card space-y-2 rounded-2xl p-3 text-sm" aria-label={p.title}>
-      <strong className="dawaa-title block break-words">{name}</strong>
-      <p className="text-xs leading-5">{p.why}</p>
-      {p.lines.length > 0 && (
-        <details className="text-xs" open={edit || undefined}>
-          <summary className="min-h-9 cursor-pointer py-2 font-bold">
-            الأصناف والسبب ({lines.length.toLocaleString('ar-EG')})
-          </summary>
-          <ul className="space-y-2">
-            {p.lines.map((l) => (
-              <li key={l.code} className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  className="mt-1 h-5 w-5 shrink-0"
-                  aria-label={l.name}
-                  checked={!off.has(l.code)}
-                  disabled={busy}
-                  onChange={() =>
-                    setOff((s) => {
-                      const next = new Set(s);
-                      if (!next.delete(l.code)) next.add(l.code);
-                      return next;
-                    })
-                  }
-                />
-                <span className="min-w-0 flex-1 leading-5">
-                  <strong className="break-words">{l.name}</strong>
-                  <span className="dawaa-caption block">{l.why}</span>
-                </span>
-                {l.qty !== null && (
-                  <input
-                    type="number"
-                    min={1}
-                    step={1}
-                    style={{ width: '4.5rem' }}
-                    className="dawaa-input shrink-0 rounded-xl px-2 py-1 text-center"
-                    aria-label={'كمية ' + l.name}
-                    value={qty[l.code] ?? l.qty}
-                    disabled={busy || off.has(l.code)}
-                    onChange={(e) =>
-                      setQty({ ...qty, [l.code]: Math.floor(Number(e.target.value)) })
-                    }
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {edit && (
-        <div className="space-y-2 rounded-xl border p-2">
-          <label className="block text-xs font-bold">
-            المطلوب
-            <input
-              className={field}
-              maxLength={300}
-              value={name}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </label>
-          <label className="block text-xs font-bold">
-            التعليمات
-            <textarea
-              className={field}
-              rows={3}
-              maxLength={800}
-              value={details}
-              onChange={(e) => setDetails(e.target.value)}
-            />
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block text-xs font-bold">
-              الموعد
-              <input
-                type="date"
-                className={field}
-                value={due.due_on || ''}
-                onChange={(e) =>
-                  setDue({
-                    due_on: e.target.value || null,
-                    due_time: e.target.value ? due.due_time : null,
-                  })
-                }
-              />
-            </label>
-            {due.due_on && (
-              <label className="block text-xs font-bold">
-                قبل الساعة
-                <input
-                  type="time"
-                  className={field}
-                  value={due.due_time || ''}
-                  onChange={(e) => setDue({ ...due, due_time: e.target.value || null })}
-                />
-              </label>
-            )}
-          </div>
-        </div>
-      )}
-      <label className="block text-xs font-bold">
-        تروح لمين
-        <select
-          className={field}
-          value={target ? pick : ''}
-          disabled={busy}
-          onChange={(e) => setPick(e.target.value)}
-        >
-          <option value="">اختار الموظف</option>
-          {targets.map((t) => (
-            <option key={t.staff_id} value={t.staff_id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p className="dawaa-caption text-xs leading-5">
-        {[
-          due.due_on && 'الموعد ' + dueText(due),
-          target && (onTelegram ? 'هتوصل على تليجرام وفي التطبيق' : 'هتظهر في التطبيق بس'),
-        ]
-          .filter(Boolean)
-          .join(' · ')}
-      </p>
-      {(error || empty || bad) && (
-        <p role="alert" className="text-xs text-[var(--dawaa-status-danger-text)]">
-          {error || (empty ? 'اختار صنف واحد على الأقل.' : 'راجع الكميات.')}
-        </p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          className={button + ' yw-btn--on'}
-          disabled={busy || !target || empty || bad || name.trim().length < 2}
-          onClick={() => void decide('sent')}
-        >
-          {busy ? 'لحظة…' : target ? 'اعتمد وابعت لـ ' + target.name : 'اعتمد وابعت'}
-        </button>
-        <button
-          type="button"
-          className={button}
-          aria-expanded={edit}
-          disabled={busy}
-          onClick={() => setEdit(!edit)}
-        >
-          {edit ? 'قفل التعديل' : 'عدّل'}
-        </button>
-        <button
-          type="button"
-          className={button}
-          disabled={busy || empty || bad || name.trim().length < 2}
-          onClick={() => void decide('mine')}
-        >
-          سجّلها عندي
-        </button>
-        <button
-          type="button"
-          className={button}
-          disabled={busy}
-          onClick={() => void decide('skip')}
-        >
-          لأ، مش دلوقتي
+    <article className={panel}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <strong className="dawaa-title">{title}</strong>
+        <button type="button" className={button} onClick={()=>setOpen(!open)} aria-expanded={open}>
+          {open?'إخفاء التفاصيل':'الأصناف والسبب'}
         </button>
       </div>
+      <p className={caption}>{move
+        ? 'الحد الأقصى يحافظ على مبيعات ٣٠ يوم للفرع التاني. راجع الرصيد والصلاحية على الرف.'
+        : 'مفيش فائض مؤكّد للتحويل. راجع التوفر والسعر فقط. مفيش طلب شراء.'}</p>
+      {p.total>p.lines.length&&<p>ظاهر أول ٢٠ من {n(p.total)}. الباقي هيظهر بعد المراجعة.</p>}
+      {open&&<>
+        <ul className="space-y-2">
+          {p.lines.map(l=>{
+            const r=l.row;
+            const checked=!off.includes(l.code);
+            const value=qty[l.code]??String(l.qty??'');
+            const bad=checked&&move&&!validLine({...l,qty:Number(value)});
+            return <li key={l.code} className="space-y-1 rounded-xl border p-3">
+              <label className="flex items-start gap-2">
+                <input className="mt-1 h-5 w-5 shrink-0" type="checkbox" disabled={busy} checked={checked}
+                  onChange={()=>setOff(s=>checked?[...s,l.code]:s.filter(c=>c!==l.code))}/>
+                <span className="min-w-0 break-words"><strong><bdi>{r.name}</bdi></strong> · كود <bdi>{r.code}</bdi></span>
+              </label>
+              <p>{short(r.branch)} · الرصيد {n(r.branch_qty)} · باع {n(r.qty)} في {n(r.days)} أيام بيع · آخر بيع {date(r.last_sale)}</p>
+              <p>{other(r.branch)} · الرصيد {n(r.other_qty)} · باع {n(r.other_sold)} خلال ٣٠ يوم</p>
+              {move?<div className="flex flex-wrap items-center gap-2">
+                <label>كمية التحويل <input className={input+' w-20 text-center'} type="number" min={1} max={r.cap}
+                  step={1} value={value} aria-invalid={bad} disabled={!checked||busy||stale}
+                  onChange={e=>setQty({...qty,[l.code]:e.target.value})}/></label>
+                <span className={caption}>الحد {n(r.cap)}
+                  {checked&&!bad&&' · هيتبقى في '+other(r.branch)+' '+n(r.other_qty-Number(value))}</span>
+                {bad&&<span role="alert">اكتب عدد صحيح من ١ لحد {n(r.cap)}.</span>}
+              </div>:<p className={caption}>{r.other_qty<=0?'الرصيد غير متوفر في الفرعين.':'مفيش وحدة كاملة مؤكدة فوق احتياج الفرع التاني.'}</p>}
+            </li>;
+          })}
+        </ul>
+        <label className="block">ملاحظتي الخاصة
+          <textarea className={input+' block w-full'} disabled={busy} rows={2} value={note}
+            maxLength={800} onChange={e=>setNote(e.target.value)}/>
+        </label>
+        <p className={caption}>محدّد {n(selected.length)} من {n(p.lines.length)}. أي صنف تشيل علامته هيفضل في القائمة.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={active} disabled={busy||invalid||stale}
+            onClick={()=>save(p.key,'mine',title,note,selected)}>احفظ قراري عندي</button>
+          <button type="button" className={button} disabled={busy||invalid||stale}
+            onClick={()=>save(p.key,'skip',title,note,selected)}>أجّل المحدد أسبوع</button>
+        </div>
+      </>}
     </article>
   );
 }
 
-/** قايمة الصبح: يوسف بيقترح، والمالك بيعتمد. */
-export default function MorningApprovals({
-  review,
-  changed,
-}: {
-  /** null = الحساب مش مسموح له بالمراجعة الكاملة. */
-  review: ((signal: AbortSignal) => Promise<FullReview>) | null;
-  changed: () => void;
+function History({data,busy,undo}:{data:MorningData;busy:boolean;undo:(id:string)=>void}) {
+  return <details className={panel}>
+    <summary className="cursor-pointer py-1 font-bold">قراراتي والمؤجّل ({n(data.history.length)})</summary>
+    <p className={caption}>آخر ١٠٠ قرار نشط. المحفوظ لمدة ١٤ يوم والمؤجّل أسبوع. بنقارن الرصيد مع ملف يوم أحدث، وده لوحده ما يثبتش سبب الزيادة.</p>
+    {data.history.length===0&&<p>مفيش قرارات نشطة لسه.</p>}
+    {data.history.map(d=><details key={d.id} className="space-y-2 rounded-xl border p-2">
+      <summary className="cursor-pointer break-words">{d.decision==='skip'?'مؤجّل':'محفوظ'} · {d.title}</summary>
+      <p className={caption}>حتى {new Date(d.expires_at).toLocaleDateString('ar-EG',{timeZone:'Africa/Cairo'})}
+        {d.stock_day&&' · ملف القرار '+date(d.stock_day)}</p>
+      {d.details&&<p className="whitespace-pre-line break-words">{d.details}</p>}
+      {d.lines.map(l=><div key={l.code} className="rounded-lg border p-2">
+        <bdi>{l.name}</bdi> · <bdi>{l.code.split('|')[1]}</bdi>
+        <p className={caption}>وقت المراجعة · الرصيد {n(l.baseline)} · المبيعات {n(l.sales)} · الفرع التاني عنده {n(l.other_qty)} وباع {n(l.other_sold)}</p>
+        {d.decision==='mine'&&<strong>{outcome(l)}</strong>}
+      </div>)}
+      <button type="button" className={button} disabled={busy} onClick={()=>undo(d.id)}>تراجع وأعد المراجعة</button>
+    </details>)}
+  </details>;
+}
+
+export default function MorningApprovals({review,close}:{
+  review:(signal:AbortSignal)=>Promise<FullReview>; close:()=>void;
 }) {
-  const [data, setData] = useState<MorningData | null>(null);
-  const [full, setFull] = useState<FullReview | null | 'failed'>(null);
-  const [targets, setTargets] = useState<TaskTarget[]>([]);
-  const [team, setTeam] = useState<TelegramTeam | null>(null);
-  const [gone, setGone] = useState<Set<string>>(new Set());
-  const [said, setSaid] = useState<string[]>([]);
-  const [error, setError] = useState('');
-  const reviewer = useRef(review);
-  const load = useCallback(async () => {
+  const [data,setData]=useState<MorningData|null>(null);
+  const [full,setFull]=useState<FullReview|'failed'|null>(null);
+  const [error,setError]=useState('');
+  const [notice,setNotice]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [branch,setBranch]=useState('');
+  const [generation,reload]=useState(0);
+  const current=useRef(0);
+  const locked=useRef(false);
+  const read=useRef(review);
+  read.current=review;
+  useEffect(()=>{
+    const id=++current.current;
+    const stop=new AbortController();
+    setError('');setData(null);setFull(null);
+    void loadMorning().then(r=>{if(id===current.current)setData(r)})
+      .catch(()=>{if(id===current.current)setError('تعذّرت قراءة النواقص والقرارات. حدّث القائمة.')});
+    void read.current(stop.signal).then(r=>{if(id===current.current)setFull(r)})
+      .catch(()=>{if(id===current.current)setFull('failed')});
+    return ()=>{current.current++;stop.abort()};
+  },[generation]);
+
+  async function update(call:()=>Promise<unknown>,message:string) {
+    if(locked.current||!data)return;
+    locked.current=true;setBusy(true);setError('');setNotice('');
+    const id=current.current;
     try {
-      setData(await loadMorning());
-      setGone(new Set());
-      setError('');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'تعذّر تحميل القايمة.');
+      await call();
+      if(id!==current.current)return;
+      setNotice(message);
+      try {
+        const next=await loadMorning();
+        if(id===current.current)setData(next);
+      } catch {
+        if(id===current.current){setData(null);setError('اتسجل القرار، لكن تعذّر عرض التحديث. حدّث القائمة.');}
+      }
+    } catch(e){
+      if(id===current.current)setError(e instanceof Error?e.message:'اتأكد من السجل قبل المحاولة تاني.');
+    } finally {
+      locked.current=false;
+      if(id===current.current)setBusy(false);
     }
-  }, []);
-  useEffect(() => {
-    const stop = new AbortController();
-    void load();
-    void listTaskTargets()
-      .then(setTargets)
-      .catch(() => setError('أسماء الموظفين ماتحملتش. افتح القايمة تاني.'));
-    void telegramTeam()
-      .then(setTeam)
-      .catch(() => {});
-    void reviewer
-      .current?.(stop.signal)
-      .then(setFull)
-      .catch(() => stop.signal.aborted || setFull('failed'));
-    return () => stop.abort();
-  }, [load]);
-  const list = useMemo(
-    () => [
-      ...(data ? stockProposals(data) : []),
-      ...(data && full && full !== 'failed' ? reviewProposals(full.findings, data.hidden) : []),
-    ],
-    [data, full]
-  );
-  const unread =
-    full && full !== 'failed'
-      ? full.sections.filter((s) => s.state === 'missing').map((s) => sectionNames[s.section])
-      : [];
-  const open = list.filter((p) => !gone.has(p.key));
-  const old =
-    !!data?.stock_day && Date.parse(cairoToday()) - Date.parse(data.stock_day) > 2 * 86400000;
-  return (
-    <section className="space-y-3" aria-label="اعتماد الصبح">
-      <div className="dawaa-card rounded-2xl p-3 text-sm">
-        <strong className="dawaa-title">اعتماد الصبح</strong>
-        <p className="dawaa-caption mt-1 text-xs leading-5">
-          مفيش حاجة بتروح لموظف غير لما تضغط «اعتمد وابعت».
-          {data?.stock_day &&
-            ' الرصيد من ملف يوم ' +
-              data.stock_day.split('-').reverse().map(Number).slice(0, 2).join('/') +
-              '.'}
-        </p>
-        {old && (
-          <p role="alert" className="mt-1 text-xs font-bold">
-            ملف الرصيد قديم. ارفع ملف جديد قبل ما تعتمد تحويل أو شراء.
-          </p>
-        )}
-        {data && !data.stock_day && (
-          <p className="mt-1 text-xs">مفيش ملف رصيد، فماقدرش أحسب النواقص.</p>
-        )}
-      </div>
-      {said.length > 0 && (
-        <ul role="status" className="dawaa-card space-y-1 rounded-2xl p-3 text-xs">
-          {said.map((s) => (
-            <li key={s}>✓ {s}</li>
-          ))}
-        </ul>
-      )}
-      {!!data?.checks.length && (
-        <div className="dawaa-card space-y-1 rounded-2xl p-3 text-xs leading-5">
-          <strong>اللي اعتمدته قبل كده، بعد آخر ملف رصيد</strong>
-          {data.checks.map((c) => (
-            <p key={c.item_id}>
-              {c.still.length ? '⚠️ ' : '✅ '}
-              {c.title}: رجع رصيد {(c.total - c.still.length).toLocaleString('ar-EG')} من{' '}
-              {c.total.toLocaleString('ar-EG')}
-              {c.still.length && c.staff_state === 'done'
-                ? '. ' + (c.name || 'الموظف') + ' كتب «خلصت» والرصيد لسه ناقص.'
-                : '.'}
-            </p>
-          ))}
+  }
+  const save:Save=(key,action,title,details,lines)=>void update(
+    ()=>markMorning(key,action,title.slice(0,300),details.slice(0,1800),data?.upload_id??null,lines),
+    (action==='mine'?'اتحفظ عندك بس · ':'اتأجّل أسبوع · ')+title);
+  const cards=data?stockProposals(data).filter(c=>!branch||c.branch===branch):[];
+  const stats=data?stockSummary(data.rows.filter(r=>!branch||r.branch===branch)):null;
+  const stale=tooOld(data?.stock_day??null,cairoToday());
+  const sections=full&&full!=='failed'?full.sections:[];
+  const findings=full&&full!=='failed'?full.findings:[];
+  const hidden=new Set(data?.hidden.map(h=>h.key));
+  const selected=findings.filter(f=>!branch||!f.branch||branch===f.branch);
+  return <section className="space-y-3" aria-label="اعتماد الصبح">
+    <div className={panel}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <strong className="dawaa-title text-base">اعتماد الصبح</strong>
+        <div className="flex gap-2">
+          <button type="button" className={button} disabled={busy} onClick={()=>{setNotice('');reload(x=>x+1)}}>تحديث</button>
+          <button type="button" className={button} onClick={close}>رجوع ليوسف</button>
         </div>
-      )}
-      {error && (
-        <p role="alert" className="dawaa-alert dawaa-alert--danger text-sm">
-          {error}{' '}
-          <button type="button" className="underline" onClick={() => void load()}>
-            جرّب تاني
-          </button>
-        </p>
-      )}
-      {!data && !error && <p className="text-sm">بحسب النواقص…</p>}
-      {data &&
-        open.map((p) => (
-          <Card
-            key={p.key + p.lines.map((l) => l.code).join()}
-            p={p}
-            targets={targets}
-            team={team}
-            decided={(text) => {
-              setGone((s) => new Set(s).add(p.key));
-              setSaid((s) => [...s, text]);
-              changed();
-              void load();
-            }}
-          />
-        ))}
-      {data && review && !full && <p className="dawaa-caption text-xs">بقرا باقي الأقسام…</p>}
-      {full === 'failed' && (
-        <p role="alert" className="text-xs">
-          باقي الأقسام ماتقرتش. ده مش معناه إنها سليمة. اكتب «راجعلي الشغل» وجرّب تاني.
-        </p>
-      )}
-      {unread.length > 0 && (
-        <p role="alert" className="text-xs leading-5">
-          بيانات ناقصة، فماقدرش أحكم عليها: {unread.join('، ')}.
-        </p>
-      )}
-      {data && !open.length && (!review || full) && (
-        <p className="dawaa-caption text-sm">مفيش حاجة مستنية اعتمادك دلوقتي.</p>
-      )}
-    </section>
-  );
+      </div>
+      <p>المراجعة والقرارات ليك بس. مفيش إرسال لموظف أو تنفيذ تحويل أو شراء.</p>
+      <div className="flex flex-wrap gap-2">
+        {['','فرع شكري','فرع الشامي'].map(b=><button key={b} type="button" className={branch===b?active:button}
+          aria-pressed={b===branch} onClick={()=>setBranch(b)}>{b||'الفرعين'}</button>)}
+      </div>
+      {data?.stock_day&&stats&&<>
+        <strong className="block">للمراجعة · {n(stats.total)} حالة نقص في {itemsText(stats.distinct)}</strong>
+        <div className="grid grid-cols-2 gap-2 text-center">
+          <span className="rounded-xl border p-2">تحويل مقترح · {n(stats.move)}</span>
+          <span className="rounded-xl border p-2">مراجعة شراء · {n(stats.buy)}</span>
+        </div>
+        <p className={caption}>ملف الرصيد {date(data.stock_day)} · آخر بيع مسجّل لكل فرع
+          {['فرع شكري','فرع الشامي'].map(b=><span key={b}> · {short(b)} {data.sales_to[b]?date(data.sales_to[b]):'غير متاح'}</span>)}</p>
+        {stale&&<p role="alert">تاريخ الرصيد قديم أو غير صالح. ارفع ملف حديث قبل حفظ اقتراحات المخزون.</p>}
+        {['فرع شكري','فرع الشامي'].some(b=>!data.sales_to[b]||data.sales_to[b]<(data.stock_day??''))&&
+           <p role="alert">بيانات البيع لسه مش واصلة لتاريخ الرصيد في أحد الفرعين. راجع الرفع قبل الاعتماد.</p>}
+        <details className={caption}><summary className="cursor-pointer">يوسف حسبها إزاي؟</summary>
+          <p>أصناف باعت في ٥ أيام أو أكتر خلال ٣٠ يوم حتى تاريخ الرصيد، ومفيش رصيد موجب لها في الرئيسي ومخزن الدكتور. بنستبعد الملغي واللي ظهر له توريد من يوم الملف أو بيع بعده. كل فرع بيتحسب لوحده. الحد هو أصغر كمية بين احتياج شهر والفائض الصحيح عند الفرع التاني.</p>
+          {data.made_at&&<p>آخر حساب {new Date(data.made_at).toLocaleString('ar-EG',{timeZone:'Africa/Cairo'})} بتوقيت القاهرة. النتائج بتتجدد خلال نص ساعة أو مع ملف أحدث.</p>}
+        </details>
+      </>}
+      {data&&!data.stock_day&&<p role="alert">مفيش ملف رصيد جاهز لحساب النواقص.</p>}
+      {!data&&!error&&<p role="status">بحسب النواقص…</p>}
+    </div>
+    {busy&&<p role="status">بحفظ قرارك…</p>}
+    {notice&&<p className={panel} role="status">{notice}</p>}
+    {error&&<p className="dawaa-alert dawaa-alert--danger p-3" role="alert">{error}</p>}
+    {data&&<History data={data} busy={busy} undo={id=>void update(()=>undoMorning(id),'تم التراجع عن القرار.')}/>}
+    {cards.map(p=><StockCard p={p} key={p.key+data?.upload_id+JSON.stringify(p.lines.map(l=>[l.code,l.qty]))}
+      save={save} busy={busy} stale={stale}/>)}
+    <div className={panel}>
+      <strong className="dawaa-title">تفاصيل مراجعة الأقسام</strong>
+      <p className={caption}>ملخص الأقسام للفرعين. اختيار الفرع بيصفّي الملاحظات، وبيفضل ظاهر أي بند مشترك.</p>
+      {!full&&<p>براجع الأقسام…</p>}
+      {full==='failed'&&<p role="alert">تعذّر تحميل مراجعة الأقسام. ده مش معناه إنها سليمة. اضغط تحديث.</p>}
+      {sections.map(s=>{
+        const all=selected.filter(f=>f.section===s.section);
+        const rows=all.filter(f=>!hidden.has(findingKey(f)));
+        return <details className="space-y-2 rounded-xl border p-3" key={s.section}>
+          <summary className="cursor-pointer font-bold">{sectionNames[s.section]} · {s.state==='missing'?'بيانات ناقصة':s.state==='ok'?'مفيش تنبيه':n(rows.length)+' للمراجعة'}</summary>
+          <p className={caption}>{s.text}</p>
+          {all.length>rows.length&&<p className={caption}>فيه بنود محفوظة أو مؤجّلة في سجلّك.</p>}
+          {rows.map((f,i)=><div key={i} className="space-y-1 border-t pt-2">
+            <strong>{f.title}</strong><p className="whitespace-pre-line break-words">{f.detail}</p>
+            {f.todo&&<p>المقترح · {f.todo}</p>}
+            <div className="flex flex-wrap gap-2">
+              {f.href&&<Link to={f.href} className={button}>افتح التقرير</Link>}
+              {data&&(['mine','skip'] as const).map(a=><button type="button" key={a} className={button} disabled={busy}
+                onClick={()=>save(findingKey(f),a,f.title,[f.detail,f.todo].filter(Boolean).join('\n'),[])}>
+                {a==='mine'?'احفظ عندي':'أجّل أسبوع'}</button>)}
+            </div>
+          </div>)}
+        </details>;
+      })}
+    </div>
+  </section>;
 }

@@ -182,18 +182,3 @@ describe('who gets the task', () => {
     expect(read(text)).toMatchObject({ kind: 'task', owner_name, title })
   );
 });
-
-describe('staff tasks on Telegram open the tasks tab', () => {
-  it.each([
-    'مهام الموظفين على تليجرام',
-    'افتح مهام الفريق على تلجرام',
-    'المهام على التليجرام',
-    'اربط نورا بتليجرام',
-    'اربط د سامي على تليجرام',
-    'شغّل الإرسال للموظفين',
-  ])('%s', (text) => expect(asksForItems(text)).toBe(true));
-  it.each(['مهام الفريق', 'خلي نورا تراجع رسايل تليجرام', 'ابعت العرض على تليجرام', 'مبيعات الشهر ده'])(
-    'leaves %s alone',
-    (text) => expect(asksForItems(text)).toBe(false)
-  );
-});
