@@ -30,6 +30,11 @@ await db.exec(sql('20261229100000_youssef_workspace_v1.sql') + sql('202612291200
 const migration = sql('20261231090000_youssef_staff_telegram_v1.sql');
 await db.exec(migration);
 await db.exec(migration); // إعادة التشغيل آمنة
+await db.exec(sql('20261231100000_youssef_staff_telegram_where_v1.sql'));
+// القاعدة الحقيقية بترفض update أو delete من غير where على طلبات API (safeupdate)، والمؤقتة لأ.
+for (const f of await (async () => (await db.query("select p.proname n, p.prosrc s from pg_proc p join pg_namespace x on x.oid = p.pronamespace where p.proname like 'youssef\\_tg\\_%' or x.nspname = 'youssef_private' or p.proname like 'youssef\\_item%' or p.proname like 'my\\_owner%'")).rows)())
+  for (const part of f.s.replace(/--.*$/gm, '').split(';'))
+    if (/(?:^|\s)(?:update\s+\S+(?:\s+\w+)?\s+set|delete\s+from)\s/i.test(part)) assert.match(part, /\bwhere\b/i, f.n);
 
 const q = async (text, args = []) => (await db.query(text, args)).rows;
 const call = async (text, args = []) => (await q('select ' + text + ' as r', args))[0].r;
