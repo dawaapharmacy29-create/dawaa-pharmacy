@@ -15,6 +15,7 @@ import AppHealthBanner from '@/components/system/AppHealthBanner';
 import DeploymentWatcher from '@/components/system/DeploymentWatcher';
 import ExecutiveDashboardRoute from '@/pages/ExecutiveDashboardRoute';
 import { rememberHomePath } from '@/lib/navigation/homePath';
+import { LEAD_PAGES_PATH, leadPagesStarted } from '@/lib/customerServiceTasks/leadStart';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -219,7 +220,7 @@ function ProtectedRoute({ children, permission }: { children: ReactNode; permiss
     if (isDoctorRole(user) && !checkPermission('view_executive_dashboard')) {
       // مسئولة خدمة العملاء (صيدلانية) بتفتح على التشيك ليست بتاعتها، مش لوحة الدكتور.
       if (checkPermission('customer_service_daily_tasks_manage'))
-        return <Navigate to={rememberHomePath('/customer-service-tasks')} replace />;
+        return <Navigate to={rememberHomePath(leadPagesStarted() ? LEAD_PAGES_PATH : '/customer-service-tasks')} replace />;
       return <Navigate to={rememberHomePath('/doctor-dashboard')} replace />;
     }
     const canViewExecutive =
