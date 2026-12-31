@@ -27,6 +27,8 @@ export interface HandoverMoneySource {
   cash_handover?: number | string | null;
   cash_variance?: number | string | null;
   expenses?: HandoverExpense[] | null;
+  /** 'app' = typed on the branch page, where payments have their own boxes and every line is spending. */
+  source?: string | null;
 }
 
 export interface ShiftMoney {
@@ -93,7 +95,7 @@ export function shiftMoney(row: HandoverMoneySource): ShiftMoney {
   let paymentLines = 0;
   const realExpenseLines: HandoverExpense[] = [];
   for (const line of lines) {
-    const type = paymentLineType(line);
+    const type = row.source === 'app' ? null : paymentLineType(line);
     if (type) {
       paymentLines += num(line.amount);
       if (legacy) fromLines[type] += num(line.amount);

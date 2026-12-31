@@ -17,7 +17,7 @@ import {
   ChevronLeft,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { canAccessAccountRoute } from '@/lib/core/permissionSystem';
+import { branchShiftAccountBranch, canAccessAccountRoute } from '@/lib/core/permissionSystem';
 import { LOGO_URL } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 
@@ -135,6 +135,7 @@ export function assistantGroupsFor(
 
 export default function AssistantSidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: SidebarProps) {
   const { user, logout, checkPermission } = useAuth();
+  const branchAccount = branchShiftAccountBranch(user?.id);
   const navigate = useNavigate();
   const currentStaffId = user?.staffId || user?.id || '';
 
@@ -151,7 +152,7 @@ export default function AssistantSidebar({ collapsed, onToggle, mobileOpen, onMo
         {!collapsed ? (
           <div className="min-w-0">
             <div className="dawaa-sidebar-title text-sm font-bold">Dawaa Pharmacy 2027</div>
-            <div className="dawaa-sidebar-brand truncate text-xs">مساحة المساعد التشغيلية</div>
+            <div className="dawaa-sidebar-brand truncate text-xs">{branchAccount ? 'حساب تسليم الشيفت' : 'مساحة المساعد التشغيلية'}</div>
           </div>
         ) : null}
         <button onClick={onToggle} className="dawaa-sidebar-muted mr-auto hidden rounded-lg p-1.5 lg:flex">
@@ -162,7 +163,7 @@ export default function AssistantSidebar({ collapsed, onToggle, mobileOpen, onMo
       <div className="dawaa-sidebar-divider border-b p-3">
         <div className="dawaa-sidebar-user-card rounded-xl p-2.5 text-xs">
           <div className="dawaa-sidebar-title font-semibold">{user?.name}</div>
-          {!collapsed ? <div className="dawaa-sidebar-muted">مساعد · {user?.branch}</div> : null}
+          {!collapsed ? <div className="dawaa-sidebar-muted">{branchAccount ? user?.branch : `مساعد · ${user?.branch}`}</div> : null}
         </div>
       </div>
 

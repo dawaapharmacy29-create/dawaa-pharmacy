@@ -115,6 +115,7 @@ const RolesPermissions = lazy(() => import('@/pages/RolesPermissions'));
 const InventoryCounts = lazy(() => import('@/pages/InventoryCounts'));
 const Shortages = lazy(() => import('@/pages/Shortages'));
 const ShiftHandovers = lazy(() => import('@/pages/ShiftHandovers'));
+const BranchShift = lazy(() => import('@/pages/BranchShift'));
 const ConsolidatedReports = lazy(() => import('@/pages/ConsolidatedReports'));
 const DrWaelFingerprints = lazy(() => import('@/pages/DrWaelFingerprints'));
 const WhatsappAnalytics = lazy(() => import('@/pages/WhatsappAnalytics'));
@@ -845,6 +846,10 @@ function AppRoutes() {
       <Route
         path="/dr-wael-shokry-reports"
         element={<ProtectedRoute>{routeSuspense(<ConsolidatedReports scope="shokry" />, 'تقارير شكري')}</ProtectedRoute>}
+      />
+      <Route
+        path="/branch-shift"
+        element={<ProtectedRoute>{routeSuspense(<BranchShift />, 'تسليم الشيفت')}</ProtectedRoute>}
       />
       <Route
         path="/shift-handovers"

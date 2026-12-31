@@ -9640,12 +9640,19 @@ var PERMISSION_MAP = Object.fromEntries(
 var DR_WAEL_FINGERPRINTS_PATH = "/dr-wael-fingerprints";
 var DR_WAEL_SHOKRY_REPORTS_PATH = "/dr-wael-shokry-reports";
 var DR_WAEL_ACCOUNT = "e1454077-98eb-4f54-8fa8-2e4094991435";
+var BRANCH_SHIFT_PATH = "/branch-shift";
+var BRANCH_SHIFT_ACCOUNTS = {
+  "b5a1f0c2-1d7e-4c3a-9a51-5b0c7e2d1a01": "\u0641\u0631\u0639 \u0634\u0643\u0631\u064A",
+  "b5a1f0c2-1d7e-4c3a-9a51-5b0c7e2d1a02": "\u0641\u0631\u0639 \u0627\u0644\u0634\u0627\u0645\u064A"
+};
 var ACCOUNT_ROUTE_ACCOUNTS = {
+  [BRANCH_SHIFT_PATH]: ["748fad73-5aab-4e61-bfd6-8be299af8aa9", ...Object.keys(BRANCH_SHIFT_ACCOUNTS)],
   [DR_WAEL_FINGERPRINTS_PATH]: ["748fad73-5aab-4e61-bfd6-8be299af8aa9", DR_WAEL_ACCOUNT],
   [DR_WAEL_SHOKRY_REPORTS_PATH]: ["748fad73-5aab-4e61-bfd6-8be299af8aa9", DR_WAEL_ACCOUNT]
 };
 var ACCOUNT_ROUTE_ONLY = {
   "3ce8b0bd-6bc2-4d33-948d-9bb55933e650": ["/procurement"],
+  ...Object.fromEntries(Object.keys(BRANCH_SHIFT_ACCOUNTS).map((id) => [id, [BRANCH_SHIFT_PATH]])),
   [DR_WAEL_ACCOUNT]: ["/", DR_WAEL_FINGERPRINTS_PATH, DR_WAEL_SHOKRY_REPORTS_PATH]
 };
 var ACCOUNT_DASHBOARD_BRANCH = {
