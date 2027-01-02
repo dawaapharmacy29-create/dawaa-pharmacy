@@ -1,6 +1,6 @@
 import { ownerCommand } from '@/lib/youssefOwnerAdvisor';
 import LiveReply from '@/components/youssef/LiveReply';
-import { askClaude, claudeControl, continues, hideStaff, keepLocal, needsThinking, savedTurns, turnText, type ClaudeTurn } from '@/lib/youssefClaude';
+import { askClaude, claudeControl, continues, discussionFollowup, hideStaff, keepLocal, needsThinking, savedTurns, turnText, type ClaudeTurn } from '@/lib/youssefClaude';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -543,6 +543,10 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     setArchives(threads);
     resetChat(false);
     if(target?.thread)chat.begin(target.thread);
+    if(target?.lines.at(-1)?.ai){
+      restore.current=target.lines;
+      claudeLast.current=true;
+    }
     setDetached(!!target?.detached);
     remember({history:threads.filter(t=>!t.detached).map(t=>({entries:t.memory.entries,itemCode:t.memory.itemCode})),entries:target?.memory.entries||[],itemCode:target?.memory.itemCode,preference:memory.preference,options:memory.options});
     setLines(target?.lines||[{id:nextId.current++,role:'youssef',text:'اسألني عن أي حاجة في الفرعين بكلامك العادي.'}]);
@@ -721,6 +725,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
         claudeLast.current=!statusOnly;
         const said=statusOnly?null:turnText(result.text);
         if(said)claudeTurns.current=[...claudeTurns.current,{role:'user' as const,text:question},{role:'assistant' as const,text:said}].slice(-6);
+        else if(!statusOnly)claudeTurns.current=[];
       }
     } catch {
       // لو Claude مش متاح، الرد المجاني القديم يفضل موجود.
@@ -739,6 +744,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     const s = clean(text);
     const followsClaude = claudeLast.current;
     claudeLast.current = false;
+    if(!followsClaude){claudeTurns.current=[];restore.current=null;}
     setPayrollDraft(null);
     setPayrollNotice('');
     if(asksForMorning(text)){
@@ -779,9 +785,14 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
       return;
     }
     // الأرقام المباشرة من القواعد. السؤال اللي محتاج تفكير، أو متابعة لكلامه، بيروح لـ Claude.
-    if(thinkable(text)&&(needsThinking(text)||(followsClaude&&(continueClaude||continues(text)||!!clarification(s)))||(clarification(s)==='next'&&!!latest&&!['attendance','doctors',...lookupTopics].includes(latest.topic)))){
-      // «ليه؟» بعد تقرير: نقول لـ Claude بنتكلم عن إيه.
-      const last=followsClaude||s.split(' ').length>4||detached?undefined:(memory.temporary?activeMemory(memory):readMemory(memoryKey)).entries.find(canRead);
+    const contextualDiscussion = !followsClaude && !!latest && !!lastReport.current
+      && !!(lines.at(-1)?.source || lines.at(-1)?.table)
+      && lastReport.current.key===describe(latest) && lastReport.current.at===latest.at
+      && !['attendance','doctors',...lookupTopics].includes(latest.topic)
+      && discussionFollowup(text) && !action.test(s);
+    if(thinkable(text)&&(contextualDiscussion||needsThinking(text)||(followsClaude&&(continueClaude||continues(text)||!!clarification(s)))||(clarification(s)==='next'&&!!latest&&!['attendance','doctors',...lookupTopics].includes(latest.topic)))){
+      // نرسل وصف الموضوع والفترة فقط، وليس نص التقرير المحلي.
+      const last=contextualDiscussion?latest:followsClaude||s.split(' ').length>4||detached?undefined:(memory.temporary?activeMemory(memory):readMemory(memoryKey)).entries.find(canRead);
       void askAdvisor(ownerLine,last);
       return;
     }
