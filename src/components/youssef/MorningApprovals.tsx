@@ -9,6 +9,8 @@ import {
 import {
   loadMorning, markMorning, undoMorning, type MorningChoice, type MorningData,
 } from '@/lib/youssefWorkspaceStore';
+import {DecisionMemory, DecisionPlan, type Track} from './DecisionMemory';
+import {trackWeek} from '@/lib/youssefWorkspaceStore';
 import { button } from './ReplyTools';
 
 const panel='dawaa-card space-y-3 rounded-2xl p-3 text-sm';
@@ -85,7 +87,7 @@ function StockCard({p,save,busy,stale}:{p:Proposal;save:Save;busy:boolean;stale:
 function History({data,busy,undo}:{data:MorningData;busy:boolean;undo:(id:string)=>void}) {
   return <details className={panel}>
     <summary className="cursor-pointer py-1 font-bold">قراراتي والمؤجّل ({n(data.history.length)})</summary>
-    <p className={caption}>آخر ١٠٠ قرار نشط. المحفوظ لمدة ١٤ يوم والمؤجّل أسبوع. بنقارن الرصيد مع ملف يوم أحدث، وده لوحده ما يثبتش سبب الزيادة.</p>
+    <p className={caption}>آخر ١٠٠ قرار نشط. المحفوظ بيختفي من الاقتراحات ١٤ يوم وبيفضل في «نتائج قراراتي». التأجيل أسبوع. بنقارن الرصيد مع ملف يوم أحدث، وده لوحده ما يثبتش سبب الزيادة.</p>
     {data.history.length===0&&<p>مفيش قرارات نشطة لسه.</p>}
     {data.history.map(d=><details key={d.id} className="space-y-2 rounded-xl border p-2">
       <summary className="cursor-pointer break-words">{d.decision==='skip'?'مؤجّل':'محفوظ'} · {d.title}</summary>
@@ -102,7 +104,8 @@ function History({data,busy,undo}:{data:MorningData;busy:boolean;undo:(id:string
   </details>;
 }
 
-export default function MorningApprovals({review,close}:{
+export default function MorningApprovals({review,close,initial,allowCodes=false}:{
+  initial?:{branch:string|null;history:boolean};allowCodes?:boolean;
   review:(signal:AbortSignal)=>Promise<FullReview>; close:()=>void;
 }) {
   const [data,setData]=useState<MorningData|null>(null);
@@ -110,7 +113,8 @@ export default function MorningApprovals({review,close}:{
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
-  const [branch,setBranch]=useState('');
+  const [branch,setBranch]=useState(initial?.branch??'');
+  const [archive,showArchive]=useState(!!initial?.history);
   const [generation,reload]=useState(0);
   const current=useRef(0);
   const locked=useRef(false);
@@ -120,12 +124,13 @@ export default function MorningApprovals({review,close}:{
     const id=++current.current;
     const stop=new AbortController();
     setError('');setData(null);setFull(null);
+    if(archive)return;
     void loadMorning().then(r=>{if(id===current.current)setData(r)})
       .catch(()=>{if(id===current.current)setError('تعذّرت قراءة النواقص والقرارات. حدّث القائمة.')});
     void read.current(stop.signal).then(r=>{if(id===current.current)setFull(r)})
       .catch(()=>{if(id===current.current)setFull('failed')});
     return ()=>{current.current++;stop.abort()};
-  },[generation]);
+  },[generation,archive]);
 
   async function update(call:()=>Promise<unknown>,message:string) {
     if(locked.current||!data)return;
@@ -151,6 +156,9 @@ export default function MorningApprovals({review,close}:{
   const save:Save=(key,action,title,details,lines)=>void update(
     ()=>markMorning(key,action,title.slice(0,300),details.slice(0,1800),data?.upload_id??null,lines),
     (action==='mine'?'اتحفظ عندك بس · ':'اتأجّل أسبوع · ')+title);
+  const track:Track=(plan,metric,title,details)=>void update(
+    ()=>trackWeek(plan,metric,title,details),'اتحفظ قرارك. هتلاقي القياس في «نتائج قراراتي».');
+  const plans=full&&full!=='failed'?(full.plans??[]).filter(p=>!branch||p.branch===branch):[];
   const cards=data?stockProposals(data).filter(c=>!branch||c.branch===branch):[];
   const stats=data?stockSummary(data.rows.filter(r=>!branch||r.branch===branch)):null;
   const stale=tooOld(data?.stock_day??null,cairoToday());
@@ -161,18 +169,20 @@ export default function MorningApprovals({review,close}:{
   return <section className="space-y-3" aria-label="اعتماد الصبح">
     <div className={panel}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <strong className="dawaa-title text-base">اعتماد الصبح</strong>
+        <strong className="dawaa-title text-base">{archive?'ذاكرة يوسف الإدارية':'اعتماد الصبح'}</strong>
         <div className="flex gap-2">
-          <button type="button" className={button} disabled={busy} onClick={()=>{setNotice('');reload(x=>x+1)}}>تحديث</button>
+          <button type="button" className={button} disabled={busy} onClick={()=>{setNotice('');setError('');reload(x=>x+1)}}>تحديث</button>
           <button type="button" className={button} onClick={close}>رجوع ليوسف</button>
         </div>
       </div>
       <p>المراجعة والقرارات ليك بس. مفيش إرسال لموظف أو تنفيذ تحويل أو شراء.</p>
       <div className="flex flex-wrap gap-2">
+        <button type="button" className={archive?active:button} aria-pressed={archive} disabled={busy}
+          onClick={()=>{setNotice('');showArchive(!archive)}}>{archive?'ارجع للاقتراحات':'نتائج قراراتي'}</button>
         {['','فرع شكري','فرع الشامي'].map(b=><button key={b} type="button" className={branch===b?active:button}
           aria-pressed={b===branch} onClick={()=>setBranch(b)}>{b||'الفرعين'}</button>)}
       </div>
-      {data?.stock_day&&stats&&<>
+      {!archive&&data?.stock_day&&stats&&<>
         <strong className="block">للمراجعة · {n(stats.total)} حالة نقص في {itemsText(stats.distinct)}</strong>
         <div className="grid grid-cols-2 gap-2 text-center">
           <span className="rounded-xl border p-2">تحويل مقترح · {n(stats.move)}</span>
@@ -188,17 +198,25 @@ export default function MorningApprovals({review,close}:{
           {data.made_at&&<p>آخر حساب {new Date(data.made_at).toLocaleString('ar-EG',{timeZone:'Africa/Cairo'})} بتوقيت القاهرة. النتائج بتتجدد خلال نص ساعة أو مع ملف أحدث.</p>}
         </details>
       </>}
-      {data&&!data.stock_day&&<p role="alert">مفيش ملف رصيد جاهز لحساب النواقص.</p>}
-      {!data&&!error&&<p role="status">بحسب النواقص…</p>}
+      {!archive&&data&&!data.stock_day&&<p role="alert">مفيش ملف رصيد جاهز لحساب النواقص.</p>}
+      {!archive&&!data&&!error&&<p role="status">بحسب النواقص…</p>}
     </div>
+    {archive?<DecisionMemory key={branch+'|'+generation} branch={branch} allowCodes={allowCodes}/>:<>
     {busy&&<p role="status">بحفظ قرارك…</p>}
     {notice&&<p className={panel} role="status">{notice}</p>}
     {error&&<p className="dawaa-alert dawaa-alert--danger p-3" role="alert">{error}</p>}
     {data&&<History data={data} busy={busy} undo={id=>void update(()=>undoMorning(id),'تم التراجع عن القرار.')}/>}
+    {plans.length>0&&<div className="space-y-2">
+      <strong className="dawaa-title">إيه اللي اتغيّر ونبدأ بإيه؟</strong>
+      {plans.map(p=><DecisionPlan key={p.branch+p.day} plan={p} data={data} busy={busy} save={track}
+        history={()=>{setBranch(p.branch);showArchive(true)}} allowCodes={allowCodes}/>)}
+    </div>}
+    {full&&full!=='failed'&&plans.length<(branch?1:2)&&<p className={caption}>أي فرع ناقصه بيانات الأسبوعين أو تأكيد الرفع هيتأجل تحليله. راجع قسم المبيعات.</p>}
     {cards.map(p=><StockCard p={p} key={p.key+data?.upload_id+JSON.stringify(p.lines.map(l=>[l.code,l.qty]))}
       save={save} busy={busy} stale={stale}/>)}
     <div className={panel}>
       <strong className="dawaa-title">تفاصيل مراجعة الأقسام</strong>
+      <p className={caption}>الحفظ هنا للتذكّر فقط. للقياس التلقائي اختار مؤشر من اقتراح الفرع فوق أو احفظ أصناف النواقص.</p>
       <p className={caption}>ملخص الأقسام للفرعين. اختيار الفرع بيصفّي الملاحظات، وبيفضل ظاهر أي بند مشترك.</p>
       {!full&&<p>براجع الأقسام…</p>}
       {full==='failed'&&<p role="alert">تعذّر تحميل مراجعة الأقسام. ده مش معناه إنها سليمة. اضغط تحديث.</p>}
@@ -216,11 +234,12 @@ export default function MorningApprovals({review,close}:{
               {f.href&&<Link to={f.href} className={button}>افتح التقرير</Link>}
               {data&&(['mine','skip'] as const).map(a=><button type="button" key={a} className={button} disabled={busy}
                 onClick={()=>save(findingKey(f),a,f.title,[f.detail,f.todo].filter(Boolean).join('\n'),[])}>
-                {a==='mine'?'احفظ عندي':'أجّل أسبوع'}</button>)}
+                {a==='mine'?'احفظ كملاحظة':'أجّل أسبوع'}</button>)}
             </div>
           </div>)}
         </details>;
       })}
     </div>
+    </>}
   </section>;
 }

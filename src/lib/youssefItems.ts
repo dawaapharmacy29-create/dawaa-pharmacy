@@ -1,4 +1,4 @@
-import { cairoToday, clean, mentionedBranch } from './youssefConversation';
+import { cairoToday, clean, mentionedBranch, type Branch } from './youssefConversation';
 import type { ItemKind } from './youssefWorkspaceStore';
 
 export type ItemRequest = {
@@ -137,3 +137,18 @@ export const asksForItems = (input: string) =>
   /^(?:(?:يا يوسف|هات|هاتلي|وريني|اعرض|افتح|ايه|فين) )*(?:مهامي|قراراتي|تذكيراتي|قايمه مهامي|(?:المهام|القرارات|التذكيرات) اللي (?:سجلتها|عندي|عليا))(?: (?:ايه|المفتوحه|النهارده))*$/.test(
     clean(input)
   );
+
+// These are private navigation requests only. They do not save or dispatch anything.
+export function managementRequest(text:string, previous?:{review?:{branch:Branch};role:string;text:string}){
+  const last=previous?.role==='youssef'?previous:undefined;
+  const restored=last?.text.match(/^مراجعة الشغل · (فرع شكري|فرع الشامي|الفرعين) · \d{4}-\d\d-\d\d/);
+  const context=last?.review?last.review.branch:restored?mentionedBranch(restored[1]):undefined;
+  const s=clean(text).replace(/^(?:(?:يا يوسف|يوسف|وريني|قولي|هاتلي|هات|افتح|راجعلي|اعرض|لو سمحت|ايه) )+/,'');
+  const explicit=mentionedBranch(s);
+  const branch=explicit===undefined?context??null:explicit;
+  const subject=s.replace(/(?:^| )(?:(?:في|ف|ل|بتاع|بتاعت) )?(?:فرع )?(?:شكري|الشامي|شامي|الفرعين)(?= |$)/g,' ').trim().replace(/ +/g,' ');
+  if(context!==undefined&&/^(?:ليه|السبب|ايه السبب|الاسباب|اعمل ايه|نبدأ بايه|ابدا بايه|اقترح قرار|طب اعمل ايه|والحل)$/.test(subject))return {branch,history:false};
+  if(/^(?:(?:سجل|متابعه|نتيجه|نتايج|نتائج|تاثير|اثر|تاريخ) (?:القرارات|قراراتي)(?: السابقه| القديمه)?|(?:ال)?ذاكره (?:ال)?اداريه|قراراتي (?:عملت ايه|القديمه|السابقه)|حصل ايه بعد (?:القرارات|قراراتي)|فاكر قراراتي)(?: ايه)?$/.test(subject))return {branch,history:true};
+  if(/^(?:مشاكل|مشاكل الشغل|مشاكل الفروع|اسباب المشاكل|سبب المشاكل|ليه (?:البيع|(?:ال)?مبيعات) (?:نزلت?|قلت?|ضعيفه?|نازل[ه]?)|(?:البيع|(?:ال)?مبيعات) (?:نزلت?|قلت?|ضعيفه?|نازل[ه]?) ليه|اقترح (?:عليا |علي )?قرارات|قرارات مقترحه|اربط التفاصيل|حلل المشاكل|تحليل المشاكل)(?: النهارده| الاسبوع ده)?$/.test(subject))return {branch,history:false};
+  return null;
+}

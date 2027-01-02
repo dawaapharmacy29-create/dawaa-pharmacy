@@ -220,7 +220,7 @@ export function when(s: string, today: string): { period?: Period; against?: Per
 export function mentionedBranch(s: string): Branch | undefined {
   const shokry = /شكري|شكرى|shokry|shoukry/.test(s);
   const shamy = /شامي|sham[yi]/.test(s);
-  if (shokry && shamy || /الفرعين|كل الفروع|الاتنين|فرع بفرع|بين الفروع|كل فرع|انهي فرع|اي فرع/.test(s)) return null;
+  if (shokry && shamy || /الفرعين|كل الفروع|الاتنين|فرع بفرع|بين الفروع|(?:^| )كل فرع|انهي فرع|اي فرع/.test(s)) return null;
   return shokry ? branches[0] : shamy ? branches[1] : undefined;
 }
 

@@ -1,9 +1,9 @@
 import { loadSalesAnalyticsSummary } from './salesAnalyticsSummaryService';
 import { getPharmacyCycleRange } from './pharmacy-cycle';
 import { normalizeBranchName } from './branch';
-import { cairoToday, type Branch } from './youssefConversation';
+import { branches, cairoToday, type Branch } from './youssefConversation';
 import { addDays, buildFullReview, type FullReview, type ReviewInput } from './youssefFullReview';
-import { listItems, salesUploadState } from './youssefWorkspaceStore';
+import { listItems, reviewSalesDays } from './youssefWorkspaceStore';
 
 /** الأقسام اللي الحساب مسموح له يقراها. غير المسموح بيبان «ماقدرتش أقرا»، مش سليم. */
 export type ReviewAccess = {
@@ -39,18 +39,18 @@ export async function loadFullReview(
       clearTimeout(timer);
     }
   };
-  const [items, sales, uploads, targets, purchaseDay, ledger, stock, tasks] = await Promise.all([
+  const [items, sales, evidence, targets, purchaseDay, ledger, stock, tasks] = await Promise.all([
     part(true, async () => {
       const { loadGmDailyReview, withOperationalReviewTasks } = await import('./gmDailyReview');
       const review = await loadGmDailyReview();
       if (review?.day !== day || !review.items?.length) throw Error('stale review');
       // الترتيب هناك بيشيل بند «العملاء»، وإحنا محتاجينه.
-      const customers = review.items.filter((i) => i.key === 'customers');
-      return [...(await withOperationalReviewTasks(review)).items, ...customers];
+      const customers = access.customers ? review.items.filter((i) => i.key === 'customers') : [];
+      return [...(await withOperationalReviewTasks(review)).items.filter(i=>i.key!=='customers'), ...customers];
     }),
     part(access.sales, async () => {
       const data = await loadSalesAnalyticsSummary(
-        { startDate: addDays(day, -15), endDate: yesterday },
+        { startDate: addDays(day, -14), endDate: yesterday },
         false,
         { includeCustomerCards: access.customers }
       );
@@ -69,7 +69,7 @@ export async function loadFullReview(
         cards: data.errorsBySection.customerCards ? null : data.customerCards,
       };
     }),
-    part(access.sales, () => salesUploadState(yesterday)),
+    part(access.sales, () => reviewSalesDays()),
     part(access.sales, async () => {
       const { loadTargetPaces } = await import('./doctorCompetitionDesignPack');
       const paces = await loadTargetPaces(getPharmacyCycleRange(day), null, null);
@@ -118,6 +118,16 @@ export async function loadFullReview(
     part(true, () => listItems(false)),
   ]);
   signal.throwIfAborted();
+  const uploads = evidence ? branches.map(branch=>{
+    const rows=evidence.filter(x=>x.branch===branch);
+    return {branch,complete:rows.some(x=>x.day===yesterday && x.complete===true),
+      allDays:rows.length===14 && rows.every(x=>x.complete===true)};
+  }):null;
+  for (const r of sales?.days??[]) {
+    const check=evidence?.find(x=>x.day===r.date&&x.branch===r.branch);
+    if(check?.complete && check.invoices===r.invoices && Number.isFinite(check.top) &&
+      Number.isFinite(check.net) && Math.abs(check.net-r.net)<0.005) r.top=check.top;
+  }
   return buildFullReview({
     day,
     hour: Number(

@@ -23,7 +23,7 @@ vi.mock('../../src/lib/gmDailyReview', () => ({
 }));
 vi.mock('../../src/lib/youssefWorkspaceStore', () => ({
   listItems: mocks.items,
-  salesUploadState: mocks.uploads,
+  reviewSalesDays: mocks.uploads,
 }));
 vi.mock('../../src/lib/doctorCompetitionDesignPack', () => ({
   loadTargetPaces: async () => new Map(),
@@ -82,7 +82,7 @@ const base = (over: Partial<ReviewInput> = {}): ReviewInput => ({
     }),
   ],
   purchaseDay: {
-    day: '2026-12-28',
+    day,
     branches: [shokry, shamy].map((branch) => ({
       branch,
       invoices: 4,
@@ -201,6 +201,12 @@ describe('the full review', () => {
       title: 'مبيعات شكري نزلت ٣٠٪ في آخر ٧ أيام',
     });
     expect(r.findings[1].detail).toContain('متوسط الفاتورة');
+  });
+  it('matches the purchase closing day only once the 09:00 window has closed',()=>{
+    const review=base();
+    review.purchaseDay.branches[0].problem=1;
+    expect(buildFullReview(review).findings.some(f=>f.section==='purchases')).toBe(true);
+    expect(buildFullReview({...review,hour:8}).findings.some(f=>f.section==='purchases')).toBe(false);
   });
   it('separates one weak day from a falling week', () => {
     const r = buildFullReview(
