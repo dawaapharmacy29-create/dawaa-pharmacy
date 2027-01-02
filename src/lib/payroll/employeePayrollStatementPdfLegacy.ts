@@ -147,6 +147,18 @@ function paidHours(data: EmployeePayrollStatementV1) {
   return { paid: num(engine.base_payable_hours), actual: num(engine.actual_worked_hours), rate: num(engine.true_hourly_rate) };
 }
 
+/** The late days the engine counted from the January 2027 cycle: 20 minutes ×2, 60 without a permission ×4. */
+function engineLateDays(data: EmployeePayrollStatementV1) {
+  const days = obj(data.payroll_engine).late_multiplier_days;
+  return Array.isArray(days) ? days.map(obj) : [];
+}
+
+/** The time the multiplier took off the paid hours; the calendar marks the days themselves. */
+function lateMultiplierHint(data: EmployeePayrollStatementV1) {
+  const extra = engineLateDays(data).reduce((sum, day) => sum + num(day.extra_minutes), 0);
+  return extra ? ' · بعد خصم ' + hm(extra / 60) + ' ضعف التأخير' : '';
+}
+
 /**
  * The monthly hour rate written in the employee's file (e.g. 800): one hour every day of the month.
  * The pay for one worked hour is this rate / 26.
@@ -331,13 +343,13 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   const cancelledIds = new Set(entries.map((l) => l.reversal_of).filter(Boolean));
   const cancelledPair = (l: Record<string, unknown>) => entries.some((o) => o !== l && num(o.signed_amount) === -num(l.signed_amount) && (o.reversal_of === l.id || l.reversal_of === o.id)) && !(l.reversal_of && cancelledIds.has(l.id));
   const ledger = entries.filter((l) => l.entry_kind === 'adjustment' && !cancelledPair(l) && l !== recalc?.entry && l !== settled?.entry && !incentive.lines.has(l) && !itemised?.settledRows.has(l));
-  const baseHint = settled
+  const baseHint = (settled
     ? ar(hours.paid, 2) + ' ساعة × (' + money(settled.rate) + ' ÷ ٢٦) · يشمل فرق السعر ' + money(settled.amount)
     : hours.paid && hours.rate
     ? hm(hours.paid) + ' × ' + money(hours.rate) + ' للساعة'
       + (Math.abs(monthlyHourRate(data) / 26 - hours.rate) < 0.01 ? ' (سعر الساعة الشهرية ' + money(monthlyHourRate(data)) + ' ÷ ٢٦)' : '')
       + (actualHours ? ' · بساعات البصمة الفعلية' : '')
-    : '';
+    : '') + lateMultiplierHint(data);
   const details =
     '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-bottom:9px">' +
       box(h2('المستحقات', esc(money(earnings))) +
@@ -380,7 +392,8 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   const firstCol = days.length ? (new Date(days[0].date + 'T12:00:00Z').getUTCDay() + 1) % 7 : 0;
   const cells: string[] = Array.from({ length: firstCol }, () => '<div></div>');
   const dayHoursOf = (d: Day) => num(actualHours ? d.candidate_hours : d.payroll_eligible_hours ?? d.candidate_hours);
-  const lateDays = multipliedLateDays(entries);
+  const lateDays = new Map([...multipliedLateDays(entries)].map(([day, minutes]) => [day, 'تأخير ' + ar(minutes) + ' د']));
+  engineLateDays(data).forEach((day) => lateDays.set(String(day.work_date).slice(5), 'تأخير ' + ar(num(day.late_minutes)) + ' د' + (num(day.multiplier) > 1 ? ' ×' + ar(num(day.multiplier)) : '')));
   const cellHeight = roomy ? 'height:59px;line-height:1.4;' : lateDays.size ? 'height:56px;' : 'height:44px;';
   days.forEach((d, i) => {
     const look = looks[i];
@@ -394,7 +407,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
         '<div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:12px;color:' + (blank ? tone.fg : C.ink) + '">' + ar(Number(d.date.slice(8, 10))) + '</b>' + (dayHours ? '<b style="font-size:10px;color:' + C.ink + '">' + esc(hm(dayHours)) + '</b>' : '') + '</div>' +
         (blank ? '<div style="margin-top:-2px;line-height:1.5;font-size:9px;font-weight:800;color:' + tone.fg + ';white-space:nowrap">' + (look.tone === 'blue' ? leaveNames[i] : look.tone === 'red' ? 'غياب' : 'راحة') + '</div>' :
           '<div style="font-size:7.5px;color:' + C.muted + ';white-space:nowrap;' + (roomy ? 'height:15px;font-size:8.5px;' : 'height:11px;') + '">' + esc(inOut) + '</div>' +
-          '<div style="font-size:8px;font-weight:700;color:' + (late ? C.red : tone.fg) + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(late ? 'تأخير ' + ar(late) + ' د' : lateDays.size && look.tag === 'حضور' ? '' : look.tag) + '</div>') +
+          '<div style="font-size:8px;font-weight:700;color:' + (late ? C.red : tone.fg) + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(late ? late : lateDays.size && look.tag === 'حضور' ? '' : look.tag) + '</div>') +
       '</div>');
   });
   const legend = [['teal', 'حضور'], ['amber', 'بصمة واحدة'], ['red', 'غياب'], ['blue', 'إجازة'], ['grey', 'راحة']]
