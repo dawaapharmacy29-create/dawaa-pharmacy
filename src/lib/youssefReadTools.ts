@@ -5,7 +5,7 @@ import { loadCampaignAdminState } from '@/lib/campaignStories';
 import { getAttendanceDashboardDailySummary } from '@/lib/attendance/attendanceOperationsService';
 import { supabase } from '@/lib/supabase';
 import { normalizeBranchName } from '@/lib/branch';
-import { branches as operatingBranches, subjects, cairoToday, periodDays, periodLabel, uneven, type Clarification, type Question } from './youssefConversation';
+import { branches as operatingBranches, subjects, cairoToday, periodDays, periodLabel, conversationCyclePeriod, uneven, type Clarification, type Question } from './youssefConversation';
 
 type PurchaseRow = {
   branch?: string | null;
@@ -50,6 +50,7 @@ const meanings: Record<Question['topic'], [string, string]> = {
   buyers: ['العميل الفريد بيتحسب مرة واحدة في الفترة حتى لو اشترى أكتر من مرة. مجموع الفرعين ممكن يكون أكبر من الإجمالي لو عميل اشترى في الاتنين.', 'قارن بعدد أيام متساوٍ قبل تقييم نمو عدد المشترين.'],
   sales: ['صافي المبيعات هو قيمة البيع في التقرير. متوسط الفاتورة بيوضح قيمة الفاتورة الواحدة في المتوسط. الربح محتاج بيانات التكلفة كمان.', 'راجع عدد الفواتير ومتوسطها كل واحد لوحده.'],
   customers: ['التصنيف الحالي للفرعين بيخص حالة العملاء. فرق عدد المشترين بين فترتين ما يحددش لوحده مين انقطع أو رجع.', 'ابدأ بمراجعة متابعات العملاء المعرّضين للتوقف في شاشة العملاء.'],
+  conversationReviews: ['العدد المكتمل حسب قاعدة التقييم الشهري للمحادثات اللي تعامل معاها كل دكتور بنفسه. البشري جزء من العدد المكتمل، والمنتظر مراجعة سريرية منفصل.', 'راجع أصحاب العينات القليلة والحالات المنتظرة من التقييم الشهري. العدد وحده مش مقياس الجودة.'],
   doctors: ['الترتيب حسب صافي المبيعات المسندة لكل دكتور. عدد الساعات والشيفتات والتقييم المعتمد عوامل منفصلة.', 'قارن شيفتات متشابهة وراجع ربط الأسماء قبل تقييم الأداء.'],
   attendance: ['البصمة الناقصة محتاجة مراجعة قبل اعتبارها غياب. خروج الشيفت الليلي ممكن يظهر في اليوم التالي.', 'طابق بداية الشيفت ونهايته مع البصمتين وراجع الحالات المعلّقة.'],
   stories: ['تأكيد النشر معناه إن الدفعة اتعلّمت منشورة على الموقع. مشاهدات واتساب وحجم الطلبات محتاجين قياس مستقل.', 'راجع الدفعات اللي موعدها فات والأصناف المخفية قبل تجهيز عرض جديد.'],
@@ -224,6 +225,32 @@ export async function answerYoussefReadRequest(q: Question, code = '', input='')
 async function readReport(q: Question, code: string, explain: (details: Explanation) => void, grid:(table:Table)=>void): Promise<string> {
   const { topic, branch, period, comparison: against } = q;
   const branchLabel = branch || 'الفرعين';
+  if (topic === 'conversationReviews') {
+    if (!period || against || !conversationCyclePeriod(period, cairoToday())) throw Error('Conversation cycle unavailable');
+    const [{ loadOwnConversations }, { readStaffDirectory, canonicalActiveStaff }, { canonicalStaffRole }] = await Promise.all([
+      import('@/lib/evaluationLab/loadCycleEvidence'),
+      import('@/lib/readModels/staffDirectoryReadModel'),
+      import('@/lib/staff/staffRoleCapabilities'),
+    ]);
+    const [scores, directory] = await Promise.all([loadOwnConversations({ start: period.startDate }), readStaffDirectory({ requireComplete: true })]);
+    if (scores == null) throw Error('Conversation scores unavailable');
+    const doctors = canonicalActiveStaff(directory).filter(r =>
+      (canonicalStaffRole(r.role) === 'doctor' || canonicalStaffRole(r.type) === 'doctor') &&
+      operatingBranches.some(b => b === r.branch) && (!branch || r.branch === branch));
+    if (!doctors.length) return 'مفيش دكاترة نشطين مرتبطين بالفرع في دليل الموظفين. راجع الدليل.';
+    const byId = new Map(scores.map(r => [r.staffId, r]));
+    const rows = doctors.map(r => {
+      const score = byId.get(r.id!);
+      return { name: r.name!, branch: r.branch!, reviews: score?.reviews ?? 0, human: score?.human ?? 0,
+        awaiting: score?.awaiting ?? 0, average: score?.average ?? null };
+    }).sort((a, b) => b.reviews - a.reviews || a.name.localeCompare(b.name, 'ar'));
+    grid({ headers: ['الدكتور','الفرع الحالي','مكتمل','منهم بشري','بانتظار مراجعة','متوسط الدرجة'], rows: rows.map(r =>
+      [r.name, r.branch, r.reviews, r.human, r.awaiting, r.average ?? '—']), metric: 2 });
+    return ['تقييم محادثات الدكاترة · ' + branchLabel + ' · ' + periodLabel(period),
+      'إجمالي المكتمل ' + count(rows.reduce((a,r)=>a+r.reviews,0)) + ' · بانتظار مراجعة ' + count(rows.reduce((a,r)=>a+r.awaiting,0)),
+      ...rows.map(r => '• ' + r.name + ' — ' + count(r.reviews) + ' مكتمل، ' + count(r.awaiting) + ' منتظر'),
+      'حسب مصدر التقييم الشهري وتوزيع الدكاترة النشطين الحالي، مش مكان كل محادثة. المراجعات البشرية داخلة في المكتمل. الدورة الحالية حسب ما تسجّل حتى الآن.'].join('\n');
+  }
   if (topic === 'review' || topic === 'delivery') return daily(q);
   if (['trend', 'reviewBuys', 'buyDays', 'vendors', 'vendor', 'payables', 'payable', 'buyIssues', 'returns', 'item', 'trade'].includes(topic)) {
     const { readCommercial } = await import('./youssefCommercial');
