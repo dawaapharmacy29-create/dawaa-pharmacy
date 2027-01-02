@@ -126,7 +126,7 @@ assert.equal((await call('youssef_items_list_v1()')).length,0);
 await be();
 await db.exec(`create table dawaa_sales_invoices_dashboard_v1(
   branch text, branch_name text, sale_date date, invoice_date timestamptz, created_at timestamptz,
-  customer_code text, amount numeric);
+  customer_code text, amount numeric,net_amount numeric generated always as (amount) stored);
   create function public.get_sales_analytics_summary_v1(date,date,text,text) returns jsonb
   language sql stable as $$select jsonb_build_object('dailySales',jsonb_agg(to_jsonb(t))) from
    (select branch,sale_date as "saleDate",count(*) as "invoicesCount",sum(amount) as "netTotal"
@@ -144,6 +144,7 @@ const lesson=(key,msg)=>call('youssef_decision_lesson_v1($1,$2)',[key,msg]);
 const measure=()=>call('youssef_private.measure_decisions()');
 await be('anon');await as(nora);
 await assert.rejects(memory,/المدير العام/);
+await assert.rejects(()=>call('youssef_review_days_v1()'),/المدير العام/);
 await assert.rejects(track,/المدير العام/);
 await as(boss);
 await assert.rejects(measure,/permission denied/);
@@ -200,6 +201,14 @@ assert.ok(!(await memory()).some(x=>x.id===first[0].id));
 await be();
 assert.equal(+await call('(select count(*) from public.youssef_items_v1)'),0);
 assert.equal(+await call('(select count(*) from youssef_private.tg_outbox_v1)'),0);
+await q(`insert into dawaa_sales_invoices_dashboard_v1
+ select $1,null,$2::date-1,($2::date-1)::timestamp at time zone 'UTC',now(),null,n
+ from generate_series(1,6) n`,[H,D]);
+await be('anon');
+const days=await call('youssef_review_days_v1()');
+assert.equal(days.find(x=>x.branch===H&&x.invoices===7).top,795);
+assert.ok(days.every(x=>!('coded' in x)&&!('customer_code' in x)));
+await be();
 console.log('decision memory: private archive, weekly results, net stock, corrections, incomplete imports, lessons, paging, undo and zero dispatch OK');
 await db.close();
 console.log('morning review: owner-only, no dispatch, quantities, counts, expiry, history, undo and follow-up OK');

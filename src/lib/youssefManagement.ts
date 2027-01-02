@@ -111,6 +111,28 @@ export function planForBranch(
         money(worst.loss) +
         ' من نفس اليوم الأسبوع اللي قبله. راجع الفواتير الكبيرة والمرتجعات في اليومين.',
     );
+  if (delta < 0 && worst.loss > 0) {
+    const index = days.findIndex((r) => r.date === worst.date);
+    const current = days[index],
+      prior = days[index + 7];
+    if (Number.isFinite(current.top) && Number.isFinite(prior.top)) {
+      const large = prior.top - current.top;
+      const rest = worst.loss - large;
+      signals.splice(
+        1,
+        0,
+        'أكبر ٥ فواتير في كل يوم · ' +
+          money(current.top) +
+          ' بدل ' +
+          money(prior.top) +
+          ' · ' +
+          impact(-large) +
+          '، وباقي الفواتير ' +
+          impact(-rest) +
+          '.',
+      );
+    }
+  }
   const metric: Metric =
     delta < 0 ? (basket < volume ? 'average' : 'invoices') : weakCodes ? 'coding' : 'net';
   const proposal =

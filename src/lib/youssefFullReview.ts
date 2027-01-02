@@ -56,7 +56,7 @@ export type FullReview = {
   sections: SectionLine[];
 };
 
-export type SalesDay = { date: string; branch: string; net: number; invoices: number };
+export type SalesDay = { date: string; branch: string; net: number; invoices: number; top?: number };
 /** null = القراءة فشلت أو مش متاحة. عمرها ما بتتحسب صفر. */
 export type ReviewInput = {
   day: string;
@@ -65,7 +65,7 @@ export type ReviewInput = {
   branch: Branch;
   items: GmReviewItem[] | null;
   sales: SalesDay[] | null;
-  uploads: { branch: string; complete: boolean }[] | null;
+  uploads: { branch: string; complete: boolean; allDays?:boolean }[] | null;
   targets: { branch: string; pace: PackTargetPace }[] | null;
   customers: { stopped: number | null; threatened: number | null } | null;
   purchaseDay: GmPurchaseDay | null;
@@ -162,6 +162,10 @@ export function buildFullReview(input: ReviewInput): FullReview {
         });
       if (!uploaded?.complete) {
         said.push(short(branch)+' · محتاج أتأكد من اكتمال رفع امبارح');
+        continue;
+      }
+      if(uploaded.allDays===false){
+        said.push(short(branch)+' · رفع يوم أو أكتر من الأسبوعين مش مؤكّد');
         continue;
       }
       const end = yesterday;
@@ -320,7 +324,8 @@ export function buildFullReview(input: ReviewInput): FullReview {
 
   // المشتريات
   const bought =
-    input.purchaseDay?.day === yesterday
+    // The purchase report is keyed by the closing day (09:00 Cairo).
+    input.purchaseDay?.day === input.day && input.hour>=9
       ? input.purchaseDay.branches.filter(
           (b) => inScope(b.branch) && (b.last_upload || b.invoices > 0)
         )
@@ -375,7 +380,7 @@ export function buildFullReview(input: ReviewInput): FullReview {
         input.ledger.week.find((w) => normalizeBranchName(w.branch) === branch)?.net ?? 0;
       if (
         days.length === 7 &&
-        input.uploads?.find((u) => normalizeBranchName(u.branch) === branch)?.complete &&
+        input.uploads?.some((u) => normalizeBranchName(u.branch) === branch && u.complete && u.allDays!==false) &&
         spent > sold
       )
         flag({

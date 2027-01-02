@@ -110,3 +110,15 @@ it('compares fixed periods, not a missing or different week', () => {
     'قل ١٠ نقطة مئوية',
   );
 });
+it('splits large invoices from the rest only when both matched days exist', () => {
+  const b = input();
+  b.sales[0].top = 100;
+  b.sales[7].top = 450;
+  expect(buildFullReview(b).plans[0].signals.join(' ')).toContain(
+    'نقص ٣٥٠ ج، وباقي الفواتير نقص ٥٠ ج',
+  );
+  b.sales[7].top = undefined;
+  expect(buildFullReview(b).plans[0].signals.join(' ')).not.toContain('أكبر ٥');
+  b.uploads[0].allDays = false;
+  expect(buildFullReview(b).plans.map((p) => p.branch)).toEqual([H]);
+});

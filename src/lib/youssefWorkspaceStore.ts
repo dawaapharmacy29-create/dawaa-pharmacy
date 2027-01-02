@@ -232,6 +232,12 @@ export const trackWeek=(plan:ManagementPlan,metric:Metric,title:string,details:s
     p_invoices:plan.now.invoices,p_title:title,p_details:details,
   });
 export const undoMorning = (id: string) => call<void>('youssef_morning_undo_v1', { p_id:id });
+export type DayEvidence={branch:string;day:string;invoices:number;net:number|null;top:number|null;complete:boolean};
+export async function reviewSalesDays(){
+  const rows=await call<DayEvidence[]>('youssef_review_days_v1');
+  if(!Array.isArray(rows))throw Error('تعذّرت مطابقة المبيعات.');
+  return rows;
+}
 export const salesUploadState = (day: string) =>
   call<{ branch: string; uploaded_at: string | null; complete: boolean }[]>(
     'youssef_sales_upload_state_v1',

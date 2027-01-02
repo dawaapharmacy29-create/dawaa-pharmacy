@@ -12,6 +12,39 @@ create index if not exists morning_memory_due_v1
   on youssef_private.morning_decisions_v1(created_at)
   where decision='mine' and undone_at is null and (benchmark is not null or stock_day is not null);
 
+-- Coverage, codes and invoice concentration share the same bounded dashboard read.
+-- Individual amounts are never returned. The review only uses top-five totals when the
+-- day reconciles to the canonical analytics amount and count.
+create or replace function youssef_private.decision_days(p_from date,p_to date)
+returns table(branch text,day date,n bigint,coded bigint,complete boolean,net numeric,top_five numeric)
+language sql stable set search_path='' set timezone='UTC' as $$
+  with invoices as (
+    select coalesce(nullif(btrim(i.branch_name),''),btrim(i.branch)) as branch,
+      coalesce(i.sale_date,i.invoice_date::date) as day,i.created_at,i.net_amount,
+      nullif(btrim(i.customer_code),'') is not null as coded
+    from public.dawaa_sales_invoices_dashboard_v1 i
+    where i.invoice_date>=p_from and i.invoice_date<p_to+1
+  ), ranked as (
+    select i.*,row_number() over(partition by i.branch,i.day order by i.net_amount desc nulls last) as pos
+    from invoices i where i.branch in ('فرع شكري','فرع الشامي') and i.day between p_from and p_to
+  )
+  select r.branch,r.day,count(*),count(*) filter(where r.coded),
+    (max(r.created_at) at time zone 'Africa/Cairo')::date>r.day,
+    case when count(r.net_amount)=count(*) then round(sum(r.net_amount),2) end,
+    case when count(*)>5 and count(r.net_amount)=count(*) then round(sum(r.net_amount) filter(where r.pos<=5),2) end
+  from ranked r group by r.branch,r.day
+$$;
+
+create or replace function public.youssef_review_days_v1()
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare v_today date:=(now() at time zone 'Africa/Cairo')::date;
+begin
+  perform public.youssef_actor_v1();
+  return (select coalesce(jsonb_agg(jsonb_build_object('branch',r.branch,'day',r.day,'invoices',r.n,
+    'complete',r.complete,'net',r.net,'top',r.top_five)),'[]'::jsonb)
+    from youssef_private.decision_days(v_today-14,v_today-1) r);
+end $$;
+
 -- One canonical analytics call for both branches, irrespective of the number of decisions.
 -- A day also needs evidence of an upload after that day. A missing day invalidates its window.
 create or replace function youssef_private.management_weeks(p_first date,p_last date)
@@ -23,13 +56,7 @@ language sql stable set search_path='' set timezone='UTC' as $$
       x(branch text,"saleDate" date,"netTotal" numeric,"invoicesCount" bigint)
     where x.branch in ('فرع شكري','فرع الشامي') and x."invoicesCount">0 and x."netTotal" is not null
   ), coverage as materialized (
-    select coalesce(nullif(btrim(i.branch_name),''),btrim(i.branch)) as branch,
-      coalesce(i.sale_date,i.invoice_date::date) as day,
-      max(i.created_at) as uploaded, count(*) as n,
-      count(*) filter (where nullif(btrim(i.customer_code),'') is not null) as coded
-    from public.dawaa_sales_invoices_dashboard_v1 i
-    where i.invoice_date>=p_first-6 and i.invoice_date<p_last+1
-    group by 1,2
+    select * from youssef_private.decision_days(p_first-6,p_last)
   )
   select s.branch, p_first+g.i, jsonb_build_object('end',p_first+g.i,'net',round(sum(s.net),2),
     'invoices',sum(s.invoices),'average',round(sum(s.net)/sum(s.invoices),2),
@@ -37,7 +64,7 @@ language sql stable set search_path='' set timezone='UTC' as $$
   from generate_series(0,p_last-p_first) g(i)
   join summaries s on s.day between p_first+g.i-6 and p_first+g.i
   join coverage c on c.branch=s.branch and c.day=s.day and c.n=s.invoices
-    and (c.uploaded at time zone 'Africa/Cairo')::date>s.day
+    and c.complete
   group by s.branch,g.i
   having count(*)=7 and count(distinct s.day)=7
 $$;
@@ -220,6 +247,8 @@ begin
   if not found then raise exception 'حدّث سجل القرارات.' using errcode='22023'; end if;
 end $$;
 
+revoke all on function youssef_private.decision_days(date,date),public.youssef_review_days_v1() from public,anon,authenticated,service_role;
+grant execute on function public.youssef_review_days_v1() to anon,authenticated;
 revoke all on function youssef_private.management_weeks(date,date),youssef_private.decision_quantities(uuid,date,text[]),
   youssef_private.measure_decisions() from public,anon,authenticated,service_role;
 revoke all on function public.youssef_track_week_v1(text,text,date,numeric,bigint,text,text),
