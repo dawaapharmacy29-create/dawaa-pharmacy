@@ -2080,7 +2080,7 @@ function leaveError(text: string): string {
   if (text.includes('annual_leave_cancel_and_reenter'))
     return 'الإجازة الاعتيادية ماتتقصرش من هنا؛ الغيها من الإجازات واعمل واحدة بالمدة الصح';
   if (text.includes('annual_leave_monthly_cap'))
-    return 'الإجازة السنوية بحد أقصى 7 أيام في الشهر الواحد';
+    return 'الإجازة السنوية بحد أقصى 7 أيام في الدورة الواحدة (26 لـ25)';
   if (text.includes('annual_leave_insufficient_balance')) return 'رصيد الإجازة السنوية مايكفيش';
   if (text.includes('preflight_blocked'))
     return 'سياسة الإجازات رفضت الطلب (غالبًا الرصيد مايكفيش)';
