@@ -42,7 +42,8 @@ export type TaskMember = {
   staff_account_id: string;
   name: string | null;
   on_leave: boolean;
-  /** The branch she works this month (null = helps both); the branches swap every month. */
+  /** A fixed account scope takes precedence over monthly rotation. */
+  fixed_branch?: string | null;
   branch?: string | null;
   next_month_branch?: string | null;
   has_permission?: boolean;
@@ -123,7 +124,7 @@ export async function saveTaskSettings(
     p_members: members.map((m) => ({
       staff_account_id: m.staff_account_id,
       on_leave: m.on_leave,
-      branch: m.branch ?? null,
+      branch: m.fixed_branch ?? m.branch ?? null,
     })),
   });
   if (error) throw fail(error.message);

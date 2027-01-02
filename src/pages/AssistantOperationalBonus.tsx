@@ -7,7 +7,7 @@ import { Panel, SectionTitle } from '@/components/dashboard/DashboardPrimitives'
 const ELIGIBLE_STAFF = [
   { id: '82b9c2a1-6139-4b07-9937-ef80a6e926d8', name: 'نور' },
   { id: 'e3640642-5c60-4815-8001-1bb93193668f', name: 'هاجر' },
-  { id: 'dea91886-1ae8-4766-a166-9952866a5024', name: 'هبة حماده' },
+  { id: 'dea91886-1ae8-4766-a166-9952866a5024', name: 'هبه محمد' },
 ];
 
 type Target = 'team' | string;
@@ -56,7 +56,7 @@ export default function AssistantOperationalBonus() {
       <div>
         <h1 className="text-xl font-black" style={{ color: 'var(--dawaa-theme-heading)' }}>مكافأة تميز مفاجئة</h1>
         <p className="mt-1 text-sm font-bold" style={{ color: 'var(--dawaa-theme-muted)' }}>
-          لنور وهاجر وهبة حماده — فردًا أو كفريق، بأي عدد نقاط تحدده دلوقتي.
+          لنور وهاجر وهبه محمد — فردًا أو كفريق، بأي عدد نقاط تحدده دلوقتي.
         </p>
       </div>
 
@@ -74,7 +74,7 @@ export default function AssistantOperationalBonus() {
             }}
           >
             <Users size={18} style={{ color: 'var(--dawaa-theme-primary-strong)' }} />
-            <span className="font-black" style={{ color: 'var(--dawaa-theme-heading)' }}>الفريق كله (نور وهاجر وهبة حماده)</span>
+            <span className="font-black" style={{ color: 'var(--dawaa-theme-heading)' }}>الفريق كله (نور وهاجر وهبه محمد)</span>
           </button>
           {ELIGIBLE_STAFF.map((s) => (
             <button
