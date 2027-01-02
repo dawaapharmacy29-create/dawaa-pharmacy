@@ -50,8 +50,10 @@ import { SettingsCard, UsageCard } from '@/components/youssef/Settings';
 import { useSavedChat } from '@/components/youssef/useSavedChat';
 import { ItemForm, emptyItem } from '@/components/youssef/WorkItems';
 import { fromSaved, listItems, listThreads, openThread, type ItemDraft, type ThreadSummary, type WorkItem } from '@/lib/youssefWorkspaceStore';
-import { managementRequest, asksForMorning, dueText, itemNames } from '@/lib/youssefItems';
+import type { FollowTab } from '@/lib/youssefFollow';
+import { followRequest, managementRequest, asksForMorning, dueText, itemNames } from '@/lib/youssefItems';
 import type { FullReview } from '@/lib/youssefFullReview';
+const OwnerFollow=lazy(()=>import('@/components/youssef/OwnerFollow'));
 const MorningApprovals=lazy(()=>import('@/components/youssef/MorningApprovals'));
 const SavedChats=lazy(()=>import('@/components/youssef/SavedChats'));
 const TeamChats=lazy(()=>import('@/components/youssef/TeamChats'));
@@ -290,7 +292,8 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   const chat = useSavedChat(lines, memory);
   const [management,setManagement]=useState<{branch:Branch;history:boolean}>({branch:null,history:false});
   function openMorning(branch:Branch=null,history=false){setManagement({branch,history});setView('morning')}
-  const [view, setView] = useState<'chat' | 'saved' | 'morning' | 'work' | 'settings'>('chat');
+  const [follow,setFollow]=useState<{tab:FollowTab;branch:Branch}>({tab:'cash',branch:null});
+  const [view, setView] = useState<'chat' | 'follow' | 'saved' | 'morning' | 'work' | 'settings'>('chat');
   const [team, setTeam] = useState(false);
   const leadChats = !pagePrompt && normalizeRole(user?.role) === 'general_manager';
   const [itemDraft, setItemDraft] = useState<ItemDraft | null>(null);
@@ -743,6 +746,13 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     claudeLast.current = false;
     setPayrollDraft(null);
     setPayrollNotice('');
+    const followAsk=followRequest(text);
+    if(followAsk){
+      const tab=followAsk.tab??(mayFinance?'cash':'team');
+      if(!(tab==='team'?mayTeam:mayFinance))reply(ownerLine,'القسم ده مش متاح لحسابك هنا.');
+      else {setDraft('');setFollow({tab,branch:followAsk.branch});setView('follow');}
+      return;
+    }
     const managementAsk=managementRequest(text,lines[lines.length-1]);
     if(asksForMorning(text)||managementAsk){
       if(!mayMorning)reply(ownerLine,'اعتماد الصبح متاح للمدير من صفحة يوسف بصلاحيات المبيعات والمخزون والمشتريات.');
@@ -1105,6 +1115,9 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   const mayReviewAll = normalizeRole(user.role) === 'general_manager' && checkPermission('view_executive_dashboard');
   const mayMorning = mayReviewAll && !pagePrompt && canUse('view_purchases','/inventory-stock')
     && canUse('view_purchases','/purchase-review') && canUse('view_sales_reports','/reports');
+  const mayFinance=mayMorning && canUse('view_dashboard','/consolidated-reports') && canUse('view_purchases','/shift-handovers');
+  const mayTeam=mayMorning && canUse('view_team','/staff-monthly-evaluation') && canUse('view_attendance_leaves','/attendance-report')
+    && canUse('view_doctor_dashboard','/doctor-dashboard') && checkPermission('view_all_doctors_performance');
   async function readFullReview(branch: Branch, signal: AbortSignal) {
     const { loadFullReview } = await import('@/lib/youssefFullReviewLoad');
     return loadFullReview(branch, {
@@ -1242,6 +1255,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
               {([[false,'محادثاتي'],[true,'محادثات خدمة العملاء']] as const).map(([k,label])=><button key={label} type="button" aria-pressed={team===k} className={button+(team===k?' yw-btn--on':'')} onClick={()=>setTeam(k)}>{label}</button>)}
             </div>}
             {leadChats&&team?<TeamChats/>:<SavedChats open={openSaved} disabled={off} removed={id=>{setRecent(rows=>rows.filter(t=>t.id!==id));if(chat.current().id===id)resetChat(false)}}/>}</>
+            :view==='follow' ? <OwnerFollow initial={follow} finance={mayFinance} team={mayTeam} archive={b=>openMorning(b,true)} close={()=>setView('chat')}/>
             :view==='morning' ? (mayMorning ? <MorningApprovals initial={management} allowCodes={canUse(subjects.customers[1], '/customers')} review={signal=>readFullReview(null,signal)} close={()=>setView('chat')}/> : <p>مراجعة الصبح مش متاحة للحساب ده.</p>)
             :view==='work'?<>{mayMorning&&<button type="button" className={button+' yw-btn--on mb-3'} onClick={()=>openMorning()}>اعتماد الصبح</button>}<WorkItems names={staffNames} openThread={openSaved} changed={countDue}/></>:settings}
         </Suspense></div></div>}
@@ -1256,7 +1270,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
           <div ref={transcript} className="yw-scroll" aria-live="polite" aria-busy={waiting}>
             <div className="yw-column">
               {fresh ? <Welcome title={greeting() + ' يا دكتور'} note={lines[0].text} due={pagePrompt ? 0 : due} resume={pagePrompt ? undefined : recent[0]?.title} disabled={off}
-                ask={sendMessage} approve={mayMorning ? ()=>openMorning() : undefined} openWork={() => setView('work')} openResume={() => openRecent(recent[0].id)}
+                ask={sendMessage} follow={mayFinance||mayTeam} approve={mayMorning ? ()=>openMorning() : undefined} openWork={() => setView('work')} openResume={() => openRecent(recent[0].id)}
                 list={pagePrompt ? [] : starters({
                   all: normalizeRole(user.role) === 'general_manager' && checkPermission('view_executive_dashboard'), think: canAdvise,
                   sales: canUse(subjects.sales[1], '/reports'), stock: canUse(subjects.dead[1], '/stock-liberation'),
