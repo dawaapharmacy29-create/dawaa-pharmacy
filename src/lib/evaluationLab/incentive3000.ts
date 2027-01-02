@@ -79,7 +79,9 @@ export interface Incentive3000Input {
   leaveDays?: number;
 }
 
-export interface Incentive3000Item { key: Incentive3000Key; amount: number; max: number; value: number | null; basis: string; missing?: string }
+export interface Incentive3000Item { key: Incentive3000Key; amount: number; max: number; value: number | null; basis: string; missing?: string;
+  /** What was asked (follow-ups), and the average invoice as a share of what it is compared with: read by the statement. */
+  target?: number; percent?: number }
 export interface Incentive3000 {
   items: Incentive3000Item[];
   /** Sum of the items before the attendance factor. */
@@ -150,7 +152,7 @@ export function incentive3000(input: Incentive3000Input, rules: Incentive3000Rul
     const branch = shown((input.branchFollowups / share / rules.branchFollowups) * 100);
     const branchShare = branch < BRANCH_FOLLOWUP_FLOOR ? 0 : Math.min(1, input.branchFollowups / share / rules.branchFollowups);
     items.push({
-      key: 'followup_requests', amount: amountOf(TIERS.followups, own) * branchShare, max: 400, value: input.followups,
+      key: 'followup_requests', amount: amountOf(TIERS.followups, own) * branchShare, max: 400, value: input.followups, target,
       basis: `${ar(input.followups)} متابعة من ${ar(target)} المطلوبة في ${ar(input.workedDays)} شيفت (${own}٪) · الفرع حقق ${branch}٪ من ${ar(rules.branchFollowups)}${expected}`
         + (branchShare ? '' : ` · الفرع أقل من ${BRANCH_FOLLOWUP_FLOOR}٪ فالبند صفر`),
     });
@@ -162,7 +164,7 @@ export function incentive3000(input: Incentive3000Input, rules: Incentive3000Rul
     const { average, expected } = input.avgInvoice;
     const pct = shown((average / expected) * 100);
     items.push({
-      key: 'avg_invoice_target', amount: amountOf(TIERS.avgInvoice, pct), max: 400, value: Math.round(average),
+      key: 'avg_invoice_target', amount: amountOf(TIERS.avgInvoice, pct), max: 400, value: Math.round(average), percent: pct,
       basis: `متوسط فاتورتك ${ar(average)} ج، ومتوسط الفرع في نفس ساعاتك آخر دورتين ${ar(expected)} ج (${pct}٪) · أي فاتورة فوق ${ar(AVG_INVOICE_CAP)} ج بتتحسب ${ar(AVG_INVOICE_CAP)}`,
     });
   }

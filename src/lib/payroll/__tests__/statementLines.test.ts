@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { hasDeliveryWork, statementAdditions, statementDeductions } from '../statementLines';
+import {
+  cancelledAdditions,
+  hasDeliveryWork,
+  multipliedLateDays,
+  statementAdditions,
+  statementDeductions,
+} from '../statementLines';
 
 const row = (over: Record<string, unknown>) => ({
   entry_kind: 'deduction',
@@ -60,6 +66,23 @@ describe('statementDeductions', () => {
     ]);
   });
 
+  it('leaves the days of the extra lateness deduction to the calendar', () => {
+    const late = row({
+      id: 'a',
+      signed_amount: -50,
+      reason: 'مضاعفة التأخير. الوقت بيتحسب مرتين من 20 دقيقة: 28/11 (36 د)، 7/12 (30 د)',
+    });
+    expect(statementDeductions([late], 50)?.lines).toEqual([
+      { title: 'مضاعفة التأخير', hint: 'أيام التأخير متعلّمة في الحضور يوم بيوم', amount: 50 },
+    ]);
+    expect([...multipliedLateDays([late])]).toEqual([
+      ['11-28', 36],
+      ['12-07', 30],
+    ]);
+    const back = row({ id: 'b', entry_kind: 'adjustment', signed_amount: 50, reversal_of: 'a' });
+    expect(multipliedLateDays([late, back]).size).toBe(0);
+  });
+
   it('gives up when the ledger does not explain the payroll total', () => {
     expect(
       statementDeductions([row({ id: 'a', signed_amount: -50, reason: 'خطأ' })], 80)
@@ -95,4 +118,20 @@ it('recognises an assistant paid for deliveries', () => {
     ])
   ).toBe(true);
   expect(hasDeliveryWork([row({ reason: 'مستحق نشاط الدليفري' })])).toBe(false);
+});
+
+describe('cancelledAdditions', () => {
+  const bonus = row({ id: 'a', entry_kind: 'earning', signed_amount: 50 });
+  const back = row({ id: 'b', entry_kind: 'adjustment', signed_amount: -50, reversal_of: 'a' });
+
+  it('takes out an addition with the row that cancelled it', () => {
+    const { rows, amount } = cancelledAdditions([bonus, back]);
+    expect([...rows]).toEqual([bonus, back]);
+    expect(amount).toBe(50);
+  });
+
+  it('keeps an addition whose cancellation was itself cancelled', () => {
+    const again = row({ id: 'c', entry_kind: 'adjustment', signed_amount: 50, reversal_of: 'b' });
+    expect(cancelledAdditions([bonus, back, again]).amount).toBe(0);
+  });
 });

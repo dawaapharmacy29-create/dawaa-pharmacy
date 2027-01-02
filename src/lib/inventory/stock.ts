@@ -343,6 +343,14 @@ export async function loadInventoryWorkspaceHeader(branch: string | null): Promi
   return data as InventoryWorkspaceHeader;
 }
 
+export async function loadInventoryRiskTrends(branch: string | null, upload: InventoryWorkspaceHeader['upload']) {
+  const { data, error } = await supabase.rpc('dawaa_inventory_risk_trends_v1', { p_branch: branch });
+  if (error) fail(error, 'تعذر تحميل اتجاهات المخزون');
+  if (!Array.isArray(data?.rows) || !upload.at || data.day !== upload.day || data.at !== upload.at)
+    throw new Error('تعذر مطابقة التحليل بملف الرصيد. حدّث البيانات.');
+  return data.rows as import('./riskTrends').RiskRow[];
+}
+
 export type ActionList = 'dead' | 'over' | 'near_expiry' | 'expiry_store';
 export type ListTotals = { count: number; value: number };
 export type ActionListRow = {

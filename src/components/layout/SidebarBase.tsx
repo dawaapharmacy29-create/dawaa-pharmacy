@@ -13,7 +13,8 @@ import { LOGO_URL } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 import { getVisibleSectionsForPath } from '@/lib/permissionMatrix';
 import { searchNavItems } from '@/lib/navigation/navSearch';
-import { DR_WAEL_FINGERPRINTS_PATH, DR_WAEL_SHOKRY_REPORTS_PATH, canAccessAccountRoute, canAccessHRRoute, canManageBiometricOperations, getRoutePermissions, normalizeRole } from '@/lib/core/permissionSystem';
+import { BRANCH_SHIFT_PATH, DR_WAEL_FINGERPRINTS_PATH, DR_WAEL_SHOKRY_REPORTS_PATH, canAccessAccountRoute, canAccessHRRoute, canManageBiometricOperations, getRoutePermissions, normalizeRole } from '@/lib/core/permissionSystem';
+import { LEAD_PAGES_PATH, leadPagesStarted } from '@/lib/customerServiceTasks/leadStart';
 
 export type NavItem = {
   path: string;
@@ -66,7 +67,6 @@ export const GROUPS: NavGroup[] = [
   ]},
 
   { title: 'الرواتب والنقاط والحوافز', icon: WalletCards, items: [
-    { path: '/staff-payroll', icon: WalletCards, label: 'الرواتب والجاهزية', permission: 'manage_payroll' },
     { path: '/monthly-incentive-report', icon: Wallet, label: 'ملخص الحوافز الشهري' },
     { path: '/points', icon: Star, label: 'نقاط الأداء', permission: 'view_points' },
     { path: '/penalty-incentive', icon: AlertTriangle, label: 'الجزاءات والمكافآت', permission: 'view_penalty_management' },
@@ -130,6 +130,7 @@ export const GROUPS: NavGroup[] = [
     { path: '/stock-liberation', icon: AlertTriangle, label: 'تحرير المخزون: الرواكد والإكسبير', allowedRoles: ['general_manager', 'executive_manager', 'admin'] },
     { path: '/purchase-cycle-report', icon: PackageSearch, label: 'تقرير دورة المشتريات', permission: 'view_purchases' },
     { path: '/shift-handovers', icon: Clock, label: 'تسليم الشيفتات', excludeRoles: ['branch_manager'] },
+    { path: BRANCH_SHIFT_PATH, icon: Clock, label: 'صفحة تسليم الفرع' },
   ]},
 
   { title: 'المخزون وتشغيل الصيدلية', icon: Store, items: [
@@ -203,6 +204,8 @@ export const CS_LEAD_GROUPS: NavGroup[] = [
     { path: '/customer-service-tasks?tab=lead', icon: ClipboardCheck, label: 'النهارده', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=customers', icon: Users, label: 'العملاء', permission: CS_LEAD_KEY },
     { path: '/customer-service-tasks?tab=reports', icon: BarChart3, label: 'الفريق', permission: CS_LEAD_KEY },
+    // 2026-12-30: يوسف بتاعها هي: خدمة العملاء بس، ومحادثاتها منفصلة عن محادثات المدير.
+    { path: '/youssef', icon: Sparkles, label: 'يوسف', permission: CS_LEAD_KEY },
     // صاحب الصيدلية 2026-12-23: بتقيّم محادثات الدكاترة بنفسها.
     { path: '/reviews', icon: MessageCircle, label: 'تقييم المحادثات', permission: 'add_reviews' },
     { path: '/weekly-reviews', icon: Star, label: 'الكاميرا', permission: 'evaluation_camera_reviews' },
@@ -212,6 +215,18 @@ export const CS_LEAD_GROUPS: NavGroup[] = [
     { path: '/doctor-dashboard?tab=followups', icon: HeadphonesIcon, label: 'متابعاتي المطلوبة', permission: 'view_doctor_dashboard' },
     { path: '/schedule', icon: Calendar, label: 'الجدول والشيفتات', permission: 'view_schedule' },
   ]},
+];
+
+// صاحب الصيدلية 2026-12-31: من يوم 2/1 شغلها كله في صفحة واحدة بتبويباتها. التقييم والكاميرا جواها،
+// فروابطهم القديمة مستخبية مش ممسوحة، والبحث في كل العملاء وملفات الفريق يفضلوا جنبها.
+export const CS_LEAD_GROUPS_NEW: NavGroup[] = [
+  { title: 'خدمة العملاء', icon: HeadphonesIcon, items: [
+    { path: LEAD_PAGES_PATH, icon: ClipboardCheck, label: 'شغلي', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=customers', icon: Users, label: 'كل العملاء', permission: CS_LEAD_KEY },
+    { path: '/customer-service-tasks?tab=reports', icon: BarChart3, label: 'ملفات وتقارير الفريق', permission: CS_LEAD_KEY },
+    { path: '/youssef', icon: Sparkles, label: 'يوسف', permission: CS_LEAD_KEY },
+  ]},
+  ...CS_LEAD_GROUPS.slice(1),
 ];
 
 // Top management works from a short menu too, but runs the whole application: everything else stays one click
@@ -228,7 +243,7 @@ export const MANAGEMENT_GROUPS: NavGroup[] = [
   // The monthly evaluation and the branch comparison are the pages the boards are made from. Appeals, shift
   // performance and the pillars index are under "كل الصفحات" (hidden, not deleted).
   { title: 'التقييم والمسابقة', icon: ClipboardCheck, items: managerItems('/evaluation-lab', '/branch-comparison', '/penalty-incentive') },
-  { title: 'الفريق', icon: Users, items: managerItems('/team', '/schedule', '/time-off', '/staff-payroll', '/attendance-report') },
+  { title: 'الفريق', icon: Users, items: managerItems(BRANCH_SHIFT_PATH, '/team', '/schedule', '/time-off', '/attendance-report') },
   { title: 'العملاء', icon: HeadphonesIcon, items: managerItems('/customer-service', '/customers', '/reviews') },
   // /consolidated-reports, /uncoded-invoices and /inventory-counts are under "كل الصفحات" to keep the menu at 27 pages (hidden, not deleted).
   { title: 'المبيعات', icon: BarChart3, items: managerItems('/analytics', '/reports', DR_WAEL_SHOKRY_REPORTS_PATH) },
@@ -265,8 +280,8 @@ const MANAGEMENT_ROLES = ['general_manager', 'executive_manager', 'branches_mana
 
 // The menu a role opens on, and the pages kept behind "كل الصفحات".
 // `open` names the groups that start unfolded (all of the main menu when it is absent).
-export function menuGroupsFor(role: string, pharmacistView: boolean, csLead = false): { main: NavGroup[]; more: NavGroup[]; short: boolean; open?: string[] } {
-  if (pharmacistView && csLead) return { main: CS_LEAD_GROUPS, more: [], short: true };
+export function menuGroupsFor(role: string, pharmacistView: boolean, csLead = false, leadStarted = leadPagesStarted()): { main: NavGroup[]; more: NavGroup[]; short: boolean; open?: string[] } {
+  if (pharmacistView && csLead) return { main: leadStarted ? CS_LEAD_GROUPS_NEW : CS_LEAD_GROUPS, more: [], short: true };
   if (pharmacistView) return { main: PHARMACIST_GROUPS, more: [], short: true };
   if (role === 'branch_manager') return { main: BRANCH_MANAGER_GROUPS, more: [], short: true };
   const main = MANAGEMENT_ROLES.includes(role) ? MANAGEMENT_GROUPS : ROLE_GROUPS[role];

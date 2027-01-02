@@ -15,6 +15,7 @@ import AppHealthBanner from '@/components/system/AppHealthBanner';
 import DeploymentWatcher from '@/components/system/DeploymentWatcher';
 import ExecutiveDashboardRoute from '@/pages/ExecutiveDashboardRoute';
 import { rememberHomePath } from '@/lib/navigation/homePath';
+import { LEAD_PAGES_PATH, leadPagesStarted } from '@/lib/customerServiceTasks/leadStart';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -28,7 +29,22 @@ const queryClient = new QueryClient({
 });
 
 const Login = lazy(() => import('@/pages/Login'));
-const YoussefWorkspace = lazy(() => import('@/pages/YoussefWorkspace'));
+const youssefPages = {
+  manager: () => import('@/pages/YoussefWorkspace'),
+  lead: () => import('@/pages/YoussefCustomerService'),
+};
+const YoussefWorkspace = lazy(youssefPages.manager);
+const YoussefCustomerService = lazy(youssefPages.lead);
+// الكود بينزل مع فتح التطبيق بدل ما يستنى تسجيل الدخول. ده تحميل بدري بس، والصلاحية بتتفحص زي ما هي.
+const YOUSSEF_PAGE = 'dawaa_youssef_page';
+if (window.location.pathname.startsWith('/youssef')) {
+  try {
+    const last = window.localStorage.getItem(YOUSSEF_PAGE);
+    if (last === 'manager' || last === 'lead') void youssefPages[last]().catch(() => {});
+  } catch {
+    /* التخزين مقفول: الصفحة بتتحمّل بالطريقة العادية */
+  }
+}
 const BranchComparison = lazy(() => import('@/pages/BranchComparison'));
 const EvaluationRules2027 = lazy(() => import('@/pages/EvaluationRules2027'));
 const EvaluationLab = lazy(() => import('@/pages/EvaluationLab'));
@@ -45,6 +61,7 @@ const CustomerImport = lazy(() => import('@/pages/CustomerImport'));
 const CustomerService = lazy(() => import('@/pages/SmartCustomerService'));
 const CustomerRequests = lazy(() => import('@/pages/CustomerRequests'));
 const OwnerReviewPages = lazy(() => import('@/pages/OwnerReviewPages'));
+const CustomerServiceLead = lazy(() => import('@/pages/CustomerServiceLead'));
 const CustomerDataReview = lazy(() => import('@/pages/CustomerDataReview'));
 const CustomerCashback = lazy(() => import('@/pages/CustomerCashback'));
 const CustomerPointsLedger = lazy(() => import('@/pages/CustomerPointsLedger'));
@@ -86,7 +103,6 @@ const DoctorDashboard = lazy(() => import('@/pages/DoctorDashboardEnhanced'));
 const IncentiveMedicines = lazy(() => import('@/pages/IncentiveMedicines'));
 const StaffAccounts = lazy(() => import('@/pages/StaffAccounts'));
 const StaffDuplicateAudit = lazy(() => import('@/pages/StaffDuplicateAudit'));
-const PayrollManagement = lazy(() => import('@/pages/PayrollManagement'));
 const PenaltyIncentiveManagement = lazy(() => import('@/pages/PenaltyIncentiveManagement'));
 const DoctorPerformancePillars = lazy(() => import('@/pages/DoctorPerformancePillars'));
 const DailyManagerChecklist = lazy(() => import('@/pages/DailyManagerChecklist'));
@@ -99,6 +115,7 @@ const RolesPermissions = lazy(() => import('@/pages/RolesPermissions'));
 const InventoryCounts = lazy(() => import('@/pages/InventoryCounts'));
 const Shortages = lazy(() => import('@/pages/Shortages'));
 const ShiftHandovers = lazy(() => import('@/pages/ShiftHandovers'));
+const BranchShift = lazy(() => import('@/pages/BranchShift'));
 const ConsolidatedReports = lazy(() => import('@/pages/ConsolidatedReports'));
 const DrWaelFingerprints = lazy(() => import('@/pages/DrWaelFingerprints'));
 const WhatsappAnalytics = lazy(() => import('@/pages/WhatsappAnalytics'));
@@ -204,7 +221,7 @@ function ProtectedRoute({ children, permission }: { children: ReactNode; permiss
     if (isDoctorRole(user) && !checkPermission('view_executive_dashboard')) {
       // مسئولة خدمة العملاء (صيدلانية) بتفتح على التشيك ليست بتاعتها، مش لوحة الدكتور.
       if (checkPermission('customer_service_daily_tasks_manage'))
-        return <Navigate to={rememberHomePath('/customer-service-tasks')} replace />;
+        return <Navigate to={rememberHomePath(leadPagesStarted() ? LEAD_PAGES_PATH : '/customer-service-tasks')} replace />;
       return <Navigate to={rememberHomePath('/doctor-dashboard')} replace />;
     }
     const canViewExecutive =
@@ -268,6 +285,23 @@ function GeneralManagerRoute({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+// صفحتين منفصلتين: كود صفحة المدير وتقاريره مابيتحمّلش أصلًا عند مسئولة خدمة العملاء.
+function YoussefRoute() {
+  const { user, checkPermission } = useAuth();
+  const manager = normalizeRole(user?.role) === 'general_manager';
+  const lead = !manager && checkPermission('customer_service_daily_tasks_manage');
+  useEffect(() => {
+    if (!manager && !lead) return;
+    try {
+      window.localStorage.setItem(YOUSSEF_PAGE, manager ? 'manager' : 'lead');
+    } catch {
+      /* مش مهم: ده تسريع بس */
+    }
+  }, [manager, lead]);
+  if (lead) return routeSuspense(<YoussefCustomerService />, 'يوسف');
+  return <GeneralManagerRoute>{routeSuspense(<YoussefWorkspace />, 'يوسف')}</GeneralManagerRoute>;
+}
+
 function isStaleChunkError(error: Error | undefined) {
   const message = String(error?.message || '');
   return /Failed to fetch dynamically imported module|Loading chunk|dynamically imported module|error loading dynamically imported module/i.test(
@@ -326,9 +360,7 @@ function AppRoutes() {
         path="/youssef"
         element={
           <ProtectedRoute>
-            <GeneralManagerRoute>
-              {routeSuspense(<YoussefWorkspace />, 'يوسف')}
-            </GeneralManagerRoute>
+            <YoussefRoute />
           </ProtectedRoute>
         }
       />
@@ -388,6 +420,10 @@ function AppRoutes() {
       <Route
         path="/customer-service-report"
         element={<ProtectedRoute>{routeSuspense(<CustomerServiceReport />, 'تقرير خدمة العملاء')}</ProtectedRoute>}
+      />
+      <Route
+        path="/customer-service-lead"
+        element={<ProtectedRoute>{routeSuspense(<CustomerServiceLead />, 'شغل خدمة العملاء')}</ProtectedRoute>}
       />
       <Route
         path="/customer-service-tasks"
@@ -812,6 +848,10 @@ function AppRoutes() {
         element={<ProtectedRoute>{routeSuspense(<ConsolidatedReports scope="shokry" />, 'تقارير شكري')}</ProtectedRoute>}
       />
       <Route
+        path="/branch-shift"
+        element={<ProtectedRoute>{routeSuspense(<BranchShift />, 'تسليم الشيفت')}</ProtectedRoute>}
+      />
+      <Route
         path="/shift-handovers"
         element={
           <ProtectedRoute>
@@ -956,12 +996,8 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
-      <Route
-        path="/staff-payroll"
-        element={
-          <ProtectedRoute>{routeSuspense(<PayrollManagement />, 'الرواتب والجاهزية')}</ProtectedRoute>
-        }
-      />
+      {/* Payroll has one page: «بصمات د وائل». Old links land on its salaries tab. */}
+      <Route path="/staff-payroll" element={<Navigate to="/dr-wael-fingerprints?tab=salaries" replace />} />
       <Route
         path="/incentive-governance"
         element={

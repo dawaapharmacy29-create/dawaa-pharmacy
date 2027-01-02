@@ -11,6 +11,12 @@ describe('payroll statement attendance day', () => {
   it('does not suppress a single punch for an unapproved day', () => {
     expect(statementDayLook({ status: 'pending_review', resolution_status: 'approved_time_off', first_in: 'in', last_out: null })).toEqual({ tone: 'amber', tag: 'بصمة واحدة' });
   });
+  it('shows a day off as rest when its only punch is the exit of the night before', () => {
+    const day = { status: 'approved', resolution_status: 'worked_on_off', first_in: null, last_out: '2026-11-25T22:58:49Z', payroll_eligible_hours: 0 };
+    expect(statementDayLook(day)).toEqual({ tone: 'grey', tag: '' });
+    expect(statementDayLook({ ...day, last_out: '2026-11-26T15:00:00Z' }).tone).toBe('amber');
+    expect(statementDayLook({ ...day, status: 'pending_review' }).tone).toBe('amber');
+  });
   it('preserves absence, normal leave and rest day classification', () => {
     const day = { status: 'approved', first_in: null, last_out: null };
     expect(statementDayLook({ ...day, resolution_status: 'absence_review' }).tone).toBe('red');

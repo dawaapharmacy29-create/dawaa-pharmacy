@@ -8,7 +8,7 @@ import { useStaffDirectory } from '@/hooks/useStaffDirectory';
 import { useAuth, getSafeCurrentUserId } from '@/hooks/useAuth';
 import { listStaffAccountsSafe, type SafeStaffAccountRow } from '@/lib/staff/staffAccountsApi';
 import { BRANCHES } from '@/lib/constants';
-import { ROLES, canManageStaffAccounts, getRoleLabel, getRoleLevel, normalizeRole, type RoleKey } from '@/lib/core/permissionSystem';
+import { BRANCH_SHIFT_ROLE, ROLES, branchShiftAccountBranch, canManageStaffAccounts, getRoleLabel, getRoleLevel, normalizeRole, type RoleKey } from '@/lib/core/permissionSystem';
 import { logActivity } from '@/lib/activityLog';
 
 interface StaffRow {
@@ -223,7 +223,8 @@ export default function StaffAccountsSecureAdmin() {
         name,
         staff_name: name,
         username,
-        role: editor.role,
+        // A shared branch account keeps its own role: any staff role would open data its page never shows.
+        role: branchShiftAccountBranch(editor.account.id) ? BRANCH_SHIFT_ROLE : editor.role,
         branch,
         active: editor.active,
         can_login: editor.active && editor.canLogin,

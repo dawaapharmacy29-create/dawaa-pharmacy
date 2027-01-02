@@ -108,6 +108,8 @@ export interface ReviewSample {
   notes: string | null;
   reviewedAt: string | null;
   origin: SampleOrigin;
+  /** Who reviews it: the customer-service lead or the owner. Missing before the 2026-12-30 migration. */
+  reviewer?: 'lead' | 'owner' | null;
 }
 
 /** د علياء: مسئولة خدمة العملاء، بتراجع باقي العينات. */
@@ -117,8 +119,65 @@ const CS_LEAD_STAFF_ID = '43c5a028-9fcc-419b-8453-2ae0b43a9707';
  * The owner's own share (2026-12-11 «فواتير و محادثات اقيمها غير اللي بيعملها د علياء»): a fixed quarter of the samples,
  * picked by the sample's id so it never moves, plus every sample of the lead herself. She sees the rest.
  */
-export const isOwnerSample = (s: Pick<ReviewSample, 'id' | 'staffId'>) =>
-  s.staffId === CS_LEAD_STAFF_ID || parseInt(s.id.slice(-1), 16) < 4;
+export const isOwnerSample = (s: Pick<ReviewSample, 'id' | 'staffId' | 'reviewer'>) =>
+  s.staffId === CS_LEAD_STAFF_ID || (s.reviewer ? s.reviewer === 'owner' : parseInt(s.id.slice(-1), 16) < 4);
+
+/**
+ * sales_invoices.invoice_datetime is the branch wall clock labelled as UTC (its UTC day always equals sale_date).
+ * Reading it on the Cairo calendar shows a sale 2–3 hours late, so the camera is opened at the wrong time.
+ */
+export const INVOICE_CLOCK = 'UTC';
+
+export type ReviewShift = 'morning' | 'evening' | 'night';
+export function reviewShift(invoiceAt: string): ReviewShift {
+  const hour = new Date(invoiceAt).getUTCHours();
+  return hour < 8 ? 'night' : hour < 16 ? 'morning' : 'evening';
+}
+
+/** Camera reviews of the lead (owner 2026-12-30): half drawn by the app, half sales she watched herself. */
+export const MIX_START = '2027-01-02';
+export const MIX_HALF_GOAL = 52;
+export const MIX_PICKS_PER_DOCTOR = 6;
+
+/** Each half's goal for a cycle; the first one starts on MIX_START, so it is smaller by the missing days. */
+export function mixHalfGoal(cycleStart: string): number {
+  const end = nextCycleStart(cycleStart);
+  if (end <= MIX_START) return 0;
+  const from = cycleStart < MIX_START ? MIX_START : cycleStart;
+  return Math.round((MIX_HALF_GOAL * (dayMs(end) - dayMs(from))) / (dayMs(end) - dayMs(cycleStart)));
+}
+
+export interface CameraMix {
+  goal: number;
+  program: number;
+  picked: number;
+  doctors: Array<{ staffId: string; name: string; branch: string | null; program: number; picked: number }>;
+  shifts: Record<ReviewShift, number>;
+  branches: Record<string, number>;
+}
+
+/** Only finished reviews count; a swapped sale stays in the app's half. Shifts and branches describe her own picks. */
+export function cameraMix(samples: ReviewSample[], cycleStart: string): CameraMix {
+  const mix: CameraMix = { goal: mixHalfGoal(cycleStart), program: 0, picked: 0, doctors: [], shifts: { morning: 0, evening: 0, night: 0 }, branches: {} };
+  const doctors = new Map<string, CameraMix['doctors'][number]>();
+  for (const s of samples) {
+    if (s.kind !== 'invoice' || isOwnerSample(s)) continue;
+    const doctor = doctors.get(s.staffId) || { staffId: s.staffId, name: s.staffName, branch: s.branch, program: 0, picked: 0 };
+    doctors.set(s.staffId, doctor);
+    if (s.score == null) continue;
+    if (s.origin === 'manual') {
+      mix.picked += 1;
+      doctor.picked += 1;
+      mix.shifts[reviewShift(s.invoiceAt)] += 1;
+      if (s.branch) mix.branches[s.branch] = (mix.branches[s.branch] || 0) + 1;
+    } else {
+      mix.program += 1;
+      doctor.program += 1;
+    }
+  }
+  mix.doctors = [...doctors.values()].sort((a, b) => a.program + a.picked - (b.program + b.picked) || a.name.localeCompare(b.name));
+  return mix;
+}
 
 type Row = Record<string, unknown>;
 const text = (v: unknown) => (v == null ? '' : String(v));
@@ -158,6 +217,7 @@ export async function listReviewSamples(cycleStart: string): Promise<ReviewSampl
     notes: text(row.notes) || null,
     reviewedAt: text(row.reviewed_at) || null,
     origin: (text(row.origin) || 'random') as SampleOrigin,
+    reviewer: (text(row.reviewer) || null) as ReviewSample['reviewer'],
   }));
 }
 
@@ -169,6 +229,9 @@ const REVIEW_ERRORS: Record<string, string> = {
   review_sample_already_reviewed: 'العينة دي اتقيّمت خلاص، مينفعش تتشال',
   review_sample_not_found: 'العينة مش موجودة أو اتشالت قبل كده',
   review_samples_not_authorized: 'الصلاحية دي للمالك بس',
+  review_pick_cap_reached: 'وصلتي لأقصى عدد من اختيارك للدكتور ده في الدورة (٦). اختاري دكتور تاني',
+  review_swap_other_doctor: 'البديلة لازم تكون لنفس الدكتور',
+  review_swap_reason_required: 'اكتبي سبب التبديل الأول',
   review_own_sample: 'دي عينة من فواتيرك أو محادثاتك، الإدارة هي اللي بتراجعها',
 };
 export function reviewErrorMessage(message: string): string {
@@ -192,9 +255,14 @@ export interface ReviewCandidate {
   sampled: boolean;
 }
 
-/** Invoices the owner can pick (cash still on the cameras / delivery orders of the last weeks), newest first. */
-export async function searchReviewCandidates(kind: ReviewKind, query: string): Promise<ReviewCandidate[]> {
-  const { data, error } = await supabase.rpc('search_evaluation_review_candidates_v1', { p_kind: kind, p_query: query.trim() || null });
+export interface CandidateFilters { query?: string; branch?: string; day?: string; time?: string; staffId?: string }
+
+/** Invoices that can be picked (cash still on the cameras / delivery orders of the last weeks). With a time: within one hour, nearest first. */
+export async function searchReviewCandidates(kind: ReviewKind, filters: CandidateFilters): Promise<ReviewCandidate[]> {
+  const { data, error } = await supabase.rpc('search_evaluation_review_candidates_v2', {
+    p_kind: kind, p_query: filters.query?.trim() || null, p_branch: filters.branch || null,
+    p_day: filters.day || null, p_time: filters.time || null, p_staff_id: filters.staffId || null,
+  });
   if (error) throw fail(error.message);
   return ((data || []) as Row[]).map((row) => ({
     invoiceId: text(row.invoice_id),
@@ -214,6 +282,13 @@ export async function searchReviewCandidates(kind: ReviewKind, query: string): P
 
 export async function addReviewSample(kind: ReviewKind, invoiceId: string): Promise<string> {
   const { data, error } = await supabase.rpc('add_evaluation_review_sample_v1', { p_kind: kind, p_invoice_id: invoiceId });
+  if (error) throw fail(error.message);
+  return text(data);
+}
+
+/** The drawn sale could not be found on the camera: another sale of the same doctor takes its place, with the reason. */
+export async function swapReviewSample(sampleId: string, invoiceId: string, note: string): Promise<string> {
+  const { data, error } = await supabase.rpc('swap_evaluation_review_sample_v1', { p_sample_id: sampleId, p_invoice_id: invoiceId, p_note: note.trim() });
   if (error) throw fail(error.message);
   return text(data);
 }

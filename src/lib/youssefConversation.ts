@@ -53,7 +53,7 @@ export function cairoToday() {
   return ['year', 'month', 'day'].map(key => parts.find(p => p.type === key)?.value).join('-');
 }
 
-function day(iso: string): Period {
+export function day(iso: string): Period {
   return { startDate: iso, endDate: iso };
 }
 
@@ -328,7 +328,7 @@ function aligned(q: Question, today: string): AnswerPlan {
 export function planQuestion(input: string, history: Question[], preferred?: Branch): AnswerPlan {
   const s = clean(input);
   if (action.test(s) || creative.test(s)) return null;
-  if (/ربح|ارباح|هامش|تكلفه البيع|صافي الربح|كسبنا كام|المكسب/.test(s)) return { message: 'صافي المبيعات مختلف عن الربح. أقدر أطلع المبيعات والفواتير، وتكلفة البضاعة المباعة مش متاحة لي هنا.' };
+  if (/ربح|ارباح|هامش|كسبانين|كسبت كام|تكلفه البيع|صافي الربح|كسبنا كام|المكسب/.test(s)) return { message: 'صافي المبيعات مختلف عن الربح. أقدر أطلع المبيعات والفواتير، وتكلفة البضاعة المباعة مش متاحة لي هنا.' };
   if (/تسويق|فيسبوك|فيس بوك|سوشيال|مشاهدات|تفاعل الصفحه|ريتش/.test(s) && !/نشر/.test(s)) {
     return { message: 'أقدر أراجع تأكيدات نشر الاستوريز في الإدارة. إحصائيات فيسبوك ومشاهدات واتساب مش متاحة هنا.' };
   }
@@ -341,6 +341,11 @@ export function planQuestion(input: string, history: Question[], preferred?: Bra
   const today = cairoToday();
   const branchSales = mentionedBranch(s) !== undefined && /(?:عمل|عامل|حقق|جبنا|عملت|جابت|باع) (?:ب)?كام/.test(s) && !/موظف|دكتور|صنف|مورد|مشتريات/.test(s);
   const found = branchSales ? 'sales' : commercial(s, last) || identify(s);
+  if (found==='sales' && yesterday.test(s) && /(?:نفس اليوم|نفس يوم).*الاسبوع (?:اللي |الي )?(?:فات|السابق|الماضي)/.test(s) && !/\d/.test(s)) {
+    const branch = mentionedBranch(s);
+    return {topic:'sales', branch:branch===undefined?preferred??null:branch,
+      period:day(shift(today,-1)),comparison:day(shift(today,-8))};
+  }
   if (found==='sales' && /(?:قلت|انخفض|زادت|نزلت|مقارنه).*الاسبوع (?:اللي |الي )?فات/.test(s)) {
     const startDate=shift(today,-((new Date(today).getUTCDay()+1)%7));
     if (startDate===today) return {message:'الأسبوع بدأ النهارده. مفيش يوم كامل للمقارنة لسه.'};

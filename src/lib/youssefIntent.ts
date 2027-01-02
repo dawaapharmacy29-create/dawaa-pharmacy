@@ -15,7 +15,9 @@ import {
   type Question,
 } from './youssefConversation';
 import { getPharmacyCycleRange } from './pharmacy-cycle';
+import { offerWords, parsePick, type ItemPick } from './youssefOfferItems';
 import { asksForItems, parseItem, type ItemRequest } from './youssefItems';
+import type { AttendanceAsk } from './youssefAttendance';
 
 export const sections = {
   target: ['التارجت', 'view_sales_reports', '/reports'],
@@ -48,14 +50,18 @@ export type Choice = {
   days?: number;
   limit: number;
   cosmetics: boolean;
+  pick?: ItemPick;
 };
 export type Step = { input: string } & (
   | { kind: 'report'; q: Question; aligned?: boolean }
   | { kind: 'clarify' | 'chat' | 'arrival'; message: string }
   | { kind: 'section'; key: Section; choice: Choice }
-  | { kind: 'stockItem' | 'design'; choice: Choice }
+  | { kind: 'stockItem' | 'design' | 'pick'; choice: Choice }
   | { kind: 'item'; item: ItemRequest }
-  | { kind: 'payroll' | 'advice' | 'fallback' | 'items' }
+  | { kind: 'payroll'; reward?: boolean }
+  | { kind: 'attendance'; ask: Exclude<AttendanceAsk, { kind: 'say' }> }
+  | { kind: 'fullReview'; branch: Branch }
+  | { kind: 'advice' | 'fallback' | 'items' }
 );
 
 const nextDate = (s: string, days: number) =>
@@ -76,6 +82,10 @@ export function completedCycles(today: string) {
 const stockWords = /رصيد|مخزون|متوفر|عند(?:نا|ها)|باقي منه|موجود|كام علب|فاضل من/;
 const artWords = /ستوري|ستوريات|ستوريز|تصميم|بوست|منشور|اعلان|صمم/;
 const prepare = /اعمل|عمللي|جهز|حضر|صمم|عايز|عاوز|تصميم|خصم|عرض/;
+const rewardAction =
+  /^(?:(?:عايز|عاوز) )?(?:(?:ا|ن)?كاف[ئي] |(?:اصرف|سجل|اضف|ضيف|ادي|اعمل|جهز) (?:.* )?مكافا[هة](?: |$)|مكافا[هة] (?:.* )?\d)/;
+const fullReview =
+  /^(?:(?:اعمل|اعملي|اعمللي|هات|هاتلي|عايز|عاوز) )?(?:(?:ال)?تقرير (?:ال)?(?:شامل|كامل)|(?:ال)?مراجعه (?:ال)?(?:شامله|كامله)|راجع(?:لي)? (?:كل )?(?:الشغل|حاجه|الاقسام|الصيدليه|التقارير)(?: كله| كلها)?|(?:ايه )?(?:وضع|اخبار|حال) (?:الشغل|الصيدليه)(?: ايه)?)(?: (?:النهارده|كله|كلها))?(?: (?:في |ف |بتاع )?(?:فرع )?(?:شكري|الشامي|شامي|الفرعين))?$/;
 const moneyAction = /(?:^| )(?:اخصم|خصم|نخصم|خصملي)(?: |$)/;
 const sectionPatterns: [Section, RegExp][] = [
   ['overtime', /اوفر ?تايم|ساعات اضافي|وقت اضافي|ساعات .*الاضافي|الساعات الاضافيه/],
@@ -125,8 +135,16 @@ export function itemTerm(text: string) {
   return /^(?:كاب[كي]?سي|كابيكسي|كابكسي|كابيكسى)$/.test(term) ? 'capixy' : term;
 }
 function choose(input: string, history: Question[], preferred: Branch, lastCode?: string): Step {
-  const s = tidy(input),
-    last = history[0];
+  const cleaned = tidy(input);
+  // Normalize only design instructions. Do not change payroll parsing, literal codes
+  // or a leading «ليه» in a question about a report.
+  const s = artWords.test(cleaned)
+    ? cleaned
+        .replace(/^(اعمل|جهز|صمم|حضر)(?: لي|لي|ي)(?= |$)/, '$1')
+        .replace(/^(اعمل|جهز|صمم|حضر|عاوز|عايز)(?:ل?ه|ل?ها)(?= )/, '$1 عليه')
+        .replace(/ (?:ليه|ليها)(?= |$)/g, ' عليه')
+    : cleaned;
+  const last = history[0];
   const clarify = (message: string): Step => ({ kind: 'clarify', input, message });
   // أسئلة كانت بترجع تقرير تاني. الأفضل نقول مش متاح بدل رقم مش هو المطلوب.
   if (/كاش ?باك/.test(s) && !artWords.test(s))
@@ -136,8 +154,11 @@ function choose(input: string, history: Question[], preferred: Branch, lastCode?
     /بيع|بيتباع|اتباع|مبيعات|باع/.test(s)
   )
     return clarify('ترتيب الأصناف بالبيع لسه مش متوصل بيوسف هنا. أقدر أطلع إجمالي المبيعات أو الأصناف الراكدة.');
-  if (/^(?:(?:عايز|عاوز) )?(?:كافئ|كافي)(?: |$)/.test(s) || /^(?:اصرف|سجل|اضف|ضيف|ادي|اعمل) .*مكافا/.test(s))
-    return clarify('تسجيل المكافآت من يوسف لسه مش متاح، وماسجلتش حاجة. سجلها من صفحة الخصومات والمكافآت.');
+  if (rewardAction.test(s)) {
+    if (/هل |كام |ليه |ينفع |ازاي|بلاش|الغ[يا]|امسح|نقط|نقاط/.test(s))
+      return clarify('عشان أجهز مكافأة، اكتب الاسم الكامل والمبلغ بالجنيه والسبب، زي «كافئ هاجر ٢٠٠ جنيه عشان المتابعات». ماسجلتش حاجة.');
+    return { input, kind: 'payroll', reward: true };
+  }
   if (/مين .*(?:ماجاش|ما جاش|مجاش|غايب|غاب)/.test(s))
     return choose('الغياب ' + s.replace(/مين|ماجاش|ما جاش|مجاش|غايب|غاب/g, ' '), history, preferred, lastCode);
   if (/(?:اهم|اول) حاجه (?:اعملها|محتاجه|مطلوبه)/.test(s))
@@ -145,6 +166,7 @@ function choose(input: string, history: Question[], preferred: Branch, lastCode?
   if (/(?:اصناف|ادويه|حاجات).*(?:هتنتهي|هينتهي|قربت تنتهي|تنتهي قريب)/.test(s))
     return choose('الاكسبير ' + (mentionedBranch(s) || ''), history, preferred, lastCode);
   const picked = mentionedBranch(s);
+  if (fullReview.test(s)) return { input, kind: 'fullReview', branch: picked ?? null };
   if (/الفرع التاني/.test(s) && !last?.branch && picked === undefined)
     return clarify('تقصد شكري ولا الشامي؟');
   if (/مخزن/.test(clean(input)) && /لوحده|فقط|بس(?: |$)|منفصل|من غير الفرع/.test(s) && stockWords.test(s))
@@ -293,7 +315,7 @@ function choose(input: string, history: Question[], preferred: Branch, lastCode?
     cosmetics: /كوزمو|تجميل/.test(s),
     limit: Math.min(20, Number(s.match(/(\d+) (?:اصناف|صنف|تصميمات)/)?.[1]) || 10),
   };
-  if (design && !idle && !choice.term && /عليه|عليها|الصنف د[ها]|للصنف د[ها]/.test(s))
+  if (design && !idle && !choice.term && /عليه|عليها|الصنف د[ها]|للصنف د[ها]|لنفس/.test(s))
     return clarify('حدّد كود الصنف أو اسمه وحجمه عشان أراجع الرصيد قبل التصميم.');
   if (design) return { input, kind: 'design', choice };
 
@@ -352,7 +374,8 @@ export function planAssistant(
   input: string,
   history: Question[] = [],
   preferred: Branch = null,
-  lastCode?: string
+  lastCode?: string,
+  lastPick?: Choice
 ): Step[] {
   // القرار أو المهمة بتتاخد كلها زي ما اتقالت، من غير تقسيم ولا تنفيذ لأي حاجة جواها.
   const item = parseItem(input);
@@ -365,6 +388,25 @@ export function planAssistant(
     )
     .map((x) => x.trim())
     .filter(Boolean);
+  // «هات الأصناف اللي هتنتهي في شهر ٢ واعمل عليها عروض» طلب واحد، مش اتنين.
+  for (let i = 0; i < split.length; i++) {
+    const joined = split[i + 1] && /علي(?:ها|هم)|ليهم/.test(tidy(split[i + 1])) ? split[i] + ' و' + split[i + 1] : '';
+    const found =
+      parsePick(tidy(split[i]), split[i], preferred, i ? undefined : lastPick, lastCode) ||
+      (joined && parsePick(tidy(joined), joined, preferred));
+    if (!found) continue;
+    let raw = split[i];
+    while (split[i + 1] && offerWords.test(tidy(split[i + 1])) && !/مرتب|راتب|موظف|(?:^| )\d{4,}(?= |$)/.test(tidy(split[i + 1])) && !parsePick(tidy(split[i + 1]), split[i + 1], preferred))
+      raw += ' و' + split.splice(i + 1, 1)[0];
+    const whole = parsePick(tidy(raw), raw, preferred, i ? undefined : lastPick, lastCode) || found;
+    const step: Step = 'message' in whole ? { input: raw, kind: 'clarify', message: whole.message } : { input: raw, kind: 'pick', choice: whole.choice };
+    if (split.length === 1) return [step];
+    if (split.length > 3) break;
+    const rest = split.filter((_, j) => j !== i);
+    if (rest.some((x) => moneyAction.test(clean(x)) || rewardAction.test(clean(x)))) break;
+    const others = rest.map((x) => choose(x, [], preferred));
+    return [...others.slice(0, i), step, ...others.slice(i)];
+  }
   const conditional = artWords.test(s) && /لو |بشرط|اذا |في حاله/.test(s) && stockWords.test(s);
   const single = conditional || (artWords.test(s)&&/راكد|رواكد/.test(s)&&!/موظف|راتب|مرتب/.test(s)) || /نسبه|مقابل|قارن|مين محتاج يتحسن|^اكتب|رساله/.test(s);
   const parts = single ? [input] : split;
@@ -378,7 +420,7 @@ export function planAssistant(
   }
   if (
     parts.length > 3 ||
-    (parts.length > 1 && parts.some((x) => moneyAction.test(clean(x)) && !artWords.test(clean(x))))
+    (parts.length > 1 && parts.some((x) => (moneyAction.test(clean(x)) || rewardAction.test(clean(x))) && !artWords.test(clean(x))))
   )
     return [
       {

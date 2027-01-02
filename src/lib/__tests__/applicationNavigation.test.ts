@@ -1,3 +1,4 @@
+import { leadPagesStarted } from '@/lib/customerServiceTasks/leadStart';
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -34,8 +35,8 @@ describe('review pages', () => {
   it('lists every restored page exactly once', () => {
     const source = read('src/pages/OwnerReviewPages.tsx');
     const imports = [...source.matchAll(/import\('@\/pages\/([A-Za-z0-9]+)'\)/g)].map((match) => match[1]);
-    expect(imports).toHaveLength(6);
-    expect(new Set(imports).size).toBe(6);
+    expect(imports).toHaveLength(7);
+    expect(new Set(imports).size).toBe(7);
     for (const name of imports) expect(existsSync(resolve(root, `src/pages/${name}.tsx`))).toBe(true);
   });
 });
@@ -82,8 +83,8 @@ describe('customer service lead menu (د علياء)', () => {
   const lead = { role: 'pharmacist', permissions: {} };
   const extra = new Set(['customer_service_daily_tasks_manage', 'evaluation_camera_reviews', 'add_reviews']);
   const checkPermission = (key: string) => extra.has(key) || hasPermission(lead, key);
-  const visible = () =>
-    menuGroupsFor('pharmacist', true, true)
+  const visible = (started = false) =>
+    menuGroupsFor('pharmacist', true, true, started)
       .main.map((group) => ({
         ...group,
         items: group.items.filter((item) =>
@@ -99,6 +100,7 @@ describe('customer service lead menu (د علياء)', () => {
       '/customer-service-tasks?tab=lead',
       '/customer-service-tasks?tab=customers',
       '/customer-service-tasks?tab=reports',
+      '/youssef',
       '/reviews',
       '/weekly-reviews',
     ]);
@@ -114,6 +116,18 @@ describe('customer service lead menu (د علياء)', () => {
       expect(paths).not.toContain(hidden);
     for (const hidden of ['/stagnant-medicines', '/incentive-medicines', '/points', '/monthly-report-360'])
       expect(paths).not.toContain(hidden);
+  });
+
+  it('opens on her new page from 2 January, with the reviews and the camera inside it', () => {
+    expect(leadPagesStarted('2027-01-01')).toBe(false);
+    expect(leadPagesStarted('2027-01-02')).toBe(true);
+    expect(visible(true).map((group) => group.title)).toEqual(['خدمة العملاء', 'أيام الفرع']);
+    expect(visible(true)[0].items.map((item) => item.path)).toEqual([
+      '/customer-service-lead',
+      '/customer-service-tasks?tab=customers',
+      '/customer-service-tasks?tab=reports',
+      '/youssef',
+    ]);
   });
 
   it('other pharmacists keep the doctor menu without customer service', () => {

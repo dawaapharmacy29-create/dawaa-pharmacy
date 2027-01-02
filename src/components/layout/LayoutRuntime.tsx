@@ -5,18 +5,19 @@ import Sidebar from './Sidebar';
 import Header from './Header';
 import { PageSectionsPreview } from '@/components/security/PermissionGate';
 import { NavigationGuardProvider } from '@/contexts/NavigationGuardContext';
-import BranchTargetEditor from '@/components/dashboard/BranchTargetEditor';
 import { useAuth } from '@/hooks/useAuth';
 import { normalizeRole, singleAccountRoute } from '@/lib/core/permissionSystem';
 import { assistantHomePath } from '@/lib/navigation/assistantHome';
 import { rememberHomePath } from '@/lib/navigation/homePath';
 
+const OwnerTasksBar = lazy(() => import('@/components/youssef/OwnerTasksBar'));
 const ReviewsInsightsHub = lazy(() => import('@/components/reviews/ReviewsInsightsHub'));
 
 const PAGE_TITLES: Record<string, string> = {
   '/': 'لوحة القيادة 2027',
   '/dr-wael-fingerprints': 'بصمات د وائل',
   '/dr-wael-shokry-reports': 'تقارير شكري',
+  '/branch-shift': 'تسليم الشيفت',
   '/customers': 'إدارة العملاء',
   '/customer-service': 'مركز خدمة العملاء',
   '/customer-data-review': 'مراجعة بيانات العملاء',
@@ -52,6 +53,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/attendance-report': 'مركز الحضور',
   '/loyalty-tiers': 'مستويات ولاء العملاء',
   '/customer-service-tasks': 'شيت مهام اليوم',
+  '/customer-service-lead': 'خدمة العملاء',
   '/assistant-operational-log': 'تسجيل المشتريات وخدمة العملاء',
   '/my-daily-checklist': 'التشيك ليست اليومي',
   '/pharmacy-zone-tasks': 'الرص والجرد اليومي',
@@ -81,6 +83,7 @@ const TEAM_DAWAA_ASSISTANT_ALLOWED_PATHS = new Set([
   '/schedule',
   '/points',
 ]);
+const BranchTargetEditor = lazy(() => import('@/components/dashboard/BranchTargetEditor'));
 const TEAM_DAWAA_ALPHA_ROLE = 'team_dawaa_alpha';
 
 function normalizeAssistantName(value: unknown) {
@@ -96,7 +99,9 @@ function normalizeAssistantName(value: unknown) {
 function FoldedTargetEditor() {
   const [open, setOpen] = useState(false);
   return open ? (
-    <BranchTargetEditor compact />
+    <Suspense fallback={null}>
+      <BranchTargetEditor compact />
+    </Suspense>
   ) : (
     <button
       type="button"
@@ -187,6 +192,11 @@ export default function LayoutRuntime({ children }: { children: React.ReactNode 
           </div>
           <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
             <div className="animate-fade-in mx-auto min-h-[calc(100vh-120px)] max-w-[1720px] space-y-4">
+              {user?.id && normalizeRole(user.role) !== 'general_manager' && (
+                <Suspense fallback={null}>
+                  <OwnerTasksBar key={user.id} account={user.id} />
+                </Suspense>
+              )}
               {!singlePage && <YoussefDock key={location.pathname} path={location.pathname} />}
               {!singlePage && <PageSectionsPreview path={location.pathname} />}
               {showTargetEditor ? <FoldedTargetEditor /> : null}

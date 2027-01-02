@@ -7,9 +7,10 @@ import { normalizeBranchName } from '@/lib/branch';
 import { formatCurrency } from '@/lib/utils';
 import { cairoToday } from '@/lib/attendance/period';
 import { getCurrentCycle, formatCycleDate } from '@/lib/pharmacy-cycle';
-import { listActiveHRStaffDirectory } from '@/lib/hr/staffDirectoryService';
+import { listPayrollCycleStaffDirectory } from '@/lib/hr/staffDirectoryService';
 import PayrollAttendanceSafetyGate from '@/components/attendance/PayrollAttendanceSafetyGate';
 import PayrollCycleReadinessOverview from '@/components/attendance/PayrollCycleReadinessOverview';
+import PayrollCycleReviewPanel from '@/components/payroll/PayrollCycleReviewPanel';
 import PayrollTransparencyPanel from '@/components/payroll/PayrollTransparencyPanel';
 import PayrollManualEntriesPanel from '@/components/payroll/PayrollManualEntriesPanel';
 import { fetchAttendancePayrollReadiness, type AttendancePayrollReadiness } from '@/lib/payroll/attendancePayrollReadinessService';
@@ -95,6 +96,7 @@ export default function PayrollManagementV2() {
   const [month, setMonth] = useState(currentMonth);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('overview');
   const [showCycleOverview, setShowCycleOverview] = useState(false);
+  const [showCycleReview, setShowCycleReview] = useState(false);
   const [showFinalizationTools, setShowFinalizationTools] = useState(false);
 
   const [attendanceReadiness, setAttendanceReadiness] = useState<AttendancePayrollReadiness | null>(null);
@@ -126,11 +128,15 @@ export default function PayrollManagementV2() {
   const scopeRef = useRef(scopeKey);
   scopeRef.current = scopeKey;
 
+  const staffRequestRef = useRef(0);
   const loadStaff = useCallback(async () => {
+    const request = ++staffRequestRef.current;
     setStaffState('loading');
     setStaffError('');
     try {
-      const rows = await listActiveHRStaffDirectory({ branch: !allBranches && ownBranch ? ownBranch : null });
+      const { rows, leaversError } = await listPayrollCycleStaffDirectory({ branch: !allBranches && ownBranch ? ownBranch : null, monthCycle });
+      if (staffRequestRef.current !== request) return;
+      if (leaversError) setStaffError('اللي سابوا الشغل في الدورة دي مش ظاهرين: ' + leaversError);
       setStaff(rows.map((row) => ({
         id: String(row.account_id || row.staff_id || ''),
         staffId: String(row.staff_id || ''),
@@ -142,11 +148,12 @@ export default function PayrollManagementV2() {
       })));
       setStaffState('loaded');
     } catch (error) {
+      if (staffRequestRef.current !== request) return;
       setStaff([]);
       setStaffError(errorText(error, 'تعذر تحميل دليل الموظفين'));
       setStaffState('error');
     }
-  }, [allBranches, ownBranch]);
+  }, [allBranches, ownBranch, monthCycle]);
 
   useEffect(() => { void loadStaff(); }, [loadStaff]);
 
@@ -434,7 +441,11 @@ export default function PayrollManagementV2() {
           <button type="button" className="btn-secondary" onClick={() => setShowCycleOverview((value) => !value)}>
             {showCycleOverview ? 'إخفاء الملخص' : 'تحميل ملخص الدورة'}
           </button>
+          <button type="button" className="btn-secondary" onClick={() => setShowCycleReview((value) => !value)}>
+            {showCycleReview ? 'إخفاء الاعتماد' : 'اعتماد مرتبات الدورة'}
+          </button>
         </div>
+        {showCycleReview ? <PayrollCycleReviewPanel key={`cycle-review:${monthCycle}`} monthCycle={monthCycle} /> : null}
         {showCycleOverview ? (
           <div className="mt-4">
             <PayrollCycleReadinessOverview
@@ -472,7 +483,7 @@ export default function PayrollManagementV2() {
                 style={selected?.staffId === row.staffId ? undefined : surfaceSoft}
               >
                 <User size={15} className="text-teal-300" />
-                <div><div className="font-black text-white">{row.name}</div><div className="text-[11px]" style={mutedText}>{row.branch} · {row.role || 'موظف'}</div></div>
+                <div><div className="font-black text-white">{row.name}</div><div className="text-[11px]" style={mutedText}>{row.branch} · {row.role || 'موظف'}{row.active ? '' : ' · حساب مقفول'}</div></div>
               </button>
             ))}
           </div>

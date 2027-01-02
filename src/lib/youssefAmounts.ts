@@ -6,17 +6,28 @@ function digits(value: string) {
     .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
 }
 
+// Never extract money from a free-text reason, staff number, time or date.
+const beforeReason = (text: string) => digits(text).split(/(?:بسبب|علشان|عشان|والسبب|السبب)/)[0];
+
 export function parsePayrollAmount(text: string): number | null {
-  // Never extract money from a free-text reason, staff number, time or date.
-  const instruction = digits(text).split(/(?:بسبب|علشان|عشان|والسبب|السبب)/)[0];
-  const command = instruction.match(/(?:^| )(?:اخصم|خصملي|نخصم|خصم) (.+)$/);
-  if (!command || /[٪%]|في الميه|بالميه|خصم/.test(command[1])) return null;
-  const rest = command[1].replace(/(?:^| )(?:كود|رقم) (?:الموظف )?[:#]? *\d+(?= |$)/g, ' ');
+  const command = beforeReason(text).match(/(?:^| )(?:اخصم|خصملي|نخصم|خصم) (.+)$/);
+  return command ? singleAmount(command[1], /^(?:$| (?:من|للموظف|للدكتور|علي) )/) : null;
+}
+
+/** «كافئ هاجر ٢٠٠ جنيه» أو «مكافأة ٢٠٠ جنيه لهاجر». مبلغ واحد بالجنيه قبل السبب، غير كده null. */
+export function parseRewardAmount(text: string): number | null {
+  const instruction = beforeReason(text).replace(/(^| )ب ?(?=\d)/g, '$1');
+  return singleAmount(instruction, /^(?:$| ل)/);
+}
+
+function singleAmount(instruction: string, bareEnd: RegExp): number | null {
+  if (/[٪%]|في الميه|بالميه|خصم/.test(instruction)) return null;
+  const rest = instruction.replace(/(?:^| )(?:كود|رقم) (?:الموظف )?[:#]? *\d+(?= |$)/g, ' ');
   const hits = [...rest.matchAll(/(?:^| )((?:ب?مبلغ|ب?قيمه) *[:=]? *)?(\d{1,6}(?:\.\d{1,2})?) *(جنيه(?:ا)?|ج\.?م\.?|ج)?(?=[ ،,؟!]|$)/g)];
   if (hits.length !== 1 || (!hits[0][1] && !hits[0][3])) return null;
   const m = hits[0];
   if (/\d/.test(rest.slice(0, m.index) + rest.slice(m.index! + m[0].length))) return null;
-  if (!m[3] && !/^(?:$| (?:من|للموظف|للدكتور|علي) )/.test(rest.slice(m.index! + m[0].length))) return null;
+  if (!m[3] && !bareEnd.test(rest.slice(m.index! + m[0].length))) return null;
   const n = Number(m[2]);
   return n > 0 && n <= 100000 ? n : null;
 }

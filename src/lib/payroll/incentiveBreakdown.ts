@@ -5,7 +5,17 @@ import { supabase } from '@/lib/supabase';
 // It only explains an amount the payroll already paid: nothing here is added to the salary.
 
 export type IncentiveBreakdownItem = { label: string; detail?: string; got: number; max: number };
+/** Doctors: what was reached against what was asked of the doctor. An item left out was not measured. */
+export type Achievement = {
+  followups?: number;
+  followups_target?: number;
+  /** Average of the evaluated conversations, out of 100. */
+  conversations?: number;
+  /** The doctor's average invoice as a share of the branch's at the same hours. */
+  avg_invoice_pct?: number;
+};
 export type IncentiveBreakdown = {
+  achievement?: Achievement;
   /** points: the items add to a score out of 100, paid as a share of the cap. egp: the items are the money itself. */
   unit: 'points' | 'egp';
   items: IncentiveBreakdownItem[];
@@ -34,6 +44,19 @@ const LABELS: Record<string, string> = {
   avg_invoice_target: 'متوسط فاتورتك',
 };
 
+function achievementFromScheme(items: Record<string, unknown>[]): Achievement {
+  const measured = (key: string, field: string) => {
+    const value = items.find((item) => item.key === key)?.[field];
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  };
+  return {
+    followups: measured('followup_requests', 'value'),
+    followups_target: measured('followup_requests', 'target'),
+    conversations: measured('conversation_quality', 'value'),
+    avg_invoice_pct: measured('avg_invoice_target', 'percent'),
+  };
+}
+
 /** The five items of the 3000 scheme as the evaluation approval saved them. */
 export function breakdownFromScheme(scheme: unknown): IncentiveBreakdown | null {
   const value = scheme as
@@ -52,6 +75,7 @@ export function breakdownFromScheme(scheme: unknown): IncentiveBreakdown | null 
   });
   return {
     unit: 'egp',
+    achievement: achievementFromScheme(value.items as Record<string, unknown>[]),
     items,
     total: num(value.total),
     cap: items.reduce((sum, item) => sum + item.max, 0),
