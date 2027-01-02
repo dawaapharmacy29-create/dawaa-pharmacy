@@ -3,6 +3,7 @@ import {
   branchShiftError,
   defaultSlot,
   dueReminder,
+  nextOpening,
   readAmount,
   searchPeople,
   shiftSlots,
@@ -84,6 +85,15 @@ describe('branch shift page', () => {
     expect(status(page(), at('2027-03-31T02:00:00Z'), '2027-03-31', 'ليلي')).toBe('upcoming');
     expect(status(page(), at('2027-03-31T07:29:00Z'), '2027-03-31', 'ليلي')).toBe('open');
     expect(status(page(), at('2027-03-31T07:30:00Z'), '2027-03-31', 'ليلي')).toBe('late');
+  });
+
+  it('says when the next shift opens, across midnight too', () => {
+    const next = (iso: string, today: string) => {
+      const n = nextOpening(today, at(iso));
+      return `${n?.shift} ${n?.at.toISOString()}`;
+    };
+    expect(next('2027-03-30T10:30:00Z', '2027-03-30')).toBe('صباحي 2027-03-30T11:00:00.000Z'); // 12:30 → 13:00
+    expect(next('2027-03-30T20:00:00Z', '2027-03-30')).toBe('ليلي 2027-03-31T03:00:00.000Z'); // 22:00 → 5:00
   });
 
   it('follows each branch’s own closing hours', () => {
