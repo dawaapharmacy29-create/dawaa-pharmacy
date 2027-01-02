@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { SHIFT_TYPES, handoverLetGo, personKey } from '@/lib/shiftHandoverCoverage';
-import { cairoWallTimeDate } from '@/lib/time/cairoDateBoundary';
+import { cairoDayOf, cairoWallTimeDate } from '@/lib/time/cairoDateBoundary';
 
 // «تسليم الشيفت» of one branch (migrations 20261231100000, 20270102113700): the target and the day's numbers above, the handover
 // below. The database decides the branch from the signed-in account; the page only shows what it returns.
@@ -50,7 +50,12 @@ export interface BranchShiftPageData {
     days: { day: string; total: number; invoices: number }[];
   };
   previous_average: number | null;
-  followups: { count: number; last_day: string | null };
+  followups: {
+    count: number;
+    last_day: string | null;
+    updated_at: string | null;
+    days: { day: string; count: number }[];
+  };
   /** What the branch recorded on customer code 5 «عجز رصيد» this cycle. */
   shortage: {
     total: number;
@@ -99,25 +104,82 @@ export function nextOpening(
   return null;
 }
 
-/** Where the branch stands against its target. The days left are counted after the last day with invoices. */
-export function targetProgress(data: BranchShiftPageData) {
-  const target = Number(data.sales_target) || 0;
-  const done = Number(data.sales.total) || 0;
-  const from = data.sales.last_day ?? shiftDay(data.cycle_start, -1);
-  const daysLeft = Math.max(0, Math.round((dayMs(data.cycle_end) - dayMs(from)) / DAY));
+/**
+ * The days of the cycle that count: closed, and uploaded after they ended. The day still running, or one uploaded
+ * halfway, waits until the next upload (owner, 2027-01-02). Null while no day is closed yet.
+ */
+function closedThrough(
+  { cycle_start, cycle_end }: BranchShiftPageData,
+  lastDay: string | null,
+  updatedAt: string | null
+): string | null {
+  const uploaded = updatedAt ? cairoDayOf(updatedAt) : null;
+  if (!uploaded || !lastDay) return null;
+  const day = [shiftDay(uploaded, -1), lastDay, cycle_end].sort()[0];
+  return day >= cycle_start ? day : null;
+}
+
+/** What the closed days add up to, and where the cycle ends if it goes on at their pace. */
+function pace(
+  data: BranchShiftPageData,
+  target: number,
+  through: string | null,
+  days: { day: string; value: number }[]
+) {
   const totalDays = Math.round((dayMs(data.cycle_end) - dayMs(data.cycle_start)) / DAY) + 1;
-  const remaining = Math.max(0, target - done);
+  const closedDays = through ? Math.round((dayMs(through) - dayMs(data.cycle_start)) / DAY) + 1 : 0;
+  const done = days.reduce((sum, d) => sum + (through && d.day <= through ? d.value : 0), 0);
+  const expected = closedDays ? (done / closedDays) * totalDays : null;
   return {
     target,
+    /** The last day counted. */
+    through,
+    closedDays,
+    daysLeft: totalDays - closedDays,
     done,
     percent: target ? (done / target) * 100 : null,
-    remaining,
-    daysLeft,
-    perDay: daysLeft ? remaining / daysLeft : remaining,
-    /** The share of the target due by the last day with invoices, day by day. */
-    due: ((totalDays - daysLeft) / totalDays) * 100,
-    average: data.sales.invoices ? done / data.sales.invoices : null,
+    /** The share of the target due by the last closed day. */
+    due: (closedDays / totalDays) * 100,
+    expected,
+    expectedPercent: expected !== null && target ? (expected / target) * 100 : null,
+    /** Days with figures that are not closed yet. */
+    open: days.filter((d) => !through || d.day > through),
   };
+}
+export type Pace = ReturnType<typeof pace>;
+
+/** Where the branch stands against its sales target, counting closed days only. */
+export function targetProgress(data: BranchShiftPageData) {
+  const { sales } = data;
+  const through = closedThrough(data, sales.last_day, sales.updated_at);
+  const p = pace(
+    data,
+    Number(data.sales_target) || 0,
+    through,
+    sales.days.map((d) => ({ day: d.day, value: Number(d.total) }))
+  );
+  const invoices = sales.days.reduce(
+    (sum, d) => sum + (through && d.day <= through ? Number(d.invoices) : 0),
+    0
+  );
+  const remaining = Math.max(0, p.target - p.done);
+  return {
+    ...p,
+    remaining,
+    perDay: p.daysLeft ? remaining / p.daysLeft : remaining,
+    average: invoices ? p.done / invoices : null,
+  };
+}
+
+/** The same for follow-ups, whose files come on their own days. */
+export function followupsProgress(data: BranchShiftPageData) {
+  const f = data.followups;
+  return pace(
+    data,
+    FOLLOWUPS_TARGET,
+    closedThrough(data, f.last_day, f.updated_at),
+    f.days.map((d) => ({ day: d.day, value: Number(d.count) }))
+  );
 }
 
 export interface Slot {

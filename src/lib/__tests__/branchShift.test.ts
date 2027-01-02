@@ -4,6 +4,7 @@ import {
   defaultSlot,
   breakdown,
   dueReminder,
+  followupsProgress,
   paymentGap,
   nextOpening,
   readAmount,
@@ -29,9 +30,29 @@ const page = (patch: Partial<BranchShiftPageData> = {}): BranchShiftPageData => 
   cycle_start: '2027-03-26',
   cycle_end: '2027-04-25',
   sales_target: 1_750_000,
-  sales: { total: 267_047, invoices: 700, last_day: '2027-03-30', updated_at: null, days: [] },
+  sales: {
+    total: 410_000,
+    invoices: 1010,
+    last_day: '2027-03-30',
+    updated_at: '2027-03-30T08:00:00Z',
+    days: [
+      { day: '2027-03-26', total: 90_000, invoices: 250 },
+      { day: '2027-03-27', total: 110_000, invoices: 250 },
+      { day: '2027-03-28', total: 100_000, invoices: 250 },
+      { day: '2027-03-29', total: 100_000, invoices: 250 },
+      { day: '2027-03-30', total: 10_000, invoices: 10 },
+    ],
+  },
   previous_average: 392,
-  followups: { count: 78, last_day: '2027-03-27' },
+  followups: {
+    count: 78,
+    last_day: '2027-03-27',
+    updated_at: '2027-03-27T07:20:00Z',
+    days: [
+      { day: '2027-03-26', count: 44 },
+      { day: '2027-03-27', count: 34 },
+    ],
+  },
   shortage: { total: 0, invoices: 0, previous: 0, rows: [] },
   people: [],
   closes: { ليلي: 9, صباحي: 18, مسائي: 26 },
@@ -61,13 +82,35 @@ const status = (data: BranchShiftPageData, now: Date, day: string, shift: string
   shiftSlots(data, now).find((s) => s.day === day && s.shift === shift)?.status;
 
 describe('branch shift page', () => {
-  it('spreads what is left of the target over the days after the last invoices', () => {
+  it('counts closed days only: on the fifth day the forecast rests on four', () => {
     const t = targetProgress(page());
-    expect(t.daysLeft).toBe(26);
-    expect(t.remaining).toBe(1_482_953);
-    expect(Math.round(t.perDay)).toBe(57_037);
-    expect(Math.round(t.due)).toBe(16);
-    expect(Math.round(t.average ?? 0)).toBe(381);
+    expect(t).toMatchObject({ through: '2027-03-29', closedDays: 4, done: 400_000, daysLeft: 27 });
+    expect(t.remaining).toBe(1_350_000);
+    expect(t.perDay).toBe(50_000);
+    expect(t.average).toBe(400);
+    expect(t.expected).toBe(3_100_000); // 100,000 a day over 31 days
+    expect(Math.round(t.expectedPercent ?? 0)).toBe(177);
+    expect(Math.round(t.due)).toBe(13);
+    expect(t.open.map((d) => d.day)).toEqual(['2027-03-30']);
+  });
+
+  it('takes the day in once it is uploaded after it ended', () => {
+    const base = page();
+    const next = targetProgress(
+      page({ sales: { ...base.sales, updated_at: '2027-03-31T07:00:00Z' } })
+    );
+    expect(next).toMatchObject({ through: '2027-03-30', closedDays: 5, done: 410_000, open: [] });
+  });
+
+  it('forecasts follow-ups from their own closed days', () => {
+    const f = followupsProgress(page());
+    expect(f).toMatchObject({ through: '2027-03-26', closedDays: 1, done: 44, expected: 1364 });
+    expect(f.open).toEqual([{ day: '2027-03-27', value: 34 }]);
+    // Nothing uploaded since the cycle began, only the last one's days.
+    const none = page({
+      followups: { count: 0, last_day: '2027-03-25', updated_at: '2027-03-26T07:00:00Z', days: [] },
+    });
+    expect(followupsProgress(none)).toMatchObject({ closedDays: 0, done: 0, expected: null });
   });
 
   it('says there is no target or average instead of showing a zero', () => {
@@ -80,6 +123,7 @@ describe('branch shift page', () => {
     expect(t.percent).toBeNull();
     expect(t.average).toBeNull();
     expect(t.daysLeft).toBe(31);
+    expect(t.expected).toBeNull();
   });
 
   it('opens a shift near its end and marks it late after the deadline', () => {
