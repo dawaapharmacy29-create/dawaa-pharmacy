@@ -1230,10 +1230,11 @@ function TeamTab({
                 </span>
               ) : null}
               <label className="inline-flex items-center gap-1">
-                فرع الشهر ده
+                {m.fixed_branch ? 'الفرع الثابت' : 'فرع الشهر ده'}
                 <select
                   className="input-field w-auto py-1"
-                  value={m.branch ?? ''}
+                  disabled={!!m.fixed_branch}
+                  value={m.fixed_branch ?? m.branch ?? ''}
                   onChange={(e) =>
                     setMembers(
                       members.map((x) =>
@@ -1253,8 +1254,8 @@ function TeamTab({
                   <option value="فرع الشامي">فرع الشامي</option>
                 </select>
               </label>
-              {m.branch ? (
-                <span className="text-xs opacity-70">الشهر الجاي: {otherBranch(m.branch)}</span>
+              {m.fixed_branch || m.next_month_branch ? (
+                <span className="text-xs opacity-70">الشهر الجاي {m.fixed_branch ?? m.next_month_branch}</span>
               ) : null}
               <label className="mr-auto inline-flex items-center gap-1">
                 <input
@@ -1307,8 +1308,8 @@ function TeamTab({
             </button>
           </div>
           <CsHint>
-            كل فرع بياخد مهامه للي شغالين عليه. لو فرع مالوش حد النهارده (إجازة)، الموجودين بيتقسم
-            عليهم الفرعين لحد ما ترجع. اللي بتضيفه هنا بياخد مهام. عشان يفتح الصفحة لازم يكون معاه
+            اللي له فرع ثابت بياخد مهام فرعه بس، حتى لو زميله في إجازة.
+            اللي بتضيفه هنا بياخد مهام. عشان يفتح الصفحة لازم يكون معاه
             «مهام خدمة العملاء اليومية» من{' '}
             <Link to="/roles-permissions" className="underline">
               صلاحيات الحسابات

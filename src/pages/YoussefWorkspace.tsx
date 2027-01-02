@@ -1,6 +1,6 @@
 import { ownerCommand } from '@/lib/youssefOwnerAdvisor';
 import LiveReply from '@/components/youssef/LiveReply';
-import { askClaude, claudeControl, continues, hideStaff, keepLocal, needsThinking, savedTurns, turnText, type ClaudeTurn } from '@/lib/youssefClaude';
+import { askClaude, claudeControl, continues, discussionFollowup, hideStaff, keepLocal, needsThinking, savedTurns, turnText, type ClaudeTurn } from '@/lib/youssefClaude';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -50,8 +50,10 @@ import { SettingsCard, UsageCard } from '@/components/youssef/Settings';
 import { useSavedChat } from '@/components/youssef/useSavedChat';
 import { ItemForm, emptyItem } from '@/components/youssef/WorkItems';
 import { fromSaved, listItems, listThreads, openThread, type ItemDraft, type ThreadSummary, type WorkItem } from '@/lib/youssefWorkspaceStore';
-import { managementRequest, asksForMorning, dueText, itemNames } from '@/lib/youssefItems';
+import type { FollowTab } from '@/lib/youssefFollow';
+import { followRequest, managementRequest, asksForMorning, dueText, itemNames } from '@/lib/youssefItems';
 import type { FullReview } from '@/lib/youssefFullReview';
+const OwnerFollow=lazy(()=>import('@/components/youssef/OwnerFollow'));
 const MorningApprovals=lazy(()=>import('@/components/youssef/MorningApprovals'));
 const SavedChats=lazy(()=>import('@/components/youssef/SavedChats'));
 const TeamChats=lazy(()=>import('@/components/youssef/TeamChats'));
@@ -291,7 +293,8 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   const chat = useSavedChat(lines, memory);
   const [management,setManagement]=useState<{branch:Branch;history:boolean}>({branch:null,history:false});
   function openMorning(branch:Branch=null,history=false){setManagement({branch,history});setView('morning')}
-  const [view, setView] = useState<'chat' | 'saved' | 'morning' | 'work' | 'settings'>('chat');
+  const [follow,setFollow]=useState<{tab:FollowTab;branch:Branch}>({tab:'cash',branch:null});
+  const [view, setView] = useState<'chat' | 'follow' | 'saved' | 'morning' | 'work' | 'settings'>('chat');
   const [team, setTeam] = useState(false);
   const leadChats = !pagePrompt && normalizeRole(user?.role) === 'general_manager';
   const [itemDraft, setItemDraft] = useState<ItemDraft | null>(null);
@@ -546,6 +549,10 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     setArchives(threads);
     resetChat(false);
     if(target?.thread)chat.begin(target.thread);
+    if(target?.lines.at(-1)?.ai){
+      restore.current=target.lines;
+      claudeLast.current=true;
+    }
     setDetached(!!target?.detached);
     remember({history:threads.filter(t=>!t.detached).map(t=>({entries:t.memory.entries,itemCode:t.memory.itemCode})),entries:target?.memory.entries||[],itemCode:target?.memory.itemCode,preference:memory.preference,options:memory.options});
     setLines(target?.lines||[{id:nextId.current++,role:'youssef',text:'اسألني عن أي حاجة في الفرعين بكلامك العادي.'}]);
@@ -724,6 +731,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
         claudeLast.current=!statusOnly;
         const said=statusOnly?null:turnText(result.text);
         if(said)claudeTurns.current=[...claudeTurns.current,{role:'user' as const,text:question},{role:'assistant' as const,text:said}].slice(-6);
+        else if(!statusOnly)claudeTurns.current=[];
       }
     } catch {
       // لو Claude مش متاح، الرد المجاني القديم يفضل موجود.
@@ -742,8 +750,16 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     const s = clean(text);
     const followsClaude = claudeLast.current;
     claudeLast.current = false;
+    if(!followsClaude){claudeTurns.current=[];restore.current=null;}
     setPayrollDraft(null);
     setPayrollNotice('');
+    const followAsk=followRequest(text);
+    if(followAsk){
+      const tab=followAsk.tab??(mayFinance?'cash':'team');
+      if(!(tab==='team'?mayTeam:mayFinance))reply(ownerLine,'القسم ده مش متاح لحسابك هنا.');
+      else {setDraft('');setFollow({tab,branch:followAsk.branch});setView('follow');}
+      return;
+    }
     // تقييمات الموظفين تُقرأ محليًا مهما كان أسلوب السؤال؛ لا تُرسل إلى النموذج الخارجي.
     if(conversationReviewRequest(text)){
       const context=memory.temporary?activeMemory(memory):readMemory(memoryKey);
@@ -790,9 +806,14 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
       return;
     }
     // الأرقام المباشرة من القواعد. السؤال اللي محتاج تفكير، أو متابعة لكلامه، بيروح لـ Claude.
-    if(thinkable(text)&&(needsThinking(text)||(followsClaude&&(continueClaude||continues(text)||!!clarification(s)))||(clarification(s)==='next'&&!!latest&&!['attendance','doctors','conversationReviews',...lookupTopics].includes(latest.topic)))){
-      // «ليه؟» بعد تقرير: نقول لـ Claude بنتكلم عن إيه.
-      const last=followsClaude||s.split(' ').length>4||detached?undefined:(memory.temporary?activeMemory(memory):readMemory(memoryKey)).entries.find(canRead);
+    const contextualDiscussion = !followsClaude && !!latest && !!lastReport.current
+      && !!(lines.at(-1)?.source || lines.at(-1)?.table)
+      && lastReport.current.key===describe(latest) && lastReport.current.at===latest.at
+      && !['attendance','doctors','conversationReviews',...lookupTopics].includes(latest.topic)
+      && discussionFollowup(text) && !action.test(s);
+    if(thinkable(text)&&(contextualDiscussion||needsThinking(text)||(followsClaude&&(continueClaude||continues(text)||!!clarification(s)))||(clarification(s)==='next'&&!!latest&&!['attendance','doctors','conversationReviews',...lookupTopics].includes(latest.topic)))){
+      // نرسل وصف الموضوع والفترة فقط، وليس نص التقرير المحلي.
+      const last=contextualDiscussion?latest:followsClaude||s.split(' ').length>4||detached?undefined:(memory.temporary?activeMemory(memory):readMemory(memoryKey)).entries.find(canRead);
       void askAdvisor(ownerLine,last);
       return;
     }
@@ -1113,6 +1134,9 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   const mayReviewAll = normalizeRole(user.role) === 'general_manager' && checkPermission('view_executive_dashboard');
   const mayMorning = mayReviewAll && !pagePrompt && canUse('view_purchases','/inventory-stock')
     && canUse('view_purchases','/purchase-review') && canUse('view_sales_reports','/reports');
+  const mayFinance=mayMorning && canUse('view_dashboard','/consolidated-reports') && canUse('view_purchases','/shift-handovers');
+  const mayTeam=mayMorning && canUse('view_team','/staff-monthly-evaluation') && canUse('view_attendance_leaves','/attendance-report')
+    && canUse('view_doctor_dashboard','/doctor-dashboard') && checkPermission('view_all_doctors_performance');
   async function readFullReview(branch: Branch, signal: AbortSignal) {
     const { loadFullReview } = await import('@/lib/youssefFullReviewLoad');
     return loadFullReview(branch, {
@@ -1250,6 +1274,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
               {([[false,'محادثاتي'],[true,'محادثات خدمة العملاء']] as const).map(([k,label])=><button key={label} type="button" aria-pressed={team===k} className={button+(team===k?' yw-btn--on':'')} onClick={()=>setTeam(k)}>{label}</button>)}
             </div>}
             {leadChats&&team?<TeamChats/>:<SavedChats open={openSaved} disabled={off} removed={id=>{setRecent(rows=>rows.filter(t=>t.id!==id));if(chat.current().id===id)resetChat(false)}}/>}</>
+            :view==='follow' ? <OwnerFollow initial={follow} finance={mayFinance} team={mayTeam} archive={b=>openMorning(b,true)} close={()=>setView('chat')}/>
             :view==='morning' ? (mayMorning ? <MorningApprovals initial={management} allowCodes={canUse(subjects.customers[1], '/customers')} review={signal=>readFullReview(null,signal)} close={()=>setView('chat')}/> : <p>مراجعة الصبح مش متاحة للحساب ده.</p>)
             :view==='work'?<>{mayMorning&&<button type="button" className={button+' yw-btn--on mb-3'} onClick={()=>openMorning()}>اعتماد الصبح</button>}<WorkItems names={staffNames} openThread={openSaved} changed={countDue}/></>:settings}
         </Suspense></div></div>}
@@ -1264,7 +1289,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
           <div ref={transcript} className="yw-scroll" aria-live="polite" aria-busy={waiting}>
             <div className="yw-column">
               {fresh ? <Welcome title={greeting() + ' يا دكتور'} note={lines[0].text} due={pagePrompt ? 0 : due} resume={pagePrompt ? undefined : recent[0]?.title} disabled={off}
-                ask={sendMessage} approve={mayMorning ? ()=>openMorning() : undefined} openWork={() => setView('work')} openResume={() => openRecent(recent[0].id)}
+                ask={sendMessage} follow={mayFinance||mayTeam} approve={mayMorning ? ()=>openMorning() : undefined} openWork={() => setView('work')} openResume={() => openRecent(recent[0].id)}
                 list={pagePrompt ? [] : starters({
                   all: normalizeRole(user.role) === 'general_manager' && checkPermission('view_executive_dashboard'), think: canAdvise,
                   sales: canUse(subjects.sales[1], '/reports'), stock: canUse(subjects.dead[1], '/stock-liberation'),

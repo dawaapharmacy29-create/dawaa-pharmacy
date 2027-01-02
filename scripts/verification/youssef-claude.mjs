@@ -743,4 +743,37 @@ const leadData = (() => {
   assert.equal((await meter('status')).result, 'disabled');
   await db.close();
 }
+
+/** لوحة المصاريف: لا ترسل إلا أمر status الثابت، ولا تحول فشل القراءة لصفر. */
+{
+  const source = readFileSync(new URL('../../src/lib/youssefOwnerAdvisor.ts', import.meta.url), 'utf8')
+    .replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  const calls = [];
+  const statusRows = [
+    'مصاريف ذكاء يوسف • جاهز • 2027-01-02 بتوقيت القاهرة',
+    'اليوم $0.00100 • 1/20',
+    'المتاح اليوم $0.02900 من $0.03',
+    'أمس $0.00000',
+    'الشهر $0.00100 من $1',
+    'تقدير من استهلاك النصوص.',
+    'للإيقاف اكتب وقف الذكاء.',
+  ];
+  let result = { data: { text: statusRows.join('\n') } };
+  const fake = {
+    crypto,
+    supabase: { functions: { invoke: async (...args) => { calls.push(args); return result; } } },
+  };
+  vm.runInNewContext(stripTypeScriptTypes(source) + '\nObject.assign(globalThis,{readTelegramUsage});', fake);
+  const signal = new AbortController().signal;
+  assert.deepEqual(Array.from(await fake.readTelegramUsage(signal)), statusRows.slice(0, -1));
+  assert.equal(calls[0][0], 'youssef-telegram/advisor');
+  assert.equal(calls[0][1].body.message, 'مصاريف يوسف');
+  assert.match(calls[0][1].body.nonce, /^[a-f0-9-]{36}$/);
+  assert.equal(calls[0][1].signal, signal);
+  for (const bad of [{ error: true }, { data: { text: 'تعذّر التحقق من ميزانية يوسف.' } }, { data: null }, { data: { text: '' } }]) {
+    result = bad;
+    await assert.rejects(fake.readTelegramUsage(signal), /meter unavailable/);
+  }
+}
+
 console.log('youssef-claude: ok');

@@ -48,9 +48,7 @@ type TeamAlphaTrack = {
   branch: string;
 };
 
-// فريق دواء ألفا (هبه/هاجر/نور): مسار أسبوعي دوّار — كل واحدة تاخد مسار مختلف كل
-// أسبوع (المشتريات / خدمة عملاء الشامي / خدمة عملاء شكري) والدوران بيحصل تلقائيًا
-// من قاعدة البيانات (dawaa_team_alpha_my_track_v1)، فمفيش تحديث يدوي مطلوب هنا.
+// المسار المعتمد من جدول التوزيع بيحدد بنود القائمة سواء الفرع ثابت أو متغيّر.
 const TEAM_ALPHA_TRACK_TO_CHECKLIST_ROLE: Record<TeamAlphaTrack['track'], string> = {
   purchasing: 'فريق_ألفا_مشتريات',
   cs_shami: 'مسؤول خدمة العملاء',
@@ -344,7 +342,7 @@ export default function StaffDailyChecklist() {
             {teamAlphaTrack.branch !== 'كل الفروع' ? ` (${teamAlphaTrack.branch})` : ''}
           </p>
           <p className="mt-1 text-xs font-bold" style={{ color: 'var(--dawaa-theme-muted)' }}>
-            المسار بيتبدل تلقائيًا كل أسبوع بين المشتريات وخدمة عملاء الفرعين.
+            المهام هنا حسب المسار المسجّل لك في جدول التوزيع.
           </p>
         </Panel>
       ) : null}

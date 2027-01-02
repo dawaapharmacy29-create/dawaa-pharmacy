@@ -99,7 +99,7 @@ export default function AssistantOperationalReviewPanel() {
   return (
     <Panel className="p-4">
       <SectionTitle
-        title="اعتماد عمليات نور وهاجر وهبة حماده"
+        title="اعتماد عمليات نور وهاجر وهبه محمد"
         subtitle="كل عملية لازم تتراجع قبل ما تتحول لنقاط حقيقية"
       />
       {loading ? (
