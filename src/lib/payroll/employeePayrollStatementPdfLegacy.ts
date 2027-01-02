@@ -147,17 +147,16 @@ function paidHours(data: EmployeePayrollStatementV1) {
   return { paid: num(engine.base_payable_hours), actual: num(engine.actual_worked_hours), rate: num(engine.true_hourly_rate) };
 }
 
-/** The days a late arrival cost more than its own time (20 minutes ×2, 60 without a permission ×4), as the engine counted them. */
+/** The late days the engine counted from the January 2027 cycle: 20 minutes ×2, 60 without a permission ×4. */
+function engineLateDays(data: EmployeePayrollStatementV1) {
+  const days = obj(data.payroll_engine).late_multiplier_days;
+  return Array.isArray(days) ? days.map(obj) : [];
+}
+
+/** The time the multiplier took off the paid hours; the calendar marks the days themselves. */
 function lateMultiplierHint(data: EmployeePayrollStatementV1) {
-  const source = data.delivery_mode ? obj(obj(data.financial.delivery_breakdown?.preview).attendance_hours) : obj(data.payroll_engine);
-  const days = Array.isArray(source.late_multiplier_days) ? source.late_multiplier_days.map(obj).filter((day) => num(day.multiplier) > 1) : [];
-  if (!days.length) return '';
-  const extra = days.reduce((sum, day) => sum + num(day.extra_minutes), 0);
-  const list = days.slice(0, 8).map((day) => {
-    const [, month, date] = String(day.work_date).split('-');
-    return ar(Number(date)) + '/' + ar(Number(month)) + ' (' + ar(num(day.late_minutes)) + ' د ×' + ar(num(day.multiplier)) + ')';
-  });
-  return ' · مضاعفة التأخير شالت ' + hm(extra / 60) + ': ' + list.join('، ') + (days.length > 8 ? ' و' + ar(days.length - 8) + ' أيام تانية' : '');
+  const extra = engineLateDays(data).reduce((sum, day) => sum + num(day.extra_minutes), 0);
+  return extra ? ' · بعد خصم ' + hm(extra / 60) + ' ضعف التأخير' : '';
 }
 
 /**
@@ -393,7 +392,8 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
   const firstCol = days.length ? (new Date(days[0].date + 'T12:00:00Z').getUTCDay() + 1) % 7 : 0;
   const cells: string[] = Array.from({ length: firstCol }, () => '<div></div>');
   const dayHoursOf = (d: Day) => num(actualHours ? d.candidate_hours : d.payroll_eligible_hours ?? d.candidate_hours);
-  const lateDays = multipliedLateDays(entries);
+  const lateDays = new Map([...multipliedLateDays(entries)].map(([day, minutes]) => [day, 'تأخير ' + ar(minutes) + ' د']));
+  engineLateDays(data).forEach((day) => lateDays.set(String(day.work_date).slice(5), 'تأخير ' + ar(num(day.late_minutes)) + ' د' + (num(day.multiplier) > 1 ? ' ×' + ar(num(day.multiplier)) : '')));
   const cellHeight = roomy ? 'height:59px;line-height:1.4;' : lateDays.size ? 'height:56px;' : 'height:44px;';
   days.forEach((d, i) => {
     const look = looks[i];
@@ -407,7 +407,7 @@ function salaryPage(data: EmployeePayrollStatementV1, status: string, pageNo: st
         '<div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:12px;color:' + (blank ? tone.fg : C.ink) + '">' + ar(Number(d.date.slice(8, 10))) + '</b>' + (dayHours ? '<b style="font-size:10px;color:' + C.ink + '">' + esc(hm(dayHours)) + '</b>' : '') + '</div>' +
         (blank ? '<div style="margin-top:-2px;line-height:1.5;font-size:9px;font-weight:800;color:' + tone.fg + ';white-space:nowrap">' + (look.tone === 'blue' ? leaveNames[i] : look.tone === 'red' ? 'غياب' : 'راحة') + '</div>' :
           '<div style="font-size:7.5px;color:' + C.muted + ';white-space:nowrap;' + (roomy ? 'height:15px;font-size:8.5px;' : 'height:11px;') + '">' + esc(inOut) + '</div>' +
-          '<div style="font-size:8px;font-weight:700;color:' + (late ? C.red : tone.fg) + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(late ? 'تأخير ' + ar(late) + ' د' : lateDays.size && look.tag === 'حضور' ? '' : look.tag) + '</div>') +
+          '<div style="font-size:8px;font-weight:700;color:' + (late ? C.red : tone.fg) + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(late ? late : lateDays.size && look.tag === 'حضور' ? '' : look.tag) + '</div>') +
       '</div>');
   });
   const legend = [['teal', 'حضور'], ['amber', 'بصمة واحدة'], ['red', 'غياب'], ['blue', 'إجازة'], ['grey', 'راحة']]

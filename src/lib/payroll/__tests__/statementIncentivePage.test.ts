@@ -146,14 +146,23 @@ describe('incentive page', () => {
     expect(page).toContain('تسوية قائمة');
   });
 
-  it('tells the employee which late days were multiplied', () => {
+  it('marks late days in the calendar and says what the multiplier took', () => {
     const data = statement(false, 0);
-    Object.assign(data.payroll_engine, { late_multiplier_days: [{ work_date: '2026-12-26', late_minutes: 63, multiplier: 4, extra_minutes: 189 }, { work_date: '2026-12-27', late_minutes: 12, multiplier: 1, lost_minutes: 12, extra_minutes: 0 }] });
+    const day = (date: string) => ({ date, status: 'approved', resolution_status: 'late', first_in: date + 'T15:20:00Z', last_out: date + 'T23:00:00Z', candidate_hours: 7 });
+    Object.assign(data.attendance, { days: [day('2026-12-26'), day('2026-12-27')] });
+    Object.assign(data.payroll_engine, {
+      base_payable_hours: 10,
+      true_hourly_rate: 30,
+      late_multiplier_days: [
+        { work_date: '2026-12-26', late_minutes: 63, multiplier: 4, extra_minutes: 189 },
+        { work_date: '2026-12-27', late_minutes: 12, multiplier: 1, extra_minutes: 0 },
+      ],
+    });
     const page = buildStatementPages(data, null, null)[0];
-    expect(page).toContain('مضاعفة التأخير');
-    expect(page).toContain('٢٦/١٢ (٦٣ د ×٤)');
-    expect(page).not.toContain('٢٧/١٢ (');
-    expect(buildStatementPages(statement(false, 0), null, null)[0]).not.toContain('مضاعفة التأخير');
+    expect(page).toContain('بعد خصم ٣ س ٩ د ضعف التأخير');
+    expect(page).toContain('تأخير ٦٣ د ×٤');
+    expect(page).toContain('تأخير ١٢ د<');
+    expect(buildStatementPages(statement(false, 0), null, null)[0]).not.toContain('ضعف التأخير');
   });
 
   it('reads the items an approved evaluation saved', () => {
