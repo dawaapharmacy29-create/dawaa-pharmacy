@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  countAr,
   projected,
   scoreBonus,
   scoreTask,
@@ -143,6 +144,7 @@ export default function LeadWorkspace({ s, act }: { s: LeadState; act: LeadActio
     points: '',
   };
   const steps = ORDER.map((k) => byKey.get(k)!).filter(Boolean);
+  const lastDay = s.cameraSales.filter((c) => c.score === null && c.lastDay).length;
   const finished = steps.filter((t) => !s.today[t.key]).length;
   const bonuses = s.bonuses.map(scoreBonus);
   const camera = projected(s.camera.done, s.elapsed);
@@ -238,6 +240,24 @@ export default function LeadWorkspace({ s, act }: { s: LeadState; act: LeadActio
               >
                 خطوات الليلة بالترتيب
               </Title>
+              {lastDay ? (
+                <div
+                  className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-black"
+                  style={{
+                    background: 'var(--dawaa-status-danger-bg)',
+                    color: 'var(--dawaa-status-danger-text)',
+                  }}
+                >
+                  <span>
+                    ابدئي بالكاميرا: {countAr(lastDay, ['بيعة واحدة', 'بيعتين', 'بيعات', 'بيعة'])}{' '}
+                    النهارده آخر يوم
+                    {lastDay === 1 ? ' ليها' : ' ليهم'}
+                  </span>
+                  <Btn on onClick={() => start('camera')}>
+                    افتحي
+                  </Btn>
+                </div>
+              ) : null}
               <ol className="space-y-2">
                 {steps.map((t, i) => {
                   const text = s.today[t.key];

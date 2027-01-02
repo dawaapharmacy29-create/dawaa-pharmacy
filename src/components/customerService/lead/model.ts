@@ -139,6 +139,8 @@ export type CameraSale = {
   net: number;
   items: number;
   left: string;
+  /** الكاميرا هتمسحها النهارده. */
+  lastDay?: boolean;
   score: number | null;
   note: string | null;
 };

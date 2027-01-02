@@ -325,7 +325,9 @@ export default function TeamArea({ s, act }: { s: LeadState; act: LeadActions })
       ) : (
         <Empty>كله اتوجّه ✓</Empty>
       )}
-      <Title side="آخر أسبوعين">دكاترة محتاجين كلمة ({n(s.coders.length)})</Title>
+      <Title side="آخر أسبوعين">
+        دكاترة محتاجين كلمة ({n(s.coders.filter((d) => !d.talked).length)})
+      </Title>
       <p className="text-xs font-bold text-[var(--dawaa-theme-muted)]">
         المتابعة من غير كود مابتوصلش للعميل. كلّمي الدكتور، وابعتيله الشكل المطلوب.
       </p>
