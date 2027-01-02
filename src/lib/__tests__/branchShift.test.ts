@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   branchShiftError,
   defaultSlot,
+  breakdown,
   dueReminder,
+  paymentGap,
   nextOpening,
   readAmount,
   searchPeople,
@@ -85,6 +87,19 @@ describe('branch shift page', () => {
     expect(status(page(), at('2027-03-31T02:00:00Z'), '2027-03-31', 'ليلي')).toBe('upcoming');
     expect(status(page(), at('2027-03-31T07:29:00Z'), '2027-03-31', 'ليلي')).toBe('open');
     expect(status(page(), at('2027-03-31T07:30:00Z'), '2027-03-31', 'ليلي')).toBe('late');
+  });
+
+  it('matches the details against the total written first', () => {
+    expect(paymentGap(10000, [1000, 500, 1000, 7500, 0])).toBe(0);
+    expect(paymentGap(10000, [1000, 500, 1000, null, 0])).toBe(7500);
+    expect(paymentGap(10000, [1000, 500, 1000, 8000, 0])).toBe(-500);
+    expect(paymentGap(0.3, [0.1, 0.2])).toBe(0);
+    const h = handover({ cash_sales: 7500, visa_sales: 1000, insta_sales: 1500, other_sales: 0 });
+    expect(breakdown(h).map((p) => `${p.label} ${p.amount}`)).toEqual([
+      'إنستا باي 1500',
+      'فيزا 1000',
+      'كاش 7500',
+    ]);
   });
 
   it('says when the next shift opens, across midnight too', () => {

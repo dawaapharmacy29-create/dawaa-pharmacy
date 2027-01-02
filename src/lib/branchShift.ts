@@ -27,6 +27,10 @@ export interface BranchHandover {
   total_sales: number;
   total_expenses: number;
   cash_sales: number | null;
+  visa_sales?: number | null;
+  insta_sales?: number | null;
+  vodafone_sales?: number | null;
+  other_sales?: number | null;
   cash_handover: number | null;
   notes: string | null;
   checklist: Partial<Record<ChecklistKey, boolean>> | null;
@@ -236,6 +240,28 @@ export function searchPeople(people: BranchShiftPageData['people'], text: string
   const key = personKey(text);
   return key ? people.filter((p) => personKey(p.name).includes(key)) : people.filter((p) => p.here);
 }
+
+/** How a shift's total is made up, in the order the branches count it. */
+export const PAYMENTS = [
+  ['insta', 'إنستا باي'],
+  ['vodafone', 'فودافون كاش'],
+  ['visa', 'فيزا'],
+  ['cash', 'كاش'],
+  ['other', 'تحويلات تانية'],
+] as const;
+export type PaymentKey = (typeof PAYMENTS)[number][0];
+
+/** What the details still leave of the total written first: 0 = they match, negative = they are over it. */
+export function paymentGap(total: number, parts: Array<number | null>): number {
+  const gap = Math.round((total - parts.reduce<number>((sum, v) => sum + (v ?? 0), 0)) * 100) / 100;
+  return gap || 0;
+}
+
+/** The payments of a handed-over shift that are not zero. */
+export const breakdown = (h: BranchHandover) =>
+  PAYMENTS.map(([key, label]) => ({ label, amount: Number(h[`${key}_sales`] ?? 0) })).filter(
+    (p) => p.amount
+  );
 
 const westernDigits = (text: string) =>
   text.replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660));
