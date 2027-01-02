@@ -329,7 +329,7 @@ function aligned(q: Question, today: string): AnswerPlan {
 /** A conversation evaluation is not a sale, even if the question mentions a doctor. */
 export function conversationReviewRequest(input: string) {
   const s = clean(input);
-  return /محادث[هةات]|محادثات|شاتات/.test(s) && /تقييم|اتقيم|اتقي[مّ]|متقيم|مراجع|عدد|كام|درج/.test(s);
+  return /محادث[هةات]|محادثات|شاتات/.test(s) && /تقييم|اتقيم|متقيم|مراجع|عدد|كام|درج/.test(s);
 }
 export function conversationCyclePeriod(period: Period, today: string) {
   if (!validPeriod(period, today)) return false;
