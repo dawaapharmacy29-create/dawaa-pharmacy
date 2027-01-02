@@ -27,7 +27,7 @@ import {
 const ELIGIBLE_STAFF_IDS = new Set([
   '82b9c2a1-6139-4b07-9937-ef80a6e926d8', // نور
   'e3640642-5c60-4815-8001-1bb93193668f', // هاجر
-  'dea91886-1ae8-4766-a166-9952866a5024', // هبة حماده
+  'dea91886-1ae8-4766-a166-9952866a5024', // هبه محمد
 ]);
 
 const BRANCHES = ['فرع شكري', 'فرع الشامي'] as const;
@@ -269,7 +269,7 @@ function friendlyError(message: string): string {
   if (message.includes('case_key required'))
     return 'محتاج تختار حالة مفتوحة أو تبدأ حالة جديدة الأول.';
   if (message.includes('not enabled for this staff member'))
-    return 'الصفحة دي مقصورة على نور وهاجر وهبة حماده فقط.';
+    return 'الصفحة دي مقصورة على نور وهاجر وهبه محمد فقط.';
   return message;
 }
 
@@ -300,7 +300,7 @@ export default function AssistantOperationalLog() {
 
   const [taskType, setTaskType] = useState<TaskType>('supplier_order');
   const [stage, setStage] = useState<string>(TASK_CONFIG.supplier_order.stages[0].stage);
-  const [branch, setBranch] = useState<Branch>('فرع شكري');
+  const [branch, setBranch] = useState<Branch>(user?.branch === 'فرع الشامي' ? 'فرع الشامي' : 'فرع شكري');
   const [teamAlphaTrack, setTeamAlphaTrack] = useState<TeamAlphaTrack | null>(null);
   const [teamScoreboard, setTeamScoreboard] = useState<TeamAlphaScoreRow[]>([]);
   const [customerName, setCustomerName] = useState('');
@@ -454,7 +454,7 @@ export default function AssistantOperationalLog() {
         className="p-6 text-center text-sm font-bold"
         style={{ color: 'var(--dawaa-theme-muted)' }}
       >
-        الصفحة دي مقصورة على نور وهاجر وهبة حماده فقط.
+        الصفحة دي مقصورة على نور وهاجر وهبه محمد فقط.
       </div>
     );
   }
