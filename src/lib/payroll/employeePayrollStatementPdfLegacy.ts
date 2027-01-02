@@ -150,7 +150,7 @@ function paidHours(data: EmployeePayrollStatementV1) {
 /** The days a late arrival cost more than its own time (20 minutes ×2, 60 without a permission ×4), as the engine counted them. */
 function lateMultiplierHint(data: EmployeePayrollStatementV1) {
   const source = data.delivery_mode ? obj(obj(data.financial.delivery_breakdown?.preview).attendance_hours) : obj(data.payroll_engine);
-  const days = Array.isArray(source.late_multiplier_days) ? source.late_multiplier_days.map(obj) : [];
+  const days = Array.isArray(source.late_multiplier_days) ? source.late_multiplier_days.map(obj).filter((day) => num(day.multiplier) > 1) : [];
   if (!days.length) return '';
   const extra = days.reduce((sum, day) => sum + num(day.extra_minutes), 0);
   const list = days.slice(0, 8).map((day) => {
