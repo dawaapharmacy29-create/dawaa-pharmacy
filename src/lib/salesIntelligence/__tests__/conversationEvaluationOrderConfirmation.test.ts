@@ -52,4 +52,19 @@ describe('conversation evaluation order confirmation 9I',()=>{
     expect(analyzeConversationEvaluationOrderConfirmation(x).item)
       .toMatchObject({selectedOption:'important_missing',pointsEarned:0});
   });
+
+  it.each([[1,'minor_missing',7],[2,'many_missing',null]] as const)('an agreed price is a partial confirmation with %s item(s)',(count,option,points)=>{
+    const x=v();x.coachingEvidence.protocolCompliant=false;x.coachingEvidence.missingProtocolSteps=['final_basket_summary','customer_final_confirmation'];
+    x.interaction.messages=[
+      {id:'s1',role:'staff',sender:'You',at:'2026-09-28T09:01:00Z',text:'الحساب 120 جنيه',meaningful:true},
+      {id:'c1',role:'customer',sender:'Customer',at:'2026-09-28T09:02:00Z',text:'تمام ابعته',meaningful:true},
+    ] as any;
+    x.basket.activeItems=Array.from({length:count},()=>({})) as any;
+    const item=analyzeConversationEvaluationOrderConfirmation(x).item;
+    expect(item.selectedOption).toBe(option);
+    if(points!=null) expect(item.pointsEarned).toBe(points);
+    expect(item.pointsEarned).toBeGreaterThan(0);
+    x.interaction.messages.reverse();
+    expect(analyzeConversationEvaluationOrderConfirmation(x).item.selectedOption).toBe('important_missing');
+  });
 });

@@ -4,6 +4,7 @@ import type {
   ConversationEvaluationSystemEvidenceSnapshot,
   MatchedSystemRow,
   CustomerRequestSystemRow,
+  GroupRequestSystemRow,
   ExceptionalFollowupSystemRow,
 } from './conversationEvaluationSystemEvidence';
 
@@ -84,18 +85,79 @@ function requestProductMatches(view:CaseIntelligenceView,row:CustomerRequestSyst
   return names.some((name)=>medicine.includes(name)||name.includes(medicine));
 }
 
-function registrationObligation(view:CaseIntelligenceView):boolean{
-  const demandObligation=view.unavailableDemand.some((d)=>
-    d.availabilityState==='check_pending' ||
-    d.followUpCandidate ||
-    d.followUpReason==='original_unavailable_no_alternative' ||
-    d.followUpReason==='alternative_rejected' ||
-    d.followUpReason==='availability_check_pending'
-  );
-  const followupObligation=view.followUp.opportunities.some((o)=>
-    ['stock_unavailable','stock_check_pending','staff_promised_check','customer_asked_to_wait'].includes(o.reason)
-  );
-  return demandObligation||followupObligation;
+// A request must be registered when the pharmacist promises to get an item, or the customer asks to be
+// told when it is available. «لحظات أشوفه لحضرتك» is only a stock check, and «أول ما يوصل هبعته» is
+// normally the delivery rider, so neither is an obligation.
+const STAFF_PROVIDE_PROMISE_RX=
+  /(?:(?:^|\s)(?:ا|أ|ه|ن|هن)س[شس]?جل(?:ه|ها|هم|هولك)(?=\s|$)|(?:^|\s)(?:و)?(?:ه|هن|ن)وفر(?:ه|ها|هم|هولك|هالك)?(?=\s|$)|(?:ا|أ|ه|ن|هن)(?:سجل|قدم|عمل|رفع)[^\n]{0,30}طلب|(?:سجلت|قدمت|عملت|عامل)[^\n]{0,30}طلب|(?:^|\s)(?:ا|أ|ه|هن)طلب(?:ه|ها|هم|هولك)?\s+لحضرتك|طلبت(?:ه|ها|هم)?\s+لحضرتك|(?:اول|أول)\s*ما\s*[يت]توفر(?!\s*(?:ال)?مند)|لما\s*[يت]توفر(?!\s*(?:ال)?مند))/u;
+// «ممكن / تحب / لو محتاجه / هنحاول» before the promise makes it an offer, owed only once accepted.
+const OFFER_BEFORE_PROMISE_RX=/(?:^|\s)(?:ممكن|تحب\S*|لو|هنحاول|هحاول|نحاول|است[أا]ذن\S*)(?=\s|$)/u;
+const ACCEPTS_OFFER_RX=/(?:^|\s)(?:تمام|ماشي|اوك|أوك|اوكي\S*|اه|أه|ايوه|أيوه|ياريت|يا ريت|موافق\S*)(?=\s|$|[.!،])/u;
+// The canned apology ends with «هنحاول نوفره في أقرب وقت»; «تمام» after it accepts nothing.
+const CANNED_APOLOGY_RX=/هنحاول\s+نوفر\S*\s+لحضرتك\s+في\s+[أا]قرب\s+وقت/u;
+const OTHER_BRANCH_RX=/(?:ال)?[اأ]?فرع\s*(?:ال)?(?:تاني|ثاني)/u;
+const CUSTOMER_NOTIFY_RX=
+  /(?:(?:لما|اول\s*ما|أول\s*ما|عما|وقت\s*ما)\s*[يت]توفر|(?:ممكن|عاوز(?:ه|ة)?|عايز(?:ه|ة)?)\s*(?:توفر|توفري|توفروا)(?=\s|$))/u;
+const PROVIDED_RX=/(?:^|\s)(?:وفرت|اتوفر|توفر\s*(?:دلوقتي|خلاص)|وصل(?:ت)?\s+لحضرتك)/u;
+
+/** `owed` false = only an offer the customer did not take up: credited when registered, never deducted. */
+function registrationObligation(view:CaseIntelligenceView):{ids:string[];owed:boolean}{
+  const messages=view.interaction.messages.filter((m)=>m.meaningful);
+  const ids:string[]=[];
+  let owed=false;
+  let last=0;
+  messages.forEach((message,index)=>{
+    if(message.role==='customer'){
+      if(!CUSTOMER_NOTIFY_RX.test(message.text)) return;
+      owed=true;
+    }else if(message.role==='staff'){
+      const promise=STAFF_PROVIDE_PROMISE_RX.exec(message.text);
+      if(!promise||OTHER_BRANCH_RX.test(message.text)) return;
+      if(!OFFER_BEFORE_PROMISE_RX.test(message.text.slice(0,promise.index+1))) owed=true;
+      else if(!CANNED_APOLOGY_RX.test(message.text)){
+        const answer=messages.slice(index+1).find((m)=>m.role==='customer');
+        if(answer&&ACCEPTS_OFFER_RX.test(answer.text)&&!/(?:^|\s)(?:و)?ه(?:شوف|فكر|سال|أكد|اكد)/u.test(answer.text)) owed=true;
+      }
+    }else return;
+    ids.push(message.id);
+    last=new Date(message.at).getTime();
+  });
+  // Got the item inside the same conversation: nothing is left to register.
+  const provided=messages.some((m)=>m.role==='staff'&&new Date(m.at).getTime()>last&&PROVIDED_RX.test(m.text));
+  return provided?{ids:[],owed:false}:{ids,owed};
+}
+
+const GROUP_ON_TIME_MINUTES=120;
+
+function bestGroupMatch(rows:MatchedSystemRow<GroupRequestSystemRow>[]){
+  const rank=(m:MatchedSystemRow<GroupRequestSystemRow>)=>m.staffMatched===true?0:m.staffMatched===null?1:2;
+  return rows.slice().sort((a,b)=>rank(a)-rank(b)||
+    Math.abs(a.minutesFromInteractionEnd??9999)-Math.abs(b.minutesFromInteractionEnd??9999))[0]??null;
+}
+
+function assessGroupRegistration(
+  match:MatchedSystemRow<GroupRequestSystemRow>,
+  evidenceIds:string[]
+):OperationalCriterionAssessment{
+  const id=match.row.fingerprint;
+  if(match.staffMatched===false){
+    return make('customer_request_registration',null,'insufficient_evidence',80,
+      'الطلب متسجل على جروب طلبات العملاء، لكن زميل تاني هو اللي سجله؛ لا يوجد خصم ولا درجة.',evidenceIds,[id]);
+  }
+  const mins=match.minutesFromInteractionEnd??0;
+  if(mins>GROUP_ON_TIME_MINUTES){
+    return make('customer_request_registration','registered_late','assessed',94,
+      `الطلب اتسجل على جروب طلبات العملاء بعد المحادثة بحوالي ${Math.round(mins/60)} ساعة.`,evidenceIds,[id]);
+  }
+  const missing:string[]=[];
+  if(match.staffMatched===null) missing.push('اسم الدكتور');
+  if(!match.row.customer_code) missing.push('كود العميل');
+  if(!Array.isArray(match.row.items)||!match.row.items.length) missing.push('اسم الصنف مكتوب');
+  return missing.length
+    ?make('customer_request_registration','registered_minor_missing','assessed',94,
+      `الطلب متسجل على جروب طلبات العملاء، وناقصه: ${missing.join('، ')}.`,evidenceIds,[id])
+    :make('customer_request_registration','registered_complete','assessed',98,
+      'الطلب متسجل على جروب طلبات العملاء باسم الدكتور وكود العميل والصنف.',evidenceIds,[id]);
 }
 
 function bestRequestMatch(
@@ -131,7 +193,9 @@ function assessRegistration(
   view:CaseIntelligenceView,
   system:ConversationEvaluationSystemEvidenceSnapshot|null
 ):OperationalCriterionAssessment{
-  if(!registrationObligation(view)){
+  const {ids:obligationIds,owed}=registrationObligation(view);
+  const registered=Boolean(system?.groupRequests.length||system?.customerRequests.length);
+  if(!obligationIds.length||(!owed&&!registered)){
     return make(
       'customer_request_registration',null,'not_applicable',100,
       'لا يوجد وعد توفير/نقص يحتاج تسجيل طلب تشغيلي في هذه المحادثة.',
@@ -140,8 +204,8 @@ function assessRegistration(
   }
 
   const evidenceIds=Array.from(new Set([
+    ...obligationIds,
     ...view.unavailableDemand.flatMap((d)=>d.evidenceMessageIds),
-    ...view.followUp.opportunities.flatMap((o)=>o.evidenceMessageIds),
   ]));
 
   if(!system){
@@ -154,9 +218,28 @@ function assessRegistration(
 
   const match=bestRequestMatch(view,system.customerRequests);
   if(!match){
+    const group=bestGroupMatch(system.groupRequests);
+    if(group) return assessGroupRegistration(group,evidenceIds);
+    if(system.earlierGroupRequest){
+      return make(
+        'customer_request_registration',null,'insufficient_evidence',80,
+        'للعميل طلب متسجل على جروب طلبات العملاء قبل المحادثة، فغالبًا الكلام عن نفس الطلب؛ لا يوجد خصم.',
+        evidenceIds,[]
+      );
+    }
+    // Without the customer's identity, or before the group export is uploaded, nothing proves a miss.
+    if(view.customer.identityStatus!=='resolved'||!system.groupLogCoversInteraction){
+      return make(
+        'customer_request_registration',null,'insufficient_evidence',80,
+        view.customer.identityStatus!=='resolved'
+          ?'فيه وعد بتوفير صنف، لكن العميل مش متحدد بكود فمينفعش نطابقه مع جروب طلبات العملاء؛ لا يوجد خصم.'
+          :'فيه وعد بتوفير صنف، لكن جروب طلبات العملاء لسه مااترفعش لحد اليوم اللي بعد المحادثة؛ لا يوجد خصم.',
+        evidenceIds,[]
+      );
+    }
     return make(
-      'customer_request_registration','promised_not_registered','assessed',97,
-      'يوجد احتياج/وعد يستلزم تسجيل طلب، ولم يوجد سجل نظام مطابق لنفس العميل والدكتور والتوقيت.',
+      'customer_request_registration','promised_not_registered','assessed',95,
+      'فيه وعد بتوفير صنف، ومفيش طلب للعميل على جروب طلبات العملاء لحد 24 ساعة بعد المحادثة.',
       evidenceIds,[]
     );
   }

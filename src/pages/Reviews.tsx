@@ -23,7 +23,9 @@ import {
   monthCycleFromDate,
   reviewerDisplayName,
   MAX_CONVERSATION_PENALTY,
+  ACTIVE_REVIEW_CRITERIA,
   REVIEW_CRITERIA,
+  isRetiredCriterion,
   SEVERE_ERRORS,
   trainingByErrorType,
   type ConversationReviewState,
@@ -3013,7 +3015,7 @@ export default function Reviews() {
             />
             <Metric
               label="البنود المطبقة"
-              value={`${result.totalApplicableItems}/${REVIEW_CRITERIA.length}`}
+              value={`${result.totalApplicableItems}/${ACTIVE_REVIEW_CRITERIA.length}`}
               tone="blue"
             />
             <Metric
@@ -3487,7 +3489,7 @@ export default function Reviews() {
           </section>
 
           <section id="review-criteria-section" className="space-y-3">
-            {REVIEW_CRITERIA.map((criterion) => {
+            {ACTIVE_REVIEW_CRITERIA.map((criterion) => {
               const itemState = reviewState[criterion.key] ?? { applies: criterion.defaultApplies, choice: criterion.defaultChoice, notes: '' };
               const suggestion = smartSnapshot?.officialReviewDraft?.criteria.find(
                 (c) => c.criterionKey === criterion.key
@@ -3877,7 +3879,7 @@ export default function Reviews() {
 
           <div className="space-y-3">
             <div className="section-title text-sm">بنود التقييم كاملة</div>
-            {REVIEW_CRITERIA.map((criterion) => {
+            {REVIEW_CRITERIA.filter((criterion) => !isRetiredCriterion(criterion.key) || editReviewState[criterion.key]?.applies).map((criterion) => {
               const itemState = editReviewState[criterion.key] ?? { applies: criterion.defaultApplies, choice: criterion.defaultChoice, notes: '' };
               return (
                 <div key={criterion.key} className={`rounded-xl border p-3 ${itemState.applies ? 'border-teal-500/25 bg-teal-500/5' : 'border-slate-700 bg-slate-900/30'}`}>

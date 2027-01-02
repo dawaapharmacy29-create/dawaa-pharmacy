@@ -60,7 +60,6 @@ const AXES: Array<{
       'first_response_speed',
       'greeting',
       'doctor_name',
-      'customer_name',
       'tone',
       'understanding',
       'consultation_quality',

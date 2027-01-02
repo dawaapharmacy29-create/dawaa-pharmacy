@@ -30,6 +30,9 @@ function sys():ConversationEvaluationSystemEvidenceSnapshot{
  return{
   version:'conversation-evaluation-system-evidence-v1',caseId:'c',
   customerRequests:[],
+  groupRequests:[],
+  groupLogCoversInteraction:true,
+  earlierGroupRequest:false,
   exceptionalFollowups:[],
   purchaseHistory:{invoices:[],priorInvoiceCount:0,lastPurchaseAt:null},
  };
@@ -75,4 +78,51 @@ describe('conversation evaluation operational 9J-B',()=>{
   }
  });
 
+ const registration=(v:CaseIntelligenceView,s:ConversationEvaluationSystemEvidenceSnapshot)=>
+  analyzeConversationEvaluationOperational(v,s).items.find(i=>i.key==='customer_request_registration');
+ const group=(staffMatched:boolean|null,minutes:number,row:Record<string,unknown>={})=>({identityMatched:true,staffMatched,minutesFromInteractionEnd:minutes,
+  row:{fingerprint:'g1',staff_id:'staff-1',branch:'فرع شكري',sent_at:'2026-09-28T09:20:00Z',customer_id:'cust',customer_code:'2490',customer_phone:null,items:[{name:'بون كير'}],...row}});
+
+ it.each([
+  [true,10,{},'registered_complete',15],
+  [null,10,{},'registered_minor_missing',10],
+  [true,10,{customer_code:null},'registered_minor_missing',10],
+  [true,600,{},'registered_late',7],
+ ])('reads the registration from the customer-requests group (staff %s, %s min)',(staff,minutes,row,option,points)=>{
+  const s=sys();s.groupRequests=[group(staff as boolean|null,minutes as number,row as Record<string,unknown>)];
+  expect(registration(view(),s)).toMatchObject({selectedOption:option,pointsEarned:points,systemRecordIds:['g1']});
+ });
+ it('neither credits nor deducts when a colleague registered the request',()=>{
+  const s=sys();s.groupRequests=[group(false,10)];
+  expect(registration(view(),s)).toMatchObject({status:'insufficient_evidence',pointsEarned:null});
+ });
+ it('deducts a promise that never reached the group only once the export covers the next day',()=>{
+  expect(registration(view(),sys())).toMatchObject({selectedOption:'promised_not_registered',pointsEarned:0});
+  const early=sys();early.groupLogCoversInteraction=false;
+  expect(registration(view(),early)).toMatchObject({status:'insufficient_evidence',pointsEarned:null});
+  const earlier=sys();earlier.earlierGroupRequest=true;
+  expect(registration(view(),earlier)).toMatchObject({status:'insufficient_evidence',pointsEarned:null});
+  const unknown=view();unknown.customer.identityStatus='unresolved';
+  expect(registration(unknown,sys())).toMatchObject({status:'insufficient_evidence',pointsEarned:null});
+ });
+ it.each(['لحظات اشوفه لحضرتك يا فندم','لحظة واحده هشوفه لحضرتك','موجوده ب110 ان شاء الله','بيتوفر بالطلب','المندوب ف اوردر اول ما يوصل هبعته لحضرتك','هوفره لحضرتك من الفرع التاني','اول ما يتوفر مندوب هبعته لحضرتك','ممكن نوفره لحضرتك',
+  'الصنف غير متوفر وإن شاء الله هنحاول نوفره لحضرتك في أقرب وقت ممكن','للاسف غير متوفر ممكن ارفع طلب للمشتريات باسم حضرتك واول ما يتوفر نبلغ حضرتك','تمام تحت امر حضرتك'])('a stock check is not a promise to provide: %s',(text)=>{
+  const v=view();v.interaction.messages[1].text=text;
+  expect(registration(v,sys())).toMatchObject({status:'not_applicable',pointsEarned:null});
+ });
+ it.each(['باذن الله نوفرها لحضرتك الصبح','انا قدمت لحضرتك طلب بيه على السيستم','هعمل بيه طلب وهيجي بليل','اول ما يتوفر هنبلغ حضرتك','طلبتهم لحضرتك من المخزن','هقدم لحضرتك طلب بيه بحيث لو اتوفر نبلغ حضرتك'])('a promise to provide must be registered: %s',(text)=>{
+  const v=view();v.interaction.messages[1].text=text;
+  expect(registration(v,sys())).toMatchObject({selectedOption:'promised_not_registered'});
+ });
+ it('an offer to register is owed once the customer accepts it, and credited whenever it was registered',()=>{
+  const v=view();v.interaction.messages[1].text='غير متوفر، ممكن ارفع طلب باسم حضرتك';
+  const s=sys();s.groupRequests=[group(true,10)];
+  expect(registration(v,s)).toMatchObject({selectedOption:'registered_complete'});
+  v.interaction.messages.push({id:'c2',role:'customer',sender:'Customer',at:'2026-09-28T09:02:00Z',text:'تمام ياريت',meaningful:true});
+  expect(registration(v,sys())).toMatchObject({selectedOption:'promised_not_registered',pointsEarned:0});
+ });
+ it('owes nothing when the item was provided in the same conversation',()=>{
+  const v=view();v.interaction.messages.push({id:'s2',role:'staff',sender:'You',at:'2026-09-28T09:08:00Z',text:'وفرت لحضرتك العلبه',meaningful:true});
+  expect(registration(v,sys())).toMatchObject({status:'not_applicable'});
+ });
 });

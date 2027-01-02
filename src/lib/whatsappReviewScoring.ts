@@ -99,13 +99,6 @@ function findMessage(session: WhatsAppConversationSession, pattern: RegExp, dire
   return session.messages.find((message) => (!direction || message.direction === direction) && pattern.test(message.text));
 }
 
-function containsCustomerName(outboundText: string, customerName: string | null | undefined) {
-  const normalizedName = String(customerName || '').trim();
-  if (!normalizedName || normalizedName === 'You') return false;
-  const pieces = normalizedName.split(/\s+/).filter((piece) => piece.length >= 3);
-  return pieces.some((piece) => outboundText.includes(piece));
-}
-
 export function buildOfficialReviewSuggestion(
   session: WhatsAppConversationSession,
   customerName?: string | null
@@ -160,16 +153,7 @@ export function buildOfficialReviewSuggestion(
     items.push(suggestion('doctor_name', 'assessed', 'none', 88, 'لم يتم اكتشاف تقديم واضح لاسم الدكتور في النص.', firstOutbound ? [firstOutbound.id] : []));
   }
 
-  const resolvedCustomerName = customerName || session.customerName;
-  if (resolvedCustomerName) {
-    const used = containsCustomerName(outboundText, resolvedCustomerName);
-    const evidence = used
-      ? outbound.find((message) => containsCustomerName(message.text, resolvedCustomerName))
-      : firstOutbound;
-    items.push(suggestion('customer_name', 'assessed', used ? 'used' : 'not_used_good', used ? 90 : 72, used ? 'تم اكتشاف استخدام اسم العميل في الرد.' : 'اسم العميل معروف، لكن لم يتم رصد استخدامه نصيًا. جودة الاهتمام الشخصي تحتاج مراجعة.', evidence ? [evidence.id] : []));
-  } else {
-    items.push(suggestion('customer_name', 'not_applicable', null, 80, 'اسم العميل غير متاح بشكل موثوق لهذه الجلسة.'));
-  }
+  items.push(suggestion('customer_name', 'not_applicable', null, 100, 'البند ملغي من التقييم.'));
 
   items.push(suggestion('tone', 'review_required', null, 35, 'جودة النبرة والاحتراف تحتاج تحليل لغوي دلالي، ولا يجب استنتاجها من الكلمات المفتاحية وحدها.'));
   items.push(suggestion('understanding', 'review_required', null, 35, 'فهم الطلب يحتاج مقارنة سؤال العميل برد الدكتور وتسلسل الاستيضاح.'));

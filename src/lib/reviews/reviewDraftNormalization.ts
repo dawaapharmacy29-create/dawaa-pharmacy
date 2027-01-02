@@ -1,5 +1,5 @@
 import {
-  REVIEW_CRITERIA,
+  ACTIVE_REVIEW_CRITERIA,
   defaultReviewState,
   defaultSevereErrors,
   type ConversationReviewState,
@@ -27,7 +27,7 @@ export function normalizeConversationReviewState(value: unknown): ConversationRe
   const next = defaultReviewState();
   if (!isRecord(value)) return next;
 
-  for (const criterion of REVIEW_CRITERIA) {
+  for (const criterion of ACTIVE_REVIEW_CRITERIA) {
     const saved = value[criterion.key];
     if (!isRecord(saved)) continue;
 

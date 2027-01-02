@@ -668,7 +668,7 @@ export const REVIEW_CRITERIA: ReviewCriterion[] = [
   {
     key: 'customer_request_registration',
     label: 'تسجيل طلبات واحتياجات العميل',
-    hint: 'ينطبق عندما يطلب العميل صنفًا غير متوفر أو وعد الدكتور بتوفيره. المخالفة الأساسية: الوعد بدون تسجيل الطلب كاملًا على النظام.',
+    hint: 'ينطبق عندما يطلب العميل صنفًا غير متوفر أو وعد الدكتور بتوفيره. التسجيل على جروب طلبات العملاء، والمخالفة الأساسية: الوعد من غير تسجيل.',
     maxPoints: 15,
     defaultApplies: false,
     defaultChoice: 'registered_complete',
@@ -808,6 +808,14 @@ export const REVIEW_CRITERIA: ReviewCriterion[] = [
     ],
   },
 ];
+
+/**
+ * Criteria the owner removed (2026-12-29: using the customer's name). They stay in REVIEW_CRITERIA so
+ * reviews saved before that still open with their own items, but no new review scores them.
+ */
+const RETIRED_CRITERIA: ReadonlySet<ReviewCriterionKey> = new Set<ReviewCriterionKey>(['customer_name']);
+export const isRetiredCriterion = (key: ReviewCriterionKey) => RETIRED_CRITERIA.has(key);
+export const ACTIVE_REVIEW_CRITERIA = REVIEW_CRITERIA.filter((criterion) => !isRetiredCriterion(criterion.key));
 
 export const SEVERE_ERRORS: Record<
   SevereErrorKey,

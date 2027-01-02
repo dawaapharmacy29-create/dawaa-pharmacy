@@ -10,8 +10,7 @@ import { cleanIntroducedStaffName, extractIntroducedStaffName } from '../whatsap
 export type FoundationCriterionKey =
   | 'first_response_speed'
   | 'greeting'
-  | 'doctor_name'
-  | 'customer_name';
+  | 'doctor_name';
 
 export type ConversationCriterionAssessmentStatus =
   | 'assessed'
@@ -48,48 +47,6 @@ const STAFF_INTRO_RX =
   /(?:مع\s*حضرتك|معاك|معاكي|معاكم)\s+(?:د(?:كتور(?:ة)?)?\.?\s*)?([^\n،,!.]{2,40})/i;
 const OFFER_HELP_RX =
   /(?:تحت\s*(?:أمر|امر)|أقدر\s*أساعد|اقدر\s*اساعد|نقدر\s*نساعد|[أا]ساعد\s*حضرتك|تؤمر|تؤمري|خدم(?:ة|ه|ات)\s*التوصيل\s*(?:متاح[ةه]|متوفر))/i;
-const RESPECTFUL_ADDRESS_RX =
-  /(?:حضرتك|يا\s*فندم|يا\s*افندم|تحت\s*(?:أمر|امر)(?:\s*حضرتك)?|نورتنا)/i;
-
-const CUSTOMER_HONORIFICS = new Set([
-  'الحاج',
-  'الحاجه',
-  'الحاجة',
-  'حاج',
-  'حاجة',
-  'السيد',
-  'السيده',
-  'السيدة',
-  'استاذ',
-  'استاذه',
-  'الأستاذ',
-  'الأستاذه',
-  'الاستاذ',
-  'الاستاذه',
-  'دكتور',
-  'دكتوره',
-  'الدكتور',
-  'الدكتوره',
-]);
-
-function normalizedArabic(value: string): string {
-  return String(value || '')
-    .toLowerCase()
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .replace(/ة/g, 'ه')
-    .replace(/[\u064B-\u065F]/g, '')
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function customerNameTokens(value: string | null | undefined): string[] {
-  return normalizedArabic(value || '')
-    .split(' ')
-    .map((token) => token.trim())
-    .filter((token) => token.length >= 3 && !CUSTOMER_HONORIFICS.has(token));
-}
 
 function officialChoice(
   key: FoundationCriterionKey,
@@ -206,17 +163,42 @@ function assessFirstResponse(view: CaseIntelligenceView): ConversationCriterionA
   );
 }
 
+/**
+ * The pharmacy's own opening when it wrote before the customer did: a check-in, an offer, or a greeting
+ * sent before the customer's text. It is read as the greeting instead of «no greeting at all».
+ */
+function proactiveOpening(view: CaseIntelligenceView) {
+  const messages = orderedMessages(view);
+  const first = messages.findIndex((m) => m.role !== 'system' && (m.meaningful || isUnavailableMediaPlaceholderText(m.text)));
+  if (first < 0 || messages[first].role !== 'staff') return [];
+  const block: typeof messages = [];
+  for (const message of messages.slice(first)) {
+    if (message.role === 'customer') break;
+    if (message.role === 'staff' && message.meaningful) block.push(message);
+    if (block.length >= 4) break;
+  }
+  return block;
+}
+
+const greets = (messages: Array<{ text: string }>) => messages.some((m) => GREETING_RX.test(m.text));
+
 function assessGreeting(view: CaseIntelligenceView): ConversationCriterionAssessment {
-  const { firstCustomer, firstStaff, openingStaff } = firstCustomerAndReply(view);
-  if (!firstStaff) {
+  const reply = firstCustomerAndReply(view);
+  const proactive = proactiveOpening(view);
+  const startedByPharmacy = greets(proactive) && !greets(reply.openingStaff);
+  if (!reply.firstCustomer && !startedByPharmacy) {
+    return officialChoice('greeting', null, 'not_applicable', 90,
+      'رسالة من الصيدلية تكملة لكلام سابق ومفيش بداية محادثة هنا، فبند الترحيب غير منطبق.', []);
+  }
+  const { firstCustomer, firstStaff } = reply;
+  const openingStaff = startedByPharmacy ? proactive : reply.openingStaff;
+  if (!firstStaff && !startedByPharmacy) {
     return officialChoice(
       'greeting',
       'none',
       'assessed',
-      firstCustomer ? 95 : 50,
-      firstCustomer
-        ? 'لا يوجد رد من الصيدلية بعد بداية العميل داخل هذا التفاعل، وبالتالي لا يوجد ترحيب.'
-        : 'لا يوجد افتتاح قابل للتقييم في هذا التفاعل.',
+      95,
+      'لا يوجد رد من الصيدلية بعد بداية العميل داخل هذا التفاعل، وبالتالي لا يوجد ترحيب.',
       firstCustomer ? [firstCustomer.id] : []
     );
   }
@@ -225,7 +207,8 @@ function assessGreeting(view: CaseIntelligenceView): ConversationCriterionAssess
   const greeting = GREETING_RX.test(openingText);
   const brand = BRAND_RX.test(openingText);
   const intro = STAFF_INTRO_RX.test(openingText);
-  const help = OFFER_HELP_RX.test(openingText);
+  // A check-in or an offer already says why the pharmacy wrote; it owes no «how can I help».
+  const help = startedByPharmacy || OFFER_HELP_RX.test(openingText);
   const evidenceIds = openingStaff.map((m) => m.id);
 
   if (greeting && brand && intro && help) {
@@ -264,7 +247,7 @@ function assessGreeting(view: CaseIntelligenceView): ConversationCriterionAssess
     'assessed',
     92,
     'بدأ الموظف بالرد على الطلب مباشرة دون ترحيب واضح في افتتاح هذا التفاعل.',
-    [firstStaff.id]
+    firstStaff ? [firstStaff.id] : []
   );
 }
 
@@ -278,7 +261,7 @@ function introducedStaffName(text: string): string | null {
 function assessDoctorName(view: CaseIntelligenceView): ConversationCriterionAssessment {
   const { messages, firstStaff, openingStaff } = firstCustomerAndReply(view);
   const staffMessages = messages.filter((m) => m.role === 'staff' && m.meaningful);
-  const openingIds = new Set(openingStaff.map((m) => m.id));
+  const openingIds = new Set([...proactiveOpening(view), ...openingStaff].map((m) => m.id));
 
   const intro = staffMessages
     .map((message) => ({ message, name: introducedStaffName(message.text) }))
@@ -311,83 +294,6 @@ function assessDoctorName(view: CaseIntelligenceView): ConversationCriterionAsse
   );
 }
 
-function assessCustomerName(view: CaseIntelligenceView): ConversationCriterionAssessment {
-  const canonicalName =
-    view.customer.identityStatus === 'resolved' ? String(view.customer.customerName || '').trim() : '';
-  if (!canonicalName) {
-    return officialChoice(
-      'customer_name',
-      null,
-      'not_applicable',
-      100,
-      'اسم العميل غير متاح كهوية موثوقة؛ لا يجوز تقييم استخدام الاسم من Sender أو التخمين.',
-      []
-    );
-  }
-
-  const tokens = customerNameTokens(canonicalName);
-  if (!tokens.length) {
-    return officialChoice(
-      'customer_name',
-      null,
-      'insufficient_evidence',
-      40,
-      'هوية العميل موجودة لكن الاسم لا يحتوي جزءًا مناسبًا يمكن البحث عنه بأمان داخل الردود.',
-      []
-    );
-  }
-
-  const staffMessages = orderedMessages(view).filter((m) => m.role === 'staff' && m.meaningful);
-  const used = staffMessages.find((message) => {
-    // A doctor's own introduction is not evidence of addressing a same-named
-    // customer. Keep any separate greeting/address outside that introduction.
-    const normalized = normalizedArabic(message.text.replace(STAFF_INTRO_RX, ' '));
-    const words = new Set(normalized.split(' ').filter(Boolean));
-    return tokens.some((token) => {
-      if (!words.has(token)) return false;
-      // Arabic normalization merges the preposition «على» with the name «علي».
-      // An address marker is required for this ambiguous token; a distinct
-      // surname can still establish name use through the ordinary exact-word rule.
-      if (token === 'علي') return /(?:^|\s)(?:يا\s+(?:(?:استاذ|دكتور|مدام|حاج)\s+)?|(?:استاذ|دكتور|مدام|حاج)\s+)علي(?=\s|$)/u.test(normalized);
-      return true;
-    });
-  });
-  if (used) {
-    return officialChoice(
-      'customer_name',
-      'used',
-      'assessed',
-      97,
-      `تم استخدام جزء موثوق من اسم العميل "${canonicalName}" في رد الصيدلية.`,
-      [used.id],
-      canonicalName
-    );
-  }
-
-  const respectful = staffMessages.find((message) => RESPECTFUL_ADDRESS_RX.test(message.text));
-  if (respectful) {
-    return officialChoice(
-      'customer_name',
-      'not_used_good',
-      'assessed',
-      88,
-      'اسم العميل كان متاحًا ولم يُذكر نصيًا، لكن تم رصد مخاطبة شخصية محترمة مثل "حضرتك/يا فندم".',
-      [respectful.id],
-      canonicalName
-    );
-  }
-
-  return officialChoice(
-    'customer_name',
-    null,
-    'insufficient_evidence',
-    55,
-    'اسم العميل كان متاحًا ولم يُستخدم، لكن تحديد هل الأسلوب كان جافًا أم مهتمًا يعتمد على تحليل الأسلوب في المرحلة التالية؛ لا يوجد خصم تلقائي الآن.',
-    staffMessages.slice(0, 2).map((m) => m.id),
-    canonicalName
-  );
-}
-
 export function analyzeConversationEvaluationFoundation(
   view: CaseIntelligenceView
 ): ConversationEvaluationFoundation {
@@ -398,7 +304,6 @@ export function analyzeConversationEvaluationFoundation(
     assessFirstResponse(view),
     assessGreeting(view),
     assessDoctorName(view),
-    assessCustomerName(view),
   ].map((item) => {
     // The evidence contract is the gate. A criterion cannot silently bypass it.
     const gate = readiness.get(item.key as ReviewCriterionKey);

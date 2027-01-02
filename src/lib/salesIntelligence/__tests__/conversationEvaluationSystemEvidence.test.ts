@@ -86,7 +86,8 @@ describe('conversation evaluation system evidence 9J-A',()=>{
     // Purchase history is read once per known customer identity column (id / code / phone) through
     // the invoice read model and de-duplicated by invoice id, so the same invoice appears once.
     expect(calls.slice(0, 2)).toEqual(['customer_requests','daily_followups']);
-    expect(calls.slice(2).every((table) => table === 'sales_invoices')).toBe(true);
+    expect(calls.filter((table) => table === 'customer_request_group_log_v1')).toHaveLength(2);
+    expect(calls.slice(2).every((table) => ['sales_invoices','customer_request_group_log_v1'].includes(table))).toBe(true);
     expect(calls.slice(2).length).toBeGreaterThanOrEqual(1);
     expect(snap.customerRequests.map(x=>x.row.id)).toEqual(['r1']);
     expect(snap.purchaseHistory.invoices.map(x=>x.id)).toEqual(['old']);
@@ -101,5 +102,20 @@ describe('conversation evaluation system evidence 9J-A',()=>{
     });
     expect(snap.purchaseHistory.priorInvoiceCount).toBe(1);
     expect(snap.purchaseHistory.invoices[0].id).toBe('old');
+  });
+
+  it('matches group requests by customer for a day after the chat, and knows when the export stops',()=>{
+    const row=(fingerprint:string,sent_at:string,extra={})=>({fingerprint,staff_id:'staff-1',branch:'فرع شكري',sent_at,customer_id:null,customer_code:'2490',customer_phone:null,items:[],...extra});
+    const build=(groupLogUntil:string|null)=>buildConversationEvaluationSystemEvidenceSnapshot(view(),{groupLogUntil,groupRequests:[
+      row('same-day','2026-09-28T15:00:00Z'),
+      row('phone','2026-09-28T09:20:00Z',{customer_code:null,customer_phone:'+20 10 1234 5678'}),
+      row('before','2026-09-28T07:00:00Z'),row('later','2026-09-30T09:00:00Z'),
+      row('other','2026-09-28T09:20:00Z',{customer_code:'9999'}),
+    ]});
+    expect(build('2026-09-29T12:00:00Z').groupRequests.map((m)=>m.row.fingerprint)).toEqual(['same-day','phone']);
+    expect(build('2026-09-29T12:00:00Z').groupLogCoversInteraction).toBe(true);
+    expect(build('2026-09-28T20:00:00Z').groupLogCoversInteraction).toBe(false);
+    expect(build(null).earlierGroupRequest).toBe(true);
+    expect(build(null).groupLogCoversInteraction).toBe(false);
   });
 });

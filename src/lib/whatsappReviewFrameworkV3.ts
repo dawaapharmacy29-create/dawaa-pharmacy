@@ -198,9 +198,6 @@ export function buildWhatsAppReviewFrameworkV3(
   const visible = new Set<ReviewCriterionKey>(CORE_KEYS);
   activeTracks.forEach((track) => track.criterionKeys.forEach((key) => visible.add(key)));
 
-  // Customer-name personalization only becomes relevant when an actual customer identity is available.
-  if (customerName && customerName.trim()) visible.add('customer_name');
-
   // Database-dependent criteria are not opened merely from text unless the follow-up path exists.
   if (!followupActive) {
     visible.delete('exceptional_followup_recognition');

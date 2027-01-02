@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REVIEW_CRITERIA } from '@/lib/conversationReviews';
+import { ACTIVE_REVIEW_CRITERIA } from '@/lib/conversationReviews';
 import {
   runSalesIntelligencePipeline,
   type SalesIntelligencePipelineInput,
@@ -23,15 +23,16 @@ function pipeline(raw:string,overrides:Partial<SalesIntelligencePipelineInput>={
 }
 
 describe('final conversation evaluation orchestrator 9L',()=>{
-  it('contains all 19 official criteria exactly once and in official rubric order',()=>{
+  it('contains every active official criterion exactly once and in official rubric order',()=>{
     const view=pipeline(`[9/28/26, 9:00:00 AM] Customer: السلام عليكم عايز بون كير
 [9/28/26, 9:00:05 AM] You: وعليكم السلام، أهلا بحضرتك، مع حضرتك د شبل
 [9/28/26, 9:00:10 AM] You: بون كير متوفر يا فندم
 [9/28/26, 9:00:15 AM] Customer: تمام`);
     const result=analyzeConversationEvaluation(view,null);
-    expect(result.items).toHaveLength(19);
-    expect(result.items.map((item)=>item.key)).toEqual(REVIEW_CRITERIA.map((item)=>item.key));
-    expect(new Set(result.items.map((item)=>item.key)).size).toBe(19);
+    expect(result.items).toHaveLength(18);
+    expect(result.items.map((item)=>item.key)).toEqual(ACTIVE_REVIEW_CRITERIA.map((item)=>item.key));
+    expect(new Set(result.items.map((item)=>item.key)).size).toBe(18);
+    expect(result.items.map((item)=>item.key)).not.toContain('customer_name');
   });
 
   it('routes consultation and dosage to manual review and excludes both from automatic score',()=>{

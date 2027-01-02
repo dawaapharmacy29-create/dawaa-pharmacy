@@ -102,4 +102,12 @@ describe('conversation evaluation availability 9F', () => {
     expect(analyzeConversationEvaluationAvailability(v).item).toMatchObject({status:'insufficient_evidence',pointsEarned:null,evidenceMessageIds:['s1']});
   });
 
+  it('scores an ignored request for an alternative, and only when it was really ignored',()=>{
+    const build=(answer:string)=>{const v=view([],{s1:answer});v.interaction.messages=[
+      {id:'c1',role:'customer',sender:'Customer',at:'2026-09-28T09:00:00Z',text:'الصنف ده او بديل ليه',meaningful:true},
+      {id:'s1',role:'staff',sender:'You',at:'2026-09-28T09:01:00Z',text:answer,meaningful:true}] as any;return v;};
+    expect(analyzeConversationEvaluationAvailability(build('غير متوفر حاليا يا فندم')).item).toMatchObject({selectedOption:'unavailable_only',pointsEarned:3});
+    for(const answer of ['غير متوفر، متاح نوع تاني بنفس المادة','غير متوفر وللاسف مفيش بديل','غير متوفر <image omitted>'])
+      expect(analyzeConversationEvaluationAvailability(build(answer)).item.selectedOption).not.toBe('unavailable_only');
+  });
 });

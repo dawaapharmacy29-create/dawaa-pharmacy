@@ -8,7 +8,7 @@
 //   I4 the automatic score is null when nothing was assessed (never 0 for "no evidence");
 //   I5 a sales criterion is never applied to a service-only conversation.
 import { describe, expect, it } from 'vitest';
-import { REVIEW_CRITERIA } from '@/lib/conversationReviews';
+import { ACTIVE_REVIEW_CRITERIA } from '@/lib/conversationReviews';
 import { runSalesIntelligencePipeline } from '../salesIntelligencePipeline';
 import { analyzeConversationEvaluation, type ConversationEvaluationResult } from '../conversationEvaluation';
 
@@ -34,7 +34,7 @@ function item(result: ConversationEvaluationResult, key: string) {
 }
 
 function assertInvariants(name: string, result: ConversationEvaluationResult) {
-  expect(result.items.map((entry) => entry.key), name).toEqual(REVIEW_CRITERIA.map((criterion) => criterion.key));
+  expect(result.items.map((entry) => entry.key), name).toEqual(ACTIVE_REVIEW_CRITERIA.map((criterion) => criterion.key));
   for (const entry of result.items) {
     const where = `${name} / ${entry.key}`;
     if (entry.status !== 'assessed') expect(entry.pointsEarned, `${where}: unassessed carries points`).toBeNull();
