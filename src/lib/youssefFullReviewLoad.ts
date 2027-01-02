@@ -45,8 +45,8 @@ export async function loadFullReview(
       const review = await loadGmDailyReview();
       if (review?.day !== day || !review.items?.length) throw Error('stale review');
       // الترتيب هناك بيشيل بند «العملاء»، وإحنا محتاجينه.
-      const customers = review.items.filter((i) => i.key === 'customers');
-      return [...(await withOperationalReviewTasks(review)).items, ...customers];
+      const customers = access.customers ? review.items.filter((i) => i.key === 'customers') : [];
+      return [...(await withOperationalReviewTasks(review)).items.filter(i=>i.key!=='customers'), ...customers];
     }),
     part(access.sales, async () => {
       const data = await loadSalesAnalyticsSummary(

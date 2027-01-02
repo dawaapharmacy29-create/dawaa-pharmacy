@@ -50,7 +50,7 @@ import { SettingsCard, UsageCard } from '@/components/youssef/Settings';
 import { useSavedChat } from '@/components/youssef/useSavedChat';
 import { ItemForm, emptyItem } from '@/components/youssef/WorkItems';
 import { fromSaved, listItems, listThreads, openThread, type ItemDraft, type ThreadSummary, type WorkItem } from '@/lib/youssefWorkspaceStore';
-import { asksForMorning, dueText, itemNames } from '@/lib/youssefItems';
+import { managementRequest, asksForMorning, dueText, itemNames } from '@/lib/youssefItems';
 import type { FullReview } from '@/lib/youssefFullReview';
 const MorningApprovals=lazy(()=>import('@/components/youssef/MorningApprovals'));
 const SavedChats=lazy(()=>import('@/components/youssef/SavedChats'));
@@ -288,6 +288,8 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   const lastReport = useRef<{ key: string; text: string; at: number; code: string; details: Explanation } | null>(null);
   const locked = waiting || payrollSaving;
   const chat = useSavedChat(lines, memory);
+  const [management,setManagement]=useState<{branch:Branch;history:boolean}>({branch:null,history:false});
+  function openMorning(branch:Branch=null,history=false){setManagement({branch,history});setView('morning')}
   const [view, setView] = useState<'chat' | 'saved' | 'morning' | 'work' | 'settings'>('chat');
   const [team, setTeam] = useState(false);
   const leadChats = !pagePrompt && normalizeRole(user?.role) === 'general_manager';
@@ -741,9 +743,10 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     claudeLast.current = false;
     setPayrollDraft(null);
     setPayrollNotice('');
-    if(asksForMorning(text)){
+    const managementAsk=managementRequest(text,lines[lines.length-1]);
+    if(asksForMorning(text)||managementAsk){
       if(!mayMorning)reply(ownerLine,'اعتماد الصبح متاح للمدير من صفحة يوسف بصلاحيات المبيعات والمخزون والمشتريات.');
-      else {setDraft('');setView('morning');}
+      else {setDraft('');openMorning(managementAsk?.branch??null,managementAsk?.history??false);}
       return;
     }
     if(canAdvise && ownerCommand(text)){
@@ -1150,7 +1153,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
             {line.busy ? <LiveReply text={line.text} partial={line.partial} />
               : line.review
                 ? <Suspense fallback={<p className="whitespace-pre-line break-words">{line.text}</p>}>
-                    <FullReviewCard review={line.review} disabled={off} ask={sendMessage} task={f=>setItemDraft(emptyItem({title:f.todo,details:f.title+'\n'+f.detail,branch:f.branch}))}/>
+                    <FullReviewCard decide={mayMorning ? ()=>openMorning(line.review.branch) : undefined} review={line.review} disabled={off} ask={sendMessage} task={f=>setItemDraft(emptyItem({title:f.todo,details:f.title+'\n'+f.detail,branch:f.branch}))}/>
                   </Suspense>
                 : mine ? <p className="whitespace-pre-line break-words">{line.text}</p> : <RichText text={line.text} />}
             {line.suggestion && <button type="button" disabled={off} className={button + ' yw-btn--on mt-3'} onClick={()=>sendMessage(line.suggestion)}>{line.savedAt?'جهّز التصميم بالرصيد الحالي':'افتح'} · {line.suggestion}</button>}
@@ -1239,8 +1242,8 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
               {([[false,'محادثاتي'],[true,'محادثات خدمة العملاء']] as const).map(([k,label])=><button key={label} type="button" aria-pressed={team===k} className={button+(team===k?' yw-btn--on':'')} onClick={()=>setTeam(k)}>{label}</button>)}
             </div>}
             {leadChats&&team?<TeamChats/>:<SavedChats open={openSaved} disabled={off} removed={id=>{setRecent(rows=>rows.filter(t=>t.id!==id));if(chat.current().id===id)resetChat(false)}}/>}</>
-            :view==='morning' ? (mayMorning ? <MorningApprovals review={signal=>readFullReview(null,signal)} close={()=>setView('chat')}/> : <p>مراجعة الصبح مش متاحة للحساب ده.</p>)
-            :view==='work'?<>{mayMorning&&<button type="button" className={button+' yw-btn--on mb-3'} onClick={()=>setView('morning')}>اعتماد الصبح</button>}<WorkItems names={staffNames} openThread={openSaved} changed={countDue}/></>:settings}
+            :view==='morning' ? (mayMorning ? <MorningApprovals initial={management} allowCodes={canUse(subjects.customers[1], '/customers')} review={signal=>readFullReview(null,signal)} close={()=>setView('chat')}/> : <p>مراجعة الصبح مش متاحة للحساب ده.</p>)
+            :view==='work'?<>{mayMorning&&<button type="button" className={button+' yw-btn--on mb-3'} onClick={()=>openMorning()}>اعتماد الصبح</button>}<WorkItems names={staffNames} openThread={openSaved} changed={countDue}/></>:settings}
         </Suspense></div></div>}
         <div className={view==='chat'?'yw-chat':'hidden'}>
           {chat.state==='failed'&&<div role="alert" className="yw-alert">الرسايل دي لسه ماتحفظتش.
@@ -1253,7 +1256,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
           <div ref={transcript} className="yw-scroll" aria-live="polite" aria-busy={waiting}>
             <div className="yw-column">
               {fresh ? <Welcome title={greeting() + ' يا دكتور'} note={lines[0].text} due={pagePrompt ? 0 : due} resume={pagePrompt ? undefined : recent[0]?.title} disabled={off}
-                ask={sendMessage} approve={mayMorning ? ()=>setView('morning') : undefined} openWork={() => setView('work')} openResume={() => openRecent(recent[0].id)}
+                ask={sendMessage} approve={mayMorning ? ()=>openMorning() : undefined} openWork={() => setView('work')} openResume={() => openRecent(recent[0].id)}
                 list={pagePrompt ? [] : starters({
                   all: normalizeRole(user.role) === 'general_manager' && checkPermission('view_executive_dashboard'), think: canAdvise,
                   sales: canUse(subjects.sales[1], '/reports'), stock: canUse(subjects.dead[1], '/stock-liberation'),

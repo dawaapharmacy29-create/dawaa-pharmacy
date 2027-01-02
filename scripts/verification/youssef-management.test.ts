@@ -1,0 +1,112 @@
+import { it, expect } from 'vitest';
+import { buildFullReview, addDays, type ReviewInput } from '../../src/lib/youssefFullReview';
+import { managementRequest } from '../../src/lib/youssefItems';
+import {
+  comparison,
+  explainChange,
+  stockSignal,
+  type RecordEntry,
+} from '../../src/lib/youssefManagement';
+import { mentionedBranch } from '../../src/lib/youssefConversation';
+
+const S = 'فرع شكري',
+  H = 'فرع الشامي',
+  day = '2027-01-02';
+function input(): ReviewInput {
+  return {
+    day,
+    branch: null,
+    hour: 10,
+    sales: [S, H].flatMap((branch) =>
+      Array.from({ length: 14 }, (_, i) => ({
+        date: addDays(day, -1 - i),
+        branch,
+        net: i >= 7 ? 1000 : 600,
+        invoices: branch === H && i < 7 ? 60 : 100,
+      })),
+    ),
+    uploads: [S, H].map((branch) => ({ branch, complete: true })),
+    targets: [
+      {
+        branch: S,
+        pace: {
+          elapsed_days: 7,
+          remaining_days: 21,
+          achieved_percent: 26,
+          projected_percent: 78,
+          required_daily: 1200,
+        } as never,
+      },
+    ],
+    customers: null,
+    purchaseDay: null,
+    tasks: [],
+    stock: null,
+    items: [],
+    ledger: {
+      week: [{ branch: S, net: 6600 }],
+      behind: [],
+      balances: [
+        { branch: S, name: 'A', balance: 11, overdue: 11, dueSoon: 0 },
+        { branch: H, name: 'B', balance: 900, overdue: 900, dueSoon: 0 },
+      ],
+    },
+  };
+}
+it('reconciles both drivers even if one improved', () => {
+  const x = explainChange({ net: 9000, invoices: 120 }, { net: 10000, invoices: 100 });
+  expect(x.volume).toBe(2000);
+  expect(x.basket).toBe(-3000);
+  expect(x.basket + x.volume).toBe(-1000);
+});
+it('links only the same branch, refuses stale comparisons and separates current stock from historical causes', () => {
+  const b = input();
+  const [s, h] = buildFullReview(b).plans;
+  expect(s.metric).toBe('average');
+  expect(h.metric).toBe('invoices');
+  expect(s.signals.join(' ')).toContain('التارجت');
+  expect(s.signals.join(' ')).toContain('١١ ج متأخر');
+  expect(h.signals.join(' ')).not.toMatch(/التارجت|الموردين/);
+  const stock = {
+    stock_day: day,
+    sales_to: { [S]: day, [H]: day },
+    rows: [{ branch: S, name: 'تجربة', code: 'X', days: 8 }],
+  };
+  expect(stockSignal(s, stock as never)).toContain('تاريخ النفاد');
+  expect(stockSignal(h, stock as never)).toBe('');
+  expect(stockSignal(s, { ...stock, stock_day: '2026-12-20' } as never)).toBe('');
+  b.ledger.behind = [{ branch: S, last: null, store: 'x' }];
+  expect(buildFullReview(b).plans[0].signals.join(' ')).not.toContain('الموردين');
+  b.uploads[0].complete = false;
+  expect(buildFullReview(b).plans.map((p) => p.branch)).toEqual([H]);
+  b.uploads = null;
+  expect(buildFullReview(b).plans).toEqual([]);
+});
+it('recognizes private result and analysis questions and avoids task instructions', () => {
+  const previous = { role: 'youssef', text: 'مراجعة الشغل · فرع شكري · 2027-01-02\\n' };
+  expect(managementRequest('طب أعمل إيه؟', previous)).toEqual({ branch: S, history: false });
+  expect(managementRequest('نتايج قراراتي الشامي', previous)).toEqual({ branch: H, history: true });
+  expect(managementRequest('طب أعمل إيه؟')).toBeNull();
+  expect(mentionedBranch('مشاكل فرع شكري')).toBe(S);
+  for (const s of ['مشاكل فرع شكري', 'يا يوسف ليه مبيعات شكري نزلت؟', 'حلل المشاكل في شكري'])
+    expect(managementRequest(s)).toEqual({ branch: S, history: false });
+  for (const s of [
+    'إيه نتيجة قراراتي في الشامي؟',
+    'نتايج قراراتي الشامي',
+    'وريني سجل القرارات فرع الشامي',
+  ])
+    expect(managementRequest(s)).toEqual({ branch: H, history: true });
+  expect(managementRequest('الذاكرة الإدارية')).toEqual({ branch: null, history: true });
+  for (const s of ['ابعت لأحمد نتائج قراراتي', 'خصم ٥٠', 'قراراتي', 'مبيعات امبارح'])
+    expect(managementRequest(s)).toBeNull();
+});
+it('compares fixed periods, not a missing or different week', () => {
+  const b = { end: '2027-01-01', metric: 'coding', until: '2027-01-09', coding: 70 };
+  const row = (result: unknown) => ({ benchmark: b, result, checked_at: day }) as RecordEntry;
+  expect(comparison(row(null), day)).toContain('مستني');
+  expect(comparison(row(null), '2027-01-10')).toContain('ناقصة');
+  expect(comparison(row({ end: day, invoices: 100, coding: 90 }), '2027-01-10')).toContain('ناقصة');
+  expect(comparison(row({ end: b.until, invoices: 100, coding: 60 }), '2027-01-10')).toContain(
+    'قل ١٠ نقطة مئوية',
+  );
+});

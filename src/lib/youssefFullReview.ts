@@ -1,3 +1,4 @@
+import { explainChange, planForBranch, planText, type ManagementPlan } from './youssefManagement';
 import { normalizeBranchName } from './branch';
 import type { GmReviewItem } from './gmDailyReview';
 import type { PackTargetPace } from './doctorCompetitionDesignPack';
@@ -50,6 +51,7 @@ export type SectionLine = {
 export type FullReview = {
   day: string;
   branch: Branch;
+  plans?: ManagementPlan[];
   findings: Finding[];
   sections: SectionLine[];
 };
@@ -100,18 +102,18 @@ function because(
   before: { net: number; invoices: number }
 ) {
   if (!now.invoices || !before.invoices) return '';
-  const count = now.invoices / before.invoices - 1;
-  const average = now.net / now.invoices / (before.net / before.invoices) - 1;
-  if (count >= 0 && average >= 0) return '';
-  return average < count
-    ? 'السبب الأكبر متوسط الفاتورة: ' +
+  const {volume,basket}=explainChange(now,before);
+  if(volume>=0 && basket>=0)return '';
+  return basket < volume
+    ? 'أكبر أثر حسابي من متوسط الفاتورة · ' +
         egp(now.net / now.invoices) +
         ' بدل ' +
         egp(before.net / before.invoices)
-    : 'السبب الأكبر عدد الفواتير: ' + n(now.invoices, 1) + ' بدل ' + n(before.invoices, 1);
+    : 'أكبر أثر حسابي من عدد الفواتير · ' + n(now.invoices, 1) + ' بدل ' + n(before.invoices, 1);
 }
 
 export function buildFullReview(input: ReviewInput): FullReview {
+  const plans: ManagementPlan[] = [];
   const findings: Finding[] = [];
   const sections: SectionLine[] = [];
   const scope: string[] = input.branch ? [input.branch] : [...branches];
@@ -137,6 +139,10 @@ export function buildFullReview(input: ReviewInput): FullReview {
   const perBranch = (list: Row[], key: string) =>
     list.map((r) => short(normalizeBranchName(r.branch)) + ' ' + n(num(r[key]))).join(' · ');
 
+  const coded = scoped((item('customers')?.detail as Row)?.branches).filter(
+    (r) => num(r.invoices_yesterday) > 0 && r.coded_invoices_yesterday!=null &&
+      Number.isFinite(Number(r.coded_invoices_yesterday))
+  );
   // المبيعات: آخر ٧ أيام كاملة قصاد الـ ٧ اللي قبلهم، وآخر يوم قصاد متوسط الأسبوعين.
   if (!input.sales) unread('sales');
   else {
@@ -154,12 +160,16 @@ export function buildFullReview(input: ReviewInput): FullReview {
           ask: 'مبيعات ' + short(branch) + ' امبارح',
           todo: 'رفع ملف مبيعات يوم ' + yesterday + ' كامل لـ' + branch,
         });
-      const end = uploaded?.complete === false ? addDays(yesterday, -1) : yesterday;
+      if (!uploaded?.complete) {
+        said.push(short(branch)+' · محتاج أتأكد من اكتمال رفع امبارح');
+        continue;
+      }
+      const end = yesterday;
       const at = (day: string) =>
         input.sales.find((r) => r.date === day && normalizeBranchName(r.branch) === branch);
       const window = (from: number) => {
         const list = Array.from({ length: 7 }, (_, i) => at(addDays(end, -from - i)));
-        return list.every((r) => r && r.invoices > 0)
+        return list.every((r) => r && r.invoices > 0 && Number.isFinite(r.invoices) && Number.isFinite(r.net))
           ? { net: sum(list, (r) => r.net), invoices: sum(list, (r) => r.invoices) }
           : null;
       };
@@ -169,6 +179,9 @@ export function buildFullReview(input: ReviewInput): FullReview {
         continue;
       }
       judged++;
+      const info=coded.find(x=>normalizeBranchName(x.branch)===branch);
+      plans.push(planForBranch(input,branch,now,before,Array.from({length:14},(_,i)=>at(addDays(end,-i))),
+        info?{total:num(info.invoices_yesterday),withCode:num(info.coded_invoices_yesterday)}:undefined));
       const change = now.net / before.net - 1;
       said.push(
         short(branch) +
@@ -262,9 +275,6 @@ export function buildFullReview(input: ReviewInput): FullReview {
   }
 
   // العملاء
-  const coded = scoped((item('customers')?.detail as Row)?.branches).filter(
-    (r) => num(r.invoices_yesterday) > 0
-  );
   for (const r of coded) {
     const share = num(r.coded_invoices_yesterday) / num(r.invoices_yesterday);
     if (share < 0.6)
@@ -683,6 +693,7 @@ export function buildFullReview(input: ReviewInput): FullReview {
   return {
     day: input.day,
     branch: input.branch,
+    plans,
     findings: findings.sort((a, b) => b.score - a.score),
     sections,
   };
@@ -715,6 +726,7 @@ export function reviewIntro(r: FullReview) {
 export function reviewText(r: FullReview) {
   return [
     reviewIntro(r),
+    ...(r.plans??[]).map(planText),
     ...r.findings.map((f, i) => '\n' + n(i + 1) + '. ' + f.title + '\n' + f.detail),
     '\nحالة الأقسام',
     ...r.sections.map((s) => sectionMark(s) + ' ' + sectionNames[s.section] + ': ' + s.text),

@@ -122,5 +122,84 @@ assert.equal((await check()).current_qty,6);
 await be();await stock(S,'MOVE',14,'main',id(202));await be('anon');
 assert.equal((await check()).current_qty,20);
 assert.equal((await call('youssef_items_list_v1()')).length,0);
+// Decision memory. Canonical analytics mock only exists in this isolated database.
+await be();
+await db.exec(`create table dawaa_sales_invoices_dashboard_v1(
+  branch text, branch_name text, sale_date date, invoice_date timestamptz, created_at timestamptz,
+  customer_code text, amount numeric);
+  create function public.get_sales_analytics_summary_v1(date,date,text,text) returns jsonb
+  language sql stable as $$select jsonb_build_object('dailySales',jsonb_agg(to_jsonb(t))) from
+   (select branch,sale_date as "saleDate",count(*) as "invoicesCount",sum(amount) as "netTotal"
+    from public.dawaa_sales_invoices_dashboard_v1 where sale_date between $1 and $2 group by 1,2) t$$;`);
+const extension = sql('20270102123029_youssef_decision_memory_v1.sql');
+await db.exec(extension);
+await db.exec(extension);
+await q(`insert into dawaa_sales_invoices_dashboard_v1
+  select branch,null,d,d::timestamp at time zone 'UTC',(d+1)::timestamp at time zone 'UTC',case when branch=$1 then 'C' end,
+  case when branch=$1 then 100 else 777 end
+  from (select $3::date-i as d from generate_series(1,7) i) w cross join (values ($1::text),($2::text)) x(branch)`,[S,H,D]);
+const track=(net=700,metric='average')=>call("youssef_track_week_v1($1,$2,$3,$4,7,'متابعة شكري','تفاصيل')",[S,metric,D,net]);
+const memory=(branch=null,query='',before=null)=>call('youssef_decision_memory_v1($1,$2,$3)',[branch,query,before]);
+const lesson=(key,msg)=>call('youssef_decision_lesson_v1($1,$2)',[key,msg]);
+const measure=()=>call('youssef_private.measure_decisions()');
+await be('anon');await as(nora);
+await assert.rejects(memory,/المدير العام/);
+await assert.rejects(track,/المدير العام/);
+await as(boss);
+await assert.rejects(measure,/permission denied/);
+await assert.rejects(()=>track(699),/الأسبوع/);
+await assert.rejects(()=>track(700,'send'),/المؤشر/);
+const metricId=await track();
+await assert.rejects(track,/الملاحظة/);
+assert.equal((await memory(S,'متابعة'))[0].benchmark.average,100);
+assert.equal((await memory(S,'متابعة'))[0].benchmark.coding,100);
+assert.equal((await memory(H)).length,0);
+assert.equal((await memory(null,'move'))[0].id,myId);
+assert.equal((await memory(null,'buy')).length,0);
+await lesson(metricId,'راجع متوسط الفاتورة');
+assert.equal((await memory(S,'متوسط'))[0].id,metricId);
+const other=id(933);
+await root("insert into staff_accounts values ($1,'general_manager',true,true,null)",[other]);
+await as(other);assert.deepEqual(await memory(),[]);
+await assert.rejects(()=>lesson(metricId,'تغيير'),/حدّث/);
+await as(boss);await be();
+await measure();
+await be('anon');assert.equal((await memory(S,'متوسط'))[0].result,null);
+await be();
+// Advance the archive clock using only synthetic dates and make the post-week end yesterday.
+await q(`update youssef_private.morning_decisions_v1 set created_at=now()-interval '8 days',
+ benchmark=jsonb_set(benchmark,'{until}',to_jsonb($1::date-1)) where id=$2`,[D,metricId]);
+await q("update youssef_private.morning_decisions_v1 set created_at=now()-interval '3 days',stock_day=$1::date-3 where id=$2",[D,myId]);
+await q("update inventory_stock_uploads set snapshot_day=$1::date-1 where id=$2",[D,up]);
+await stock(S,'MOVE',8);await stock(S,'MOVE',-2,'doctor');await stock(S,'MOVE',80,'expiry');
+await q('update dawaa_sales_invoices_dashboard_v1 set amount=120 where branch=$1',[S]);
+await measure();
+await be('anon');
+const tracked=async()=> (await memory(S,'متوسط'))[0];
+assert.equal((await tracked()).result.average,120);
+assert.equal((await memory(S,'move'))[0].result.stock[S+'|MOVE'],6);
+await be();
+await q('update dawaa_sales_invoices_dashboard_v1 set amount=80 where branch=$1',[S]);
+await measure();await be('anon');
+assert.equal((await tracked()).result.average,80,'a downward correction wins');
+await be();
+await q("update dawaa_sales_invoices_dashboard_v1 set created_at=invoice_date where branch=$1 and sale_date=$2::date-4",[S,D]);
+await measure();await be('anon');
+assert.equal((await tracked()).result,null,'incomplete day is unknown');
+await assert.rejects(()=>track(560,'coding'),/الأسبوع/);
+await root("update youssef_private.morning_decisions_v1 set expires_at=now()-interval '1 day'");
+assert.equal((await morning()).history.length,0);
+assert.equal((await tracked()).benchmark.net,700);
+for(let i=0;i<24;i++) await decide('review:office::'+i,'mine',[],null);
+const first=await memory();
+assert.equal(first.length,21);
+const next=await memory(null,'',first[19].id);
+assert.equal(next[0].id,first[20].id);
+await call('youssef_morning_undo_v1($1)',[first[0].id]);
+assert.ok(!(await memory()).some(x=>x.id===first[0].id));
+await be();
+assert.equal(+await call('(select count(*) from public.youssef_items_v1)'),0);
+assert.equal(+await call('(select count(*) from youssef_private.tg_outbox_v1)'),0);
+console.log('decision memory: private archive, weekly results, net stock, corrections, incomplete imports, lessons, paging, undo and zero dispatch OK');
 await db.close();
 console.log('morning review: owner-only, no dispatch, quantities, counts, expiry, history, undo and follow-up OK');

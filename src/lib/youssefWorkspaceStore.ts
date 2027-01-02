@@ -1,4 +1,5 @@
 import { supabase } from '@/supabaseClient';
+import type { ManagementPlan, Metric, RecordEntry } from './youssefManagement';
 import type { Memory } from './youssefMemory';
 
 // المحادثات والمهام المحفوظة ليوسف. المحادثات للمدير العام ومسئولة خدمة العملاء، وكل حساب بيشوف حاجته. المهام للمدير بس.
@@ -199,6 +200,7 @@ export type MorningData = {
   rows: MorningRow[];
   hidden: { key: string; codes: string[] }[];
   history: MorningChoice[];
+  prior?: RecordEntry[];
 };
 export async function loadMorning() {
   const data = await call<MorningData>('youssef_morning_v1');
@@ -216,6 +218,19 @@ export const markMorning = (
   p_key: key, p_action: action, p_title: title, p_details: details, p_upload: upload,
   p_lines: lines.map(({code,qty}) => ({code,qty})),
 });
+export async function decisionMemory(branch:string,query:string,before:string|null) {
+  const rows=await call<RecordEntry[]>('youssef_decision_memory_v1',{
+    p_branch:branch||null,p_query:query,p_before:before
+  });
+  if(!Array.isArray(rows)||rows.some(r=>!r?.id||!Array.isArray(r.lines)))throw Error('تعذر قراءة سجل القرارات.');
+  return rows;
+}
+export const recordLesson=(id:string,text:string)=>call<void>('youssef_decision_lesson_v1',{p_id:id,p_lesson:text});
+export const trackWeek=(plan:ManagementPlan,metric:Metric,title:string,details:string)=>
+  call<string>('youssef_track_week_v1',{
+    p_branch:plan.branch,p_metric:metric,p_day:plan.day,p_net:plan.now.net,
+    p_invoices:plan.now.invoices,p_title:title,p_details:details,
+  });
 export const undoMorning = (id: string) => call<void>('youssef_morning_undo_v1', { p_id:id });
 export const salesUploadState = (day: string) =>
   call<{ branch: string; uploaded_at: string | null; complete: boolean }[]>(

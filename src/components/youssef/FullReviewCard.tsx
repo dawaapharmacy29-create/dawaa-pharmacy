@@ -11,11 +11,13 @@ import { button } from './ReplyTools';
 
 export default function FullReviewCard({
   review,
+  decide,
   disabled,
   ask,
   task,
 }: {
   review: FullReview;
+  decide?:()=>void;
   disabled: boolean;
   ask: (text: string) => void;
   task: (f: Finding) => void;
@@ -52,6 +54,13 @@ export default function FullReviewCard({
   return (
     <div className="space-y-3">
       <p className="whitespace-pre-line break-words">{reviewIntro(review)}</p>
+      {review.plans?.map(p=><details key={p.branch} className="space-y-2 rounded-xl border p-3">
+        <summary className="cursor-pointer font-bold">{p.headline}</summary>
+        <p className="whitespace-pre-line">{p.evidence}</p>
+        {p.signals.map(s=><p key={s}>{s}</p>)}
+        <strong className="block">اقتراحي · {p.proposal}</strong>
+      </details>)}
+      {decide&&<button type="button" className={button} disabled={disabled} onClick={decide}>راجع الأسباب واحفظ قرارك للمتابعة</button>}
       <ol className="space-y-2">{review.findings.slice(0, TOP).map(row)}</ol>
       {rest.length > 0 && (
         <details>

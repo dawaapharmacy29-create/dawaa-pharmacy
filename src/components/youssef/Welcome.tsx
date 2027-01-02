@@ -97,6 +97,7 @@ export default function Welcome({
               اعتماد الصبح
             </button>
           )}
+          {approve && <button type="button" disabled={disabled} className="yw-note" onClick={()=>ask('نتائج قراراتي')}>نتائج قراراتي</button>}
           {due > 0 && (
             <button type="button" className="yw-note yw-note--due" onClick={openWork}>
               عندك {due.toLocaleString('ar-EG')} بند محتاجك
