@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/supabaseClient', () => ({ supabase: { functions: { invoke: vi.fn() } } }));
 import {
   continues,
+  discussionFollowup,
+  savedTurns,
   hideStaff,
   keepLocal,
   needsThinking,
@@ -39,6 +41,28 @@ describe('يوسف وClaude في الشاشة', () => {
       expect(continues(s), s).toBe(true);
     for (const s of ['مبيعات شكري امبارح', 'رواكد الشامي', 'راجعلي الشغل'])
       expect(continues(s), s).toBe(false);
+  });
+  it('متابعة تقرير من غير تغيير الفرع أو الفترة أو تنفيذ قرار', () => {
+    for (const s of ['كمل', 'كمل التحليل لو سمحت', 'طب ناقشني أكتر', 'يا يوسف فكر معايا', 'ادخل في التفاصيل'])
+      expect(discussionFollowup(s), s).toBe(true);
+    for (const s of ['طب والشامي؟', 'كمل خصم الموظف', 'مبيعات الشهر اللي فات', 'كمل المشتريات', 'كمل التحليل لشهر يناير'])
+      expect(discussionFollowup(s), s).toBe(false);
+  });
+  it('المحادثة المحفوظة تستعيد آخر نقاش متصل فقط', () => {
+    const owner = (text: string) => ({ role: 'owner' as const, text });
+    const reply = (text: string, ai = true) => ({ role: 'youssef' as const, text, ai });
+    const old = [owner('موضوع قديم'), reply('رد قديم')];
+    const report = [owner('مبيعات النهارده'), reply('تقرير محلي', false)];
+    const recent = [owner('ليه المبيعات قلت'), reply('راجع المقارنة')];
+    const safe = (s: string) => s;
+    expect(savedTurns([...old, ...report], safe)).toEqual([]);
+    expect(savedTurns([...old, ...report, ...recent], safe)).toEqual([
+      { role: 'user', text: 'ليه المبيعات قلت' },
+      { role: 'assistant', text: 'راجع المقارنة' },
+    ]);
+    expect(savedTurns([...old, owner('بصمة موظف'), reply('رد')], safe)).toEqual([]);
+    expect(savedTurns([...old, ...recent, owner('سؤال غير مكتمل')], safe)).toEqual([]);
+    expect(savedTurns([...old, ...old, ...old, ...recent], safe)).toHaveLength(6);
   });
   it('الرد اللي فيه تواريخ يفضل فاكره في السؤال اللي بعده', () => {
     expect(

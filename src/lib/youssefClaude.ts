@@ -21,6 +21,11 @@ export const continues = (text: string) =>
   /^(?:طب|طيب|يعني|ولو|لو|بس|والشامي|وشكري|وفرع|وايه|وليه|ليه|ازاي|كمل|وضح|فسر|اشرح|ادخل في|تفاصيل اكتر|قصدك|تقصد|تمام و|متاكد)(?: |$)/.test(
     clean(text)
   );
+/** متابعة عامة لتقرير حالي، من غير طلب قسم أو فترة أو قرار جديد. */
+export const discussionFollowup = (text: string) =>
+  /^(?:(?:يا يوسف|يوسف|طب|طيب|طايب|ممكن|لو سمحت) )*(?:كمل(?: معايا| كلامك| التحليل| الشرح)?|ناقشني|ادخل في التفاصيل|فكر معايا|ايه اللي بعد كده)(?: (?:اكتر|شويه|لو سمحت|يا يوسف))*$/.test(
+    clean(text)
+  );
 /** الحاجات دي ليها مسارها جوه التطبيق ومابتتبعتش لـ Claude. */
 export function keepLocal(text: string) {
   return /مرتب|راتب|رواتب|مكاف|كافي|بصم|حضور|غياب|اتاخر|تاخير|اجازه|سلفه|جرعه|تشخيص|روشت|مريض|بديل دواء|دواء بديل|عميل(?:ه)? (?:اسمه|اسمها|رقم)|اخصم|خصم \d+ جنيه|تليفون|موبايل|(?:\d[ -]?){8,}/.test(
@@ -104,15 +109,17 @@ export function savedTurns(
   local = keepLocal
 ): ClaudeTurn[] {
   const pairs: ClaudeTurn[] = [];
-  lines.forEach((line, i) => {
+  // لا نرجع لموضوع Claude أقدم بعد تقرير محلي أو رد لم يكتمل.
+  for (let i = lines.length - 1; i >= 1 && pairs.length < 6; i -= 2) {
+    const line = lines[i];
     const asked = lines[i - 1];
-    if (!line.ai || line.role !== 'youssef' || asked?.role !== 'owner' || local(asked.text)) return;
+    if (!line.ai || line.role !== 'youssef' || asked.role !== 'owner' || local(asked.text)) break;
     const question = safe(asked.text);
     const said = turnText(line.text, local);
-    if (question && question.length <= 1200 && said)
-      pairs.push({ role: 'user', text: question }, { role: 'assistant', text: said });
-  });
-  return pairs.slice(-6);
+    if (!question || question.length > 1200 || !said) break;
+    pairs.unshift({ role: 'user', text: question }, { role: 'assistant', text: said });
+  }
+  return pairs;
 }
 
 /** بيقرا الأحداث سطر سطر. الرد النهائي بييجي في done، ولو ماوصلش يبقى الرد ماكملش. */
