@@ -29,7 +29,11 @@ import {
   branchShiftError,
   cancelBranchShift,
   defaultSlot,
+  PAYMENTS,
+  breakdown,
   dueReminder,
+  paymentGap,
+  type PaymentKey,
   nextOpening,
   loadBranchShiftPage,
   readAmount,
@@ -47,14 +51,8 @@ import { chimeReady, playChime, unlockChime } from '@/lib/softChime';
 
 const n = (value: number) => Math.round(value).toLocaleString('ar-EG');
 const pct = (value: number) => `${(Math.round(value * 10) / 10).toLocaleString('ar-EG')}٪`;
-const PAYMENTS = [
-  ['cash', 'كاش'],
-  ['visa', 'فيزا'],
-  ['insta', 'إنستا باي'],
-  ['vodafone', 'فودافون كاش'],
-  ['other', 'تحويلات تانية'],
-] as const;
-type PaymentKey = (typeof PAYMENTS)[number][0];
+/** An amount as typed, piasters included: a difference of half a pound must not read as zero. */
+const exact = (value: number) => `${value.toLocaleString('ar-EG', { maximumFractionDigits: 2 })} ج`;
 const EMPTY_AMOUNTS: Record<PaymentKey, string> = {
   cash: '',
   visa: '',
@@ -545,6 +543,7 @@ function HandoverForm({
   const slotKey = picked ?? held ?? autoKey;
   const [who, setWho] = useState('');
   const [pin, setPin] = useState('');
+  const [totalText, setTotalText] = useState('');
   const [amounts, setAmounts] = useState(EMPTY_AMOUNTS);
   const [expenses, setExpenses] = useState<
     { category: string; description: string; amount: string }[]
@@ -555,7 +554,9 @@ function HandoverForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const dirty = Boolean(who || notes || expenses.length || Object.values(amounts).some(Boolean));
+  const dirty = Boolean(
+    who || notes || totalText || expenses.length || Object.values(amounts).some(Boolean)
+  );
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const startKey = useRef(autoKey);
   startKey.current = autoKey;
@@ -567,7 +568,15 @@ function HandoverForm({
     PAYMENTS.map(([key]) => [key, readAmount(amounts[key])])
   ) as Record<PaymentKey, number | null>;
   const spent = expenses.reduce((sum, e) => sum + (readAmount(e.amount) ?? 0), 0);
-  const total = PAYMENTS.reduce((sum, [key]) => sum + (parsed[key] ?? 0), 0);
+  const total = readAmount(totalText);
+  const gap = paymentGap(total ?? 0, Object.values(parsed));
+  const gapText = !totalText.trim()
+    ? 'اكتب الإجمالي الأول'
+    : gap > 0
+      ? `فاضل ${exact(gap)} من الإجمالي`
+      : gap < 0
+        ? `التفاصيل زيادة عن الإجمالي بـ ${exact(-gap)}`
+        : 'التفاصيل مظبوطة على الإجمالي';
   const toHand = (parsed.cash ?? 0) - spent;
 
   const forgottenPicker = forgotten.length ? (
@@ -603,9 +612,11 @@ function HandoverForm({
     if (!who) return 'اختار اسمك الأول';
     if (needsPin && !data.people.find((p) => p.id === who)?.has_pin)
       return branchShiftError('no_pin');
-    if (!amounts.cash.trim()) return 'اكتب الكاش (لو مفيش اكتب صفر)';
+    if (!totalText.trim()) return 'اكتب إجمالي الشيفت';
+    if (total === null) return 'راجع إجمالي الشيفت';
     const bad = PAYMENTS.find(([key]) => parsed[key] === null);
     if (bad) return `راجع مبلغ ${bad[1]}`;
+    if (gap) return gapText;
     if (expenses.some((e) => !e.description.trim() || !(readAmount(e.amount) ?? 0)))
       return 'كل مصروف لازم يكون له مبلغ وسبب';
     if (toHand < 0) return 'المصروفات أكبر من الكاش';
@@ -651,11 +662,17 @@ function HandoverForm({
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Figure label="الشيفت" value={shiftWithDay(slot.day, slot.shift)} />
           <Figure label="بيسلّم" value={data.people.find((p) => p.id === who)?.name ?? '-'} />
-          <Figure label="إجمالي الشيفت" value={money(total)} />
+          <Figure
+            label="إجمالي الشيفت"
+            value={exact(total ?? 0)}
+            hint={PAYMENTS.filter(([key]) => parsed[key])
+              .map(([key, label]) => `${label} ${exact(parsed[key] ?? 0)}`)
+              .join(' · ')}
+          />
           <Figure
             label="كاش يتسلّم"
-            value={money(toHand)}
-            hint={spent ? `بعد مصروفات ${money(spent)}` : undefined}
+            value={exact(toHand)}
+            hint={spent ? `بعد مصروفات ${exact(spent)}` : undefined}
           />
         </div>
         {needsPin ? (
@@ -734,6 +751,18 @@ function HandoverForm({
           />
         </Step>
         <Step title="٢. الفلوس">
+          <label className="block text-sm font-bold sm:max-w-xs">
+            إجمالي الشيفت
+            <input
+              className="dawaa-input mt-1 w-full text-lg font-black"
+              inputMode="decimal"
+              value={totalText}
+              placeholder="0"
+              aria-invalid={total === null}
+              onChange={(e) => setTotalText(e.target.value)}
+            />
+          </label>
+          <p className="mb-2 mt-3 text-sm font-bold">عبارة عن</p>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             {PAYMENTS.map(([key, label]) => (
               <label key={key} className="block text-sm font-bold">
@@ -749,6 +778,19 @@ function HandoverForm({
               </label>
             ))}
           </div>
+          <p
+            role="status"
+            className="mt-2 text-sm font-black"
+            style={{
+              color: !totalText.trim()
+                ? 'var(--dawaa-theme-muted)'
+                : gap
+                  ? 'var(--dawaa-status-warning-text)'
+                  : 'var(--dawaa-status-success-text)',
+            }}
+          >
+            {gapText}
+          </p>
           <div className="mt-3 space-y-2">
             {expenses.map((e, i) => {
               const change = (patch: Partial<typeof e>) =>
@@ -806,10 +848,15 @@ function HandoverForm({
               <Plus size={16} /> مصروف اتدفع من الدرج
             </button>
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-2" aria-live="polite" aria-atomic="true">
-            <Figure label="إجمالي الشيفت" value={money(total)} />
-            <Figure label="كاش يتسلّم" value={money(toHand)} />
-          </div>
+          {spent ? (
+            <div className="mt-3" aria-live="polite" aria-atomic="true">
+              <Figure
+                label="كاش يتسلّم"
+                value={exact(toHand)}
+                hint={`الكاش اللي فوق ناقص مصروفات ${exact(spent)}`}
+              />
+            </div>
+          ) : null}
         </Step>
         <Step title="٣. بنود التسليم">
           <div className="space-y-2">
@@ -921,7 +968,14 @@ function RecentShifts({
                         <p className="dawaa-caption text-xs">
                           سلّمه {h.submitted_by} {clockLabel(h.recorded_at)}
                         </p>
-                        {h.cash_handover != null ? (
+                        {breakdown(h).length ? (
+                          <p className="mt-1 text-xs">
+                            {breakdown(h)
+                              .map((p) => `${p.label} ${money(p.amount)}`)
+                              .join(' · ')}
+                          </p>
+                        ) : null}
+                        {h.cash_handover != null && h.total_expenses ? (
                           <p className="dawaa-caption text-xs">
                             كاش اتسلّم {money(h.cash_handover)}
                           </p>
