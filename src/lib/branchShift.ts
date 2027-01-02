@@ -82,6 +82,19 @@ export function shiftOpensAt(day: string, shift: ShiftType): Date {
   return cairoWallTimeDate(y, m, d, OPEN_HOUR[shift]);
 }
 
+/** The next shift to open for handover, shown while none is waiting. */
+export function nextOpening(
+  today: string,
+  now = new Date()
+): { shift: ShiftType; at: Date } | null {
+  for (let i = 0; i < 3; i += 1)
+    for (const shift of SHIFT_TYPES) {
+      const at = shiftOpensAt(shiftDay(today, i), shift);
+      if (at > now) return { shift, at };
+    }
+  return null;
+}
+
 /** Where the branch stands against its target. The days left are counted after the last day with invoices. */
 export function targetProgress(data: BranchShiftPageData) {
   const target = Number(data.sales_target) || 0;

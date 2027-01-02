@@ -30,6 +30,7 @@ import {
   cancelBranchShift,
   defaultSlot,
   dueReminder,
+  nextOpening,
   loadBranchShiftPage,
   readAmount,
   shiftDay,
@@ -582,15 +583,20 @@ function HandoverForm({
       </select>
     </label>
   ) : null;
-  if (!slot && !dirty)
+  if (!slot && !dirty) {
+    const next = nextOpening(data.today);
     return (
       <Card title="تسليم الشيفت">
         <p className="mb-3 text-sm font-bold">
-          مفيش شيفت مستني تسليم دلوقتي. الشيفت الجاي هيظهر هنا لوحده قرب ميعاده.
+          مفيش شيفت مستني تسليم دلوقتي.
+          {next
+            ? ` تسليم ${next.shift} هيفتح هنا لوحده الساعة ${clockLabel(next.at.toISOString())}.`
+            : ''}
         </p>
         {forgottenPicker}
       </Card>
     );
+  }
 
   const problem = () => {
     if (!slot) return 'الشيفت ده اتسلّم خلاص. حدّث الصفحة';
