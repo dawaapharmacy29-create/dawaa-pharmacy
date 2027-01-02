@@ -178,7 +178,6 @@ export function handoverFlags(row: LiveRow, closerNote: string | null) {
   if (row.source === 'app') {
     const missing = CHECKLIST.filter(([key]) => row.checklist?.[key] === false).map(([, label]) => label);
     if (missing.length) flags.push({ tone: 'warning', text: `اتجاوب «لأ» في التسليم على: ${missing.join('، ')}` });
-    if (!row.received_at) flags.push({ tone: 'warning', text: 'لسه محدش استلمه' });
     if (row.receive_note) flags.push({ tone: 'warning', text: `ملاحظة الاستلام: ${row.receive_note}` });
   }
   if (row.entered_late_days)

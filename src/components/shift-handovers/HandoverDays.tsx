@@ -2,7 +2,7 @@ import { Fragment, useState } from 'react';
 import { Panel, EmptyState } from '@/components/dashboard/DashboardPrimitives';
 import {
   SHIFT_TYPES,
-  shiftDeadline,
+  handoverLetGo, shiftDeadline,
   type PunchInterval,
   type ShiftHandoverCorrection,
 } from '@/lib/shiftHandoverCoverage';
@@ -45,6 +45,7 @@ export default function HandoverDays({
   const flaggedCount = rows.filter(flagged).length;
   const isMissing = (day: string, branch: string, shift: (typeof SHIFT_TYPES)[number]) =>
     showMissing &&
+    !handoverLetGo(day, shift) &&
     new Date() >= shiftDeadline(day, shift) &&
     !rows.some((r) => r.shift_date === day && r.branch === branch && r.shift_type === shift);
   const visibleDays = onlyFlagged
