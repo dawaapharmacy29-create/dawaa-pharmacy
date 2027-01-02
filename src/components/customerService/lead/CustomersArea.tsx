@@ -432,7 +432,8 @@ function Requests({ s, act }: P) {
       />
       {part?.kind === 'rate' ? (
         <div className="text-sm font-black">
-          اترد في ٣ أيام: {n((part.done / part.of) * 100)}٪ · المطلوب {n(part.target)}٪
+          اترد في ٣ أيام: {part.of ? `${n((part.done / part.of) * 100)}٪` : 'لسه هيتحسب'} · المطلوب{' '}
+          {n(part.target)}٪
         </div>
       ) : null}
       {rows.length ? (

@@ -349,7 +349,10 @@ export default function ReviewsArea({
           {camera.map((p) => (
             <div key={p.label} className="text-sm font-bold">
               {p.label}: {n(p.done)} من {n(p.target)}
-              <Bar share={p.done / (p.target * s.elapsed)} />
+              <Bar
+                share={p.done / p.target}
+                pace={s.elapsed ? p.done / (p.target * s.elapsed) : 1}
+              />
             </div>
           ))}
           {sales.length ? (

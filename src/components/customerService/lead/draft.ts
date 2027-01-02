@@ -120,7 +120,7 @@ export function leadView(r: LeadRaw): LeadState {
     opinions: DAILY.opinions * r.workDays,
     camera: Math.round(CAMERA_HALF * r.workDays),
   };
-  const noCode = r.coders.filter((x) => x.noCode > 0 && !x.talked).length;
+  const toTalk = r.coders.filter((x) => !x.talked).length;
   const cr = lateAwareRate(c.fixed, c.closed, lateC),
     rr = lateAwareRate(c.answered, c.asked, lateR);
   const note = (x: number) => (x ? `منهم ${ar(x)} متأخر لسه مفتوح` : undefined);
@@ -232,7 +232,7 @@ export function leadView(r: LeadRaw): LeadState {
       ),
       team: join(
         r.files.some((f) => missing(f).length) ? 'كمّلي الناقص من الفريق' : '',
-        cnt(noCode, [
+        cnt(toTalk, [
           'دكتور محتاج تكلميه',
           'دكتورين محتاجين تكلميهم',
           'دكاترة محتاجين تكلميهم',

@@ -4,6 +4,7 @@ vi.mock('@/supabaseClient', () => ({ supabase: {} }));
 import { leadView } from '@/components/customerService/lead/draft';
 import {
   requestItems,
+  requestName,
   requestWriter,
   toChat,
   toLeadRaw,
@@ -90,6 +91,10 @@ describe('lead preview', () => {
     expect(requestWriter('You')).toBe('حساب الصيدلية');
     expect(requestItems('p.300 · فلتر · [Forwarded]')).toBe('فلتر');
     expect(requestItems('(P50)')).toBe('مش مكتوب');
+    expect(requestItems('01000000000/ عميل تجربة', 'عميل تجربة')).toBe('مش مكتوب');
+    expect(requestItems('صنف 500 · @زميل', 'عميل تجربة')).toBe('صنف 500');
+    expect(requestName('عملنا ايه ؟')).toBe('عميل من غير اسم');
+    expect(requestName('عميل تجربة')).toBe('عميل تجربة');
     expect(leadView(toLeadRaw(data())).early).toBe(true);
     expect(leadView(toLeadRaw({ ...data(), today: '2027-01-12' })).early).toBe(false);
   });

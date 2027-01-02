@@ -305,12 +305,19 @@ export const requestWriter = (name: string | null) =>
   !name || /^you$/i.test(name.trim()) ? 'حساب الصيدلية' : (cleanDoctorName(name) ?? 'دكتور');
 
 /** الأصناف من غير حد السعر (p.300) وعلامات الواتساب. */
-export function requestItems(items: string | null): string {
+export function requestItems(items: string | null, name?: string | null): string {
   const clean = (items ?? '')
     .split(' · ')
-    .filter((x) => !/^\s*(\(?p\.?\s*\d+\)?|\[?forwarded\]?|@)?\s*$/i.test(x));
-  return clean.join(' · ') || 'مش مكتوب';
+    .filter((x) => !/^\s*(\(?p\.?\s*\d+\)?|\[?forwarded\]?|@.*)?\s*$/i.test(x))
+    .join(' · ');
+  // رسالة فيها اسم العميل ورقمه بس: الصنف نفسه مااتكتبش
+  const rest = (name ? clean.replace(name, '') : clean).replace(/كود|رقم|[\d\s/.,:+-]/g, '');
+  return rest ? clean : 'مش مكتوب';
 }
+
+/** اسم العميل، أو من غير اسم لو اللي اتسجل منشن لزميل أو سؤال. */
+export const requestName = (name: string | null): string =>
+  !name || /[@؟?]/.test(name) ? 'عميل من غير اسم' : name;
 
 const VOICE: Record<string, string> = {
   thanks: 'شكر',
@@ -483,9 +490,9 @@ export function toLeadRaw(d: LeadPreviewData): LeadRaw {
       id: r.id,
       branch: r.branch,
       code: r.code ?? '',
-      name: r.name ?? 'عميل من غير كود',
+      name: requestName(r.name),
       phone: r.phone,
-      items: requestItems(r.items),
+      items: requestItems(r.items, r.name),
       doctor: requestWriter(r.doctor),
       ageHours: r.age,
       team: r.team,
@@ -541,6 +548,7 @@ export function toLeadRaw(d: LeadPreviewData): LeadRaw {
         dayNo(c.deadline) <= dayNo(d.today)
           ? 'آخر يوم'
           : `باقي ${daysAr(dayNo(c.deadline) - dayNo(d.today))}`,
+      lastDay: dayNo(c.deadline) <= dayNo(d.today),
       score: null,
       note: null,
     })),
