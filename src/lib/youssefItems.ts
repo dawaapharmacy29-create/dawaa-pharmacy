@@ -152,3 +152,15 @@ export function managementRequest(text:string, previous?:{review?:{branch:Branch
   if(/^(?:مشاكل|مشاكل الشغل|مشاكل الفروع|اسباب المشاكل|سبب المشاكل|ليه (?:البيع|(?:ال)?مبيعات) (?:نزلت?|قلت?|ضعيفه?|نازل[ه]?)|(?:البيع|(?:ال)?مبيعات) (?:نزلت?|قلت?|ضعيفه?|نازل[ه]?) ليه|اقترح (?:عليا |علي )?قرارات|قرارات مقترحه|اربط التفاصيل|حلل المشاكل|تحليل المشاكل)(?: النهارده| الاسبوع ده)?$/.test(subject))return {branch,history:false};
   return null;
 }
+
+// Deliberately exact: never reinterpret assignments, named entities or custom periods as a weekly review.
+export function followRequest(input:string):{tab:import('./youssefFollow').FollowTab|null;branch:Branch}|null {
+  const s=clean(input).replace(/^(?:(?:يا يوسف|لو سمحت|وريني|افتح|شوفلي|راجعلي|راجع|تابع) )+/,'').replace(/ لو سمحت$/,'');
+  const topic=s.replace(/ (?:في |ف |ل)?(?:فرع )?(?:شكري|الشامي|الفرعين|كل الفروع)$/,'');
+  const branch=mentionedBranch(s)??null;
+  if(topic==='متابعه الاداره')return {tab:null,branch};
+  if(/^(?:متابعه الفلوس|الفلوس راحت فين|راحت فين الفلوس|فلوسنا راحت فين|فروق الخزنه|متابعه الخزنه|حركه الخزنه|الفلوس)$/.test(topic))return {tab:'cash',branch};
+  if(/^(?:متابعه الموردين|حسابات الموردين|مدفوعات الموردين|صرف الموردين|ربط دفعات الموردين)$/.test(topic))return {tab:'vendors',branch};
+  if(/^(?:متابعه )?(?:اداء الموظفين|اداء الفريق|مين محتاج متابعه من الموظفين|التزام الموظفين)$/.test(topic))return {tab:'team',branch};
+  return null;
+}
