@@ -63,6 +63,8 @@ export interface BranchShiftPageData {
   people: { id: string; name: string; here: boolean; has_pin: boolean }[];
   /** The usual closing hour of each shift, counted from the start of its day. */
   closes: Record<ShiftType, number>;
+  /** When each shift counts as missing, in the same hours: the end of its closing window (9.5 = 9:30). */
+  late: Record<ShiftType, number>;
   /** Shifts an hour past their close with no handover, and who was punched in then. */
   missing: { day: string; shift: ShiftType; people: string[] }[];
   handovers: BranchHandover[];
@@ -117,19 +119,23 @@ const isMisdatedEvening = (h: BranchHandover) => {
   return at < shiftOpensAt(h.shift_date, 'مسائي').getTime();
 };
 
-const shiftClosesAt = (day: string, shift: ShiftType, closes: BranchShiftPageData['closes']) =>
-  shiftLateAt(day, shift, closes).getTime() - 36e5;
+/** An hour counted from the start of the shift's day; an evening ends past 24. */
+function hourOfDay(day: string, hour: number): Date {
+  const [y, m, d] = day.split('-').map(Number);
+  const whole = Math.floor(hour);
+  const at = cairoWallTimeDate(y, m, d + Math.floor(whole / 24), whole % 24);
+  return new Date(at.getTime() + (hour - whole) * 36e5);
+}
 
-/** An hour after the branch's usual close: from here a shift with no handover is missing, and the page chimes. */
-export function shiftLateAt(
+const shiftClosesAt = (day: string, shift: ShiftType, closes: BranchShiftPageData['closes']) =>
+  hourOfDay(day, closes[shift]).getTime();
+
+/** The end of the branch's closing window: from here a shift with no handover is missing, and the page chimes. */
+export const shiftLateAt = (
   day: string,
   shift: ShiftType,
-  closes: BranchShiftPageData['closes']
-): Date {
-  const [y, m, d] = day.split('-').map(Number);
-  const hour = closes[shift] + 1;
-  return cairoWallTimeDate(y, m, d + Math.floor(hour / 24), hour % 24);
-}
+  late: BranchShiftPageData['late']
+): Date => hourOfDay(day, late[shift]);
 
 /** The shifts of the last `days` days, newest first; days before the app handover began are left to the owner. */
 export function shiftSlots(data: BranchShiftPageData, now = new Date(), days = 3): Slot[] {
@@ -147,7 +153,7 @@ export function shiftSlots(data: BranchShiftPageData, now = new Date(), days = 3
       if (!handover && handoverLetGo(day, shift)) continue;
       const status: Slot['status'] = handover
         ? 'done'
-        : now >= shiftLateAt(day, shift, data.closes)
+        : now >= shiftLateAt(day, shift, data.late)
           ? 'late'
           : now >= shiftOpensAt(day, shift)
             ? 'open'
@@ -202,12 +208,12 @@ const REMIND_FOR_HOURS = 3;
  */
 export function dueReminder(
   slots: Slot[],
-  closes: BranchShiftPageData['closes'],
+  { closes, late }: Pick<BranchShiftPageData, 'closes' | 'late'>,
   now = new Date()
 ) {
   const slot = defaultSlot(slots, closes, now);
   if (slot?.status !== 'late') return null;
-  const minutes = (now.getTime() - shiftLateAt(slot.day, slot.shift, closes).getTime()) / 6e4;
+  const minutes = (now.getTime() - shiftLateAt(slot.day, slot.shift, late).getTime()) / 6e4;
   if (minutes < 0 || minutes >= REMIND_FOR_HOURS * 60) return null;
   return { slot, key: `${slot.day}|${slot.shift}|${Math.floor(minutes / REMIND_EVERY_MINUTES)}` };
 }

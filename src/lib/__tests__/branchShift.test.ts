@@ -32,6 +32,7 @@ const page = (patch: Partial<BranchShiftPageData> = {}): BranchShiftPageData => 
   shortage: { total: 0, invoices: 0, previous: 0, rows: [] },
   people: [],
   closes: { ليلي: 9, صباحي: 18, مسائي: 26 },
+  late: { ليلي: 9.5, صباحي: 19, مسائي: 28 },
   missing: [],
   handovers: [],
   ...patch,
@@ -79,19 +80,25 @@ describe('branch shift page', () => {
   });
 
   it('opens a shift near its end and marks it late after the deadline', () => {
-    // Cairo is UTC+2 in winter: 04:00, 08:00 and 10:00 local; شكري closes the night at 9 and it is missing an hour later.
+    // Cairo is UTC+2 in winter: 04:00, 09:29 and 09:30 local; شكري closes the night between 8:00 and 9:30.
     expect(status(page(), at('2027-03-31T02:00:00Z'), '2027-03-31', 'ليلي')).toBe('upcoming');
-    expect(status(page(), at('2027-03-31T06:00:00Z'), '2027-03-31', 'ليلي')).toBe('open');
-    expect(status(page(), at('2027-03-31T08:00:00Z'), '2027-03-31', 'ليلي')).toBe('late');
+    expect(status(page(), at('2027-03-31T07:29:00Z'), '2027-03-31', 'ليلي')).toBe('open');
+    expect(status(page(), at('2027-03-31T07:30:00Z'), '2027-03-31', 'ليلي')).toBe('late');
   });
 
   it('follows each branch’s own closing hours', () => {
-    const shami = page({ closes: { ليلي: 8, صباحي: 16, مسائي: 24 } });
-    const evening = at('2027-03-31T15:30:00Z'); // 17:30
+    const shami = page({
+      closes: { ليلي: 8, صباحي: 16, مسائي: 24 },
+      late: { ليلي: 9, صباحي: 18, مسائي: 26 },
+    });
+    const evening = at('2027-03-31T16:15:00Z'); // 18:15
     expect(status(shami, evening, '2027-03-31', 'صباحي')).toBe('late');
     expect(status(page(), evening, '2027-03-31', 'صباحي')).toBe('open');
-    // The evening closes at midnight, so it is missing at 1:00 on the next day.
-    expect(status(shami, at('2027-03-30T22:59:00Z'), '2027-03-30', 'مسائي')).toBe('open');
+    // الشامي closes the evening by 2:00 on the next day, شكري by 4:00.
+    expect(status(shami, at('2027-03-30T23:59:00Z'), '2027-03-30', 'مسائي')).toBe('open');
+    expect(status(shami, at('2027-03-31T00:00:00Z'), '2027-03-30', 'مسائي')).toBe('late');
+    expect(status(page(), at('2027-03-31T01:59:00Z'), '2027-03-30', 'مسائي')).toBe('open');
+    expect(status(page(), at('2027-03-31T02:00:00Z'), '2027-03-30', 'مسائي')).toBe('late');
   });
 
   it('names who was punched in when a shift was missed', () => {
@@ -102,9 +109,9 @@ describe('branch shift page', () => {
     expect(slot).toMatchObject({ status: 'late', onDuty: ['محمد عمر'] });
   });
 
-  it('chimes an hour after closing, once a quarter, and stops when handed over', () => {
+  it('chimes when the closing window ends, once a quarter, and stops when handed over', () => {
     const due = (iso: string, data = page()) =>
-      dueReminder(shiftSlots(data, at(iso)), data.closes, at(iso));
+      dueReminder(shiftSlots(data, at(iso)), data, at(iso));
     expect(due('2027-03-31T16:59:00Z')).toBeNull(); // 18:59
     expect(due('2027-03-31T17:00:00Z')?.slot.shift).toBe('صباحي'); // 19:00
     expect(due('2027-03-31T17:00:00Z')?.key).toBe(due('2027-03-31T17:14:00Z')?.key);
