@@ -1,8 +1,8 @@
 import { supabase } from '@/lib/supabase';
-import { SHIFT_TYPES, shiftDeadline } from '@/lib/shiftHandoverCoverage';
+import { SHIFT_TYPES, handoverLetGo, personKey } from '@/lib/shiftHandoverCoverage';
 import { cairoWallTimeDate } from '@/lib/time/cairoDateBoundary';
 
-// «تسليم الشيفت» of one branch (migration 20261231100000): the target and the day's numbers above, the handover
+// «تسليم الشيفت» of one branch (migrations 20261231100000, 20270102113700): the target and the day's numbers above, the handover
 // below. The database decides the branch from the signed-in account; the page only shows what it returns.
 
 export type ShiftType = (typeof SHIFT_TYPES)[number];
@@ -30,9 +30,6 @@ export interface BranchHandover {
   cash_handover: number | null;
   notes: string | null;
   checklist: Partial<Record<ChecklistKey, boolean>> | null;
-  received_by: string | null;
-  received_at: string | null;
-  receive_note: string | null;
 }
 
 export interface BranchShiftPageData {
@@ -50,8 +47,24 @@ export interface BranchShiftPageData {
   };
   previous_average: number | null;
   followups: { count: number; last_day: string | null };
-  losses: { stock_shortage: number; expired_value: number; entered_at: string } | null;
-  people: { id: string; name: string }[];
+  /** What the branch recorded on customer code 5 «عجز رصيد» this cycle. */
+  shortage: {
+    total: number;
+    invoices: number;
+    previous: number;
+    rows: {
+      day: string;
+      invoice_number: string | null;
+      seller_name: string | null;
+      amount: number;
+    }[];
+  };
+  /** This branch's own people first; `here` is false for the other branch's, who are found by searching. */
+  people: { id: string; name: string; here: boolean; has_pin: boolean }[];
+  /** The usual closing hour of each shift, counted from the start of its day. */
+  closes: Record<ShiftType, number>;
+  /** Shifts an hour past their close with no handover, and who was punched in then. */
+  missing: { day: string; shift: ShiftType; people: string[] }[];
   handovers: BranchHandover[];
 }
 
@@ -60,7 +73,7 @@ const dayMs = (day: string) => Date.parse(`${day}T12:00:00Z`);
 export const shiftDay = (day: string, delta: number) =>
   new Date(dayMs(day) + delta * DAY).toISOString().slice(0, 10);
 
-/** The hour a shift can be handed over from; submit_branch_shift_v1 refuses earlier. */
+/** The hour a shift can be handed over from; submit_branch_shift_v2 refuses earlier. */
 const OPEN_HOUR: Record<ShiftType, number> = { ليلي: 5, صباحي: 13, مسائي: 20 };
 export function shiftOpensAt(day: string, shift: ShiftType): Date {
   const [y, m, d] = day.split('-').map(Number);
@@ -92,7 +105,9 @@ export interface Slot {
   day: string;
   shift: ShiftType;
   handover: BranchHandover | null;
-  status: 'received' | 'submitted' | 'late' | 'open' | 'upcoming';
+  /** Who was punched in when a missing shift should have been handed over. */
+  onDuty: string[];
+  status: 'done' | 'late' | 'open' | 'upcoming';
 }
 
 const isMisdatedEvening = (h: BranchHandover) => {
@@ -101,6 +116,20 @@ const isMisdatedEvening = (h: BranchHandover) => {
   // Base44 saved an evening closed after midnight on the new day; it belongs to the day before.
   return at < shiftOpensAt(h.shift_date, 'مسائي').getTime();
 };
+
+const shiftClosesAt = (day: string, shift: ShiftType, closes: BranchShiftPageData['closes']) =>
+  shiftLateAt(day, shift, closes).getTime() - 36e5;
+
+/** An hour after the branch's usual close: from here a shift with no handover is missing, and the page chimes. */
+export function shiftLateAt(
+  day: string,
+  shift: ShiftType,
+  closes: BranchShiftPageData['closes']
+): Date {
+  const [y, m, d] = day.split('-').map(Number);
+  const hour = closes[shift] + 1;
+  return cairoWallTimeDate(y, m, d + Math.floor(hour / 24), hour % 24);
+}
 
 /** The shifts of the last `days` days, newest first; days before the app handover began are left to the owner. */
 export function shiftSlots(data: BranchShiftPageData, now = new Date(), days = 3): Slot[] {
@@ -115,32 +144,86 @@ export function shiftSlots(data: BranchShiftPageData, now = new Date(), days = 3
     const day = shiftDay(data.today, -i);
     for (const shift of [...SHIFT_TYPES].reverse()) {
       const handover = taken.get(`${day}|${shift}`) ?? null;
+      if (!handover && handoverLetGo(day, shift)) continue;
       const status: Slot['status'] = handover
-        ? handover.received_at || handover.source !== 'app'
-          ? 'received'
-          : 'submitted'
-        : now >= shiftDeadline(day, shift)
+        ? 'done'
+        : now >= shiftLateAt(day, shift, data.closes)
           ? 'late'
           : now >= shiftOpensAt(day, shift)
             ? 'open'
             : 'upcoming';
-      slots.push({ day, shift, handover, status });
+      const onDuty = data.missing.find((m) => m.day === day && m.shift === shift)?.people ?? [];
+      slots.push({ day, shift, handover, onDuty, status });
     }
   }
   return slots;
 }
 
-/** The shift the form starts on: the latest one, if it is not handed over. An older missed shift is a choice, never the default. */
-export function defaultSlot(slots: Slot[]): Slot | null {
-  const latest = slots.find((s) => s.status !== 'upcoming');
-  return latest && !latest.handover ? latest : null;
+const AUTO_WITHIN_HOURS = 6;
+/**
+ * The shift being handed over now: the one not handed over whose close is nearest, within six hours. So a morning
+ * handed over at 20:15 is still the morning, though the evening has opened. Anything older was forgotten, and is
+ * only ever picked by hand.
+ */
+export function defaultSlot(
+  slots: Slot[],
+  closes: BranchShiftPageData['closes'],
+  now = new Date()
+): Slot | null {
+  const near = slots
+    .filter((s) => s.status === 'open' || s.status === 'late')
+    .map((slot) => ({
+      slot,
+      away: Math.abs(now.getTime() - shiftClosesAt(slot.day, slot.shift, closes)),
+    }))
+    .filter((x) => x.away <= AUTO_WITHIN_HOURS * 36e5)
+    .sort((a, b) => a.away - b.away);
+  return near[0]?.slot ?? null;
 }
+
+/** The shifts grouped by day, newest day first, each day in working order: night, morning, evening. */
+export function slotsByDay(slots: Slot[]) {
+  const days = [...new Set(slots.map((s) => s.day))];
+  return days.map((day) => {
+    const list = slots.filter((s) => s.day === day).reverse();
+    return {
+      day,
+      slots: list,
+      total: list.reduce((sum, s) => sum + Number(s.handover?.total_sales ?? 0), 0),
+    };
+  });
+}
+
+export const REMIND_EVERY_MINUTES = 15;
+const REMIND_FOR_HOURS = 3;
+/**
+ * The missing shift to chime for now: only the one being handed over, for three hours from the moment it went missing. The
+ * key changes every quarter of an hour, so each reminder sounds once.
+ */
+export function dueReminder(
+  slots: Slot[],
+  closes: BranchShiftPageData['closes'],
+  now = new Date()
+) {
+  const slot = defaultSlot(slots, closes, now);
+  if (slot?.status !== 'late') return null;
+  const minutes = (now.getTime() - shiftLateAt(slot.day, slot.shift, closes).getTime()) / 6e4;
+  if (minutes < 0 || minutes >= REMIND_FOR_HOURS * 60) return null;
+  return { slot, key: `${slot.day}|${slot.shift}|${Math.floor(minutes / REMIND_EVERY_MINUTES)}` };
+}
+
+/** This branch's people; typing also finds the other branch's. */
+export function searchPeople(people: BranchShiftPageData['people'], text: string) {
+  const key = personKey(text);
+  return key ? people.filter((p) => personKey(p.name).includes(key)) : people.filter((p) => p.here);
+}
+
+const westernDigits = (text: string) =>
+  text.replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660));
 
 /** Reads "1,250.5", "١٢٥٠" or "" (= 0); null when it is not an amount. */
 export function readAmount(text: string): number | null {
-  const western = text
-    .trim()
-    .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660))
+  const western = westernDigits(text.trim())
     .replace(/[,،٬\s]/g, '')
     .replace('٫', '.');
   if (!western) return 0;
@@ -158,10 +241,11 @@ const ERRORS: Record<string, string> = {
   expenses_over_cash: 'المصروفات أكبر من الكاش',
   invalid_checklist: 'راجع بنود التسليم',
   already_submitted: 'الشيفت ده متسلّم قبل كده',
-  already_received: 'الشيفت ده اتستلم خلاص',
-  same_person: 'اللي يستلم لازم يكون غير اللي سلّم',
   not_found: 'التسليم ده مش موجود، حدّث الصفحة',
   reason_required: 'اكتب السبب',
+  wrong_pin: 'الرقم السري غلط. اكتب نفس الرقم اللي بتدخل بيه التطبيق',
+  pin_locked: 'الرقم السري اتكتب غلط ٥ مرات. استنى ربع ساعة وجرّب تاني',
+  no_pin: 'الاسم ده مالوش رقم سري شغال في التطبيق. كلّم الإدارة',
 };
 export function branchShiftError(error: unknown): string {
   const message = String((error as { message?: string })?.message ?? error ?? '');
@@ -188,19 +272,15 @@ export interface ShiftSubmission {
   checklist: Record<ChecklistKey, boolean>;
   notes: string;
 }
-export async function submitBranchShift(branch: string, shift: ShiftSubmission) {
-  const { error } = await supabase.rpc('submit_branch_shift_v1', { p_branch: branch, p_shift: shift });
+/** A refused PIN comes back as an answer, not an error, so the database can keep count of the wrong ones. */
+async function signed(name: string, args: Record<string, unknown>, pin: string) {
+  const { data, error } = await supabase.rpc(name, { ...args, p_pin: westernDigits(pin.trim()) });
   if (error) throw error;
+  const refused = (data as { error?: string } | null)?.error;
+  if (refused) throw new Error(refused);
 }
-export async function receiveBranchShift(id: string, staffId: string, note: string) {
-  const { error } = await supabase.rpc('receive_branch_shift_v1', {
-    p_handover_id: id,
-    p_staff_id: staffId,
-    p_note: note,
-  });
-  if (error) throw error;
-}
-export async function cancelBranchShift(id: string, reason: string) {
-  const { error } = await supabase.rpc('cancel_branch_shift_v1', { p_handover_id: id, p_reason: reason });
-  if (error) throw error;
-}
+export const submitBranchShift = (branch: string, shift: ShiftSubmission, pin: string) =>
+  signed('submit_branch_shift_v2', { p_branch: branch, p_shift: shift }, pin);
+/** Takes the PIN of whoever handed the shift over. */
+export const cancelBranchShift = (id: string, reason: string, pin: string) =>
+  signed('cancel_branch_shift_v2', { p_handover_id: id, p_reason: reason }, pin);

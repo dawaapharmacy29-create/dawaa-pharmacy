@@ -37,6 +37,15 @@ export function shiftDeadline(day: string, shift: (typeof SHIFT_TYPES)[number]):
   return cairoWallTimeDate(year, month, date + Math.floor(hour / 24), hour % 24);
 }
 
+/**
+ * Shifts nobody is asked about: the branches had left the purchasing app and the handover page opened with the
+ * morning of 2 January (owner, 2027-01-02: what was not handed over before it is let go).
+ */
+export function handoverLetGo(day: string, shift: (typeof SHIFT_TYPES)[number]): boolean {
+  const at = `${day}|${SHIFT_TYPES.indexOf(shift)}`;
+  return at >= '2026-12-29|2' && at <= '2027-01-02|0';
+}
+
 const addDays = (day: string, delta: number) => {
   const d = new Date(`${day}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + delta);
@@ -62,6 +71,7 @@ export function shiftCoverage<T extends ShiftHandoverRow>(
         const own = live.filter(
           (row) => row.branch === branch && row.shift_date === day && row.shift_type === shift
         );
+        if (!own.length && handoverLetGo(day, shift)) continue;
         const dueAt = shiftDeadline(day, shift);
         const status: ShiftSlotStatus =
           own.length > 1 ? 'duplicate' : own.length ? 'closed' : now >= dueAt ? 'late' : 'pending';
