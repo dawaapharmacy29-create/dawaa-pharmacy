@@ -42,7 +42,9 @@ import {
   searchPeople,
   shiftSlots,
   submitBranchShift,
+  followupsProgress,
   targetProgress,
+  type Pace,
   type BranchShiftPageData,
   type ChecklistKey,
   type Slot,
@@ -323,10 +325,56 @@ function BigNumber({ value, of }: { value: string; of?: string }) {
   );
 }
 
+/** Where the cycle ends at the pace of its closed days. */
+function Expected({ pace: p, show }: { pace: Pace; show: (value: number) => string }) {
+  if (p.expected === null || !p.through)
+    return (
+      <p className="dawaa-caption mb-3 mt-2 text-xs font-bold">
+        المتوقع هيظهر بعد ما أول يوم يتقفل
+      </p>
+    );
+  const over = p.expected - p.target;
+  const tone = over >= 0 ? 'success' : 'warning';
+  return (
+    <div
+      className="mb-3 mt-3 rounded-xl border p-3"
+      style={{
+        background: `var(--dawaa-status-${tone}-bg)`,
+        borderColor: `var(--dawaa-status-${tone}-border)`,
+      }}
+    >
+      <p className="text-xs font-bold">المتوقع آخر الدورة بنفس المعدل</p>
+      <p
+        className="mt-1 flex flex-wrap items-baseline gap-2"
+        style={{ color: `var(--dawaa-status-${tone}-text)` }}
+      >
+        <b className="text-xl">{show(p.expected)}</b>
+        {p.expectedPercent !== null ? (
+          <span className="text-sm font-bold">
+            {pct(p.expectedPercent)} من التارجت · {over >= 0 ? 'زيادة' : 'ناقص'}{' '}
+            {show(Math.abs(over))}
+          </span>
+        ) : null}
+      </p>
+      <p className="mt-1 text-xs font-bold">
+        محسوب على {dayCount(p.closedDays)} لحد {shortDay(p.through)}
+      </p>
+    </div>
+  );
+}
+
+const dayCount = (days: number) =>
+  days === 1
+    ? 'يوم واحد مقفول'
+    : days === 2
+      ? 'يومين مقفولين'
+      : `${n(days)} ${days <= 10 ? 'أيام مقفولة' : 'يوم مقفول'}`;
+
 function BranchNumbers({ data }: { data: BranchShiftPageData }) {
   const t = targetProgress(data);
-  const today = data.sales.days.find((d) => d.day === data.today);
-  const day = today ?? data.sales.days[data.sales.days.length - 1];
+  const f = followupsProgress(data);
+  const day = data.sales.days[data.sales.days.length - 1];
+  const dayOpen = Boolean(day && t.open.some((d) => d.day === day.day));
   const { followups, shortage } = data;
   return (
     <div className="grid gap-4 md:grid-cols-2">
@@ -342,8 +390,10 @@ function BranchNumbers({ data }: { data: BranchShiftPageData }) {
               </div>
               <Bar percent={t.percent ?? 0} label="المتحقق من التارجت" />
               <p className="dawaa-caption mb-3 text-xs font-bold">
-                المفروض نكون وصلنا {pct(t.due)} لحد آخر يوم متسجل
+                المفروض نكون وصلنا {pct(t.due)}
+                {t.through ? ` لحد ${shortDay(t.through)}` : ''}
               </p>
+              <Expected pace={t} show={money} />
             </>
           ) : (
             <p className="mb-3 text-sm font-bold">
@@ -359,10 +409,14 @@ function BranchNumbers({ data }: { data: BranchShiftPageData }) {
             <Figure label="المطلوب كل يوم" value={t.target ? money(t.perDay) : '-'} />
             <Figure
               label={
-                today ? 'مبيعات النهارده' : day ? `مبيعات ${shortDay(day.day)}` : 'مبيعات النهارده'
+                day && day.day !== data.today ? `مبيعات ${shortDay(day.day)}` : 'مبيعات النهارده'
               }
               value={day ? money(day.total) : 'لسه'}
-              hint={day ? `${n(day.invoices)} فاتورة` : 'الفواتير ماترفعتش'}
+              hint={
+                day
+                  ? `${n(day.invoices)} فاتورة${dayOpen ? ' · لسه ماتقفلش ومش محسوب' : ''}`
+                  : 'الفواتير ماترفعتش'
+              }
             />
             <Figure
               label="متوسط الفاتورة"
@@ -380,10 +434,19 @@ function BranchNumbers({ data }: { data: BranchShiftPageData }) {
         </Card>
       </div>
       <Card title="المتابعات">
-        <BigNumber value={n(followups.count)} of={`من ${n(FOLLOWUPS_TARGET)}`} />
-        <Bar percent={(followups.count / FOLLOWUPS_TARGET) * 100} label="المتحقق من المتابعات" />
+        <BigNumber value={n(f.done)} of={`من ${n(FOLLOWUPS_TARGET)}`} />
+        <Bar percent={f.percent ?? 0} label="المتحقق من المتابعات" />
+        <p className="dawaa-caption text-xs font-bold">المفروض نكون وصلنا {pct(f.due)}</p>
+        <Expected pace={f} show={(v) => `${n(v)} متابعة`} />
+        {f.open.map((d) => (
+          <p key={d.day} className="dawaa-caption text-xs font-bold">
+            {shortDay(d.day)}: {n(d.value)} متابعة، اليوم ماترفعش كامل ومش محسوب
+          </p>
+        ))}
         <p className="dawaa-caption text-xs font-bold">
-          {followups.last_day ? `متسجلة لحد ${shortDay(followups.last_day)}` : 'لسه ماتسجلش حاجة'}
+          {followups.updated_at
+            ? `آخر رفع: ${timeLabel(followups.updated_at)}`
+            : 'لسه ماتسجلش حاجة'}
         </p>
       </Card>
       <Card title="عجز الرصيد">
