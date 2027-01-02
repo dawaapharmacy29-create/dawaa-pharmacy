@@ -1030,7 +1030,7 @@ export default function BranchShift() {
   useEffect(() => {
     // Until someone clicks, a reminder would be spent in silence.
     if (!own || !data || !sound) return;
-    const due = dueReminder(slots, data.closes, now);
+    const due = dueReminder(slots, data, now);
     if (!due || reminded.current === due.key || dirty.current) return;
     reminded.current = due.key;
     void loadBranchShiftPage(branch)
@@ -1038,7 +1038,7 @@ export default function BranchShift() {
       .then((fresh) => {
         if (fresh.branch !== branch || dirty.current) return;
         setData(fresh);
-        if (dueReminder(shiftSlots(fresh), fresh.closes)) playChime();
+        if (dueReminder(shiftSlots(fresh), fresh)) playChime();
       });
   }, [own, data, slots, now, branch, sound]);
   const onDirty = useCallback((value: boolean) => {
