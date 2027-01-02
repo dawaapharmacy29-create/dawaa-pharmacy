@@ -1,4 +1,4 @@
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
 import { buildFullReview, addDays, type ReviewInput } from '../../src/lib/youssefFullReview';
 import { managementRequest } from '../../src/lib/youssefItems';
 import {
@@ -7,7 +7,8 @@ import {
   stockSignal,
   type RecordEntry,
 } from '../../src/lib/youssefManagement';
-import { mentionedBranch } from '../../src/lib/youssefConversation';
+import { mentionedBranch, planConversationReviews, planQuestion } from '../../src/lib/youssefConversation';
+import { planAssistant } from '../../src/lib/youssefIntent';
 
 const S = 'فرع شكري',
   H = 'فرع الشامي',
@@ -121,4 +122,19 @@ it('splits large invoices from the rest only when both matched days exist', () =
   expect(buildFullReview(b).plans[0].signals.join(' ')).not.toContain('أكبر ٥');
   b.uploads[0].allDays = false;
   expect(buildFullReview(b).plans.map((p) => p.branch)).toEqual([H]);
+});
+
+it('routes the exact branch/cycle/conversation question to distinct sales and evaluation reads', () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2027-01-02T10:00:00Z'));
+    const steps = planAssistant('قولي الشامي اخباره ايه من اول الدوره و عدد المحادثات اللي اتقيمت لكل دكتور');
+    const q = { topic: 'conversationReviews', branch: H, period: { startDate: '2026-12-26', endDate: day }, comparison: null };
+    expect(steps.map(s => s.kind === 'report' ? s.q : s.kind)).toEqual([{ ...q, topic: 'sales' }, q]);
+    expect(planQuestion('تقييم المحادثات الشامي من اول الدورة', [])).toEqual(q);
+    expect(planQuestion('مبيعات الدكاترة الشامي', [])).toMatchObject({ topic: 'doctors' });
+    expect(planConversationReviews('عدد المحادثات اللي اتقيمت امبارح', [], H, day)).toHaveProperty('message');
+    expect(planConversationReviews('اعتمد تقييم المحادثات الشامي', [], H, day)).toHaveProperty('message');
+    expect(planConversationReviews('عدد المحادثات اللي اتقيمت الدورة اللي فاتت', [], H, day)).toMatchObject({ period: { startDate: '2026-11-26', endDate: '2026-12-25' } });
+  } finally { vi.useRealTimers(); }
 });

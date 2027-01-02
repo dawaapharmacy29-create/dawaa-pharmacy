@@ -38,7 +38,7 @@ import { planAssistant, sections, type Choice, type Step } from '@/lib/youssefIn
 import { namedStaff, rewardedStaff, withStaffName } from '@/lib/youssefIdentity';
 import { attendanceAsk, readAttendance, type LastAttendance } from '@/lib/youssefAttendance';
 import { lookupStock, type Outcome } from '@/lib/youssefLookup';
-import { cairoToday, action, clarification, clean, creative, describe, forget, mentionedBranch, planQuestion, lookupTopics, purchaseTopics, referenceCode, recall, subjects, uneven, type Branch, type Clarification, type Question } from '@/lib/youssefConversation';
+import { cairoToday, action, clarification, clean, creative, conversationReviewRequest, describe, forget, mentionedBranch, planQuestion, lookupTopics, purchaseTopics, referenceCode, recall, subjects, uneven, type Branch, type Clarification, type Question } from '@/lib/youssefConversation';
 import { activeMemory, readMemory, saveMemory, type Memory } from '@/lib/youssefMemory';
 import { advisorSupport, startAdvisor, type Advisor, type Support } from '@/lib/youssefLocalAdvisor';
 
@@ -259,6 +259,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     if (q.topic==='attendance'&&!canAccessAccountRoute('/attendance-report',user?.id)) return false;
     if (q.topic==='stories'&&!canAccessAccountRoute('/stories',user?.id))return false;
     if (q.topic==='doctors'&&!canAccessAccountRoute('/doctor-dashboard',user?.id))return false;
+    if (q.topic==='conversationReviews'&&(normalizeRole(user.role)!=='general_manager'||!canAccessAccountRoute('/evaluation-lab',user?.id)))return false;
     if (q.topic==='customers'&&!canAccessAccountRoute('/customers',user?.id))return false;
     if (q.topic==='delivery'&&!canAccessAccountRoute('/delivery',user?.id))return false;
     if (['dead','expiry'].includes(q.topic)&&!canAccessAccountRoute('/stock-liberation',user?.id))return false;
@@ -697,7 +698,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   const canAdvise = normalizeRole(user.role)==='general_manager' && checkPermission('view_executive_dashboard')
     && canUse('view_sales_reports','/reports') && canUse('view_purchases','/purchase-review');
   function thinkable(text: string) {
-    return canAdvise && text.length<=500 && !keepLocal(text) && !staffLoading && !staffError && hideStaff(text,staff)!==null;
+    return canAdvise && text.length<=500 && !conversationReviewRequest(text) && !(latest?.topic==='conversationReviews'&&(!!clarification(clean(text))||continues(text))) && !keepLocal(text) && !staffLoading && !staffError && hideStaff(text,staff)!==null;
   }
   async function askAdvisor(line: ChatLine, about?: Question) {
     const controller = new AbortController();
@@ -759,6 +760,13 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
       else {setDraft('');setFollow({tab,branch:followAsk.branch});setView('follow');}
       return;
     }
+    // تقييمات الموظفين تُقرأ محليًا مهما كان أسلوب السؤال؛ لا تُرسل إلى النموذج الخارجي.
+    if(conversationReviewRequest(text)){
+      const context=memory.temporary?activeMemory(memory):readMemory(memoryKey);
+      const entries=detached?[]:context.entries.filter(canRead);
+      void runSteps(ownerLine,planAssistant(text,entries,context.preference?.branch),{...context,entries});
+      return;
+    }
     const managementAsk=managementRequest(text,lines[lines.length-1]);
     if(asksForMorning(text)||managementAsk){
       if(!mayMorning)reply(ownerLine,'اعتماد الصبح متاح للمدير من صفحة يوسف بصلاحيات المبيعات والمخزون والمشتريات.');
@@ -801,9 +809,9 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     const contextualDiscussion = !followsClaude && !!latest && !!lastReport.current
       && !!(lines.at(-1)?.source || lines.at(-1)?.table)
       && lastReport.current.key===describe(latest) && lastReport.current.at===latest.at
-      && !['attendance','doctors',...lookupTopics].includes(latest.topic)
+      && !['attendance','doctors','conversationReviews',...lookupTopics].includes(latest.topic)
       && discussionFollowup(text) && !action.test(s);
-    if(thinkable(text)&&(contextualDiscussion||needsThinking(text)||(followsClaude&&(continueClaude||continues(text)||!!clarification(s)))||(clarification(s)==='next'&&!!latest&&!['attendance','doctors',...lookupTopics].includes(latest.topic)))){
+    if(thinkable(text)&&(contextualDiscussion||needsThinking(text)||(followsClaude&&(continueClaude||continues(text)||!!clarification(s)))||(clarification(s)==='next'&&!!latest&&!['attendance','doctors','conversationReviews',...lookupTopics].includes(latest.topic)))){
       // نرسل وصف الموضوع والفترة فقط، وليس نص التقرير المحلي.
       const last=contextualDiscussion?latest:followsClaude||s.split(' ').length>4||detached?undefined:(memory.temporary?activeMemory(memory):readMemory(memoryKey)).entries.find(canRead);
       void askAdvisor(ownerLine,last);

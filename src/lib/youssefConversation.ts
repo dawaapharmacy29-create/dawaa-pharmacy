@@ -16,6 +16,7 @@ export const subjects = {
   buyers: ['عملاء اشتروا', 'view_sales_reports'],
   customers: ['تصنيفات العملاء', 'view_customers'],
   doctors: ['مبيعات الدكاترة', 'view_doctor_dashboard'],
+  conversationReviews: ['تقييم محادثات الدكاترة', 'manage_evaluation_rules'],
   attendance: ['الحضور', 'view_attendance_leaves'],
   stories: ['نشر الاستوريز', 'manage_operations'],
   purchases: ['المشتريات', 'view_purchases'],
@@ -235,7 +236,7 @@ const byDay = /يوم (?:بيوم|يوم|كان|بعنا|اشترينا|باع|�
 const ranking = /اعلي|اقل|احسن|افضل|اكثر|اكتر|اسوا|اضعف|اقوي|اكبر|رتب|توزيع|ترتيب|هاتلي يوم/;
 const explicitCompare = /قارن|مقارن|مقابل|الفرق بين|مقارنه|زادت|قلت/;
 export const purchaseTopics: Topic[] = ['reviewBuys', 'vendors', 'buyDays', 'vendor', 'trade'];
-export const calendarReports: Topic[] = ['sales', 'buyers', 'doctors', 'trend', ...purchaseTopics];
+export const calendarReports: Topic[] = ['sales', 'buyers', 'doctors', 'conversationReviews', 'trend', ...purchaseTopics];
 export const lookupTopics: Topic[] = ['vendor', 'payable', 'item'];
 export function referenceCode(input: string) {
   const match = clean(input).match(/(?:الصنف|صنف|المورد|مورد|كود|رقم)\s*(?:كود|رقم|بكود)?\s*[:#-]?\s*([a-z]*\d[\da-z-]{0,23})(?=\s|$)/);
@@ -325,8 +326,36 @@ function aligned(q: Question, today: string): AnswerPlan {
 }
 
 
+/** A conversation evaluation is not a sale, even if the question mentions a doctor. */
+export function conversationReviewRequest(input: string) {
+  const s = clean(input);
+  return /محادث[هةات]|محادثات|شاتات/.test(s) && /تقييم|اتقيم|متقيم|مراجع|عدد|كام|درج/.test(s);
+}
+export function conversationCyclePeriod(period: Period, today: string) {
+  if (!validPeriod(period, today)) return false;
+  const cycle = getPharmacyCycleRange(period.startDate);
+  return period.startDate === cycle.start &&
+    period.endDate === (cycle.end < today ? cycle.end : today);
+}
+export function planConversationReviews(input: string, history: Question[], preferred?: Branch, today = cairoToday()): AnswerPlan {
+  const s = clean(input);
+  if (!conversationReviewRequest(s)) return null;
+  if (/(?:^| )(?:اعتمد|اعتماد|سجل|سجلي|اضف|ضيف|عدل|احذف|امسح|نفذ|ابعت|ارسل|انشر|اخصم|صرف)(?: |$)|راتب|مرتب|مكافا/.test(s))
+    return { message: 'أقدر أعرض عدد تقييمات المحادثات فقط. أي اعتماد أو تعديل يتم من صفحة التقييم.' };
+  const timing = when(s, today);
+  if (timing.error) return { message: timing.error };
+  const last = history[0];
+  const period = timing.period || (last?.topic === 'conversationReviews' && last.period) || currentCycle(today);
+  if (timing.against || !conversationCyclePeriod(period, today) || /قارن|مقارن|مقابل/.test(s))
+    return { message: 'تقييم المحادثات هنا حسب دورة ٢٦ إلى ٢٥ كاملة أو الدورة الحالية لحد الآن، مش أيام منفصلة. حدّد الدورة.' };
+  const picked = mentionedBranch(s);
+  return { topic: 'conversationReviews', branch: picked === undefined ? (last?.topic === 'conversationReviews' ? last.branch : preferred ?? null) : picked, period, comparison: null };
+}
+
 export function planQuestion(input: string, history: Question[], preferred?: Branch): AnswerPlan {
   const s = clean(input);
+  const conversation = planConversationReviews(input, history, preferred);
+  if (conversation) return conversation;
   if (action.test(s) || creative.test(s)) return null;
   if (/ربح|ارباح|هامش|كسبانين|كسبت كام|تكلفه البيع|صافي الربح|كسبنا كام|المكسب/.test(s)) return { message: 'صافي المبيعات مختلف عن الربح. أقدر أطلع المبيعات والفواتير، وتكلفة البضاعة المباعة مش متاحة لي هنا.' };
   if (/تسويق|فيسبوك|فيس بوك|سوشيال|مشاهدات|تفاعل الصفحه|ريتش/.test(s) && !/نشر/.test(s)) {
@@ -447,6 +476,7 @@ export function planQuestion(input: string, history: Question[], preferred?: Bra
     branch = null;
   }
   if ((period && !validPeriod(period, today)) || (comparison && comparison !== 'branches' && !validPeriod(comparison, today))) return { message: unclear };
+  if (topic === 'conversationReviews' && (!period || !conversationCyclePeriod(period, today))) return { message: 'تقييم المحادثات هنا لدورة ٢٦ إلى ٢٥ كاملة أو الدورة الحالية لحد الآن.' };
   if (topic === 'buyers' && !timing.period && !useLast && picked === undefined && !/اشتري|اشتروا|اشترو|مشتر|فريد|كام|عدد/.test(s)) {
     return { topic: 'customers', branch: null, period: null, comparison: null };
   }

@@ -7,6 +7,7 @@ import {
   creative,
   mentionedBranch,
   planQuestion,
+  planConversationReviews,
   when,
   validPeriod,
   type Period,
@@ -382,6 +383,15 @@ export function planAssistant(
   if (item) return [{ input, kind: 'item', item }];
   if (asksForItems(input)) return [{ input, kind: 'items' }];
   const s = tidy(input);
+  const review = planConversationReviews(input, history, preferred);
+  if (review) {
+    if ('message' in review) return [{ input, kind: 'clarify', message: review.message }];
+    const step: Step = { input, kind: 'report', q: review };
+    // «الشامي أخباره إيه من أول الدورة وعدد المحادثات...» طلبان، مش ترتيب مبيعات الدكاترة.
+    if (/(?:اخباره|اخبار|وضع|مبيعات).* و ?(?:عدد|كام|تقييم) (?:ال)?محادث/.test(s))
+      return [{ input, kind: 'report', q: { ...review, topic: /مبيعات (?:ال)?دكاتر/.test(s) ? 'doctors' : 'sales' } }, step];
+    return [step];
+  }
   const split = input
     .split(
       /(?:[؟?؛;\n]+|\s+و\s*(?:قول(?:لي|ي)|هات(?:لي)?|بعدين|كمان)\s+|\s+و\s*(?=(?:مين |مبيعات |مشتريات |حضور |رصيد |(?:ال)?تارجت |(?:ا|آ)خر [٠-٩\d]+ (?:ايام|أيام|يوم) مبيعات|اعمل|اخصم|جهز|هات )))/

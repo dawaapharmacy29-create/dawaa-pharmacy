@@ -345,16 +345,26 @@ async function loadReviewSamples(cycle: LabCycle): Promise<{ scores: LabEvidence
 }
 
 /** Every conversation each doctor handled himself in the cycle; undefined for cycles before the rule, null when unreadable. */
-async function loadOwnConversations(cycle: LabCycle): Promise<LabEvidence['ownConversations']> {
+export async function loadOwnConversations(cycle: Pick<LabCycle, 'start'>): Promise<LabEvidence['ownConversations']> {
   if (cycle.start < EARNED_RULES.ownConversationsFrom) return undefined;
   return supabase.rpc('get_evaluation_own_conversation_scores_v1', { p_cycle_start: cycle.start })
-    .then(({ data, error }) => (error ? null : ((data || []) as Row[]).map((row) => ({
-      staffId: text(row.staff_id),
-      reviews: num(row.reviews),
-      human: num(row.human_reviews),
-      awaiting: num(row.awaiting),
-      average: row.average == null ? null : num(row.average),
-    }))), () => null);
+    .then(({ data, error }) => {
+      if (error || !Array.isArray(data)) return null;
+      const rows = data as Row[];
+      const nonnegative = (v: unknown) => v != null && v !== '' && Number.isSafeInteger(Number(v)) && Number(v) >= 0;
+      if (rows.some(row => !text(row.staff_id) || !nonnegative(row.reviews) ||
+          !nonnegative(row.human_reviews) || !nonnegative(row.awaiting) ||
+          Number(row.human_reviews) > Number(row.reviews) ||
+          (row.average != null && (!Number.isFinite(Number(row.average)) || Number(row.average) < 0 || Number(row.average) > 100))) ||
+          new Set(rows.map(row => text(row.staff_id))).size !== rows.length) return null;
+      return rows.map(row => ({
+        staffId: text(row.staff_id),
+        reviews: Number(row.reviews),
+        human: Number(row.human_reviews),
+        awaiting: Number(row.awaiting),
+        average: row.average == null ? null : Number(row.average),
+      }));
+    }, () => null);
 }
 
 /** Customer requests posted in the branches' WhatsApp groups during the cycle; null when unreadable. */
