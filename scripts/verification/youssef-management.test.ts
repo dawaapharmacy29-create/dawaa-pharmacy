@@ -1,4 +1,6 @@
 import { it, expect, vi } from 'vitest';
+import { isPunchCommand, planPunch, validPunch, punchDate } from '../../src/lib/youssefPunch';
+import type { StaffDirectoryIdentity } from '../../src/lib/readModels/staffDirectoryReadModel';
 import { buildFullReview, addDays, type ReviewInput } from '../../src/lib/youssefFullReview';
 import { managementRequest } from '../../src/lib/youssefItems';
 import {
@@ -137,4 +139,24 @@ it('routes the exact branch/cycle/conversation question to distinct sales and ev
     expect(planConversationReviews('اعتمد تقييم المحادثات الشامي', [], H, day)).toHaveProperty('message');
     expect(planConversationReviews('عدد المحادثات اللي اتقيمت الدورة اللي فاتت', [], H, day)).toMatchObject({ period: { startDate: '2026-11-26', endDate: '2026-12-25' } });
   } finally { vi.useRealTimers(); }
+});
+
+
+it('prepares the owner's manual checkout without guessing the shift day or reason', () => {
+  const employee: StaffDirectoryIdentity = {id:'test-staff',name:'طارق مثال',branch:H,role:'doctor',username:null,status:null,active:true,source:'staff'};
+  const command='د طارق مثال سجله بصمه خروج الساعه 8.10 ص';
+  expect(isPunchCommand(command)).toBe(true);
+  const planned=planPunch(command,[employee],day);
+  expect(planned).toMatchObject({draft:{staffId:'test-staff',type:'check_out',time:'08:10',date:'',placement:'',reasonKind:''}});
+  if(!('draft' in planned))throw Error('draft missing');
+  expect(validPunch(planned.draft,day)).toBe(false);
+  expect(validPunch({...planned.draft,date:'2027-01-01',placement:'next',reasonKind:'forgot',reason:'لم يسجل الانصراف'},day)).toBe(true);
+  expect(punchDate('2027-01-01',true)).toBe(day);
+  expect(punchDate('2027-02-30')).toBe('');
+  expect(validPunch({...planned.draft,date:day,placement:'next',reasonKind:'forgot',reason:'اختبار'},day)).toBe(false);
+  expect(planPunch('سجل بصمة خروج طارق مثال الساعة 8',[employee],day)).toHaveProperty('error');
+  expect(planPunch('بلاش تسجل بصمة خروج طارق مثال 8:10 ص',[employee],day)).toHaveProperty('error');
+  expect(planPunch(command,[employee,{...employee,id:'other'}],day)).toHaveProperty('error');
+  expect(planPunch('سجل بصمة خروج طارق مثال 8:10 ص أو 9:10 ص',[employee],day)).toHaveProperty('error');
+  expect(isPunchCommand('طارق مثال بصم الساعة كام؟')).toBe(false);
 });

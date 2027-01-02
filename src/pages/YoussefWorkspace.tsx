@@ -37,6 +37,7 @@ import { parsePayrollAmount, parseRewardAmount } from '@/lib/youssefAmounts';
 import { planAssistant, sections, type Choice, type Step } from '@/lib/youssefIntent';
 import { namedStaff, rewardedStaff, withStaffName } from '@/lib/youssefIdentity';
 import { attendanceAsk, readAttendance, type LastAttendance } from '@/lib/youssefAttendance';
+import { isPunchCommand, planPunch, punchDate, validPunch, type PunchDraft } from '@/lib/youssefPunch';
 import { lookupStock, type Outcome } from '@/lib/youssefLookup';
 import { cairoToday, action, clarification, clean, creative, conversationReviewRequest, describe, forget, mentionedBranch, planQuestion, lookupTopics, purchaseTopics, referenceCode, recall, subjects, uneven, type Branch, type Clarification, type Question } from '@/lib/youssefConversation';
 import { activeMemory, readMemory, saveMemory, type Memory } from '@/lib/youssefMemory';
@@ -235,6 +236,9 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   const [payrollDraft, setPayrollDraft] = useState<PayrollDraft | null>(null);
   const [payrollSaving, setPayrollSaving] = useState(false);
   const [payrollNotice, setPayrollNotice] = useState('');
+  const [punchDraft, setPunchDraft] = useState<PunchDraft | null>(null);
+  const [punchSaving, setPunchSaving] = useState(false);
+  const punchLock = useRef(false);
   const [lines, setLines] = useState<ChatLine[]>([
     {
       id: 1,
@@ -289,7 +293,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
   // محادثة محفوظة اتفتحت: كلامها بيترجع لـ Claude وقت السؤال، بعد ما قايمة الأسماء اللي بتتشال تتحمّل.
   const restore = useRef<ChatLine[] | null>(null);
   const lastReport = useRef<{ key: string; text: string; at: number; code: string; details: Explanation } | null>(null);
-  const locked = waiting || payrollSaving;
+  const locked = waiting || payrollSaving || punchSaving;
   const chat = useSavedChat(lines, memory);
   const [management,setManagement]=useState<{branch:Branch;history:boolean}>({branch:null,history:false});
   function openMorning(branch:Branch=null,history=false){setManagement({branch,history});setView('morning')}
@@ -340,7 +344,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     };
   }, []);
 
-  const draftKey = payrollDraft?.referenceNote || itemDraft?.id || '';
+  const draftKey = payrollDraft?.referenceNote || itemDraft?.id || punchDraft?.staffId || '';
   useEffect(() => {
     const element = transcript.current;
     if (!element) return;
@@ -428,6 +432,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     }
     attach(false);
     setItemDraft(null);
+    if(!punchLock.current)setPunchDraft(null);
     setActiveId('');
     chat.begin();
     const empty = erase ? saveMemory(memoryKey, { entries: [] }) : readMemory(memoryKey);
@@ -558,8 +563,9 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     setLines(target?.lines||[{id:nextId.current++,role:'youssef',text:'اسألني عن أي حاجة في الفرعين بكلامك العادي.'}]);
   }
   async function openSaved(id:string) {
-    if (request.current || payrollSubmitLock.current || listening) return;
+    if (request.current || payrollSubmitLock.current || punchLock.current || listening) return;
     const saved=await openThread(id);
+    if(punchLock.current)return;
     const first=nextId.current;
     nextId.current+=saved.messages.length+1;
     const loaded=fromSaved(saved.messages,first) as ChatLine[];
@@ -744,7 +750,7 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
 
   function sendMessage(value: string, continueClaude = false) {
     const text = value.trim();
-    if (!text || request.current || payrollSubmitLock.current || listening) return;
+    if (!text || request.current || payrollSubmitLock.current || punchLock.current || listening) return;
     const ownerLine: ChatLine = { id: nextId.current++, role: 'owner', text };
     if(pagePrompt&&/^(?:راجع|لخص|فهمني) (?:هنا|الصفحه دي|الصفحه)$/.test(clean(text))&&text!==pagePrompt){sendMessage(pagePrompt);return}
     const s = clean(text);
@@ -753,6 +759,19 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     if(!followsClaude){claudeTurns.current=[];restore.current=null;}
     setPayrollDraft(null);
     setPayrollNotice('');
+    setPunchDraft(null);
+    // Manual punch actions never leave the application or silently write from a chat message.
+    if(isPunchCommand(text)){
+      claudeTurns.current=[];restore.current=null;lastPerson.current=undefined;setItemDraft(null);
+      if(!mayPunch())reply(ownerLine,'التسجيل اليدوي مش متاح لحسابك.');
+      else if(staffLoading||staffError)reply(ownerLine,'مش قادر أتحقق من دليل الموظفين دلوقتي. جرّب بعد ما يتحمل.');
+      else {
+        const planned=planPunch(text,staff,cairoToday());
+        if('error' in planned)reply(ownerLine,planned.error);
+        else {setPunchDraft(planned.draft);reply(ownerLine,'جهزت البصمة اليدوية للمراجعة. اختار تاريخ الشيفت الفعلي، اليوم اللي فيه البصمة وسببها واضغط تأكيد. لسه ماتسجلش حاجة.');}
+      }
+      return;
+    }
     const followAsk=followRequest(text);
     if(followAsk){
       const tab=followAsk.tab??(mayFinance?'cash':'team');
@@ -999,6 +1018,28 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
     setLines((current) => [...current, ownerLine, response]);
     setDraft('');
     setVoiceMessage('');
+  }
+
+  function mayPunch(){
+    return normalizeRole(user.role)==='general_manager' && canUse('view_attendance_leaves','/attendance-report')
+      && canAccessAccountRoute('/dr-wael-fingerprints',user?.id);
+  }
+  async function submitPunch(){
+    const current=punchDraft;
+    if(!current||punchLock.current||!mayPunch()||staffLoading||staffError||!validPunch(current,cairoToday()))return;
+    if(!staff.some(p=>p.source==='staff'&&p.active&&p.id===current.staffId))return;
+    punchLock.current=true;setPunchSaving(true);
+    const announce=(text:string)=>setLines(rows=>[...rows,{id:nextId.current++,role:'youssef',text}]);
+    try {
+      const {recordDrWaelManualPunch}=await import('@/lib/drWaelFingerprints');
+      const result=await recordDrWaelManualPunch({staffId:current.staffId,date:current.date,type:current.type,
+        time:current.time,nextDay:current.placement==='next',note:current.reason.trim(),workOrder:current.reasonKind==='work_errand'});
+      if(!result||typeof (result as unknown as {id?:unknown}).id!=='string')throw Error('unconfirmed');
+      announce('اتسجلت بصمة '+(current.type==='check_in'?'حضور':'انصراف')+' يدوية لـ '+current.staffName+' · '+punchDate(current.date,current.placement==='next')+' الساعة '+current.time+
+        (result.reason_kind==='work_errand'?' · خروج لأوردر':result.over_allowance?' · فوق سماح نسيان البصمة':' · راجع رصيد السماح')+'\nراجع حالة اعتماد اليوم في مركز الحضور؛ لم أطلب خصمًا أو اعتمادًا مستقلاً.');
+    }catch{
+      announce('لم أتأكد من تسجيل البصمة. راجع سجل البصمات الرسمي قبل أي محاولة جديدة؛ ممكن تكون العملية وصلت أو اترفضت بسبب بصمة موجودة أو يوم معتمد أو دورة مقفولة.');
+    }finally{setPunchDraft(null);punchLock.current=false;setPunchSaving(false);}
   }
 
   async function submitPayrollEntry() {
@@ -1302,6 +1343,21 @@ function Workspace({ auth,pagePrompt }: { auth: ReturnType<typeof useAuth>;pageP
                 void listItems(false).then(countDue).catch(()=>{});
               }}/></div>}
               {payrollCard}
+              {punchDraft && mayPunch() && <section className="yw-card" data-draft>
+                <h3><Fingerprint size={18} aria-hidden /> معاينة بصمة يدوية</h3>
+                <div className="yw-fields">
+                  <div className="yw-person"><small>الموظف</small><strong>{punchDraft.staffName}</strong><small>{punchDraft.branch}</small></div>
+                  <div><small>نوع البصمة</small><strong>{punchDraft.type==='check_in'?'حضور':'انصراف'}</strong></div>
+                  <label>تاريخ الشيفت<input type="date" value={punchDraft.date} max={cairoToday()} disabled={locked} onChange={e=>setPunchDraft(d=>d?{...d,date:e.target.value}:d)} className="dawaa-input mt-1 w-full rounded-xl px-3 py-2 text-sm"/></label>
+                  <label>الساعة بتوقيت القاهرة<input type="time" value={punchDraft.time} disabled={locked} onChange={e=>setPunchDraft(d=>d?{...d,time:e.target.value}:d)} className="dawaa-input mt-1 w-full rounded-xl px-3 py-2 text-sm"/></label>
+                  {punchDraft.type==='check_out' && <label>تاريخ الانصراف<select value={punchDraft.placement} disabled={locked} onChange={e=>setPunchDraft(d=>d?{...d,placement:e.target.value as PunchDraft['placement']}:d)} className="dawaa-input mt-1 w-full rounded-xl px-3 py-2 text-sm"><option value="">اختار</option><option value="same">نفس تاريخ الشيفت</option><option value="next">صباح اليوم التالي للشيفت</option></select></label>}
+                  <label>نوع السبب<select value={punchDraft.reasonKind} disabled={locked} onChange={e=>setPunchDraft(d=>d?{...d,reasonKind:e.target.value as PunchDraft['reasonKind']}:d)} className="dawaa-input mt-1 w-full rounded-xl px-3 py-2 text-sm"><option value="">اختار</option><option value="forgot">نسيان البصمة</option>{punchDraft.type==='check_out' && <option value="work_errand">خروج بسبب أوردر</option>}</select></label>
+                  <label>السبب والدليل<textarea rows={2} maxLength={200} value={punchDraft.reason} disabled={locked} onChange={e=>setPunchDraft(d=>d?{...d,reason:e.target.value}:d)} className="dawaa-input mt-1 w-full rounded-xl px-3 py-2 text-sm"/></label>
+                </div>
+                {punchDraft.date&&punchDraft.placement&&<p>وقت البصمة الفعلي: {punchDate(punchDraft.date,punchDraft.placement==='next')} · {punchDraft.time}</p>}
+                <p className="dawaa-alert dawaa-alert--warning text-sm leading-6">التسجيل يدوي ومش بصمة جهاز؛ ممكن يدخل في عداد نسيان البصمات. لن يطلب يوسف خصمًا أو اعتمادًا مستقلاً. النظام يرفض التكرار والدورات المقفولة.</p>
+                <div className="yw-row"><button type="button" disabled={locked||!validPunch(punchDraft,cairoToday())} onClick={()=>void submitPunch()} className={button+' yw-btn--on'}>{punchSaving?'جاري التسجيل…':'تأكيد تسجيل البصمة'}</button><button type="button" disabled={locked} onClick={()=>setPunchDraft(null)} className={button}>إلغاء</button></div>
+              </section>}
             </div>
           </div>
           <form className="yw-composer" onSubmit={(event) => { event.preventDefault(); sendMessage(draft); }}>
